@@ -497,7 +497,7 @@ def run_provider(
 
     if spec.kind == "cli":
         env, env_secrets = build_cli_env(spec, base_env=base_env)
-        work_root = Path(tempfile.mkdtemp(prefix=f"goodfence-prov-{spec.name}-"))
+        work_root = Path(tempfile.mkdtemp(prefix=f"goodfence-prov-{spec.name}-")).resolve()
         os.chmod(work_root, 0o700)
         try:
             pack_dir = work_root / "pack"

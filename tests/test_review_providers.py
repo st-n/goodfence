@@ -963,3 +963,31 @@ def test_readonly_teardown_short_timeout_and_nonzero_oversize_priority(
     fail_big_spec = ProviderSpec("fb", "cli", "m", client="custom", argv=(str(fail_big_stub),), isolation="none")
     res_fb = run_provider(fail_big_spec, pack, prompt, timeout_s=5.0, base_env=base_env)
     assert res_fb.status == "error" and res_fb.raw_report is None
+
+
+def test_cli_provider_resolves_symlinked_tmpdir_so_pack_dir_matches_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression (macOS /var -> /private/var): `{pack_dir}` resolves symlinks to match child `os.getcwd()`."""
+    import tempfile
+
+    pack = _dummy_pack()
+    prompt = clear(build_review_prompt(pack.digest).encode("utf-8"), "prompt")
+    valid_report = f"REVIEW {CONTRACT_VERSION} pack={pack.digest}\nRESULT: NO_FINDINGS\nCHECKED E0001\n"
+    real_tmp, sym_tmp, cap_path, tool = tmp_path / "real_tmp", tmp_path / "sym_tmp", tmp_path / "cap.json", tmp_path / "check_dir"
+    real_tmp.mkdir()
+    sym_tmp.symlink_to(real_tmp)
+    tool.write_text(
+        f"#!{sys.executable}\nimport json, os, sys\nsys.stdin.buffer.read()\n"
+        f"open({str(cap_path)!r}, 'w', encoding='utf-8').write(json.dumps({{'arg': sys.argv[1], 'cwd': os.getcwd()}}))\n"
+        f"sys.stdout.write({valid_report!r})\n",
+        encoding="utf-8",
+    )
+    os.chmod(tool, 0o700)
+    monkeypatch.setenv("TMPDIR", str(sym_tmp))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    spec = ProviderSpec("sym", "cli", "m", client="custom", argv=(str(tool), "{pack_dir}"), isolation="none")
+    res = run_provider(spec, pack, prompt, timeout_s=5.0, base_env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)})
+    assert res.status == "ok" and res.raw_report == valid_report.encode("utf-8")
+    cap = json.loads(cap_path.read_text(encoding="utf-8"))
+    assert cap["arg"] == cap["cwd"] and cap["arg"].startswith(str(real_tmp.resolve()))
