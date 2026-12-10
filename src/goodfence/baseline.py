@@ -1,0 +1,363 @@
+"""Load, validate, migrate, format, and monotonically tighten `.goodfence/` baseline & variant files."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+import json
+import tomllib
+from pathlib import Path
+from typing import Any
+
+from goodfence.agent.safeio import safe_write_repo_file
+from goodfence.model import CloneFamily, CycleSummary
+from goodfence.ratchet import DEFAULT_HARD_FAIL_LINES, DEFAULT_WARN_LINES
+
+SCHEMA_VERSION = 1
+DETECTOR_VERSION = "goodfence/1"
+SUPPORTED_DETECTOR_VERSIONS: frozenset[str] = frozenset({DETECTOR_VERSION})
+
+BASELINE_REL = ".goodfence/baseline.toml"
+VARIANTS_REL = ".goodfence/variants.toml"
+WAIVERS_REL = ".goodfence/waivers.toml"
+
+
+def _is_non_neg_int(val: Any) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool) and val >= 0
+
+
+def parse_baseline_toml(txt: str) -> tuple[dict[str, Any] | None, list[CloneFamily] | None, str | None]:
+    """Parses and strictly validates `.goodfence/baseline.toml` (`goodfence/1`)."""
+    try:
+        doc = tomllib.loads(txt)
+    except Exception as exc:
+        return None, None, f"malformed {BASELINE_REL}: {exc}"
+    if not isinstance(doc, dict):
+        return None, None, f"{BASELINE_REL}: root must be a table"
+    if doc.get("schema") != SCHEMA_VERSION or doc.get("detector") not in SUPPORTED_DETECTOR_VERSIONS:
+        return None, None, f"{BASELINE_REL}: schema/detector mismatch"
+
+    rows = doc.get("clone_family", [])
+    if not isinstance(rows, list):
+        return None, None, f"{BASELINE_REL}: clone_family must be a list"
+    families: list[CloneFamily] = []
+    for idx, row in enumerate(rows):
+        if not isinstance(row, dict):
+            return None, None, f"{BASELINE_REL}: clone_family[{idx}] must be a table"
+        fid = row.get("id")
+        toks = row.get("tokens")
+        members = row.get("members")
+        if (
+            not isinstance(fid, str)
+            or not fid.strip()
+            or not isinstance(toks, int)
+            or isinstance(toks, bool)
+            or toks <= 0
+            or not isinstance(members, list)
+            or len(members) < 2
+            or not all(isinstance(m, str) and m.strip() for m in members)
+        ):
+            return None, None, f"{BASELINE_REL}: invalid clone_family[{idx}]"
+        families.append(CloneFamily(fid, toks, tuple(members)))
+
+    cycles = doc.get("cycles", {})
+    if not isinstance(cycles, dict):
+        return None, None, f"{BASELINE_REL}: [cycles] must be a table"
+    for pkg, entry in cycles.items():
+        if not isinstance(entry, dict) or not _is_non_neg_int(entry.get("modules")) or not _is_non_neg_int(entry.get("in_cycle")):
+            return None, None, f"{BASELINE_REL}: invalid cycles.{pkg}"
+        ac = entry.get("acyclic")
+        if not isinstance(ac, list) or not all(isinstance(m, str) and m.strip() for m in ac):
+            return None, None, f"{BASELINE_REL}: invalid cycles.{pkg}.acyclic"
+        if "cyclic" in entry:
+            cyc = entry["cyclic"]
+            if not isinstance(cyc, list) or not all(isinstance(m, str) and m.strip() for m in cyc):
+                return None, None, f"{BASELINE_REL}: invalid cycles.{pkg}.cyclic"
+
+    supps = doc.get("suppressions", {})
+    if not isinstance(supps, dict) or not all(_is_non_neg_int(v) for v in supps.values()):
+        return None, None, f"{BASELINE_REL}: [suppressions] values must be non-negative integers"
+
+    return doc, families, None
+
+
+def migrate_baseline_text(txt: str) -> tuple[str | None, bool, str | None]:
+    """Validates and canonicalizes a baseline to the current `goodfence/1` format (rejects unknown detector tags)."""
+    doc, families, err = parse_baseline_toml(txt)
+    if err or doc is None or families is None:
+        return None, False, err or f"invalid {BASELINE_REL}"
+    limits = doc.get("limits") or {}
+    warn_lines = int(limits.get("warn_lines", DEFAULT_WARN_LINES))
+    hard_fail_lines = int(limits.get("hard_fail_lines", DEFAULT_HARD_FAIL_LINES))
+    cycles: dict[str, dict[str, Any]] = {}
+    for pkg, entry in sorted((doc.get("cycles") or {}).items()):
+        ent: dict[str, Any] = {
+            "modules": int(entry["modules"]),
+            "in_cycle": int(entry["in_cycle"]),
+            "acyclic": list(entry["acyclic"]),
+        }
+        if entry.get("cyclic"):
+            ent["cyclic"] = list(entry["cyclic"])
+        cycles[pkg] = ent
+    supps = {pkg: int(v) for pkg, v in sorted((doc.get("suppressions") or {}).items())}
+    out = format_baseline_toml(
+        families,
+        cycles,
+        supps,
+        warn_lines=warn_lines,
+        hard_fail_lines=hard_fail_lines,
+    )
+    changed = (doc.get("detector") != DETECTOR_VERSION) or (out != txt)
+    return out, changed, None
+
+
+def parse_variants_toml(txt: str) -> tuple[list[dict[str, Any]] | None, str | None]:
+    """Parses and validates `.goodfence/variants.toml`."""
+    try:
+        doc = tomllib.loads(txt)
+    except Exception as exc:
+        return None, f"malformed {VARIANTS_REL}: {exc}"
+    if not isinstance(doc, dict) or doc.get("schema") != SCHEMA_VERSION:
+        return None, f"{VARIANTS_REL}: schema mismatch"
+    rows = doc.get("variant", [])
+    if not isinstance(rows, list):
+        return None, f"{VARIANTS_REL}: variant must be a list"
+    allowed = {"tokens", "members", "reason", "parity", "signed"}
+    for idx, row in enumerate(rows):
+        if not isinstance(row, dict) or not set(row.keys()) <= allowed:
+            return None, f"{VARIANTS_REL}: invalid variant[{idx}]"
+        toks = row.get("tokens")
+        members = row.get("members")
+        if (
+            not isinstance(toks, int)
+            or isinstance(toks, bool)
+            or toks <= 0
+            or not isinstance(members, list)
+            or len(members) < 2
+            or not all(isinstance(m, str) and m.strip() for m in members)
+            or not all(isinstance(row.get(k), str) and row[k].strip() for k in ("reason", "parity"))
+            or ("signed" in row and not isinstance(row["signed"], str))
+        ):
+            return None, f"{VARIANTS_REL}: invalid variant[{idx}]"
+    return rows, None
+
+
+def format_baseline_toml(
+    families: list[CloneFamily],
+    cycles: dict[str, dict[str, Any]],
+    suppressions: dict[str, int],
+    *,
+    warn_lines: int = DEFAULT_WARN_LINES,
+    hard_fail_lines: int = DEFAULT_HARD_FAIL_LINES,
+) -> str:
+    """Formats deterministic `.goodfence/baseline.toml`."""
+    lines = [
+        f"schema = {SCHEMA_VERSION}",
+        f'detector = "{DETECTOR_VERSION}"',
+        "",
+        "[limits]",
+        f"warn_lines = {warn_lines}",
+        f"hard_fail_lines = {hard_fail_lines}",
+        "",
+    ]
+    for fam in families:
+        members_s = ", ".join(json.dumps(m) for m in fam.members)
+        lines.extend(
+            [
+                "[[clone_family]]",
+                f'id = "{fam.id}"',
+                f"tokens = {fam.tokens}",
+                f"members = [{members_s}]",
+                "",
+            ]
+        )
+    for pkg in sorted(cycles):
+        entry = cycles[pkg]
+        ac_s = ", ".join(json.dumps(m) for m in entry["acyclic"])
+        lines.extend(
+            [
+                f"[cycles.{json.dumps(pkg)}]",
+                f"modules = {entry['modules']}",
+                f"in_cycle = {entry['in_cycle']}",
+                f"acyclic = [{ac_s}]",
+            ]
+        )
+        if entry.get("cyclic"):
+            cyc_s = ", ".join(json.dumps(m) for m in entry["cyclic"])
+            lines.append(f"cyclic = [{cyc_s}]")
+        lines.append("")
+    lines.append("[suppressions]")
+    for pkg in sorted(suppressions):
+        lines.append(f"{json.dumps(pkg)} = {suppressions[pkg]}")
+    lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def format_empty_variants_toml() -> str:
+    return (
+        f"schema = {SCHEMA_VERSION}\n\n"
+        "# Signed intentional clone variants (must match protected target policy).\n"
+        "# [[variant]]\n"
+        '# tokens = 250\n'
+        '# members = ["src/a.py::fn_a", "src/b.py::fn_b"]\n'
+        '# reason = "intentional platform split"\n'
+        '# parity = "tests/test_parity.py"\n'
+        '# signed = "owner 2026-01-01"\n'
+    )
+
+
+def format_empty_waivers_toml() -> str:
+    return (
+        f"schema = {SCHEMA_VERSION}\n\n"
+        "# Time-boxed waivers (hard-fail once expired; variant authority rules are non-waivable).\n"
+        "# [[waiver]]\n"
+        '# id = "W-001"\n'
+        '# rule = "goodfence-suppression-grown"\n'
+        '# symbol = "*"\n'
+        '# reason = "migration cleanup"\n'
+        '# expires = "2026-12-31"\n'
+    )
+
+
+def cycle_summaries_to_dict(summaries: dict[str, CycleSummary]) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for pkg, s in sorted(summaries.items()):
+        ent: dict[str, Any] = {
+            "modules": s.modules,
+            "in_cycle": s.in_cycle,
+            "acyclic": list(s.acyclic),
+        }
+        if s.cyclic:
+            ent["cyclic"] = list(s.cyclic)
+        out[pkg] = ent
+    return out
+
+
+_LANG_PKG_PREFIXES: dict[str, tuple[str, ...]] = {
+    "rust": ("rust:",),
+    "python": ("python:",),
+    "cpp": ("cpp:",),
+    "csharp": ("csharp:",),
+    "jsts": ("jsts:",),
+    "mobile": ("swift:", "kotlin:"),
+}
+
+
+def tighten_baseline(
+    old_doc: dict[str, Any],
+    old_fams: list[CloneFamily],
+    cur_fams: list[CloneFamily],
+    shrinks: dict[str, list[CloneFamily]],
+    cur_cycles: dict[str, CycleSummary],
+    cur_supps: dict[str, int],
+    *,
+    scanned_langs: Sequence[str],
+) -> tuple[list[CloneFamily], dict[str, dict[str, Any]], dict[str, int]]:
+    """Monotonically tightens clones, cycles, and suppressions — NEVER loosens any bound."""
+    new_fams: list[CloneFamily] = []
+    seen_ids: set[str] = set()
+    for br in old_fams:
+        if br.id in shrinks:
+            repls = shrinks[br.id]
+            if sum(h.tokens for h in repls) < br.tokens:
+                for rep in repls:
+                    if rep.id not in seen_ids:
+                        seen_ids.add(rep.id)
+                        new_fams.append(rep)
+                continue
+        if br.id not in seen_ids:
+            seen_ids.add(br.id)
+            new_fams.append(br)
+    new_fams.sort(key=lambda f: (-f.tokens, f.id, f.members))
+
+    scanned_prefixes = tuple(
+        pref for lang in scanned_langs for pref in _LANG_PKG_PREFIXES.get(lang, (f"{lang}:",))
+    )
+
+    def _is_stale_in_scan(pkg: str) -> bool:
+        return pkg.startswith(scanned_prefixes)
+
+    old_cyc: dict[str, Any] = old_doc.get("cycles") or {}
+    cyc_out: dict[str, dict[str, Any]] = {}
+    for pkg in sorted(set(old_cyc) | set(cur_cycles)):
+        if pkg not in cur_cycles:
+            if _is_stale_in_scan(pkg):
+                continue
+            prev = old_cyc[pkg]
+            ent: dict[str, Any] = {
+                "modules": prev["modules"],
+                "in_cycle": prev["in_cycle"],
+                "acyclic": sorted(prev["acyclic"]),
+            }
+            if prev.get("cyclic"):
+                ent["cyclic"] = sorted(prev["cyclic"])
+            cyc_out[pkg] = ent
+            continue
+        cur = cur_cycles[pkg]
+        cur_ac = set(cur.acyclic)
+        cur_all = cur_ac | set(cur.cyclic)
+        if pkg in old_cyc:
+            prev = old_cyc[pkg]
+            kept = set(prev["acyclic"]) & cur_all
+            new_in_cycle = min(prev["in_cycle"], cur.in_cycle)
+            ent = {
+                "modules": cur.modules,
+                "in_cycle": new_in_cycle,
+                "acyclic": sorted(kept | cur_ac),
+            }
+            if "cyclic" in prev and new_in_cycle > 0:
+                kept_cyc = sorted(set(prev["cyclic"]) & set(cur.cyclic))
+                ent["in_cycle"] = min(new_in_cycle, len(kept_cyc))
+                if kept_cyc:
+                    ent["cyclic"] = kept_cyc
+            cyc_out[pkg] = ent
+        else:
+            ent = {
+                "modules": cur.modules,
+                "in_cycle": cur.in_cycle,
+                "acyclic": sorted(cur_ac),
+            }
+            if cur.cyclic:
+                ent["cyclic"] = sorted(cur.cyclic)
+            cyc_out[pkg] = ent
+
+    old_supps: dict[str, Any] = old_doc.get("suppressions") or {}
+    supps_out: dict[str, int] = {}
+    for pkg in sorted(set(old_supps) | set(cur_supps)):
+        if pkg not in cur_supps:
+            if _is_stale_in_scan(pkg):
+                continue
+            supps_out[pkg] = int(old_supps[pkg])
+        elif pkg in old_supps:
+            supps_out[pkg] = min(int(old_supps[pkg]), cur_supps[pkg])
+        else:
+            supps_out[pkg] = cur_supps[pkg]
+
+    return new_fams, cyc_out, supps_out
+
+
+def write_init_files(
+    repo: Path,
+    families: list[CloneFamily],
+    cycles: dict[str, CycleSummary],
+    suppressions: dict[str, int],
+    *,
+    warn_lines: int = DEFAULT_WARN_LINES,
+    hard_fail_lines: int = DEFAULT_HARD_FAIL_LINES,
+) -> None:
+    """Writes `.goodfence/baseline.toml`, `.goodfence/variants.toml`, and `.goodfence/waivers.toml` via symlink-safe I/O."""
+    safe_write_repo_file(
+        repo,
+        BASELINE_REL,
+        format_baseline_toml(
+            families,
+            cycle_summaries_to_dict(cycles),
+            suppressions,
+            warn_lines=warn_lines,
+            hard_fail_lines=hard_fail_lines,
+        ),
+        mode=0o644,
+    )
+    if not (repo / VARIANTS_REL).exists() and not (repo / VARIANTS_REL).is_symlink():
+        safe_write_repo_file(repo, VARIANTS_REL, format_empty_variants_toml(), mode=0o644)
+    if not (repo / WAIVERS_REL).exists() and not (repo / WAIVERS_REL).is_symlink():
+        safe_write_repo_file(repo, WAIVERS_REL, format_empty_waivers_toml(), mode=0o644)

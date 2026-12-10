@@ -1,0 +1,301 @@
+"""Configuration schema, strict key validation, polyglot defaults, and glob matching for `.goodfence/config.toml`."""
+
+from __future__ import annotations
+
+import fnmatch
+import json
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+CONFIG_REL = ".goodfence/config.toml"
+CONFIG_SCHEMA = 1
+
+DEFAULT_EXCLUDE_DIRS: tuple[str, ...] = (
+    ".git",
+    "target",
+    "build",
+    "dist",
+    "out",
+    "third_party",
+    "vendor",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".next",
+    ".build",
+    ".gradle",
+    "Pods",
+    "DerivedData",
+    "obj",
+    "external",
+)
+
+DEFAULT_GENERATED_GLOBS: tuple[str, ...] = (
+    "**/*.pb.h",
+    "**/*.pb.cc",
+    "**/*_pb2.py",
+    "**/*.g.cs",
+    "**/*.min.js",
+    "**/build/generated/**",
+)
+
+DEFAULT_VENDOR_GLOBS: tuple[str, ...] = ()
+
+DEFAULT_WARN_LINES = 1200
+DEFAULT_FAIL_LINES = 2500
+DEFAULT_CYCLE_GATE: tuple[str, ...] = ("python", "rust", "jsts")
+
+VALID_MODES: frozenset[str] = frozenset({"local", "team"})
+
+ALLOWED_ROOT_KEYS: frozenset[str] = frozenset(
+    {
+        "schema",
+        "mode",
+        "target",
+        "languages",
+        "exclude_dirs",
+        "generated_globs",
+        "vendor_globs",
+        "size",
+        "cycles",
+    }
+)
+ALLOWED_SIZE_KEYS: frozenset[str] = frozenset({"warn_lines", "fail_lines"})
+ALLOWED_CYCLES_KEYS: frozenset[str] = frozenset({"gate"})
+
+_KEY_HINTS: dict[str, str] = {
+    "max_file_lines": "use `[size] fail_lines`",
+    "max_lines": "use `[size] fail_lines`",
+    "hard_fail_lines": "use `[size] fail_lines`",
+    "fail_lines": "use `[size] fail_lines`",
+    "soft_warn_lines": "use `[size] warn_lines`",
+    "warn_file_lines": "use `[size] warn_lines`",
+    "warn_lines": "use `[size] warn_lines`",
+    "exclude_globs": "use `generated_globs` or `vendor_globs`",
+    "excludes": "use `exclude_dirs`",
+    "langs": "use `languages`",
+    "cycle_gate": "use `[cycles] gate`",
+    "gate": "use `[cycles] gate`",
+}
+
+_SIZE_KEY_HINTS: dict[str, str] = {
+    "max_file_lines": "use `fail_lines`",
+    "max_lines": "use `fail_lines`",
+    "hard_fail_lines": "use `fail_lines`",
+    "soft_warn_lines": "use `warn_lines`",
+    "warn_file_lines": "use `warn_lines`",
+}
+
+
+@dataclass(frozen=True)
+class GoodfenceConfig:
+    """Resolved `.goodfence/config.toml` configuration with locked polyglot defaults."""
+
+    schema: int = CONFIG_SCHEMA
+    mode: str = "team"
+    target: str | None = None
+    languages: str | tuple[str, ...] = "auto"
+    exclude_dirs: tuple[str, ...] = DEFAULT_EXCLUDE_DIRS
+    generated_globs: tuple[str, ...] = DEFAULT_GENERATED_GLOBS
+    vendor_globs: tuple[str, ...] = DEFAULT_VENDOR_GLOBS
+    warn_lines: int = DEFAULT_WARN_LINES
+    fail_lines: int = DEFAULT_FAIL_LINES
+    cycles_gate: tuple[str, ...] = DEFAULT_CYCLE_GATE
+
+
+def _str_tuple(raw: object, field_name: str) -> tuple[str, ...]:
+    if not isinstance(raw, list) or not all(isinstance(x, str) for x in raw):
+        raise ValueError(f"{CONFIG_REL}: `{field_name}` must be a list of strings")
+    return tuple(raw)
+
+
+def _format_unknown_key_error(section: str, key: str, hints: dict[str, str], allowed: frozenset[str]) -> str:
+    prefix = f"{CONFIG_REL}: unknown key `{key}`" if not section else f"{CONFIG_REL}: unknown key `{key}` in [{section}]"
+    hint = hints.get(key)
+    if hint:
+        return f"{prefix} (hint: {hint})"
+    return f"{prefix} (allowed: {', '.join(sorted(allowed))})"
+
+
+def parse_config(text: str) -> tuple[GoodfenceConfig | None, str | None]:
+    """Parses and strictly validates `.goodfence/config.toml`, rejecting unknown keys with hints."""
+    try:
+        doc = tomllib.loads(text)
+    except Exception as exc:
+        return None, f"malformed {CONFIG_REL}: {exc}"
+    if not isinstance(doc, dict):
+        return None, f"{CONFIG_REL}: root must be a TOML table"
+
+    unknown_root = sorted(set(doc.keys()) - ALLOWED_ROOT_KEYS)
+    if unknown_root:
+        return None, _format_unknown_key_error("", unknown_root[0], _KEY_HINTS, ALLOWED_ROOT_KEYS)
+
+    if doc.get("schema", CONFIG_SCHEMA) != CONFIG_SCHEMA:
+        return None, f"{CONFIG_REL}: unsupported schema {doc.get('schema')!r} (expected {CONFIG_SCHEMA})"
+
+    mode_raw = doc.get("mode", "team")
+    if not isinstance(mode_raw, str) or mode_raw not in VALID_MODES:
+        return None, f"{CONFIG_REL}: `mode` must be 'local' or 'team'"
+
+    target_raw = doc.get("target")
+    if target_raw is not None and (not isinstance(target_raw, str) or not target_raw.strip()):
+        return None, f"{CONFIG_REL}: `target` must be a non-empty string"
+
+    langs_raw = doc.get("languages", "auto")
+    if isinstance(langs_raw, str):
+        languages: str | tuple[str, ...] = langs_raw
+    elif isinstance(langs_raw, list) and all(isinstance(x, str) for x in langs_raw):
+        languages = tuple(langs_raw)
+    else:
+        return None, f"{CONFIG_REL}: `languages` must be 'auto' or a list of strings"
+
+    try:
+        exclude_dirs = (
+            _str_tuple(doc["exclude_dirs"], "exclude_dirs")
+            if "exclude_dirs" in doc
+            else DEFAULT_EXCLUDE_DIRS
+        )
+        generated_globs = (
+            _str_tuple(doc["generated_globs"], "generated_globs")
+            if "generated_globs" in doc
+            else DEFAULT_GENERATED_GLOBS
+        )
+        vendor_globs = (
+            _str_tuple(doc["vendor_globs"], "vendor_globs")
+            if "vendor_globs" in doc
+            else DEFAULT_VENDOR_GLOBS
+        )
+    except ValueError as exc:
+        return None, str(exc)
+
+    size_tbl = doc.get("size", {})
+    if not isinstance(size_tbl, dict):
+        return None, f"{CONFIG_REL}: [size] must be a table"
+    unknown_size = sorted(set(size_tbl.keys()) - ALLOWED_SIZE_KEYS)
+    if unknown_size:
+        return None, _format_unknown_key_error("size", unknown_size[0], _SIZE_KEY_HINTS, ALLOWED_SIZE_KEYS)
+
+    warn_lines = size_tbl.get("warn_lines", DEFAULT_WARN_LINES)
+    fail_lines = size_tbl.get("fail_lines", DEFAULT_FAIL_LINES)
+    if (
+        not isinstance(warn_lines, int)
+        or isinstance(warn_lines, bool)
+        or warn_lines <= 0
+        or not isinstance(fail_lines, int)
+        or isinstance(fail_lines, bool)
+        or fail_lines <= 0
+    ):
+        return None, f"{CONFIG_REL}: [size] warn_lines/fail_lines must be positive integers"
+
+    cycles_tbl = doc.get("cycles", {})
+    if not isinstance(cycles_tbl, dict):
+        return None, f"{CONFIG_REL}: [cycles] must be a table"
+    unknown_cycles = sorted(set(cycles_tbl.keys()) - ALLOWED_CYCLES_KEYS)
+    if unknown_cycles:
+        return None, _format_unknown_key_error("cycles", unknown_cycles[0], {}, ALLOWED_CYCLES_KEYS)
+
+    gate_raw = cycles_tbl.get("gate", list(DEFAULT_CYCLE_GATE))
+    if isinstance(gate_raw, str) and gate_raw.strip().lower() == "all":
+        cycles_gate: tuple[str, ...] = ("python", "rust", "jsts", "cpp", "csharp", "swift", "kotlin")
+    else:
+        try:
+            cycles_gate = tuple(g.strip().lower() for g in _str_tuple(gate_raw, "cycles.gate"))
+        except ValueError as exc:
+            return None, str(exc)
+
+    return (
+        GoodfenceConfig(
+            schema=CONFIG_SCHEMA,
+            mode=mode_raw,
+            target=target_raw.strip() if isinstance(target_raw, str) else None,
+            languages=languages,
+            exclude_dirs=exclude_dirs,
+            generated_globs=generated_globs,
+            vendor_globs=vendor_globs,
+            warn_lines=warn_lines,
+            fail_lines=fail_lines,
+            cycles_gate=cycles_gate,
+        ),
+        None,
+    )
+
+
+def load_config(repo: Path) -> tuple[GoodfenceConfig | None, str | None]:
+    """Loads `.goodfence/config.toml` from `repo` or returns default `GoodfenceConfig()` if absent."""
+    cfg_path = repo / CONFIG_REL
+    if cfg_path.is_symlink():
+        return None, f"{CONFIG_REL}: policy file must be a regular file (symlink refused)"
+    if not cfg_path.is_file():
+        return GoodfenceConfig(), None
+    return parse_config(cfg_path.read_text(encoding="utf-8"))
+
+
+def format_config(
+    *,
+    target: str = "origin/main",
+    mode: str = "local",
+    languages: str = "auto",
+    exclude_dirs: tuple[str, ...] = DEFAULT_EXCLUDE_DIRS,
+    generated_globs: tuple[str, ...] = DEFAULT_GENERATED_GLOBS,
+    vendor_globs: tuple[str, ...] = DEFAULT_VENDOR_GLOBS,
+    warn_lines: int = DEFAULT_WARN_LINES,
+    fail_lines: int = DEFAULT_FAIL_LINES,
+    cycles_gate: tuple[str, ...] = DEFAULT_CYCLE_GATE,
+) -> str:
+    """Formats a deterministic `.goodfence/config.toml` with locked polyglot defaults."""
+    ex_s = ", ".join(json.dumps(d) for d in exclude_dirs)
+    gen_s = ", ".join(json.dumps(g) for g in generated_globs)
+    ven_s = ", ".join(json.dumps(g) for g in vendor_globs)
+    gate_s = ", ".join(json.dumps(g) for g in cycles_gate)
+    lines = [
+        f"schema = {CONFIG_SCHEMA}",
+        f"mode = {json.dumps(mode)}",
+        f"target = {json.dumps(target)}",
+        f"languages = {json.dumps(languages)}",
+        f"exclude_dirs = [{ex_s}]",
+        f"generated_globs = [{gen_s}]",
+        f"vendor_globs = [{ven_s}]",
+        "",
+        "[size]",
+        f"warn_lines = {warn_lines}",
+        f"fail_lines = {fail_lines}",
+        "",
+        "[cycles]",
+        f"gate = [{gate_s}]",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def _strip_leading_dot_slash(path: str) -> str:
+    """Normalizes path separators and strips leading `./` prefixes without stripping leading `.` from dot-dirs."""
+    norm = path.replace("\\", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm
+
+
+def _match_glob_pattern(rel: str, pattern: str) -> bool:
+    """Matches POSIX relative path `rel` against glob `pattern` (supporting `**/` segments)."""
+    rel_norm = _strip_leading_dot_slash(rel)
+    pat = _strip_leading_dot_slash(pattern)
+    if fnmatch.fnmatchcase(rel_norm, pat):
+        return True
+    if pat.startswith("**/"):
+        tail = pat[3:]
+        if fnmatch.fnmatchcase(rel_norm, tail):
+            return True
+        if "/" in rel_norm and fnmatch.fnmatchcase(rel_norm.rsplit("/", 1)[-1], tail):
+            return True
+    if "/**/" in pat or pat.endswith("/**"):
+        core = pat.removeprefix("**/").removesuffix("/**")
+        if core and (rel_norm.startswith(core + "/") or f"/{core}/" in rel_norm):
+            return True
+    return False
+
+
+def matches_any_glob(rel: str, globs: tuple[str, ...]) -> bool:
+    """Returns True if `rel` matches any glob pattern in `globs`."""
+    return any(_match_glob_pattern(rel, g) for g in globs)

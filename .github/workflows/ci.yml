@@ -1,0 +1,185 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        exclude:
+          - os: macos-latest
+            python-version: "3.12"
+          - os: macos-latest
+            python-version: "3.13"
+
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: false
+
+      - name: Sync development environment
+        run: uv sync --python ${{ matrix.python-version }}
+
+      - name: Run test suite
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: uv run pytest -v
+
+      - name: Build wheel and sdist
+        run: uv build --out-dir dist
+
+      - name: Smoke-test installed wheel from filesystem root
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP_VENV="$(mktemp -d)"
+          trap 'rm -rf "$TMP_VENV"' EXIT
+          uv venv --python "${{ matrix.python-version }}" "$TMP_VENV"
+          uv pip install --python "$TMP_VENV/bin/python" dist/goodfence-*.whl
+          (
+            cd /
+            "$TMP_VENV/bin/goodfence" --help
+            "$TMP_VENV/bin/goodfence" doctor
+            "$TMP_VENV/bin/python" -P -c "import importlib.resources as r; p = r.files('goodfence') / '_data/skills/goodfence/SKILL.md'; assert p.is_file() and 'goodfence' in p.read_text()"
+          )
+
+  build-artifacts:
+    name: Build candidate wheel and sdist
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout candidate repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Build candidate wheel and sdist
+        run: uv build --out-dir dist
+
+      - name: Upload candidate build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-dist
+          path: dist/*
+          retention-days: 1
+
+  protected-gates:
+    name: Protected export & Policy Authority v2 gates
+    needs: [build-artifacts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download candidate build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: candidate-dist
+          path: ${{ runner.temp }}/candidate-dist
+
+      - name: Set up Python (stdlib-only trusted runner)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify clean-room export inventory & denylist from protected base ref
+        shell: bash
+        env:
+          BASE_REF: "origin/${{ github.base_ref }}"
+        run: |
+          set -euo pipefail
+          DIST_DIR="${{ runner.temp }}/candidate-dist"
+          TRUSTED_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TRUSTED_DIR"' EXIT
+          shopt -s nullglob
+          WHEELS=("$DIST_DIR"/goodfence-*.whl)
+          SDISTS=("$DIST_DIR"/goodfence-*.tar.gz)
+          if [ "${#WHEELS[@]}" -ne 1 ] || [ "${#SDISTS[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly 1 wheel and 1 sdist in $DIST_DIR, found ${#WHEELS[@]} wheel(s) and ${#SDISTS[@]} sdist(s)"
+            exit 1
+          fi
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            if git cat-file -e "${BASE_REF}:scripts/verify_export.py" 2>/dev/null && git cat-file -e "${BASE_REF}:export/INVENTORY.txt" 2>/dev/null; then
+              git show "${BASE_REF}:scripts/verify_export.py" > "$TRUSTED_DIR/verify_export.py"
+              git show "${BASE_REF}:export/INVENTORY.txt" > "$TRUSTED_DIR/INVENTORY.txt"
+            else
+              echo "::error::Base ref ${BASE_REF} lacks trusted export verifier or inventory"
+              exit 1
+            fi
+          else
+            cp scripts/verify_export.py "$TRUSTED_DIR/verify_export.py"
+            cp export/INVENTORY.txt "$TRUSTED_DIR/INVENTORY.txt"
+          fi
+          python3 -I -S "$TRUSTED_DIR/verify_export.py" \
+            --wheel "${WHEELS[0]}" \
+            --sdist "${SDISTS[0]}" \
+            --inventory "$TRUSTED_DIR/INVENTORY.txt"
+
+      - name: Enforce Policy Authority v2 structural gate
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          BASE_REF: "origin/${{ github.base_ref }}"
+        run: |
+          set -euo pipefail
+          REPO_ROOT="$PWD"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            TRUSTED_SRC="$(mktemp -d)"
+            trap 'rm -rf "$TRUSTED_SRC"' EXIT
+            if git cat-file -e "${BASE_REF}:src/goodfence/policy.py" 2>/dev/null; then
+              git archive "$BASE_REF" | tar -x -C "$TRUSTED_SRC"
+              PYTHONPATH="$TRUSTED_SRC/src" python3 -P -m goodfence report --root "$REPO_ROOT"
+              PYTHONPATH="$TRUSTED_SRC/src" python3 -P -m goodfence check --ci --root "$REPO_ROOT" --target "$BASE_REF"
+            else
+              echo "::error::Base ref ${BASE_REF} lacks trusted goodfence checker"
+              exit 1
+            fi
+          else
+            PYTHONPATH="$REPO_ROOT/src" python3 -P -m goodfence report --root "$REPO_ROOT"
+            BEFORE="${{ github.event.before }}"
+            ZERO_SHA="0000000000000000000000000000000000000000"
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != "$ZERO_SHA" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              PUSH_TARGET="$BEFORE"
+            elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              PUSH_TARGET="HEAD~1"
+            else
+              PUSH_TARGET="HEAD"
+            fi
+            PYTHONPATH="$REPO_ROOT/src" python3 -P -m goodfence check --ci --root "$REPO_ROOT" --target "$PUSH_TARGET"
+          fi

@@ -1,0 +1,20 @@
+schema = 1
+detector = "goodfence/1"
+
+[limits]
+warn_lines = 1200
+hard_fail_lines = 2500
+
+[cycles."python:goodfence"]
+modules = 28
+in_cycle = 0
+acyclic = ["goodfence", "goodfence.__main__", "goodfence.agent", "goodfence.agent.attach", "goodfence.agent.doctor", "goodfence.agent.hook", "goodfence.agent.launch", "goodfence.agent.safeio", "goodfence.agent.skills", "goodfence.baseline", "goodfence.cli", "goodfence.clones", "goodfence.config", "goodfence.cycles", "goodfence.git_io", "goodfence.langs", "goodfence.langs._cfamily", "goodfence.langs.cpp", "goodfence.langs.csharp", "goodfence.langs.jsts", "goodfence.langs.mobile", "goodfence.langs.python", "goodfence.langs.rust", "goodfence.model", "goodfence.policy", "goodfence.policy_diff", "goodfence.ratchet", "goodfence.suppressions"]
+
+[cycles."python:scripts"]
+modules = 2
+in_cycle = 0
+acyclic = ["scripts.release", "scripts.verify_export"]
+
+[suppressions]
+"python:goodfence" = 0
+"python:scripts" = 0

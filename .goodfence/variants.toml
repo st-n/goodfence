@@ -1,0 +1,9 @@
+schema = 1
+
+# Signed intentional clone variants (must match protected target policy).
+# [[variant]]
+# tokens = 250
+# members = ["src/a.py::fn_a", "src/b.py::fn_b"]
+# reason = "intentional platform split"
+# parity = "tests/test_parity.py"
+# signed = "owner 2026-01-01"

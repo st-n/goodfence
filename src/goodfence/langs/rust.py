@@ -1,0 +1,676 @@
+"""Rust language frontend: lexer, #[cfg(test)] exclusion, module graph, and #[allow] scan."""
+
+from __future__ import annotations
+
+import posixpath
+import re
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from hashlib import blake2s
+from pathlib import Path
+
+from goodfence.model import FuncInfo, NormStmt, PackageGraph, SuppressionHit
+
+RUST_EXTS: frozenset[str] = frozenset({".rs"})
+_NUM_SUFFIX_RE = re.compile(r"_?(?:f32|f64|u8|u16|u32|u64|u128|usize|i8|i16|i32|i64|i128|isize)$")
+_MULTI_OPS: tuple[str, ...] = (
+    "..=", "..", "<=", ">=", "==", "!=", "&&", "||", "::", "->", "=>", "<<", ">>", "+=", "-=", "*=", "/=",
+)
+_DECL_KW = frozenset({"use", "const", "static", "type", "struct", "enum", "trait", "impl", "mod", "fn", "pub", "extern", "#"})
+_CTRL_KW = frozenset({"if", "else", "for", "while", "loop", "match", "let"})
+_KEPT_KW = frozenset({
+    "let", "mut", "if", "else", "match", "for", "in", "while", "loop", "return",
+    "break", "continue", "as", "ref", "move", "unsafe", "async", "await", "true", "false",
+})
+
+
+@dataclass(frozen=True)
+class RustToken:
+    kind: str  # "IDENT", "RAW_IDENT", "NUM", "STR", "CHAR", "OP", "COMMENT"
+    raw: str
+    line: int
+    start: int
+    end: int
+
+
+def _scan_quoted(src: str, quote_idx: int, line: int) -> tuple[int, int]:
+    n, j = len(src), quote_idx + 1
+    while j < n:
+        c = src[j]
+        if c == "\\":
+            if j + 1 < n and src[j + 1] == "\n":
+                line += 1
+            j = min(n, j + 2)
+            continue
+        if c == '"':
+            return j + 1, line
+        if c == "\n":
+            line += 1
+        j += 1
+    return n, line
+
+
+def _scan_char_end(src: str, q: int) -> int:
+    n = len(src)
+    if q + 1 < n and src[q + 1] == "\\":
+        if q + 2 >= n:
+            return -1
+        esc = src[q + 2]
+        if esc == "u" and q + 3 < n and src[q + 3] == "{":
+            j = q + 4
+            while j < n and src[j] in "0123456789abcdefABCDEF_":
+                j += 1
+            return j + 2 if (j > q + 4 and j + 1 < n and src[j] == "}" and src[j + 1] == "'") else -1
+        if esc == "x" and q + 5 < n and src[q + 5] == "'":
+            return q + 6 if all(c in "0123456789abcdefABCDEF" for c in src[q + 3 : q + 5]) else -1
+        return q + 4 if (q + 3 < n and esc not in ("\n", "\r") and src[q + 3] == "'") else -1
+    if q + 2 < n and src[q + 1] not in ("'", "\n", "\r") and src[q + 2] == "'":
+        return q + 3
+    return -1
+
+
+def lex_rust(src: str) -> list[RustToken]:
+    """Lexes Rust source handling nested comments, raw strings, byte/c strings, and char literals."""
+    n, i, line = len(src), 0, 1
+    tokens: list[RustToken] = []
+    while i < n:
+        ch = src[i]
+        if ch == "\n":
+            line += 1
+            i += 1
+            continue
+        if ch in " \t\r":
+            i += 1
+            continue
+        start, sline = i, line
+        if ch == "/" and i + 1 < n and src[i + 1] == "/":
+            i += 2
+            while i < n and src[i] != "\n":
+                i += 1
+            tokens.append(RustToken("COMMENT", src[start:i], sline, start, i))
+            continue
+        if ch == "/" and i + 1 < n and src[i + 1] == "*":
+            i += 2
+            depth = 1
+            while i < n and depth > 0:
+                if src[i] == "/" and i + 1 < n and src[i + 1] == "*":
+                    depth += 1
+                    i += 2
+                elif src[i] == "*" and i + 1 < n and src[i + 1] == "/":
+                    depth -= 1
+                    i += 2
+                else:
+                    if src[i] == "\n":
+                        line += 1
+                    i += 1
+            tokens.append(RustToken("COMMENT", src[start:i], sline, start, i))
+            continue
+        if ch in ("r", "b", "c"):
+            raw_p = i + 1 if ch == "r" else (i + 2 if i + 1 < n and src[i + 1] == "r" else -1)
+            if raw_p != -1:
+                j = raw_p
+                while j < n and src[j] == "#":
+                    j += 1
+                if j < n and src[j] == '"':
+                    closing = '"' + ("#" * (j - raw_p))
+                    end_idx = src.find(closing, j + 1)
+                    end = n if end_idx == -1 else end_idx + len(closing)
+                    line += src.count("\n", j + 1, end)
+                    tokens.append(RustToken("STR", src[start:end], sline, start, end))
+                    i = end
+                    continue
+            if ch == "r" and i + 2 < n and src[i + 1] == "#" and (src[i + 2].isalpha() or src[i + 2] == "_"):
+                j = i + 3
+                while j < n and (src[j].isalnum() or src[j] == "_"):
+                    j += 1
+                tokens.append(RustToken("RAW_IDENT", src[start:j], sline, start, j))
+                i = j
+                continue
+            if ch in ("b", "c") and i + 1 < n and src[i + 1] == '"':
+                end, line = _scan_quoted(src, i + 1, line)
+                tokens.append(RustToken("STR", src[start:end], sline, start, end))
+                i = end
+                continue
+            if ch == "b" and i + 1 < n and src[i + 1] == "'":
+                end = _scan_char_end(src, i + 1)
+                if end != -1:
+                    tokens.append(RustToken("CHAR", src[start:end], sline, start, end))
+                    i = end
+                    continue
+        if ch == '"':
+            end, line = _scan_quoted(src, i, line)
+            tokens.append(RustToken("STR", src[start:end], sline, start, end))
+            i = end
+            continue
+        if ch == "'":
+            end = _scan_char_end(src, i)
+            if end != -1:
+                tokens.append(RustToken("CHAR", src[start:end], sline, start, end))
+                i = end
+            else:
+                tokens.append(RustToken("OP", "'", sline, start, start + 1))
+                i += 1
+            continue
+        if ch.isalpha() or ch == "_":
+            j = i + 1
+            while j < n and (src[j].isalnum() or src[j] == "_"):
+                j += 1
+            tokens.append(RustToken("IDENT", src[start:j], sline, start, j))
+            i = j
+            continue
+        if ch.isdigit():
+            j = i + 1
+            if ch == "0" and j < n and src[j] in "xXbBoO":
+                j += 1
+                while j < n and (src[j].isalnum() or src[j] == "_"):
+                    j += 1
+            else:
+                while j < n and (src[j].isdigit() or src[j] == "_"):
+                    j += 1
+                if j + 1 < n and src[j] == "." and src[j + 1].isdigit():
+                    j += 1
+                    while j < n and (src[j].isdigit() or src[j] == "_"):
+                        j += 1
+                if j < n and src[j] in "eE":
+                    k = j + 1 + (1 if j + 1 < n and src[j + 1] in "+-" else 0)
+                    if k < n and src[k].isdigit():
+                        j = k + 1
+                        while j < n and (src[j].isdigit() or src[j] == "_"):
+                            j += 1
+                if j < n and (src[j].isalpha() or src[j] == "_"):
+                    k = j + (1 if src[j] == "_" else 0)
+                    while k < n and (src[k].isalnum() or src[k] == "_"):
+                        k += 1
+                    if _NUM_SUFFIX_RE.fullmatch(src[j:k]):
+                        j = k
+            tokens.append(RustToken("NUM", src[start:j], sline, start, j))
+            i = j
+            continue
+        matched = next((op for op in _MULTI_OPS if src.startswith(op, i)), None)
+        end = i + len(matched) if matched else i + 1
+        tokens.append(RustToken("OP", src[start:end], sline, start, end))
+        i = end
+    return tokens
+
+
+def _ident(tok: RustToken) -> str:
+    return tok.raw[2:] if tok.kind == "RAW_IDENT" else tok.raw
+
+
+def _match_delim(toks: list[RustToken], open_idx: int) -> int:
+    open_ch = toks[open_idx].raw
+    close_ch = {"(": ")", "[": "]", "{": "}"}[open_ch]
+    depth = 0
+    for idx in range(open_idx, len(toks)):
+        depth += (toks[idx].raw == open_ch) - (toks[idx].raw == close_ch)
+        if depth == 0:
+            return idx
+    return len(toks) - 1
+
+
+def _is_cfg_test(inner: list[RustToken]) -> bool:
+    raws = [t.raw for t in inner]
+    if raws == ["cfg", "(", "test", ")"]:
+        return True
+    if len(raws) >= 7 and raws[:4] == ["cfg", "(", "all", "("] and raws[-2:] == [")", ")"]:
+        depth, part = 0, []
+        for r in raws[4:-2]:
+            if r == "," and depth == 0:
+                if part == ["test"]:
+                    return True
+                part = []
+            else:
+                depth += (r == "(") - (r == ")")
+                part.append(r)
+        return part == ["test"]
+    return False
+
+
+def _cfg_test_spans(toks: list[RustToken], src_len: int) -> list[tuple[int, int]]:
+    spans: list[tuple[int, int]] = []
+    n, i, p_depth = len(toks), 0, 0
+    while i < n:
+        r = toks[i].raw
+        if r in ("(", "["):
+            p_depth += 1
+            i += 1
+            continue
+        if r in (")", "]"):
+            p_depth = max(0, p_depth - 1)
+            i += 1
+            continue
+        if p_depth == 0 and r == "#" and i + 1 < n and toks[i + 1].raw == "[":
+            attr_start, has_cfg, cur = toks[i].start, False, i
+            while cur + 1 < n and toks[cur].raw == "#" and toks[cur + 1].raw == "[":
+                cb = _match_delim(toks, cur + 1)
+                if _is_cfg_test(toks[cur + 2 : cb]):
+                    has_cfg = True
+                cur = cb + 1
+            if not has_cfg:
+                i = cur
+                continue
+            k, pd, bd, end_off = cur, 0, 0, src_len
+            while k < n:
+                tr = toks[k].raw
+                if tr in ("(", "["):
+                    pd += 1
+                elif tr in (")", "]"):
+                    pd = max(0, pd - 1)
+                elif tr == "{":
+                    if pd == 0 and bd == 0:
+                        cc = _match_delim(toks, k)
+                        end_off = toks[cc].end
+                        k = cc + 1
+                        break
+                    bd += 1
+                elif tr == "}":
+                    if pd == 0 and bd == 0:
+                        end_off = toks[k].start
+                        break
+                    bd = max(0, bd - 1)
+                elif tr == ";" and pd == 0 and bd == 0:
+                    end_off = toks[k].end
+                    k += 1
+                    break
+                k += 1
+            spans.append((attr_start, end_off))
+            i = k
+            continue
+        i += 1
+    return spans
+
+
+def _is_test_rs(rel: str) -> bool:
+    norm = rel.replace("\\", "/")
+    parts = norm.split("/")
+    stem = Path(norm).stem
+    return (
+        any(p in ("tests", "benches", "examples") for p in parts[:-1])
+        or stem in ("tests", "test")
+        or stem.startswith("tests_")
+        or stem.endswith(("_tests", "_test"))
+    )
+
+
+def _crate_of(rel: str) -> tuple[str, str]:
+    parts = rel.replace("\\", "/").split("/")
+    if "src" in parts:
+        idx = parts.index("src")
+        crate = "/".join(parts[:idx]) if idx > 0 else "root"
+        return crate, "/".join(parts[idx + 1 :])
+    return parts[0] if len(parts) > 1 else "root", rel
+
+
+def _split_stmts(body: list[RustToken]) -> list[list[RustToken]]:
+    segs: list[list[RustToken]] = []
+    cur: list[RustToken] = []
+    pd = 0
+    bstack: list[int] = []
+    for tok in body:
+        r = tok.raw
+        cur.append(tok)
+        if r in ("(", "["):
+            pd += 1
+        elif r in (")", "]"):
+            pd = max(0, pd - 1)
+        elif r == "{":
+            bstack.append(pd)
+            pd = 0
+            segs.append(cur)
+            cur = []
+        elif r == "}":
+            pd = bstack.pop() if bstack else 0
+            segs.append(cur)
+            cur = []
+        elif r == ";" and pd == 0:
+            segs.append(cur)
+            cur = []
+    if cur:
+        segs.append(cur)
+    return [
+        seg for seg in segs
+        if len(seg) >= 6
+        and seg[0].raw not in _DECL_KW
+        and seg[-1].raw != "}"
+        and not (seg[-1].raw == "{" and (seg[0].raw not in _CTRL_KW or any(t.raw == "fn" for t in seg)))
+    ]
+
+
+def _norm_rust_stmt(seg: list[RustToken]) -> NormStmt:
+    shape: list[str] = []
+    members: list[str] = []
+    norm: list[str] = []
+    prev_dot = False
+    for tok in seg:
+        if tok.kind in ("IDENT", "RAW_IDENT"):
+            name = _ident(tok)
+            if prev_dot:
+                members.append(name)
+                shape.append("I")
+                norm.append("." + name)
+            elif name in _KEPT_KW:
+                shape.append(name)
+                norm.append(name)
+            else:
+                shape.append("I")
+                norm.append("I")
+        elif tok.kind == "NUM":
+            shape.append("0")
+            norm.append("0")
+        elif tok.kind in ("STR", "CHAR"):
+            shape.append("S")
+            norm.append("S")
+        else:
+            shape.append(tok.raw)
+            norm.append(tok.raw)
+        prev_dot = tok.kind == "OP" and tok.raw == "."
+    key = blake2s((" ".join(shape) + "|" + ",".join(members)).encode("utf-8"), digest_size=8).digest()
+    return NormStmt(key=key, token_count=len(seg), norm_tokens=tuple(norm))
+
+
+def _extract_rust_fns(rel: str, toks: list[RustToken]) -> list[FuncInfo]:
+    out: list[FuncInfo] = []
+    seen: Counter[str] = Counter()
+
+    def walk(lo: int, hi: int, scope: tuple[str, ...]) -> None:
+        i = lo
+        while i < hi:
+            r = toks[i].raw
+            if r == "mod" and i + 2 < hi and toks[i + 1].kind in ("IDENT", "RAW_IDENT") and toks[i + 2].raw == "{":
+                cc = _match_delim(toks, i + 2)
+                walk(i + 3, min(cc, hi), scope + (f"mod:{_ident(toks[i + 1])}",))
+                i = cc + 1
+                continue
+            if r == "impl":
+                j = i + 1
+                while j < hi and toks[j].raw not in ("{", ";"):
+                    j += 1
+                if j < hi and toks[j].raw == "{":
+                    cc = _match_delim(toks, j)
+                    hdr = "".join(t.raw for t in toks[i + 1 : j])[:48]
+                    walk(j + 1, min(cc, hi), scope + (f"impl:{hdr}",))
+                    i = cc + 1
+                    continue
+                i = j + 1
+                continue
+            if r == "fn" and i + 1 < hi and toks[i + 1].kind in ("IDENT", "RAW_IDENT"):
+                fn_name = _ident(toks[i + 1])
+                j = i + 2
+                pd = 0
+                while j < hi:
+                    if toks[j].raw in ("(", "["):
+                        pd += 1
+                    elif toks[j].raw in (")", "]"):
+                        pd = max(0, pd - 1)
+                    elif pd == 0 and toks[j].raw in ("{", ";"):
+                        break
+                    j += 1
+                if j < hi and toks[j].raw == "{":
+                    cc = _match_delim(toks, j)
+                    body = toks[j + 1 : min(cc, hi)]
+                    base = f"{rel}::{'::'.join(scope)}::{fn_name}" if scope else f"{rel}::{fn_name}"
+                    seen[base] += 1
+                    fid = f"{base}#{seen[base]}" if seen[base] > 1 else base
+                    stmts = tuple(_norm_rust_stmt(seg) for seg in _split_stmts(body))
+                    out.append(FuncInfo(fid, rel, "rust", len(body), stmts))
+                    i = cc + 1
+                    continue
+                i = j + 1
+                continue
+            i += 1
+
+    walk(0, len(toks), ())
+    return out
+
+
+def _extract_allows(rel: str, pkg: str, toks: list[RustToken]) -> list[SuppressionHit]:
+    hits: list[SuppressionHit] = []
+    n, i = len(toks), 0
+    while i < n:
+        if toks[i].raw == "#":
+            is_inner = i + 1 < n and toks[i + 1].raw == "!"
+            b_idx = i + 2 if is_inner else i + 1
+            if b_idx < n and toks[b_idx].raw == "[":
+                cb = _match_delim(toks, b_idx)
+                inner = toks[b_idx + 1 : cb]
+                if len(inner) >= 3 and inner[0].raw == "allow" and inner[1].raw == "(":
+                    cp = _match_delim(inner, 1)
+                    lint_txt = "".join(t.raw for t in inner[2:cp])
+                    kind = "#![allow]" if is_inner else "#[allow]"
+                    for part in lint_txt.split(","):
+                        lint = part.strip()
+                        if lint:
+                            hits.append(SuppressionHit(rel, pkg, "rust", toks[i].line, kind, lint))
+                i = cb + 1
+                continue
+        i += 1
+    return hits
+
+
+def _expand_use(toks: list[RustToken], lo: int, hi: int, pfx: list[str]) -> list[list[str]]:
+    out: list[list[str]] = []
+    i = lo
+    while i < hi:
+        start, bd = i, 0
+        while i < hi and not (toks[i].raw == "," and bd == 0):
+            bd += (toks[i].raw == "{") - (toks[i].raw == "}" and bd > 0)
+            i += 1
+        seg = toks[start:i]
+        if i < hi and toks[i].raw == ",":
+            i += 1
+        if not seg:
+            continue
+        bp = next((k for k, t in enumerate(seg) if t.raw == "{"), -1)
+        if bp != -1:
+            sub = [_ident(t) for t in seg[:bp] if t.kind in ("IDENT", "RAW_IDENT")]
+            cl = next((k for k in range(len(seg) - 1, bp, -1) if seg[k].raw == "}"), len(seg))
+            out.extend(_expand_use(seg, bp + 1, cl, pfx + sub))
+        else:
+            ap = next((k for k, t in enumerate(seg) if t.raw == "as"), -1)
+            lhs = seg[:ap] if ap != -1 else seg
+            parts = [_ident(t) for t in lhs if t.kind in ("IDENT", "RAW_IDENT")]
+            full = list(pfx) if parts == ["self"] else (pfx + parts[:-1] if parts and parts[-1] == "self" else pfx + parts)
+            if full:
+                out.append(full)
+    return out
+
+
+def _parse_path_attr(inner: list[RustToken]) -> str | None:
+    """Extracts string path from `#[path = "..."]` inner tokens."""
+    if len(inner) >= 3 and inner[0].raw == "path" and inner[1].raw == "=" and inner[2].kind == "STR":
+        raw = inner[2].raw
+        if raw.startswith('"') and raw.endswith('"'):
+            return raw[1:-1]
+    return None
+
+
+def _cargo_roots(file_toks: dict[str, list[RustToken]]) -> list[tuple[str, str]]:
+    """Discovers every independent Cargo target root (`lib.rs`, `main.rs`, `bin/*.rs`, `bin/*/main.rs`)."""
+    roots: list[tuple[str, str]] = []
+    has_lib = "lib.rs" in file_toks
+    if has_lib:
+        roots.append(("lib", "lib.rs"))
+    if "main.rs" in file_toks:
+        roots.append(("main", "main.rs"))
+    for rel in sorted(file_toks):
+        parts = rel.split("/")
+        if len(parts) == 2 and parts[0] == "bin" and parts[1].endswith(".rs"):
+            roots.append((f"bin/{parts[1][:-3]}", rel))
+        elif len(parts) == 3 and parts[0] == "bin" and parts[2] == "main.rs":
+            roots.append((f"bin/{parts[1]}", rel))
+    return roots
+
+
+def _build_single_root_graph(pkg_key: str, root: str, file_toks: dict[str, list[RustToken]]) -> PackageGraph:
+    """Builds the module dependency graph for a single Cargo root, honoring `#[path = "..."]`."""
+    mod_toks: dict[tuple[str, ...], list[RustToken]] = {}
+    unresolved = 0
+
+    def walk_mod(mid: tuple[str, ...], frel: str, toks: list[RustToken], inline_sub: tuple[str, ...] = ()) -> None:
+        nonlocal unresolved
+        if mid in mod_toks:
+            return
+        own: list[RustToken] = []
+        fdir, fstem = posixpath.dirname(frel), Path(frel).stem
+        is_root_file = frel == root or fstem in ("lib", "main", "mod")
+        bdir = fdir if is_root_file else posixpath.normpath(posixpath.join(fdir, fstem))
+        if inline_sub:
+            bdir = posixpath.normpath(posixpath.join(bdir, *inline_sub))
+        i, n = 0, len(toks)
+        pending_path: str | None = None
+        while i < n:
+            if toks[i].raw == "#" and i + 1 < n and toks[i + 1].raw == "[":
+                cb = _match_delim(toks, i + 1)
+                parsed_p = _parse_path_attr(toks[i + 2 : cb])
+                if parsed_p is not None:
+                    pending_path = parsed_p
+                own.extend(toks[i : cb + 1])
+                i = cb + 1
+                continue
+            j = i
+            if toks[j].raw == "pub":
+                j = (_match_delim(toks, j + 1) + 1) if (j + 1 < n and toks[j + 1].raw == "(") else (j + 1)
+            if j + 2 < n and toks[j].raw == "mod" and toks[j + 1].kind in ("IDENT", "RAW_IDENT") and toks[j + 2].raw in (";", "{"):
+                mname = _ident(toks[j + 1])
+                cid = mid + (mname,)
+                explicit_path = pending_path
+                pending_path = None
+                if toks[j + 2].raw == "{":
+                    cc = _match_delim(toks, j + 2)
+                    walk_mod(cid, frel, toks[j + 3 : cc], inline_sub + (mname,))
+                    i = cc + 1
+                    continue
+                if explicit_path is not None:
+                    rel_base = posixpath.dirname(frel)
+                    cands = [
+                        posixpath.normpath(posixpath.join(rel_base, explicit_path)) if rel_base else posixpath.normpath(explicit_path),
+                        posixpath.normpath(explicit_path),
+                    ]
+                else:
+                    cands = [posixpath.normpath(posixpath.join(bdir, r)) if bdir else r for r in (f"{mname}.rs", f"{mname}/mod.rs")]
+                tgt = next((c for c in cands if c in file_toks), None)
+                if tgt is not None:
+                    walk_mod(cid, tgt, file_toks[tgt])
+                else:
+                    unresolved += 1
+                i = j + 3
+                continue
+            if toks[i].raw not in (";",):
+                pending_path = None
+            own.append(toks[i])
+            i += 1
+        mod_toks[mid] = own
+
+    walk_mod((), root, file_toks[root])
+    known = set(mod_toks)
+
+    def resolve(cur: tuple[str, ...], segs: list[str]) -> tuple[tuple[str, ...] | None, bool]:
+        if not segs:
+            return None, False
+        first = segs[0]
+        internal_prefix = first in ("crate", "self", "super")
+        if first == "crate":
+            base, rest = (), segs[1:]
+        elif first == "self":
+            base, rest = cur, segs[1:]
+        elif first == "super":
+            parts = list(cur)
+            k = 0
+            while k < len(segs) and segs[k] == "super":
+                parts = parts[:-1]
+                k += 1
+            base, rest = tuple(parts), segs[k:]
+        elif (cur + (first,)) in known:
+            base, rest = cur, segs
+        else:
+            return None, False
+        mod, k = base, 0
+        while k < len(rest) and (mod + (rest[k],)) in known:
+            mod = mod + (rest[k],)
+            k += 1
+        if internal_prefix and rest and k == 0 and first == "crate" and rest[0] not in known:
+            return mod, True
+        return mod, False
+
+    edges: dict[tuple[str, ...], set[tuple[str, ...]]] = {m: set() for m in known}
+    for m, toks in mod_toks.items():
+        i, n = 0, len(toks)
+        while i < n:
+            if toks[i].raw == "use":
+                k, bd = i + 1, 0
+                while k < n and not (toks[k].raw == ";" and bd == 0):
+                    bd += (toks[k].raw == "{") - (toks[k].raw == "}" and bd > 0)
+                    k += 1
+                for full in _expand_use(toks, i + 1, k, []):
+                    dst, miss = resolve(m, full)
+                    if dst is not None and dst != m:
+                        edges[m].add(dst)
+                    elif miss:
+                        unresolved += 1
+                i = k + 1
+                continue
+            if toks[i].kind in ("IDENT", "RAW_IDENT") and i + 2 < n and toks[i + 1].raw == "::":
+                segs = [_ident(toks[i])]
+                k = i + 1
+                while k + 1 < n and toks[k].raw == "::" and toks[k + 1].kind in ("IDENT", "RAW_IDENT"):
+                    segs.append(_ident(toks[k + 1]))
+                    k += 2
+                dst, _ = resolve(m, segs)
+                if dst is not None and dst != m:
+                    edges[m].add(dst)
+                i = k
+                continue
+            i += 1
+
+    label = lambda mid: "crate" if not mid else "::".join(mid)
+    nodes = tuple(sorted(label(m) for m in known))
+    edge_map = {label(m): tuple(sorted(label(d) for d in dsts)) for m, dsts in edges.items()}
+    return PackageGraph(package=pkg_key, lang="rust", nodes=nodes, edges=edge_map, unresolved_edges=unresolved)
+
+
+def _build_crate_graphs(crate: str, file_toks: dict[str, list[RustToken]]) -> dict[str, PackageGraph]:
+    """Walks every Cargo root independently (`lib.rs`, `main.rs`, `src/bin/**`) so `lib.rs` never shadows binary cycles."""
+    roots = _cargo_roots(file_toks)
+    if not roots:
+        return {}
+    out: dict[str, PackageGraph] = {}
+    multi = len(roots) > 1
+    for rtag, rfile in roots:
+        if not multi or rtag == "lib":
+            pkg_key = f"rust:{crate}"
+        else:
+            pkg_key = f"rust:{crate}::{rtag}"
+        out[pkg_key] = _build_single_root_graph(pkg_key, rfile, file_toks)
+    return out
+
+
+def scan_rust(
+    files: dict[str, str],
+) -> tuple[list[FuncInfo], dict[str, int], dict[str, int], dict[str, PackageGraph], list[SuppressionHit]]:
+    """Scans Rust files for normalized functions, module graphs, and #[allow] suppressions."""
+    funcs: list[FuncInfo] = []
+    tok_counts: dict[str, int] = {}
+    macro_counts: dict[str, int] = {}
+    suppressions: list[SuppressionHit] = []
+    crate_files: dict[str, dict[str, list[RustToken]]] = defaultdict(dict)
+
+    for rel in sorted(files):
+        if _is_test_rs(rel):
+            continue
+        src = files[rel]
+        all_toks = lex_rust(src)
+        code = [t for t in all_toks if t.kind != "COMMENT"]
+        spans = _cfg_test_spans(code, len(src))
+        prod = [t for t in code if not any(s0 <= t.start < e0 for s0, e0 in spans)]
+        tok_counts[rel] = len(prod)
+        macro_counts[rel] = sum(1 for a, b in zip(prod, prod[1:]) if a.raw in ("include", "macro_rules") and b.raw == "!")
+        funcs.extend(_extract_rust_fns(rel, prod))
+        crate, inner_rel = _crate_of(rel)
+        pkg = f"rust:{crate}"
+        suppressions.extend(_extract_allows(rel, pkg, prod))
+        crate_files[crate][inner_rel] = prod
+
+    graphs: dict[str, PackageGraph] = {}
+    for crate, cfiles in sorted(crate_files.items()):
+        graphs.update(_build_crate_graphs(crate, cfiles))
+    return funcs, tok_counts, macro_counts, graphs, suppressions

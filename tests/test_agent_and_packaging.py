@@ -1,0 +1,199 @@
+"""Tests for agent integration (`skills`, `attach`, `doctor`, `hook`) and wheel/sdist packaging."""
+
+from __future__ import annotations
+
+import email
+import os
+import subprocess
+import sys
+import tarfile
+import zipfile
+from pathlib import Path
+
+from goodfence import cli as cr_cli
+from goodfence.agent.attach import run_attach_cli
+from goodfence.agent.doctor import run_doctor
+from goodfence.agent.hook import run_hook_stop
+from goodfence.agent.skills import BEGIN_MARKER, END_MARKER, install_skills, read_bundled_skill_text
+from tests._kit import git_init_and_commit, git_run
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_skills_install_dry_run_and_idempotent(tmp_path: Path) -> None:
+    """`skills install` copies bundled SKILL.md, symlinks into public client dirs (no internal labels), and upserts snippets."""
+    fake_home = tmp_path / "home"
+    for d in (".claude", ".codex", ".gemini"):
+        (fake_home / d).mkdir(parents=True)
+
+    dry_actions = install_skills(home_dir=fake_home, dry_run=True)
+    assert any("[dry-run]" in a for a in dry_actions)
+    assert not (fake_home / ".claude" / "skills" / "goodfence").exists()
+
+    actions = install_skills(home_dir=fake_home, dry_run=False)
+    assert actions
+    assert (fake_home / ".claude" / "skills" / "goodfence").is_symlink()
+    assert (fake_home / ".codex" / "skills" / "goodfence").is_symlink()
+    assert not (fake_home / ".agents").exists(), "Codex must NOT install into ~/.agents/skills"
+    assert (fake_home / ".gemini" / "skills" / "goodfence").is_symlink()
+    assert ((fake_home / ".claude" / "skills" / "goodfence") / "SKILL.md").is_file()
+
+    # Only public client labels (claude, codex, gemini) are registered
+    assert all(a.split(":", 1)[0] in {"claude", "codex", "gemini"} for a in actions), actions
+    assert not (fake_home / ".gemini" / "config" / "skills" / "goodfence").exists()
+
+    claude_md = (fake_home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
+    assert BEGIN_MARKER in claude_md and END_MARKER in claude_md
+    install_skills(home_dir=fake_home, dry_run=False)
+    assert (fake_home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8").count(BEGIN_MARKER) == 1
+
+
+def test_attach_local_excludes_and_refuses_overwrite_and_shallow(tmp_path: Path) -> None:
+    """`attach` sets local exclude, installs optional pre-push, never edits CLAUDE.md, and refuses shallow/overwrite."""
+    repo = tmp_path / "app_repo"
+    git_init_and_commit(repo, {"pkg/a.py": "def f():\n    return 1\n", "CLAUDE.md": "# Repo rules\n"})
+    assert run_attach_cli(repo=repo, target="main", mode="local", pre_push=True) == 0
+    assert (repo / ".goodfence" / "config.toml").is_file()
+    assert (repo / ".goodfence" / "baseline.toml").is_file()
+    assert "/.goodfence/" in (repo / ".git" / "info" / "exclude").read_text(encoding="utf-8")
+    assert (repo / ".git" / "hooks" / "pre-push").is_file()
+    assert (repo / "CLAUDE.md").read_text(encoding="utf-8") == "# Repo rules\n"
+
+    hp = subprocess.run(["git", "-C", str(repo), "config", "--get", "core.hooksPath"], capture_output=True, text=True)
+    assert hp.returncode != 0
+    assert git_run(repo, "status", "--porcelain").stdout.strip() == ""
+
+    # Re-running attach over an existing local baseline refuses overwrite
+    assert run_attach_cli(repo=repo, target="main", mode="local") == 2
+
+    # Shallow clone refused
+    shallow = tmp_path / "shallow_att"
+    subprocess.run(["git", "clone", "--depth=1", f"file://{repo}", str(shallow)], check=True, capture_output=True)
+    assert run_attach_cli(repo=shallow, target="HEAD", mode="local") == 2
+
+
+def test_doctor_health_checks_and_expired_waiver_fail(tmp_path: Path) -> None:
+    """`doctor` outputs <= 15 lines, resolves repo from subdir, passes on healthy repo, fails on expired waiver."""
+    fake_home = tmp_path / "home"
+    (fake_home / ".claude").mkdir(parents=True)
+    install_skills(home_dir=fake_home, dry_run=False)
+
+    repo = tmp_path / "doc_repo"
+    git_init_and_commit(repo, {"pkg/a.py": "def f():\n    return 1\n"})
+    assert run_attach_cli(repo=repo, target="main", mode="local") == 0
+
+    rows, rc_doc = run_doctor(repo=repo, home_dir=fake_home)
+    assert rc_doc == 0 and 1 <= len(rows) <= 15
+
+    # Subdir resolution works cleanly
+    rows_sub, rc_sub = run_doctor(repo=repo / "pkg", home_dir=fake_home)
+    assert rc_sub == 0 and any("goodfence: attached" in msg for _, msg in rows_sub)
+
+    (repo / ".goodfence" / "waivers.toml").write_text(
+        'schema = 1\n\n[[waiver]]\nid = "W-OLD"\nrule = "goodfence-suppression-grown"\n'
+        'reason = "old"\nexpires = "2020-01-01"\n',
+        encoding="utf-8",
+    )
+    rows_fail, rc_fail = run_doctor(repo=repo, home_dir=fake_home)
+    assert rc_fail == 1 and any(lvl == "FAIL" for lvl, _ in rows_fail)
+
+
+def test_hook_stop_basic_contract(tmp_path: Path) -> None:
+    """`hook stop` exits 0 on unattached dir and exits 2 on real HARD FAIL."""
+    repo = tmp_path / "hook_repo"
+    git_init_and_commit(repo, {"pkg/a.py": "def f():\n    return 1\n"})
+    assert run_attach_cli(repo=repo, target="main", mode="local") == 0
+    assert run_hook_stop(repo=tmp_path, payload={}) == 0
+    assert run_hook_stop(repo=repo, payload={}) == 0
+
+    (repo / ".goodfence" / "waivers.toml").write_text(
+        'schema = 1\n\n[[waiver]]\nid = "W-EXP"\nrule = "goodfence-suppression-grown"\n'
+        'reason = "old"\nexpires = "2020-01-01"\n',
+        encoding="utf-8",
+    )
+    assert run_hook_stop(repo=repo, payload={}) == 2
+    assert cr_cli.build_parser().prog == "goodfence"
+
+
+def test_line_count_budgets_and_skill_resource() -> None:
+    """SKILL.md <= 80 lines, bundled via importlib.resources, and every .py < 1000 lines."""
+    skill_text = read_bundled_skill_text()
+    assert len(skill_text.splitlines()) <= 80
+    assert "goodfence" in skill_text
+
+    over_limit: list[str] = []
+    for py_path in sorted(REPO_ROOT.rglob("*.py")):
+        if any(part in {".git", ".venv", "__pycache__", ".pytest_cache", "dist", "build"} for part in py_path.parts):
+            continue
+        n_lines = len(py_path.read_text(encoding="utf-8").splitlines())
+        if n_lines >= 1000:
+            over_limit.append(f"{py_path.relative_to(REPO_ROOT).as_posix()}: {n_lines} lines")
+    assert not over_limit, "Python files >= 1000 lines:\n" + "\n".join(over_limit)
+
+
+def test_wheel_and_sdist_install_in_clean_venv_and_run_from_root(
+    tmp_path: Path, built_dist: tuple[Path, Path]
+) -> None:
+    """Uses built wheel + sdist, verifies zero Requires-Dist, installs wheel in clean venv, runs doctor & skill check from `/`."""
+    wheel, sdist = built_dist
+    venv_dir = tmp_path / "venv"
+
+    # Inspect wheel metadata & bundled SKILL.md
+    with zipfile.ZipFile(wheel, "r") as zf:
+        names = zf.namelist()
+        assert any(n.endswith("_data/skills/goodfence/SKILL.md") for n in names), names
+        meta_name = next(n for n in names if n.endswith(".dist-info/METADATA"))
+        meta_text = zf.read(meta_name).decode("utf-8")
+        meta_msg = email.message_from_string(meta_text)
+        assert meta_msg.get_all("Requires-Dist") is None, f"Wheel must have zero dependencies:\n{meta_text}"
+
+    with tarfile.open(sdist, "r:gz") as tf:
+        sdist_names = tf.getnames()
+        assert any(n.endswith("_data/skills/goodfence/SKILL.md") for n in sdist_names)
+
+    subprocess.run(["uv", "venv", "--python", sys.executable, str(venv_dir)], check=True, capture_output=True, text=True)
+    py_bin = venv_dir / "bin" / "python"
+    subprocess.run(
+        ["uv", "pip", "install", "--python", str(py_bin), str(wheel)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    clean_env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+    res_help = subprocess.run(
+        [str(venv_dir / "bin" / "goodfence"), "--help"],
+        cwd="/",
+        env=clean_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_help.returncode == 0, res_help.stderr
+    for verb in ("init", "check", "accept", "waive", "variant", "policy", "report", "migrate", "attach", "doctor", "hook", "skills"):
+        assert verb in res_help.stdout
+
+    res_doc = subprocess.run(
+        [str(venv_dir / "bin" / "goodfence"), "doctor"],
+        cwd="/",
+        env=clean_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_doc.returncode == 0, f"doctor failed from /: {res_doc.stdout}\n{res_doc.stderr}"
+
+    res_res = subprocess.run(
+        [
+            str(py_bin),
+            "-P",
+            "-c",
+            "import importlib.resources as r; p = r.files('goodfence') / '_data/skills/goodfence/SKILL.md'; assert p.is_file() and 'goodfence' in p.read_text()",
+        ],
+        cwd="/",
+        env=clean_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_res.returncode == 0, f"importlib.resources check failed from /: {res_res.stderr}"

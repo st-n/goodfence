@@ -1,0 +1,14 @@
+schema = 1
+mode = "team"
+target = "origin/main"
+languages = "auto"
+exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+vendor_globs = []
+
+[size]
+warn_lines = 1200
+fail_lines = 2500
+
+[cycles]
+gate = ["python", "rust", "jsts"]

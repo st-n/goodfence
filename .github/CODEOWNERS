@@ -1,0 +1,6 @@
+# Protect structural ratchet policy, CI workflows, CODEOWNERS, and clean-room export verifier
+/.goodfence/ @st-n
+/.github/CODEOWNERS @st-n
+/.github/workflows/ @st-n
+/scripts/verify_export.py @st-n
+/export/INVENTORY.txt @st-n
