@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
+import fcntl
 import hashlib
 import json
 import math
@@ -14,6 +16,7 @@ import re
 import selectors
 import shutil
 import signal
+import ssl
 import stat
 import subprocess
 import tempfile
@@ -21,10 +24,12 @@ import time
 import tomllib
 from typing import Any
 
-from goodfence.agent.launch import build_safe_cmd, build_safe_python_env
+from goodfence.agent.launch import build_safe_cmd
+from goodfence.agent.safeio import state_dir_path
 from goodfence.review.contract import MAX_REPORT_BYTES
-from goodfence.review.http_child import MAX_HTTP_RESPONSE_BYTES, validate_endpoint_url
-from goodfence.review.pack import EvidencePack, materialize_pack
+from goodfence.review.egress_policy import ReviewEgressPolicy, open_storage_dir, read_ca_file
+from goodfence.review.http_child import HTTP_API_KEY_ENV, MAX_HTTP_RESPONSE_BYTES, _build_tls_context, validate_endpoint_url
+from goodfence.review.pack import EvidencePack, compute_pack_digest, materialize_pack
 from goodfence.review.secrets import (
     Cleared, SecretRefusal, UserConfigError, clear, read_private_user_file, user_config_dir,
 )
@@ -32,12 +37,25 @@ from goodfence.review.secrets import (
 PROVIDERS_SCHEMA = 2
 _PROVIDER_NAME_RE = re.compile(r"^[a-z0-9-]{1,32}\Z")
 _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\Z")
-_CLI_BASE_ENV_KEYS = ("PATH", "HOME", "LANG", "LC_ALL", "TERM", "TMPDIR")
-_HTTP_BASE_ENV_KEYS = ("PATH", "LANG", "LC_ALL", "TERM", "TMPDIR", "PYTHONDONTWRITEBYTECODE")
+_CLI_BASE_ENV_KEYS = ("PATH", "HOME", "LANG", "LC_ALL", "TERM")
+_HTTP_BASE_ENV_KEYS = ("PATH", "LANG", "LC_ALL", "TERM", "PYTHONDONTWRITEBYTECODE")
 _CLI_CLIENTS = ("claude", "codex", "gemini", "custom")
-_CLI_KEYS = frozenset({"kind", "model", "client", "env_pass"})
-_CUSTOM_CLI_KEYS = frozenset({"kind", "model", "client", "argv", "env_pass"})
-_HTTP_KEYS = frozenset({"kind", "model", "base_url", "api_key_env", "allow_http_loopback"})
+_CLI_KEYS = frozenset({"kind", "model", "client", "env_pass", "require_env"})
+_CUSTOM_CLI_KEYS = _CLI_KEYS | {"argv"}
+_HTTP_KEYS = frozenset({"kind", "model", "base_url", "api_key_env", "allow_http_loopback", "ca_file"})
+_ROUTE_SUFFIXES = ("_BASE_URL", "_API_BASE")
+_REQUIRED_ROUTE = {
+    "claude": {"ANTHROPIC_BASE_URL"},
+    "codex": {"OPENAI_BASE_URL"},
+    "gemini": {"GOOGLE_GEMINI_BASE_URL", "GEMINI_API_BASE"},
+}
+_RESERVED_ENV = {
+    "NODE_OPTIONS", "BASH_ENV", "ENV", "CLAUDECODE", "TMPDIR", "TEMP", "TMP",
+    "PATH", "HOME", "GEMINI_CLI_TRUST_WORKSPACE",
+    "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "GCONV_PATH",
+}
+_RESERVED_ENV_PREFIXES = ("LD_", "DYLD_", "PYTHON", "AWS_ENDPOINT_URL", "CLAUDE_CODE_USE_", "GOOGLE_GENAI_USE_")
+_SECRET_ENV_NAME = re.compile(r"KEY|TOKEN|SECRET|PASS|CRED|AUTH")
 _PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
 _ALLOWED_PLACEHOLDERS = frozenset({"model", "pack_dir", "out_file"})
 _HTTP_CHILD_STDOUT_CAP = MAX_HTTP_RESPONSE_BYTES + 65536
@@ -63,6 +81,8 @@ class ProviderSpec:
     isolation: str = "none"  # "client" | "none" | "api"
     argv: tuple[str, ...] = ()
     uses_out_file: bool = False
+    require_env: tuple[str, ...] = ()
+    ca_file: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -73,6 +93,13 @@ class ProviderRunResult:
     status: str
     raw_report: bytes | None
     secret_env_values: tuple[bytes, ...]
+
+
+@dataclass(frozen=True)
+class ProviderSettings:
+    declared_origin: str | None = None
+    gateway_missing: bool = False
+    ca_pem_latin1: str | None = None
 
 
 def _validate_custom_argv(name: str, raw_argv: Any) -> tuple[tuple[str, ...], bool]:
@@ -114,6 +141,25 @@ def _clear_config_value(value: str, where: str, allowlist: frozenset[str]) -> No
         ) from exc
 
 
+def _validate_env_names(name: str, raw: Any, key: str) -> tuple[str, ...]:
+    if not isinstance(raw, list):
+        raise UserConfigError(f"provider `{name}` invalid `{key}` list")
+    for var in raw:
+        if not isinstance(var, str) or not _ENV_NAME_RE.fullmatch(var):
+            raise UserConfigError(f"provider `{name}` invalid `{key}` variable name")
+        upper = var.upper()
+        if (
+            upper in _RESERVED_ENV or "PROXY" in upper
+            or upper.startswith(_RESERVED_ENV_PREFIXES)
+            or (key == "env_pass" and upper.endswith(_ROUTE_SUFFIXES))
+            or (key == "require_env" and _SECRET_ENV_NAME.search(upper))
+        ):
+            raise UserConfigError(f"provider `{name}` forbids `{var}` in `{key}`")
+    if len(set(raw)) != len(raw):
+        raise UserConfigError(f"provider `{name}` duplicate variable in `{key}`")
+    return tuple(raw)
+
+
 def _parse_provider_entry(name: str, raw: Any, *, allowlist: frozenset[str] = frozenset()) -> ProviderSpec:
     if not _PROVIDER_NAME_RE.match(name):
         raise UserConfigError(f"invalid provider name `{name}` (must match [a-z0-9-]{{1,32}})")
@@ -142,14 +188,15 @@ def _parse_provider_entry(name: str, raw: Any, *, allowlist: frozenset[str] = fr
         allowed_keys = _CUSTOM_CLI_KEYS if client == "custom" else _CLI_KEYS
         if unknown := (set(raw) - allowed_keys):
             raise UserConfigError(f"provider `{name}` unknown keys: {', '.join(sorted(unknown))}")
-        env_pass = raw.get("env_pass", [])
-        if not isinstance(env_pass, list) or not all(isinstance(v, str) and _ENV_NAME_RE.match(v) and v != "CLAUDECODE" for v in env_pass):
-            raise UserConfigError(f"provider `{name}` invalid `env_pass` list")
+        env_pass = _validate_env_names(name, raw.get("env_pass", []), "env_pass")
+        require_env = _validate_env_names(name, raw.get("require_env", []), "require_env")
+        if set(env_pass).intersection(require_env):
+            raise UserConfigError(f"provider `{name}` has overlapping `env_pass` and `require_env`")
         argv_tuple, uses_out_file = _validate_custom_argv(name, raw.get("argv")) if client == "custom" else ((), False)
         for idx, item in enumerate(argv_tuple):
             _clear_config_value(item, f"providers.toml:{name}.argv[{idx}]", allowlist)
         return ProviderSpec(
-            name, "cli", model, client=client, env_pass=tuple(env_pass),
+            name, "cli", model, client=client, env_pass=env_pass, require_env=require_env,
             isolation="client" if client == "claude" else "none",
             argv=argv_tuple, uses_out_file=uses_out_file,
         )
@@ -160,10 +207,8 @@ def _parse_provider_entry(name: str, raw: Any, *, allowlist: frozenset[str] = fr
     if not isinstance(allow_loopback, bool):
         raise UserConfigError(f"provider `{name}` `allow_http_loopback` must be boolean")
     if (
-        not isinstance(api_key_env, str)
-        or not _ENV_NAME_RE.match(api_key_env)
-        or api_key_env == "CLAUDECODE"
-        or api_key_env.startswith("PYTHON")
+        not isinstance(api_key_env, str) or not _ENV_NAME_RE.fullmatch(api_key_env)
+        or api_key_env == "CLAUDECODE" or api_key_env.startswith("PYTHON")
     ):
         raise UserConfigError(f"provider `{name}` requires valid env var name `api_key_env`")
     if not isinstance(base_url, str):
@@ -173,9 +218,15 @@ def _parse_provider_entry(name: str, raw: Any, *, allowlist: frozenset[str] = fr
         ep = validate_endpoint_url(base_url, allow_http_loopback=allow_loopback)
     except ValueError as exc:
         raise UserConfigError(f"provider `{name}` invalid base_url: {exc}") from exc
+    ca_file = raw.get("ca_file")
+    if ca_file is not None and (
+        not isinstance(ca_file, str) or "\x00" in ca_file or not Path(ca_file).is_absolute() or ep.scheme != "https"
+    ):
+        raise UserConfigError(f"provider `{name}` requires an absolute `ca_file` path and HTTPS")
     return ProviderSpec(
         name, "openai-compat", model, base_url=base_url, api_key_env=api_key_env,
         allow_http_loopback=allow_loopback, origin=ep.origin, isolation="api",
+        ca_file=Path(ca_file) if ca_file is not None else None,
     )
 
 
@@ -210,6 +261,7 @@ def build_cli_argv(
     *,
     pack_dir: Path,
     out_path: Path | None = None,
+    codex_base_url: str | None = None,
 ) -> list[str]:
     """Returns locked CLI argv for `claude`, `codex`, `gemini`, or validated `custom`."""
     if spec.client == "claude":
@@ -220,8 +272,10 @@ def build_cli_argv(
     if spec.client == "codex":
         if out_path is None:
             raise ValueError("codex requires out_path")
+        # Codex can ignore OPENAI_BASE_URL when user configuration is disabled.
+        gateway = ["-c", f"openai_base_url={json.dumps(codex_base_url)}"] if codex_base_url else []
         return [
-            "codex", "exec", "-m", spec.model, "-s", "read-only", "-C", str(pack_dir),
+            "codex", "exec", *gateway, "-m", spec.model, "-s", "read-only", "-C", str(pack_dir),
             "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules",
             "--ephemeral", "--color", "never", "-o", str(out_path), "-",
         ]
@@ -249,36 +303,80 @@ def build_cli_argv(
 
 
 def build_cli_env(spec: ProviderSpec, base_env: Mapping[str, str] | None = None) -> tuple[dict[str, str], tuple[bytes, ...]]:
-    """Builds minimal CLI env (`PATH HOME LANG LC_ALL TERM TMPDIR` + `env_pass`, never `CLAUDECODE`; trusts temp pack dir for `gemini`)."""
+    """Build a minimal CLI environment and track the explicitly passed secrets."""
     src = os.environ if base_env is None else base_env
-    env = {k: src[k] for k in _CLI_BASE_ENV_KEYS if k in src}
-    secrets_seen: list[bytes] = []
-    for k in spec.env_pass:
-        if k != "CLAUDECODE" and k in src:
-            env[k] = src[k]
-            secrets_seen.append(src[k].encode("utf-8", errors="ignore"))
+    env = {key: src[key] for key in (*_CLI_BASE_ENV_KEYS, *spec.require_env, *spec.env_pass) if key in src}
+    env.pop("CLAUDECODE", None)
     if spec.client == "gemini":
         env["GEMINI_CLI_TRUST_WORKSPACE"] = "true"
-    env.pop("CLAUDECODE", None)
-    return env, tuple(secrets_seen)
+        if "GEMINI_API_BASE" in env:
+            env.setdefault("GOOGLE_GEMINI_BASE_URL", env["GEMINI_API_BASE"])
+    return env, tuple(os.fsencode(src[key]) for key in spec.env_pass if key in env)
 
 
 def build_http_child_env(
     spec: ProviderSpec, base_env: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, str], tuple[bytes, ...]] | None:
-    """Builds safe `python -P -m` env for `http_child` adding ONLY `spec.api_key_env`."""
+    """Copy the credential into a fixed slot without forwarding its source name."""
     src = os.environ if base_env is None else base_env
     key_val = src.get(spec.api_key_env, "") if spec.api_key_env else ""
-    if (
-        not spec.api_key_env
-        or spec.api_key_env == "CLAUDECODE"
-        or spec.api_key_env.startswith("PYTHON")
-        or not key_val
-    ):
+    if not key_val or spec.api_key_env == "CLAUDECODE" or spec.api_key_env.startswith("PYTHON"):
         return None
-    env = build_safe_python_env({k: src[k] for k in _HTTP_BASE_ENV_KEYS if k in src})
-    env[spec.api_key_env] = key_val
-    return env, (key_val.encode("utf-8", errors="ignore"),)
+    env = {key: src[key] for key in _HTTP_BASE_ENV_KEYS if key in src and key != spec.api_key_env}
+    env[HTTP_API_KEY_ENV] = key_val
+    return env, (os.fsencode(key_val),)
+
+
+def prepare_provider(
+    spec: ProviderSpec, base_env: Mapping[str, str], allowlist: frozenset[str],
+    *, policy: ReviewEgressPolicy | None = None, forbidden_roots: Sequence[Path] = (),
+) -> ProviderSettings:
+    """Validate selected routes and snapshot any additional TLS trust."""
+    if policy is not None:
+        policy.authorize(spec.name, spec.kind, spec.client, spec.origin, loopback_opt_in=spec.allow_http_loopback)
+    if spec.kind == "openai-compat":
+        if spec.ca_file is None:
+            return ProviderSettings()
+        if spec.origin is None or not spec.origin.startswith("https://"):
+            raise UserConfigError(f"provider `{spec.name}` requires HTTPS for ca_file")
+        ca = read_ca_file(spec.ca_file, forbidden_roots, managed=policy is not None)
+        try:
+            ca_pem = clear(ca, f"ca_file:{spec.name}").data.decode("latin1")
+            _build_tls_context(ca_pem)
+        except (SecretRefusal, OSError, TypeError, ValueError) as exc:
+            raise UserConfigError(f"provider `{spec.name}` invalid or unsafe ca_file") from exc
+        return ProviderSettings(ca_pem_latin1=ca_pem)
+
+    routes = {key for key in spec.require_env if key.upper().endswith(_ROUTE_SUFFIXES)}
+    if policy is not None:
+        accepted = _REQUIRED_ROUTE.get(spec.client)
+        if accepted is not None and (unexpected := set(spec.require_env) - accepted):
+            variables = ", ".join(sorted(unexpected))
+            raise UserConfigError(f"review policy forbids require_env variables for provider `{spec.name}`: {variables}")
+        if not routes:
+            raise UserConfigError(f"provider `{spec.name}` requires a gateway variable in require_env")
+    origins: set[str] = set()
+    missing = False
+    missing_route = False
+    for key in spec.require_env:
+        value = base_env.get(key, "")
+        if not value.strip():
+            missing = True
+            missing_route |= key in routes
+            continue
+        try:
+            clear(os.fsencode(value), f"require_env:{key}", allowlist=allowlist)
+            if key in routes:
+                endpoint = validate_endpoint_url(value, allow_http_loopback=bool(policy and policy.allow_http_loopback))
+                origins.add(endpoint.origin)
+                if policy is not None:
+                    policy.authorize(spec.name, spec.kind, spec.client, endpoint.origin)
+        except (SecretRefusal, ValueError) as exc:
+            raise UserConfigError(f"provider `{spec.name}` invalid or unsafe require_env variable `{key}`") from exc
+    if len(origins) > 1:
+        raise UserConfigError(f"provider `{spec.name}` declares conflicting gateway origins")
+    origin = None if missing_route else next(iter(origins), None)
+    return ProviderSettings(declared_origin=origin, gateway_missing=missing)
 
 
 def frame_nonce_for_pack(pack_digest: str) -> str:
@@ -313,21 +411,25 @@ def render_http_user_message(pack: EvidencePack) -> str:
 
 def _kill_and_reap(proc: subprocess.Popen[bytes]) -> None:
     try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except OSError:
-        pass
-    if proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    finally:
         try:
             proc.wait(timeout=2.0)
-        except subprocess.TimeoutExpired:
-            pass
+        except subprocess.TimeoutExpired as exc:
+            raise OSError("could not reap provider process") from exc
 
 
 def _run_bounded_subprocess(
     cmd: list[str], *, cwd: Path, env: dict[str, str], stdin_bytes: bytes,
     deadline: float, max_stdout_bytes: int, capture_stdout: bool = True,
+    cancelled: Callable[[], bool],
 ) -> tuple[str, bytes, int]:
-    """Spawns child in its own session, feeds stdin, caps stdout, and kills process group at `deadline`."""
+    """Feed stdin and cap stdout, polling for cancellation through child exit."""
+    if cancelled():
+        return "cancelled", b"", -1
     try:
         proc = subprocess.Popen(
             cmd, cwd=str(cwd), env=env, stdin=subprocess.PIPE,
@@ -339,80 +441,60 @@ def _run_bounded_subprocess(
     except OSError:
         return "error", b"", -1
 
-    sel = selectors.DefaultSelector()
-    out_buf = bytearray()
-    view, written, timed_out = memoryview(stdin_bytes), 0, False
-
     try:
-        if proc.stdin is not None:
-            if not stdin_bytes:
-                proc.stdin.close()
-            else:
+        if cancelled():
+            return "cancelled", b"", -1
+        out = bytearray()
+        view, written = memoryview(stdin_bytes), 0
+        with selectors.DefaultSelector() as selector:
+            assert proc.stdin is not None
+            if stdin_bytes:
                 os.set_blocking(proc.stdin.fileno(), False)
-                sel.register(proc.stdin, selectors.EVENT_WRITE, "stdin")
-        if capture_stdout and proc.stdout is not None:
-            os.set_blocking(proc.stdout.fileno(), False)
-            sel.register(proc.stdout, selectors.EVENT_READ, "stdout")
+                selector.register(proc.stdin, selectors.EVENT_WRITE)
+            else:
+                proc.stdin.close()
+            if proc.stdout is not None:
+                os.set_blocking(proc.stdout.fileno(), False)
+                selector.register(proc.stdout, selectors.EVENT_READ)
 
-        while sel.get_map():
-            rem = deadline - time.monotonic()
-            if rem <= 0:
-                timed_out = True
-                break
-            for key, _mask in sel.select(timeout=min(rem, 0.05)):
-                fobj = key.fileobj
-                if key.data == "stdin":
+            while selector.get_map() and not cancelled():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return "timeout", b"", -9
+                for key, event in selector.select(timeout=min(remaining, 0.05)):
+                    pipe = key.fileobj
                     try:
-                        written += os.write(fobj.fileno(), view[written : written + 16384])
-                        if written >= len(stdin_bytes):
-                            sel.unregister(fobj)
-                            fobj.close()
-                    except (BlockingIOError, InterruptedError):
-                        pass
-                    except OSError:
-                        sel.unregister(fobj)
-                        fobj.close()
-                else:
-                    room = max_stdout_bytes - len(out_buf)
-                    try:
-                        chunk = os.read(fobj.fileno(), min(16384, max(room, 1)))
+                        if event == selectors.EVENT_WRITE:
+                            written += os.write(pipe.fileno(), view[written : written + 16384])
+                            done = written == len(view)
+                        else:
+                            chunk = os.read(pipe.fileno(), min(16384, max_stdout_bytes - len(out)))
+                            out.extend(chunk)
+                            done = not chunk or len(out) >= max_stdout_bytes
                     except (BlockingIOError, InterruptedError):
                         continue
-                    except OSError:
-                        chunk = b""
-                    if not chunk:
-                        sel.unregister(fobj)
-                        fobj.close()
-                    else:
-                        out_buf.extend(chunk[:room])
-                        if len(out_buf) >= max_stdout_bytes:
-                            sel.unregister(fobj)
-                            fobj.close()
+                    except BrokenPipeError:
+                        done = True
+                    if done:
+                        selector.unregister(pipe)
+                        pipe.close()
 
-        rem = deadline - time.monotonic()
-        if timed_out or rem <= 0:
-            _kill_and_reap(proc)
-            return "timeout", b"", -9
-        try:
-            rc = proc.wait(timeout=rem)
-        except subprocess.TimeoutExpired:
-            _kill_and_reap(proc)
-            return "timeout", b"", -9
-        return "ok", bytes(out_buf), rc
-    finally:
-        for key in list(sel.get_map().values()):
+        while not cancelled():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return "timeout", b"", -9
             try:
-                sel.unregister(key.fileobj)
-            except Exception:
-                pass
-            close_fn = getattr(key.fileobj, "close", None)
-            if callable(close_fn):
-                try:
-                    close_fn()
-                except Exception:
-                    pass
-        sel.close()
-        _kill_and_reap(proc)
+                return "ok", bytes(out), proc.wait(timeout=min(remaining, 0.05))
+            except subprocess.TimeoutExpired:
+                continue
+        return "cancelled", b"", -1
+    finally:
+        try:
+            _kill_and_reap(proc)
+        finally:
+            for pipe in (proc.stdin, proc.stdout):
+                if pipe is not None:
+                    pipe.close()
 
 
 def _read_regular_capped(path: Path, max_bytes: int) -> bytes | None:
@@ -437,145 +519,188 @@ def _read_regular_capped(path: Path, max_bytes: int) -> bytes | None:
         os.close(fd)
 
 
-def _force_rmtree(root: Path) -> None:
-    """Recursively restores owner write bits on non-symlink entries before removing a temp tree."""
-    stack: list[Path] = [root]
-    while stack:
-        cur = stack.pop()
+_SCRATCH_PREFIXES = ("goodfence-prov-", "goodfence-http-")
+_SCRATCH_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+
+@contextmanager
+def _scratch_root(path: Path, roots: Sequence[Path] = ()):
+    with open_storage_dir(path, roots, create=True) as (fd, real):
+        st = os.fstat(fd)
+        if st.st_uid != os.geteuid() or stat.S_IMODE(st.st_mode) != 0o700:
+            raise UserConfigError(f"review scratch directory `{path}` requires caller ownership and mode 0700")
+        yield fd, real
+
+
+def _make_tree_removable(fd: int) -> None:
+    os.fchmod(fd, 0o700)
+    for name in os.listdir(fd):
+        st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if stat.S_ISDIR(st.st_mode):
+            os.chmod(name, 0o700, dir_fd=fd, follow_symlinks=False)
+            child = os.open(name, _SCRATCH_DIR_FLAGS, dir_fd=fd)
+            try:
+                _make_tree_removable(child)
+            finally:
+                os.close(child)
+
+
+def _remove_scratch(parent: int, name: str, worker_fd: int) -> None:
+    _make_tree_removable(worker_fd)
+    shutil.rmtree(name, dir_fd=parent)
+
+
+def sweep_scratch(path: Path, roots: Sequence[Path]) -> Path:
+    """Remove orphaned worker directories while leaving locked workers alone."""
+    with _scratch_root(path, roots) as (parent, real):
+        fcntl.flock(parent, fcntl.LOCK_EX)
+        for name in os.listdir(parent):
+            if not name.startswith(_SCRATCH_PREFIXES):
+                continue
+            try:
+                fd = os.open(name, _SCRATCH_DIR_FLAGS, dir_fd=parent)
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            try:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                if os.fstat(fd).st_uid != os.geteuid():
+                    raise UserConfigError("review scratch directory contains a foreign worker directory")
+                _remove_scratch(parent, name, fd)
+            finally:
+                os.close(fd)
+        return real
+
+
+@contextmanager
+def _provider_scratch(path: Path, prefix: str):
+    # Hold the root lock across allocation and the worker lock acquisition.
+    with _scratch_root(path) as (parent, real):
+        fcntl.flock(parent, fcntl.LOCK_EX)
         try:
-            st = os.lstat(cur)
-        except OSError:
-            continue
-        mode = st.st_mode
-        if stat.S_ISLNK(mode):
-            continue
-        if stat.S_ISDIR(mode):
+            work = Path(tempfile.mkdtemp(prefix=prefix, dir=real))
             try:
-                os.chmod(cur, 0o700)
+                fd = os.open(work.name, _SCRATCH_DIR_FLAGS, dir_fd=parent)
             except OSError:
-                pass
+                os.rmdir(work.name, dir_fd=parent)
+                raise
             try:
-                with os.scandir(cur) as it:
-                    for entry in it:
-                        try:
-                            est = entry.stat(follow_symlinks=False)
-                        except OSError:
-                            continue
-                        if stat.S_ISLNK(est.st_mode):
-                            continue
-                        if stat.S_ISDIR(est.st_mode):
-                            stack.append(Path(entry.path))
-                        elif stat.S_ISREG(est.st_mode):
-                            try:
-                                os.chmod(entry.path, 0o600)
-                            except OSError:
-                                pass
+                fcntl.flock(fd, fcntl.LOCK_EX)
             except OSError:
-                pass
-        elif stat.S_ISREG(mode):
-            try:
-                os.chmod(cur, 0o600)
-            except OSError:
-                pass
-    shutil.rmtree(root, ignore_errors=True)
-
-
-def run_provider(
-    spec: ProviderSpec, pack: EvidencePack, cleared_prompt: Cleared, *,
-    timeout_s: float = 120.0, allowlist: frozenset[str] = frozenset(),
-    base_env: Mapping[str, str] | None = None, python_exe: str | None = None,
-) -> ProviderRunResult:
-    """Executes one provider (CLI or HTTP child) against a sealed `EvidencePack` and `Cleared` prompt."""
-    if not isinstance(cleared_prompt, Cleared):
-        raise TypeError("providers require a Cleared prompt")
-    if not all(isinstance(v, Cleared) for v in pack.files.values()):
-        raise TypeError("providers require all pack files to be Cleared")
-    if not math.isfinite(timeout_s) or timeout_s <= 0:
-        raise ValueError("timeout_s must be a finite number > 0")
-
-    deadline = time.monotonic() + timeout_s
-
-    if spec.kind == "cli":
-        env, env_secrets = build_cli_env(spec, base_env=base_env)
-        work_root = Path(tempfile.mkdtemp(prefix=f"goodfence-prov-{spec.name}-")).resolve()
-        os.chmod(work_root, 0o700)
-        try:
-            pack_dir = work_root / "pack"
-            materialize_pack(pack, pack_dir)
-            out_file: Path | None = None
-            if spec.client == "codex":
-                out_file = work_root / "codex_report.md"
-            elif spec.client == "custom" and spec.uses_out_file:
-                out_file = work_root / "custom_report.md"
-            capture_stdout = out_file is None
-            argv = build_cli_argv(spec, pack_dir=pack_dir, out_path=out_file)
-            status, stdout_b, rc = _run_bounded_subprocess(
-                argv, cwd=pack_dir, env=env, stdin_bytes=cleared_prompt.data,
-                deadline=deadline, max_stdout_bytes=MAX_REPORT_BYTES + 1,
-                capture_stdout=capture_stdout,
-            )
-            if status != "ok":
-                return ProviderRunResult(spec, status, None, env_secrets)
-            if rc != 0:
-                return ProviderRunResult(spec, "error", None, env_secrets)
-            if out_file is not None:
-                report_b = _read_regular_capped(out_file, MAX_REPORT_BYTES + 1)
-                return ProviderRunResult(spec, "ok" if report_b is not None else "error", report_b, env_secrets)
-            return ProviderRunResult(spec, "ok", stdout_b, env_secrets)
+                os.close(fd)
+                os.rmdir(work.name, dir_fd=parent)
+                raise
         finally:
-            _force_rmtree(work_root)
+            fcntl.flock(parent, fcntl.LOCK_UN)
+        try:
+            yield work
+        finally:
+            try:
+                fcntl.flock(parent, fcntl.LOCK_EX)
+                _remove_scratch(parent, work.name, fd)
+            finally:
+                os.close(fd)
 
-    env_pair = build_http_child_env(spec, base_env=base_env)
-    if env_pair is None:
-        return ProviderRunResult(spec, "error", None, ())
-    child_env, env_secrets = env_pair
 
-    payload_bytes = json.dumps(
+def prepare_http_body(
+    spec: ProviderSpec, pack: EvidencePack, prompt: Cleared, allowlist: frozenset[str],
+) -> bytes:
+    payload = json.dumps(
         {
             "model": spec.model,
             "stream": False,
             "messages": [
-                {"role": "system", "content": cleared_prompt.data.decode("utf-8", errors="strict")},
+                {"role": "system", "content": prompt.data.decode("utf-8")},
                 {"role": "user", "content": render_http_user_message(pack)},
             ],
         },
         ensure_ascii=False,
     ).encode("utf-8")
-    cleared_body = clear(payload_bytes, f"http-body:{spec.name}", allowlist=allowlist)
-    child_req = json.dumps(
-        {
-            "base_url": spec.base_url,
-            "allow_http_loopback": spec.allow_http_loopback,
-            "api_key_env": spec.api_key_env,
-            "body_b64": base64.b64encode(cleared_body.data).decode("ascii"),
-        },
-        ensure_ascii=True,
-    ).encode("utf-8")
+    return clear(payload, f"http-body:{spec.name}", allowlist=allowlist).data
 
-    neutral_dir = Path(tempfile.mkdtemp(prefix=f"goodfence-http-{spec.name}-"))
-    os.chmod(neutral_dir, 0o700)
+
+def _http_result(
+    spec: ProviderSpec, stdout: bytes, env_secrets: tuple[bytes, ...],
+) -> ProviderRunResult:
     try:
-        cmd = build_safe_cmd((), python_exe=python_exe, module="goodfence.review.http_child")
-        status, stdout_b, rc = _run_bounded_subprocess(
-            cmd, cwd=neutral_dir, env=child_env, stdin_bytes=child_req,
-            deadline=deadline, max_stdout_bytes=_HTTP_CHILD_STDOUT_CAP, capture_stdout=True,
+        doc = json.loads(stdout.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        doc = None
+    if not isinstance(doc, dict):
+        return ProviderRunResult(spec, "bad-json", None, env_secrets)
+    status = str(doc.get("status") or "error")
+    if status != "ok":
+        return ProviderRunResult(spec, status, None, env_secrets)
+    content = doc.get("content")
+    if not isinstance(content, str) or not content:
+        return ProviderRunResult(spec, "bad-json", None, env_secrets)
+    return ProviderRunResult(spec, "ok", content.encode("utf-8"), env_secrets)
+
+
+def run_provider(
+    spec: ProviderSpec, pack: EvidencePack, cleared_prompt: Cleared, *,
+    settings: ProviderSettings,
+    timeout_s: float = 120.0, allowlist: frozenset[str] = frozenset(),
+    base_env: Mapping[str, str] | None = None, python_exe: str | None = None,
+    scratch_root: Path | None = None, cancelled: Callable[[], bool] = lambda: False,
+    http_body: bytes | None = None,
+) -> ProviderRunResult:
+    """Execute one provider against a verified sealed pack and cleared prompt."""
+    if not isinstance(cleared_prompt, Cleared) or not all(isinstance(v, Cleared) for v in pack.files.values()):
+        raise TypeError("providers require a Cleared prompt and pack files")
+    if compute_pack_digest(pack.files) != pack.digest:
+        raise SecretRefusal("pack digest changed before dispatch")
+    if not math.isfinite(timeout_s) or timeout_s <= 0:
+        raise ValueError("timeout_s must be a finite number > 0")
+    if cancelled():
+        return ProviderRunResult(spec, "cancelled", None, ())
+
+    src = dict(os.environ) if base_env is None else base_env
+    if settings.gateway_missing:
+        return ProviderRunResult(spec, "gateway-env-missing", None, ())
+    is_cli = spec.kind == "cli"
+    env_pair = build_cli_env(spec, src) if is_cli else build_http_child_env(spec, src)
+    if env_pair is None:
+        return ProviderRunResult(spec, "error", None, ())
+    env, env_secrets = env_pair
+    deadline = time.monotonic() + timeout_s
+    path = scratch_root if scratch_root is not None else state_dir_path("review-scratch")
+    prefix = _SCRATCH_PREFIXES[0] if is_cli else _SCRATCH_PREFIXES[1]
+    with _provider_scratch(path, f"{prefix}{spec.name}-") as work:
+        env.update({"TMPDIR": str(work), "TEMP": str(work), "TMP": str(work)})
+        out_file = None
+        if is_cli:
+            cwd = work / "pack"
+            materialize_pack(pack, cwd)
+            if spec.client == "codex" or spec.uses_out_file:
+                out_file = work / f"{spec.client}_report.md"
+            cmd = build_cli_argv(spec, pack_dir=cwd, out_path=out_file, codex_base_url=env.get("OPENAI_BASE_URL"))
+            stdin = cleared_prompt.data
+            cap = MAX_REPORT_BYTES + 1
+        else:
+            cwd = work
+            cmd = build_safe_cmd((), python_exe=python_exe, module="goodfence.review.http_child")
+            if http_body is None:
+                http_body = prepare_http_body(spec, pack, cleared_prompt, allowlist)
+            stdin = json.dumps(
+                {
+                    "base_url": spec.base_url,
+                    "allow_http_loopback": spec.allow_http_loopback,
+                    "ca_pem_latin1": settings.ca_pem_latin1,
+                    "body_b64": base64.b64encode(http_body).decode("ascii"),
+                },
+            ).encode("utf-8")
+            cap = _HTTP_CHILD_STDOUT_CAP
+
+        status, stdout, rc = _run_bounded_subprocess(
+            cmd, cwd=cwd, env=env, stdin_bytes=stdin, deadline=deadline,
+            max_stdout_bytes=cap, capture_stdout=out_file is None, cancelled=cancelled,
         )
-        if status != "ok":
-            return ProviderRunResult(spec, status, None, env_secrets)
-        if rc != 0:
-            return ProviderRunResult(spec, "error", None, env_secrets)
-        try:
-            resp_doc = json.loads(stdout_b.decode("utf-8", errors="strict"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            return ProviderRunResult(spec, "bad-json", None, env_secrets)
-        if not isinstance(resp_doc, dict):
-            return ProviderRunResult(spec, "bad-json", None, env_secrets)
-        child_status = str(resp_doc.get("status") or "error")
-        if child_status != "ok":
-            return ProviderRunResult(spec, child_status, None, env_secrets)
-        content = resp_doc.get("content")
-        if not isinstance(content, str) or not content:
-            return ProviderRunResult(spec, "bad-json", None, env_secrets)
-        return ProviderRunResult(spec, "ok", content.encode("utf-8"), env_secrets)
-    finally:
-        _force_rmtree(neutral_dir)
+        if status != "ok" or rc != 0:
+            return ProviderRunResult(spec, status if status != "ok" else "error", None, env_secrets)
+        if not is_cli:
+            return _http_result(spec, stdout, env_secrets)
+        report = stdout if out_file is None else _read_regular_capped(out_file, MAX_REPORT_BYTES + 1)
+        return ProviderRunResult(spec, "ok" if report is not None else "error", report, env_secrets)

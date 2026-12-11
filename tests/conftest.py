@@ -31,8 +31,16 @@ def built_dist(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
 def _hermetic_home_and_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Isolates HOME, XDG_STATE_HOME, and GOODFENCE_STATE_DIR inside tmp_path without pre-creating `.local/state`."""
     fresh_home = (tmp_path / "_hermetic_home").resolve()
-    fresh_home.mkdir(parents=True, exist_ok=True)
+    fresh_home.mkdir(mode=0o700, parents=True, exist_ok=True)
     state_root = fresh_home / ".local" / "state"
     monkeypatch.setenv("HOME", str(fresh_home))
     monkeypatch.setenv("XDG_STATE_HOME", str(state_root))
     monkeypatch.setenv("GOODFENCE_STATE_DIR", str(state_root / "goodfence"))
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_review_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep review tests independent of system-wide policy."""
+    from goodfence.review import egress_policy
+
+    monkeypatch.setattr(egress_policy, "DEFAULT_POLICY_ROOT", Path("/etc/goodfence-pytest-policy-disabled"))

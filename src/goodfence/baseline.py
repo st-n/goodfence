@@ -341,6 +341,7 @@ def write_init_files(
     cycles: dict[str, CycleSummary],
     suppressions: dict[str, int],
     *,
+    force: bool = False,
     warn_lines: int = DEFAULT_WARN_LINES,
     hard_fail_lines: int = DEFAULT_HARD_FAIL_LINES,
 ) -> None:
@@ -356,8 +357,11 @@ def write_init_files(
             hard_fail_lines=hard_fail_lines,
         ),
         mode=0o644,
+        exclusive=not force,
     )
-    if not (repo / VARIANTS_REL).exists() and not (repo / VARIANTS_REL).is_symlink():
-        safe_write_repo_file(repo, VARIANTS_REL, format_empty_variants_toml(), mode=0o644)
-    if not (repo / WAIVERS_REL).exists() and not (repo / WAIVERS_REL).is_symlink():
-        safe_write_repo_file(repo, WAIVERS_REL, format_empty_waivers_toml(), mode=0o644)
+    for rel, content in ((VARIANTS_REL, format_empty_variants_toml()), (WAIVERS_REL, format_empty_waivers_toml())):
+        if not (repo / rel).exists() and not (repo / rel).is_symlink():
+            try:
+                safe_write_repo_file(repo, rel, content, mode=0o644, exclusive=True)
+            except FileExistsError:
+                pass

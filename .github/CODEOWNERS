@@ -4,3 +4,5 @@
 /.github/workflows/ @st-n
 /scripts/verify_export.py @st-n
 /export/INVENTORY.txt @st-n
+/src/goodfence/ @st-n
+/pyproject.toml @st-n

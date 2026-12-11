@@ -1,10 +1,12 @@
-"""Kill tests for `goodfence.review.secrets` (`secrets/2`)."""
+"""Kill tests for `goodfence.review.secrets` (`secrets/3`)."""
 
 from __future__ import annotations
 
 import hashlib
+from itertools import islice, product
 import os
 from pathlib import Path
+import subprocess
 import threading
 import time
 
@@ -13,18 +15,69 @@ import pytest
 from goodfence.review.secrets import (
     _HEX64_RE,
     MAX_SCAN_BYTES,
+    SCANNER_ID,
+    SCANNER_VERSION,
     Cleared,
     SecretRefusal,
     UserConfigError,
     check_no_env_leak,
     clear,
+    fixture_allowlist,
     load_allowlist,
     read_private_user_file,
 )
 
 
+@pytest.mark.parametrize("userinfo", [
+    b"$" + b"{DB_USER}:" + b"Tr0ub4dor&3-ProdSecret99",
+    b"q7Zx9KpL2mNv8RtY3wBc5DfG6hJk1MnP4sQrTuVw:" + b"$EMPTY",
+])
+def test_url_templates_exempt_only_their_own_field(userinfo: bytes) -> None:
+    with pytest.raises(SecretRefusal, match="url-cred"):
+        clear(b"postgresql://" + userinfo + b"@db.internal:5432/prod", "url")
+    for template in (b"$" + b"{DB_USER}", b"$" + b"{DB_USER}:$EMPTY", b"shortuser:$EMPTY"):
+        clear(b"postgresql://" + template + b"@db.internal:5432/prod", "template")
+
+
+@pytest.mark.parametrize("header", [b"PRIVATE KEY", b"RSA PRIVATE KEY"])
+def test_unclosed_pem_allowlist_requires_full_body(header: bytes) -> None:
+    begin = b"-----BEGIN " + header + b"-----"
+    bare_identity = "pem:" + hashlib.sha256(begin).hexdigest()
+    assert not fixture_allowlist(b'DOC = "' + begin + b'"\n')
+    with pytest.raises(SecretRefusal, match="pem"):
+        clear(begin, "bare", frozenset({bare_identity}))
+
+    headers = b"Proc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,00\n\n" if header.startswith(b"RSA") else b""
+    pem = begin + b" \t\n" + headers + b"\tQUJDREVGRw== \t\n  SElaS0w= \n"
+    assert fixture_allowlist(pem) == ["pem:" + hashlib.sha256(pem.rstrip(b"\n")).hexdigest()]
+    with pytest.raises(SecretRefusal, match="pem"):
+        clear(pem, "private key", frozenset({bare_identity}))
+
+
+def test_unclosed_openssl_generated_private_key(tmp_path: Path) -> None:
+    key = tmp_path / "key.pem"
+    subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", str(key)],
+                   check=True, capture_output=True)
+    begin, *body, end = key.read_bytes().splitlines()
+    unclosed = begin + b" \n" + b"\n".join(body) + b"\n"
+    subprocess.run(["openssl", "pkey", "-check", "-noout"], input=unclosed + end + b"\n", check=True, capture_output=True)
+    allowed = frozenset({"pem:" + hashlib.sha256(begin).hexdigest()})
+    with pytest.raises(SecretRefusal, match="pem"):
+        clear(unclosed, "generated private key", allowed)
+
+
+def test_distinct_low_entropy_url_scan_cost() -> None:
+    alphabet = b"abcdefghijklmnopqrstuvwxyz"
+    suffixes = islice(product(alphabet, repeat=6), MAX_SCAN_BYTES // 23 + 1)
+    data = b"".join(b"a://1aaaaaaaaa%s@b\n" % bytes(suffix[::-1]) for suffix in suffixes)[:MAX_SCAN_BYTES]
+    start = time.perf_counter()
+    assert len(clear(data, "near-miss")) == MAX_SCAN_BYTES
+    elapsed = time.perf_counter() - start
+    assert elapsed < 0.8, f"8 MiB near-miss took {elapsed:.3f}s"
+
+
 def _positives() -> list[tuple[str, bytes]]:
-    """20 synthetic positive samples across all 11 rules (constructed dynamically to avoid static literal leaks)."""
+    """Synthetic positive samples constructed without unbroken credential literals."""
     return [
         ("aws", b"key=" + b"AKIA" + b"IOSFODNN7EXAMPLE"),
         ("aws", b"key=" + b"ASIA" + b"1234567890ABCDEF"),
@@ -51,31 +104,22 @@ def _positives() -> list[tuple[str, bytes]]:
 
 
 def _negatives() -> list[bytes]:
-    """11+ negative control inputs that must pass `clear()` cleanly."""
+    """Clean scanner controls."""
     return [
-        b"not_aws=X" + b"AKIA" + b"IOSFODNN7EXAMPLE short=" + b"AKIA" + b"123456789012345",
-        b"short_gh=" + b"ghp_" + (b"a" * 35) + b" prefixed=my_" + b"ghp_" + (b"a" * 36),
-        b"short_ant=" + b"sk-" + b"ant-" + (b"a" * 19) + b" prefixed=x_" + b"sk-" + b"ant-" + (b"a" * 24),
+        b"short_aws=" + b"AKIA" + b"123456789012345",
+        b"short_gh=" + b"ghp_" + (b"a" * 35),
+        b"short_ant=" + b"sk-" + b"ant-" + (b"a" * 19),
         b"short_oai=" + b"sk-" + (b"a" * 31) + b" prefixed=x_" + b"sk-" + (b"a" * 36),
         b"short_gcp=" + b"AIza" + (b"a" * 34),
-        b"stripe_test=" + b"sk_test_" + (b"A" * 24),
+        b"short_stripe_test=" + b"sk_test_" + (b"A" * 15),
         b"slack_bad=" + b"xoxz-12345678901234 " + b"xoxb-short",
         b"-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A\n-----END PUBLIC KEY-----\n",
         b"age_pub=age1" + (b"q" * 58) + b" short=" + b"AGE-SECRET-KEY-1" + (b"Q" * 57),
         b"short_jwt=eyJ1234567.eyJ12345678 no_second=eyJ12345678.abc12345678",
         (
             b"postgres://postgres:postgres@localhost/db\n"
-            b"redis://Admin:ADMIN@cache.local:6379\n"
-            b"https://user:password@example.com\n"
-            b"https://user:PASSWD@example.com\n"
-            b"https://user:pass@example.com\n"
-            b"https://user:pwd@example.com\n"
-            b"https://user:pw@example.com\n"
-            b"https://user:secret@example.com\n"
-            b"https://user:changeme@example.com\n"
-            b"https://user:example@example.com\n"
-            b"https://user:xxxx@example.com\n"
-            b"https://user:****@example.com\n"
+            b"redis://Admin:ADMIN@127.0.0.1:6379\n"
+            b"http://user:password@[::1]/\n"
             b"https://user:<password>@example.com\n"
             b"https://user:$DB_PASS@example.com\n"
             b"https://user:${DB_PASS}@example.com\n"
@@ -87,6 +131,7 @@ def _negatives() -> list[bytes]:
 
 def test_probe_a_all_20_positives_caught_and_redacted_and_11_negatives_pass() -> None:
     """All 20+ positives refuse with redacted rule/entry/line/sha256 (never secret bytes); 11 negatives pass."""
+    assert SCANNER_ID == SCANNER_VERSION == "secrets/3"
     positives = _positives()
     assert len(positives) >= 20
     for idx, (expected_rule, sample) in enumerate(positives):
@@ -107,7 +152,7 @@ def test_probe_a_all_20_positives_caught_and_redacted_and_11_negatives_pass() ->
         assert secret_core.decode("ascii") not in msg, f"Secret bytes leaked into refusal message: {msg}"
 
     negatives = _negatives()
-    assert len(negatives) >= 11
+    assert negatives
     for idx, sample in enumerate(negatives):
         cleared = clear(sample, f"neg:{idx}")
         assert isinstance(cleared, Cleared)
@@ -168,22 +213,22 @@ def test_adversarial_2mib_inputs_no_backtracking_blowup() -> None:
 def test_allowlist_skips_matching_sha256_and_enforces_private_config_fd_checks(tmp_path: Path) -> None:
     """Doc key allowlisted by SHA-256 in 0600 `~/.config/goodfence/review-allowlist.txt`; insecure files rejected."""
     doc_key = b"AKIA" + b"IOSFODNN7EXAMPLE"
-    doc_sha = hashlib.sha256(doc_key).hexdigest()
+    identity, = fixture_allowlist(doc_key)
 
     # Without allowlist -> refused
     with pytest.raises(SecretRefusal) as exc_info:
         clear(b"example = " + doc_key + b"\n", "README.md")
-    assert exc_info.value.hits[0].sha256 == doc_sha
+    assert exc_info.value.hits[0].sha256 != identity.split(":")[1]
 
     cfg_dir = Path.home() / ".config" / "goodfence"
     cfg_dir.mkdir(parents=True, mode=0o700)
     os.chmod(cfg_dir, 0o700)
     al_path = cfg_dir / "review-allowlist.txt"
-    al_path.write_text(f"# AWS official doc example key\n{doc_sha}  # allowed\n", encoding="utf-8")
+    al_path.write_text(f"# AWS official doc example key\n{identity}  # allowed\n", encoding="utf-8")
     os.chmod(al_path, 0o600)
 
     allowlist = load_allowlist()
-    assert doc_sha in allowlist
+    assert identity in allowlist
     cleared = clear(b"example = " + doc_key + b"\n", "README.md", allowlist=allowlist)
     assert len(cleared) > 0
 
@@ -201,7 +246,7 @@ def test_allowlist_skips_matching_sha256_and_enforces_private_config_fd_checks(t
     with pytest.raises(UserConfigError, match="0600"):
         load_allowlist()
     os.chmod(al_path, 0o400)
-    assert doc_sha in load_allowlist()
+    assert identity in load_allowlist()
     os.chmod(al_path, 0o600)
 
     # FIFO at review-allowlist.txt fails closed immediately without blocking
@@ -221,7 +266,7 @@ def test_allowlist_skips_matching_sha256_and_enforces_private_config_fd_checks(t
     assert not thr.is_alive(), "load_allowlist blocked on FIFO"
     assert isinstance(fifo_box.get("exc"), UserConfigError)
     al_path.unlink()
-    al_path.write_text(f"{doc_sha}\n", encoding="utf-8")
+    al_path.write_text(f"{identity}\n", encoding="utf-8")
     os.chmod(al_path, 0o600)
 
     # _HEX64_RE rejects trailing newline
@@ -236,7 +281,7 @@ def test_allowlist_skips_matching_sha256_and_enforces_private_config_fd_checks(t
 
     # Symlink leaf rejected (even when optional)
     real_target = tmp_path / "real-allowlist.txt"
-    real_target.write_text(doc_sha + "\n", encoding="utf-8")
+    real_target.write_text(identity + "\n", encoding="utf-8")
     os.chmod(real_target, 0o600)
     al_path.unlink()
     al_path.symlink_to(real_target)
@@ -268,22 +313,22 @@ def test_check_no_env_leak_rejects_canary_without_echoing_it() -> None:
 
     # Canary >= 8 bytes rejected without echoing canary bytes
     with pytest.raises(SecretRefusal) as exc_info:
-        check_no_env_leak(b"line1\nleaked: " + canary + b"\n", [canary], where="provider-a.report.md")
+        check_no_env_leak(b"line1\nleaked: " + canary + b"\n", [canary], where="provider-a.report.txt")
     msg = str(exc_info.value)
     assert "env-leak" in msg
-    assert "provider-a.report.md:2" in msg
-    assert hashlib.sha256(canary).hexdigest() in msg
+    assert "provider-a.report.txt:2" in msg
+    assert hashlib.sha256(canary).hexdigest() not in msg
     assert canary.decode("ascii") not in msg
 
     # Trimmed and JSON-escaped env canaries >= 8 bytes are also refused without echoing
     ws_canary = "  CANARY-TRIM-987654  \n"
     with pytest.raises(SecretRefusal) as ws_exc:
-        check_no_env_leak(b"leaked CANARY-TRIM-987654 here\n", [ws_canary], where="p.report.md")
+        check_no_env_leak(b"leaked CANARY-TRIM-987654 here\n", [ws_canary], where="p.report.txt")
     assert "CANARY-TRIM-987654" not in str(ws_exc.value)
 
     esc_canary = 'CANARY-"QUOTE"\\BACK'
     with pytest.raises(SecretRefusal) as esc_exc:
-        check_no_env_leak(b'{"leak":"CANARY-\\"QUOTE\\"\\\\BACK"}\n', [esc_canary], where="p.report.md")
+        check_no_env_leak(b'{"leak":"CANARY-\\"QUOTE\\"\\\\BACK"}\n', [esc_canary], where="p.report.txt")
     assert esc_canary not in str(esc_exc.value)
 
     # Negative control: trimmed core < 8 bytes does NOT trigger false positive on short substring
@@ -343,12 +388,12 @@ def test_providers_config_hardening_escapes_model_env_modes_and_fifo() -> None:
             load_providers_config()
         assert decoded_secret not in str(exc_info.value)
 
-    # Allowlist SHA-256 passes cleanly through decoded-field checks too
-    allow_sha = hashlib.sha256(decoded_secret.encode("ascii")).hexdigest()
+    # Full fixture identities also apply to decoded fields.
+    identities = fixture_allowlist(decoded_secret.encode("ascii"))
     _put(
         f'schema = 2\n[providers.a]\nkind = "cli"\nclient = "custom"\nmodel = "m"\nargv = ["rev", "{escaped_secret}"]\n'
     )
-    assert "a" in load_providers_config(allowlist=frozenset({allow_sha}))
+    assert "a" in load_providers_config(allowlist=frozenset(identities))
 
     # 3. Option-like, whitespace, newline, and control-character `model` values rejected
     for bad_model in (

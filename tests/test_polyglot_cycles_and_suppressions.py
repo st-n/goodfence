@@ -8,7 +8,13 @@ from pathlib import Path
 import pytest
 
 from goodfence.cli import main as cli_main
-from tests._kit import git_commit_all, git_init_and_commit, run_check_json
+from goodfence.config import matches_any_glob
+from goodfence.cycles import compute_all_cycles
+from goodfence.langs import scan_files
+from goodfence.model import PackageGraph
+from goodfence.policy_diff import _remap_suppression_caps
+from goodfence.ratchet import scan_diff_test_skips
+from tests._kit import git_commit_all, git_init_and_commit, git_run, run_check_json
 
 CYCLE_CASES = [
     (
@@ -80,6 +86,176 @@ CYCLE_CASES = [
 
 
 GATED_CYCLE_LANGS = {"rust", "python", "jsts"}
+
+
+@pytest.mark.parametrize("opening, closing", [("{", "}"), ("(", ");"), ("[", "];")])
+def test_rust_array_impl_and_macro_template(opening: str, closing: str) -> None:
+    rel = "src/lib.rs"
+    src = (
+        f"macro_rules! mk {opening} () => {{ fn fake() {{}} }}; {closing}\n"
+        "impl<T: Leaf, const N: usize> Leaf for [T; N] { fn put() {} }\n"
+        "fn after() {}\n"
+    )
+    assert [f.fn_id for f in scan_files({rel: src}).functions] == [
+        f"{rel}::impl:<T:Leaf,constN:usize>Leaffor[T;N]::put", f"{rel}::after",
+    ]
+
+
+def test_python_conditional_definitions_keep_runtime_scopes() -> None:
+    rel = "pkg/platform.py"
+    src = """\
+if sys.platform == "linux":
+    def plat_fn(): pass
+if TYPE_CHECKING:
+    def stub_only(): pass
+else:
+    def runtime(): pass
+try:
+    def primary(): pass
+except ImportError:
+    def fallback_fn(): pass
+else:
+    def loaded(): pass
+finally:
+    def cleanup(): pass
+class Adapter:
+    with context():
+        if typing.TYPE_CHECKING:
+            def method_stub(self): pass
+        else:
+            async def run(self):
+                def nested(): pass
+"""
+    names = ("plat_fn", "runtime", "primary", "fallback_fn", "loaded", "cleanup", "Adapter::run")
+    assert [f.fn_id for f in scan_files({rel: src}).functions] == [f"{rel}::{name}" for name in names]
+
+
+def test_partial_moves_use_only_original_package_caps() -> None:
+    apps, sdk, lib = "jsts:apps", "jsts:sdk", "jsts:lib"
+    caps = {apps: 1, sdk: 0, lib: 2}
+    moves = {"apps/a.ts": "sdk/a.ts", "sdk/b.ts": "lib/b.ts"}
+    files = {"apps/a.ts": "// @ts-ignore\nx();\n// @ts-ignore\ny();\n", "sdk/b.ts": "// @ts-ignore\nz();\n"}
+    remapped = _remap_suppression_caps(
+        caps, moves, files, {"apps/a.ts": apps, "sdk/b.ts": sdk}, {"sdk/a.ts": sdk, "lib/b.ts": lib}, {},
+    )
+    assert remapped == {apps: 0, sdk: 1, lib: 2}
+
+
+def test_partial_move_transfers_only_existing_file_suppressions(tmp_path: Path, capsys) -> None:
+    old, new = "apps/move.ts", "sdk/move.ts"
+    # Keep Git's rename similarity above 90% even after adding a directive.
+    moved = "// @ts-ignore\n" + "".join(f"export const value{i} = {i};\n" for i in range(20))
+    git_init_and_commit(tmp_path, {
+        old: moved,
+        "apps/keep.ts": "export const app = 1;\n",
+        "sdk/keep.ts": "export const sdk = 2;\n",
+    })
+    assert cli_main(["init", "--root", str(tmp_path)]) == 0
+    capsys.readouterr()
+    git_commit_all(tmp_path, "baseline one suppression in apps")
+    git_run(tmp_path, "checkout", "-b", "move")
+    git_run(tmp_path, "mv", old, new)
+    git_commit_all(tmp_path, "move suppressed file to sdk")
+    rc, data = run_check_json(tmp_path, "--ci", "--target", "main", capsys=capsys)
+    assert rc == 0, data
+
+    baseline = tmp_path / ".goodfence/baseline.toml"
+    before = baseline.read_text(encoding="utf-8")
+    assert '"jsts:apps" = 1' in before and '"jsts:sdk" = 0' in before
+    baseline.write_text(
+        before.replace('"jsts:apps" = 1', '"jsts:apps" = 0').replace('"jsts:sdk" = 0', '"jsts:sdk" = 1'),
+        encoding="utf-8",
+    )
+    git_commit_all(tmp_path, "transfer one suppression in the baseline")
+    rc, data = run_check_json(tmp_path, "--ci", "--target", "main", capsys=capsys)
+    assert rc == 0, data
+
+    (tmp_path / new).write_text(moved + "// @ts-ignore\nvalue20();\n", encoding="utf-8")
+    git_commit_all(tmp_path, "add a second suppression to the moved file")
+    rc, data = run_check_json(tmp_path, "--ci", "--target", "main", capsys=capsys)
+    assert rc == 1, data
+    assert any(
+        f["rule"] == "goodfence-suppression-grown" and f["symbol"] == "suppressions.jsts:sdk"
+        and f["expected"] == "<= 1" and f["actual"] == "2" for f in data["findings"]
+    ), data
+
+
+@pytest.mark.parametrize("close_cycle", [False, True], ids=["chain", "cycle"])
+def test_deep_import_graph(close_cycle: bool) -> None:
+    nodes = tuple(f"pkg.m{i:04}" for i in range(1500))
+    edges = {a: (b,) for a, b in zip(nodes, nodes[1:])}
+    if close_cycle:
+        edges[nodes[-1]] = (nodes[0],)
+    graph = PackageGraph("python:pkg", "python", nodes, edges)
+    summary = compute_all_cycles({graph.package: graph})[graph.package]
+    assert summary.sccs == ((nodes,) if close_cycle else ())
+    assert summary.acyclic == (() if close_cycle else nodes)
+    assert summary.in_cycle == (len(nodes) if close_cycle else 0)
+
+
+@pytest.mark.parametrize(
+    "src, added_line, exempt",
+    [
+        ('GTEST_SKIP() << "reproducer: issue-123";', 1, True),
+        ('GTEST_SKIP()\n  << "pending"\n  << "reproducer: issue-123";', 1, True),
+        ('GTEST_SKIP("reproducer: issue-123");', 1, True),
+        ('GTEST_SKIP(); // reproducer: comment', 1, False),
+        ('GTEST_SKIP()\n  << "pending" // reproducer: comment\n  << issue;', 2, False),
+        ('GTEST_SKIP()\n  << issue\n  ;', 3, False),
+        ('GTEST_SKIP() << [] { return 1; }()\n  << "reproducer: issue-123";', 1, True),
+        ('GTEST_SKIP() << "pending"; log("reproducer: unrelated");', 1, False),
+    ],
+)
+def test_gtest_skip_message(src: str, added_line: int, exempt: bool) -> None:
+    rel = "tests/skip.cpp"
+    added = {rel: [(added_line, src.splitlines()[added_line - 1])]}
+    findings = scan_diff_test_skips(added, head_sources={rel: src})
+    if exempt:
+        assert findings == []
+    else:
+        finding, = findings
+        assert (finding.rule, finding.severity, finding.line) == ("goodfence-test-skip-added", "HARD FAIL", added_line)
+        assert "reproducer:" in finding.expected
+
+
+@pytest.mark.parametrize(
+    "rel, src",
+    [
+        ("suite.cpp", 'TEST(Suite, DISABLED_Foo) { log("reproducer: issue-123"); }'),
+        ("suite.js", 'it.only("reproducer: issue-123", () => {});'),
+        ("suite.ts", 'fit("reproducer: issue-123", () => {});'),
+        ("suite.ts", 'fdescribe("reproducer: issue-123", () => {});'),
+    ],
+)
+def test_focused_and_disabled_findings_expect_active_test(rel: str, src: str) -> None:
+    finding, = scan_diff_test_skips({rel: [(1, src)]})
+    assert finding.rule == "goodfence-test-skip-added"
+    assert finding.severity == "HARD FAIL"
+    assert finding.expected == "active test"
+
+
+@pytest.mark.parametrize(
+    "pattern, path, matches",
+    [
+        ("src/**/*.pb.h", "src/foo.pb.h", True),
+        ("src/**/*.pb.h", "src/a/foo.pb.h", True),
+        ("src/**/*.pb.h", "src/a/b/foo.pb.h", True),
+        ("src/**/*.pb.h", "other/foo.pb.h", False),
+        ("a/**/b", "a/b", True),
+        ("src/**/gen/**", "src/gen/x.py", True),
+        ("a/**/b/**/c", "a/b/c", True),
+        ("a/**/b/**/c", "a/x/b/y/z/c", True),
+        (".github/**", ".github/x.py", True),
+        (".github/**", ".github/a/b", True),
+        (".github/**", ".github", False),
+        (".github/**", "sub/.github/x.py", False),
+        ("**/*.pb.h", "foo.pb.h", True),
+        ("**/*.pb.h", "a/b/foo.pb.h", True),
+        ("src/*.pb.h", "src/a/foo.pb.h", False),
+    ],
+)
+def test_segment_globs(pattern: str, path: str, matches: bool) -> None:
+    assert matches_any_glob(path, (pattern,)) is matches
 
 
 @pytest.mark.parametrize("lang_label,initial_files,mut_file,mut_content", CYCLE_CASES)
@@ -170,8 +346,6 @@ def test_suppression_ratchet_across_all_languages(
 
 def test_new_cyclic_modules_in_existing_gated_package_hard_fail(capsys) -> None:
     """Brand-new `pkg/n1.py <-> pkg/n2.py` in a gated package (baseline in_cycle=0) MUST HARD FAIL."""
-    from tests._kit import git_run
-
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         git_init_and_commit(
@@ -235,8 +409,6 @@ def test_new_cyclic_modules_in_existing_gated_package_hard_fail(capsys) -> None:
 
 def test_count_neutral_cycle_swap_hard_fails_and_legacy_baseline_still_supported(capsys) -> None:
     """Breaking legacy `x <-> y` while introducing new `n1 <-> n2` HARD FAILS; legacy baselines without `cyclic` stay compatible."""
-    from tests._kit import git_run
-
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         git_init_and_commit(
@@ -333,3 +505,55 @@ def test_report_and_check_render_scc_honestly_without_fabricating_edges(capsys) 
         for finding in cyc_findings:
             assert "{pkg.a, pkg.b, pkg.c} (3 modules)" in finding["actual"], finding
             assert "pkg.a -> pkg.b" not in finding["actual"] and "pkg.a -> pkg.b" not in finding["detail"], finding
+
+
+def test_template_hole_comments_are_reported():
+    files = {
+        "web/app.ts": "const text = `// @ts-ignore ${\n/* eslint-disable no-alert */\nflag +\n// @ts-ignore\nvalue}`;",
+        "Sources/App/M.swift": 'let text = "value \\(/* swiftlint:disable force_cast */ x)"',
+        "App/Code.cs": '$@"{\n#pragma warning disable CS0168\nx}";',
+    }
+    assert {(hit.rel_path, hit.line, hit.kind) for hit in scan_files(files).suppressions} == {
+        ("web/app.ts", 2, "eslint-disable"), ("web/app.ts", 4, "@ts-ignore"),
+        ("Sources/App/M.swift", 1, "swiftlint:disable"), ("App/Code.cs", 2, "#pragma warning disable"),
+    }
+
+
+def test_csharp_suppression_attribute_targets_and_optional_suffix():
+    src = (
+        '[assembly: global::System.Diagnostics.CodeAnalysis.SuppressMessageAttribute("x", "CA1000")]\n'
+        '[module: Obsolete, SuppressMessage("x", "CA1001")]\n'
+        '[SuppressMessageAttribute("x", "CA1002")]\nclass C {}\n'
+    )
+    hits = scan_files({"App/Code.cs": src}).suppressions
+    assert [(h.line, h.kind, h.lint) for h in hits] == [
+        (1, "[SuppressMessage]", '"x", "CA1000"'),
+        (2, "[SuppressMessage]", '"x", "CA1001"'),
+        (3, "[SuppressMessage]", '"x", "CA1002"'),
+    ]
+
+
+def test_cycle_cap_still_applies_after_waiving_a_protected_module():
+    from datetime import date
+
+    from goodfence.cycles import evaluate_cycles
+    from goodfence.model import CycleSummary
+    from goodfence.ratchet import Waiver, apply_waivers_tracked
+
+    package = "python:p"
+    current = CycleSummary(package, 4, 4, (), ("a", "b", "y", "z"), (("a", "b"), ("y", "z")))
+    findings = evaluate_cycles({package: current}, {package: {"in_cycle": 3, "acyclic": ["a"]}})
+    waiver = Waiver("W-cycle", "goodfence-cycle-new", "existing migration", date(2099, 1, 1), "python:p::a")
+    remaining, _, used = apply_waivers_tracked(findings, [waiver])
+    assert used == {"W-cycle"}
+    assert "python:p::y" in {f.symbol for f in remaining}
+
+
+def test_globs_preserve_literal_backslash_and_allow_trailing_separator():
+    from goodfence.config import DEFAULT_GENERATED_GLOBS
+
+    assert not matches_any_glob(r"x\build\generated\evil.py", DEFAULT_GENERATED_GLOBS)
+    assert matches_any_glob("x/build/generated/evil.py", DEFAULT_GENERATED_GLOBS)
+    assert matches_any_glob("dir/x", ("dir/**/",))
+    assert not matches_any_glob("dir/x.py", ("*.py",))
+    assert matches_any_glob("dir/x.py", ("**/*.py",))

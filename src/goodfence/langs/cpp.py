@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import posixpath
 import re
+from collections.abc import Iterator
 
 from goodfence.langs._cfamily import scan_brace_corpus
+from goodfence.langs._cfamily_lex import Tok, lex_cfamily
 from goodfence.model import FuncInfo, GraphBuilder, PackageGraph, SuppressionHit
 
 CPP_EXTS: frozenset[str] = frozenset({".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp"})
@@ -18,10 +20,11 @@ _KEPT_KW = frozenset({
     "static", "auto", "true", "false", "nullptr", "sizeof", "new", "delete",
 })
 
-_INCLUDE_RE = re.compile(r'^\s*#\s*include\s+"([^"]+)"')
-_NOLINT_RE = re.compile(r"\bNOLINT(?:NEXTLINE|BEGIN)?(?:\(([^)]*)\))?")
+_INCLUDE_RE = re.compile(r'\s+"([^"]+)"')
+_NOLINT_RE = re.compile(r"\bNOLINT(?:NEXTLINE|BEGIN)?(?![A-Z])(?:\(([^)]*)\))?")
+_DIRECTIVE_RE = re.compile(r"#(?:\s|/\*(?:[^*]|\*(?!/))*\*/)*(\w+)")
 _PRAGMA_SUPP_RE = re.compile(
-    r"#\s*pragma\s+(?:warning\s*\(\s*disable\b([^)]*)\)|(?:GCC|clang)\s+diagnostic\s+ignored\s+([^\r\n]+))"
+    r"\s+(?:warning\s*\(\s*disable\b([^)]*)\)|(?:GCC|clang)\s+diagnostic\s+ignored\s+([^\r\n]+))"
 )
 
 
@@ -43,6 +46,19 @@ def _resolve_include(rel: str, inc: str, known: set[str]) -> str | None:
     suffix = "/" + inc_norm.lstrip("/")
     matches = [k for k in known if k == inc_norm or k.endswith(suffix)]
     return sorted(matches)[0] if len(matches) == 1 else None
+
+
+def _nolint_hits(tok: Tok, rel: str, pkg: str) -> Iterator[SuppressionHit]:
+    if tok.kind == "PREPROC":
+        comments = lex_cfamily(tok.raw[1:], cpp_raw_strings=True, preproc_lines=False)
+        offset = tok.line - 1
+    else:
+        comments = [tok]
+        offset = 0
+    for sub in comments:
+        if sub.kind == "COMMENT":
+            for match in _NOLINT_RE.finditer(sub.raw):
+                yield SuppressionHit(rel, pkg, "cpp", offset + sub.line, "NOLINT", (match.group(1) or "all").strip())
 
 
 def scan_cpp(
@@ -70,22 +86,26 @@ def scan_cpp(
     for rel, toks in toks_by_file.items():
         pkg = _pkg_of(rel)
         gb.add_node(pkg, rel)
-        macro_counts[rel] = sum(1 for t in toks if t.kind == "PREPROC" and "#define" in t.raw.replace(" ", ""))
+        macro_count = 0
         for tok in toks:
-            if tok.kind == "COMMENT":
-                for m in _NOLINT_RE.finditer(tok.raw):
-                    suppressions.append(SuppressionHit(rel, pkg, "cpp", tok.line, "NOLINT", (m.group(1) or "all").strip()))
-            elif tok.kind == "PREPROC":
-                m_inc = _INCLUDE_RE.match(tok.raw)
+            if tok.kind in ("COMMENT", "PREPROC") and "NOLINT" in tok.raw:
+                suppressions.extend(_nolint_hits(tok, rel, pkg))
+            if tok.kind != "PREPROC" or not (directive := _DIRECTIVE_RE.match(tok.raw)):
+                continue
+            keyword = directive.group(1)
+            if keyword == "define":
+                macro_count += 1
+            elif keyword == "include":
+                m_inc = _INCLUDE_RE.match(tok.raw, directive.end())
                 if m_inc:
                     tgt = _resolve_include(rel, m_inc.group(1), known)
                     if tgt is not None:
                         gb.add_edge(pkg, rel, tgt)
                     else:
                         gb.add_unresolved(pkg)
-                m_prag = _PRAGMA_SUPP_RE.search(tok.raw)
-                if m_prag:
-                    lint = (m_prag.group(1) or m_prag.group(2) or "pragma").strip()
-                    suppressions.append(SuppressionHit(rel, pkg, "cpp", tok.line, "#pragma", lint))
+            elif keyword == "pragma" and (m_prag := _PRAGMA_SUPP_RE.match(tok.raw, directive.end())):
+                lint = (m_prag.group(1) or m_prag.group(2) or "pragma").strip()
+                suppressions.append(SuppressionHit(rel, pkg, "cpp", tok.line, "#pragma", lint))
+        macro_counts[rel] = macro_count
 
     return funcs, tok_counts, macro_counts, gb.build(), suppressions

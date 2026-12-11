@@ -2,7 +2,7 @@
 
 `goodfence` separates **untrusted candidate work** (an AI coding agent's working tree or pull request) from **trusted verification authority** (protected target-tip `.goodfence/*.toml` blobs evaluated against the prospective merge tree `git merge-tree --write-tree T HEAD`).
 
-Everything in `goodfence` `v0.4.0` runs on the **Python 3.11+ standard library with zero runtime dependencies**. Detector tag remains `goodfence/1` (Detector `/2` is scheduled for `v0.5.0`).
+The v0.5.0 release uses the Python 3.11+ standard library with zero runtime dependencies. AppSec changes leave the `goodfence/1` detector tag in place. Review changes described here require the integrated v0.5.0 slices.
 
 ---
 
@@ -12,7 +12,7 @@ A verification tool that reads policy configuration from the same mutable workin
 
 1. **Zone A — Untrusted Candidate Workspace (Same-UID Guardrails):** Mutable working copy where engineers and coding agents edit code and receive fast feedback from `goodfence hook stop` (20 s budget, 3-identical-block loop cap, 1-shot error block independent of `stop_hook_active`) and fail-closed per-worktree local SHA-256 + mode pins (`goodfence policy accept`).
 2. **Zone B — Protected Target-Tip CI Authority (Hard Merge Boundary):** `goodfence check --ci --target <ref>` loads all four `.goodfence/*.toml` policy files directly from the protected target branch tip `T`, constructs the prospective merge tree `P = git merge-tree --write-tree T HEAD`, and reads source blobs straight from git object storage without checking out candidate files or invoking git filters. In pull-request CI, both the checker and the export verifier run from the protected base ref.
-3. **Zone C — Clean-Room Export Verifier:** Standalone `<= 300`-line `scripts/verify_export.py` running under `python3 -I -S` with zero package or third-party imports, defaulting to `export/INVENTORY.txt`, always enforcing its built-in denylist (plus optional `--denylist`) over raw container bytes and unpacked members, parsing wheel `METADATA` headers via `email.message_from_string`, validating a single sdist root and wheel `.dist-info` version binding, and enforcing a single 32 MiB streaming budget.
+3. **Zone C — Clean-Room Export Verifier:** Standalone `<= 350`-line `scripts/verify_export.py` running under `python3 -I -S` with zero package or third-party imports, defaulting to `export/INVENTORY.txt`, always enforcing its built-in denylist (plus optional `--denylist`) over raw container bytes and unpacked members, parsing wheel `METADATA` headers via `email.message_from_string`, binding filenames, archive roots and release versions to wheel `METADATA` and root sdist `PKG-INFO`, verifying wheel `RECORD` SHA-256 digests and shared package and license bytes across both artifacts, and charging reads across archive layers to a single 32 MiB budget.
 
 ```mermaid
 flowchart TD
@@ -42,7 +42,7 @@ flowchart TD
 
     subgraph ZoneC["Zone C: Clean-Room Export Verifier (python3 -I -S)"]
         Artifacts["Built Wheel (.whl) & Sdist (.tar.gz)"]
-        Verifier["scripts/verify_export.py (<= 300 LOC, Default Inventory, Built-in Denylist, 32 MiB Budget)"]
+        Verifier["scripts/verify_export.py (<= 350 LOC, Default Inventory, Built-in Denylist, 32 MiB Budget)"]
         Artifacts --> Verifier
     end
 
@@ -164,20 +164,28 @@ flowchart LR
 - **Two-Phase Clone Clustering (`clones.py`):** First, every production function (`>= 4` normalized statements, `>= 80` tokens) is hashed with 16-byte `blake2s` into exact-body buckets so even 17+ copy-pasted functions collapse into one family before near-clone seed filtering. Second, bucket representatives run postings filtering (`2 <= freq <= 16`) and dynamic-programming statement alignment (`min_density >= 0.40`, token similarity `>= 0.80`), grouped via Union-Find into deterministic `cf-<8hex>` families when redundant tokens reach `>= 200`.
 - **Per-Module Acyclic & `in_cycle` Ratchet (`cycles.py`):** Records both the exact sorted `acyclic` module set and `in_cycle` count per package (and per Cargo target root in Rust: `lib.rs`, `main.rs`, `bin/*`). Any protected acyclic module entering a Tarjan SCC (`len(scc) > 1`) OR any new cyclic module pushing `len(summary.cyclic)` above the baseline `in_cycle` cap (including brand-new modules in a gated package with `in_cycle = 0`) triggers `goodfence-cycle-new` (`HARD FAIL` for gated languages, `WARN` report otherwise).
 - **Monotonic Tightening (`baseline.py`):** `goodfence accept` runs under `flock` (`safe_rmw_repo_file`), verifies existing local pins before modifying `.goodfence/baseline.toml`, takes `min(old_cap, current)` for suppression and cycle counts, unions newly acyclic modules into `acyclic`, shrinks or retires reduced clone families, and updates only the `baseline.toml` entry in local pins.
-- **Strict Detector Tag Validation:** `goodfence/1` remains the canonical detector tag in `v0.4.0`. Unknown detector tags (such as `goodfence/9`) fail closed immediately in both `check` and `migrate`; `goodfence migrate` validates and canonicalizes `.goodfence/baseline.toml` in place under `flock`.
+- **Strict Detector Tag Validation:** `goodfence/1` remains the canonical detector tag in v0.5.0. Unknown detector tags (such as `goodfence/9`) fail closed immediately in both `check` and `migrate`; `goodfence migrate` validates and canonicalizes `.goodfence/baseline.toml` in place under `flock`.
 - **Deterministic SARIF 2.1.0 Emission (`sarif.py`):** `goodfence check --format sarif --output PATH` emits timestamp-free SARIF 2.1.0 with percent-encoded `%SRCROOT%` URIs, sorted rules, stable producer-supplied `Finding.anchor` values hashed into `partialFingerprints["goodfence/v1"]`, clean emitter-side merging of identical `(rule, anchor)` pairs, and valid `executionSuccessful: false` logs with `toolExecutionNotifications` on fatal `rc=2` errors.
 
 ---
 
+### Git execution and local publication
+
+Goodfence selects an executable from trusted absolute PATH entries outside the worktree and admin directories, then checks standard install directories. Isolated calls disable inherited Git overrides, hooks, fsmonitor, object replacement, lazy fetching and transport. Read-only lookups of protected `safe.directory` rules, ignore configuration and the effective hooks directory use the real system and user configuration. Only the exact matching worktree path is forwarded as a trust override.
+
+Worktree discovery stays on the probe filesystem and verifies the containing `.git` against Git's toplevel. Git paths retain byte identity. Git tree reads preflight blob sizes and frame bounded reads, while dirty diffs and merge-tree neutralize configured filters and merge drivers. CI verifies the prospective merge without checking out candidate files.
+
+Attachment validates linked worktree pointers, retains directory descriptors through publication and publishes the marker after pin and hook work. Stop checks attachment before reading at most 1 MiB on stdin. It shares a deadline across discovery, the checker and state locking. Pre-push uses a persistent absolute interpreter and checks the current worktree. Both cap captured checker output. Text findings and SARIF messages escape control characters while machine identities remain stable.
+
 ## 4. Blind Review Pipeline (`goodfence review`)
 
-`goodfence review` builds a deterministic, blob-sourced Evidence Pack (`goodfence-pack/2`) directly from git objects (`base = merge-base(head, target)`), clears every byte through `secrets/2`, and dispatches independent providers concurrently in blind isolation before validating `goodfence-review/1` contracts and publishing `review-receipt.json` (`goodfence-review-receipt/1`):
+`goodfence review` builds a deterministic, blob-sourced Evidence Pack (`goodfence-pack/2`) directly from git objects (`base = merge-base(head, target)`), clears every byte through `secrets/3`, and dispatches independent providers concurrently in separate working directories before validating `goodfence-review/1` contracts and publishing `review-receipt.json` (`goodfence-review-receipt/2`):
 
 ```mermaid
 flowchart LR
     GitObjs["Git Blobs (merge-base..HEAD, cat-file --batch-check Preflight)"]
     Pack["Evidence Pack v2 (2 MiB / 400 Files, Literal Patch, grep -a Context)"]
-    Secrets["Whole-Buffer secrets/2 Choke Point (<= 8 MiB, Opaque Cleared, No Override)"]
+    Secrets["Whole-Buffer secrets/3 Choke Point (<= 8 MiB, Opaque Cleared, No Override)"]
     DryRun["Offline --dry-run (Deterministic SHA-256 Digest, Zero Network)"]
 
     subgraph BlindDispatch["Concurrent Blind Dispatch (Host / CI, Single Monotonic Deadline + SIGKILL)"]
@@ -189,7 +197,7 @@ flowchart LR
     end
 
     Verify["Post-Completion Clear + Env-Canary Check + goodfence-review/1 Contract Verification"]
-    Publish["Atomic O_NOFOLLOW|O_EXCL Publish Outside Repo/Gitdirs (review-receipt/1 + .report.md)"]
+    Publish["Atomic O_NOFOLLOW|O_EXCL Publish Outside Repo/Gitdirs (goodfence-review-receipt/2 + .report.txt)"]
 
     GitObjs --> Pack
     Pack --> Secrets
@@ -207,9 +215,11 @@ flowchart LR
     Verify --> Publish
 ```
 
+- Changed policy files are review evidence. Unchanged context is opt-in via `--include-context`. Pack budgets include the serialized manifest, and contents that cannot fit cause a review refusal.
+- Live provider authorization uses `/etc/goodfence/review-policy.toml`. Review records the effective isolation controls and applies outbound secret scanning and report environment-leak checks. Fixture allowlist identities use rule-qualified hashes generated locally from stdin.
 - **Host vs. sandbox operation:** Run `goodfence review --dry-run` inside `--unshare-net` agent sandboxes to verify pack sealing, secret scanning, and budget completeness (`omitted[]`). Run live `--with` reviews on the host or CI where credentials and `~/.config/goodfence/providers.toml` (`0600`) are controlled by the operator.
-- **CLI adapter boundaries:** `claude` runs with `isolation = "client"`; `codex`, `gemini` (`--approval-mode=plan --output-format text -p ""`, setting `GEMINI_CLI_TRUST_WORKSPACE=true` so Gemini CLI trusts the freshly materialized `0700` pack directory containing only `MANIFEST.json`, `patch`, and `b/*`), and `custom` all record `isolation = "none"`. `custom` reads `argv` strictly from `0600`/`0400` `~/.config/goodfence/providers.toml` (never `.goodfence/`), executes with `shell=False` and process-group `SIGKILL` reaping, forbids placeholders in `argv[0]`, rejects NUL bytes and unknown or unmatched `{...}` tokens, expands only `{model}`, `{pack_dir}`, and `{out_file}` via single-pass regex substitution (never `str.format`), and reads `{out_file}` back via `O_NOFOLLOW | O_NONBLOCK` regular-file capped I/O (or captures capped stdout when `{out_file}` is omitted).
-- **Zero-trust publication:** Output directories (`--out` or `~/.local/state/goodfence/reviews/<digest16>/`) must resolve strictly outside all repository worktree toplevels (`git worktree list --porcelain -z`) and git admin paths (`--show-toplevel`, `--absolute-git-dir`, `--git-common-dir`). Verified reports for `ok` providers (passing `secrets.clear()`, `check_no_env_leak()`, and `verify_report()`) and `review-receipt.json` are written once all providers finish; if any sibling provider fails, the command still writes verified `ok` reports and the receipt (omitting failed reports) and exits `3`.
+- Claude records client isolation. Codex, Gemini and custom CLI adapters record no client isolation. Each current CLI runs with the caller's OS authority and reports `os_sandbox: false`. An admin policy must authorize the selected CLI and unsandboxed execution when that policy is present. Custom providers read argv from private user configuration, expand only the supported placeholders and run with `shell=False`. HTTP providers use verified TLS and the receipt records their authorized origin.
+- **Zero-trust publication:** Output directories (`--out` or `~/.local/state/goodfence/reviews/<digest16>/`) must resolve strictly outside all repository worktree toplevels (`git worktree list --porcelain -z`) and git admin paths (`--show-toplevel`, `--absolute-git-dir`, `--git-common-dir`). After providers finish, the runner publishes validated `*.report.txt` files and the receipt at mode `0600`, with the receipt as the final publication marker. A provider failure can still yield validated sibling reports and exit `3`.
 
 ---
 
@@ -220,6 +230,6 @@ flowchart LR
 | **Subprocess execution (`agent/launch.py`)** | Spawns `[sys.executable, "-P", "-m", "goodfence", ...]` inside an empty temporary cwd with all `PYTHON*` environment variables stripped (preserving only `PYTHONDONTWRITEBYTECODE`) and zero `sys.path` edits. Callers inside hostile-`PYTHONPATH` environments should invoke `<abs-python> -I -m goodfence hook stop`. |
 | **Repository & `.goodfence/` writes (`agent/safeio.py`)** | Traverses every directory component via `O_RDONLY \| O_DIRECTORY \| O_NOFOLLOW \| O_CLOEXEC`, rejects symlinks on the target entry, writes complete buffers to temp files with `os.fsync`, and publishes atomically via `os.replace` (or exclusive `os.link` for git hooks, never partial direct writes). |
 | **Git admin & hooks (`agent/safeio.py`, `agent/attach.py`)** | Writes hooks and primary `info/exclude` **only** when `toplevel/.git` is a real directory owned by `getuid()`. A linked-worktree `.git` gitfile is trusted only when `<git-dir>/gitdir` points back to `toplevel/.git`, keeping all writes strictly inside that worktree's own `git_dir` (never mutating shared hooks or shared `common_dir/info/exclude`). |
-| **Home client configs (`agent/safeio.py`, `agent/skills.py`)** | Follows symlinks under `~/.claude`, `~/.codex`, `~/.gemini`, and `~/.config/goodfence` only when both link and target have `st_uid == getuid()`. Writes the resolved file under an exclusive `flock`, re-reads inside the lock, preserves existing file mode, and never clobbers symlinks. |
-| **Stop hook loop safety (`agent/hook.py`)** | Resolves `git rev-parse --show-toplevel`, checks attachment via tracked `HEAD`/target baselines independently of admin-path validation (so submodules and `--separate-git-dir` checkouts still enforce), validates checker JSON even on `rc=0`, treats `rc=1` with empty findings as an error, caps identical `HARD FAIL` blocks at 3 per session, and exits `2` once then `0` on timeout, `rc=2`, or malformed JSON independently of `stop_hook_active`. |
-| **Clean-room export verification (`scripts/verify_export.py`)** | Runs under `python3 -I -S` with zero `goodfence` imports, defaults `--inventory` to `export/INVENTORY.txt`, exits `2` on no artifacts, always runs its built-in denylist (+ optional `--denylist`), enforces exact wheel/sdist equality and single sdist root, validates regular ZIP/TAR modes, parses `METADATA` headers with `email.message_from_string`, decodes text strictly, and enforces a single 32 MiB streaming byte budget. |
+| **Home client configs (`agent/safeio.py`, `agent/skills.py`)** | Follows symlinks under `~/.claude`, `~/.codex`, `~/.gemini`, and `~/.config/goodfence` when the link and target are owned by root or the effective UID. The installer preserves unrelated skill links. Updates use held directory descriptors and preserve the file mode under an exclusive lock. |
+| **Stop hook loop safety (`agent/hook.py`)** | Resolves `git rev-parse --show-toplevel`, checks attachment via tracked `HEAD`/target baselines independently of admin-path validation (so submodules and `--separate-git-dir` checkouts still enforce), validates checker JSON even on `rc=0`, treats `rc=1` with empty findings as an error, caps each turn at three identical or six total finding blocks, and persists one infrastructure block per turn when state is available. |
+| **Clean-room export verification (`scripts/verify_export.py`)** | Runs under `python3 -I -S` with zero `goodfence` imports, defaults `--inventory` to `export/INVENTORY.txt`, exits `2` on no artifacts, always runs its built-in denylist (+ optional `--denylist`), checks exact inventory membership, one sdist root and matching wheel and sdist release identities, validates regular ZIP/TAR modes, parses `METADATA` headers with `email.message_from_string`, decodes text strictly, and enforces a single 32 MiB streaming byte budget. |

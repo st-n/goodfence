@@ -25,6 +25,9 @@ goodfence/cycles.py
 goodfence/git_io.py
 goodfence/langs/__init__.py
 goodfence/langs/_cfamily.py
+goodfence/langs/_cfamily_expr.py
+goodfence/langs/_cfamily_lex.py
+goodfence/langs/_cfamily_literals.py
 goodfence/langs/cpp.py
 goodfence/langs/csharp.py
 goodfence/langs/jsts.py
@@ -37,6 +40,7 @@ goodfence/policy_diff.py
 goodfence/ratchet.py
 goodfence/review/__init__.py
 goodfence/review/contract.py
+goodfence/review/egress_policy.py
 goodfence/review/http_child.py
 goodfence/review/pack.py
 goodfence/review/providers.py
@@ -76,6 +80,9 @@ goodfence-<VERSION>/src/goodfence/cycles.py
 goodfence-<VERSION>/src/goodfence/git_io.py
 goodfence-<VERSION>/src/goodfence/langs/__init__.py
 goodfence-<VERSION>/src/goodfence/langs/_cfamily.py
+goodfence-<VERSION>/src/goodfence/langs/_cfamily_expr.py
+goodfence-<VERSION>/src/goodfence/langs/_cfamily_lex.py
+goodfence-<VERSION>/src/goodfence/langs/_cfamily_literals.py
 goodfence-<VERSION>/src/goodfence/langs/cpp.py
 goodfence-<VERSION>/src/goodfence/langs/csharp.py
 goodfence-<VERSION>/src/goodfence/langs/jsts.py
@@ -88,6 +95,7 @@ goodfence-<VERSION>/src/goodfence/policy_diff.py
 goodfence-<VERSION>/src/goodfence/ratchet.py
 goodfence-<VERSION>/src/goodfence/review/__init__.py
 goodfence-<VERSION>/src/goodfence/review/contract.py
+goodfence-<VERSION>/src/goodfence/review/egress_policy.py
 goodfence-<VERSION>/src/goodfence/review/http_child.py
 goodfence-<VERSION>/src/goodfence/review/pack.py
 goodfence-<VERSION>/src/goodfence/review/providers.py
@@ -99,12 +107,15 @@ goodfence-<VERSION>/tests/__init__.py
 goodfence-<VERSION>/tests/_kit.py
 goodfence-<VERSION>/tests/conftest.py
 goodfence-<VERSION>/tests/test_agent_and_packaging.py
+goodfence-<VERSION>/tests/test_appsec_git_hooks_supply.py
 goodfence-<VERSION>/tests/test_export_verifier.py
 goodfence-<VERSION>/tests/test_hardening.py
 goodfence-<VERSION>/tests/test_policy_authority_v2.py
 goodfence-<VERSION>/tests/test_polyglot_clones.py
 goodfence-<VERSION>/tests/test_polyglot_cycles_and_suppressions.py
 goodfence-<VERSION>/tests/test_ratchet_and_cli.py
+goodfence-<VERSION>/tests/test_review_appsec_egress.py
+goodfence-<VERSION>/tests/test_review_appsec_data.py
 goodfence-<VERSION>/tests/test_review_contract.py
 goodfence-<VERSION>/tests/test_review_pack.py
 goodfence-<VERSION>/tests/test_review_providers.py

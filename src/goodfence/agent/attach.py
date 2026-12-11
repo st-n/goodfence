@@ -4,22 +4,29 @@ from __future__ import annotations
 
 import json
 import os
-import stat
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
+from goodfence.agent.launch import build_safe_python_env, run_bounded
 from goodfence.agent.safeio import (
     GitAdminPaths,
     UnsafePathError,
+    is_separate_gitfile,
+    safe_read_repo_file,
     safe_rmw_repo_file,
     safe_write_repo_file,
     validate_git_admin_paths,
 )
 from goodfence.baseline import BASELINE_REL
-from goodfence.config import CONFIG_REL, format_config, load_config
-from goodfence.git_io import read_git_file, resolve_git_toplevel
-from goodfence.policy import write_local_policy_pin
+from goodfence.config import CONFIG_REL, format_config, parse_config
+from goodfence.git_io import (
+    discover_git_toplevel, git_hooks_path, git_revision_snapshot, is_default_hooks_path,
+    merge_base_of, read_git_file, resolve_commit, resolve_target_ref, run_git, shallow_status,
+)
+from goodfence.policy import pin_file_path, verify_local_policy_pin, write_local_policy_pin
+from goodfence.sarif import safe_display_text
 
 MARKER_REL = "goodfence-attached.json"
 
@@ -29,38 +36,19 @@ goodfence hook pre-push
 """
 
 
-def _git(repo: Path, args: list[str]) -> tuple[int, str, str]:
-    proc = subprocess.run(
-        ["git", "--no-optional-locks", "-C", str(repo), *args],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return proc.returncode, proc.stdout, proc.stderr
-
-
-def _resolve_attach_target(repo: Path, explicit_target: str | None) -> str:
-    if explicit_target and explicit_target.strip():
-        return explicit_target.strip()
-    rc, out, _ = _git(repo, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
-    if rc == 0 and out.strip():
-        return out.strip()
-    raise RuntimeError(
-        "cannot determine protected target ref (`origin/HEAD` not configured); pass `--target <ref>` explicitly"
-    )
-
-
 def _is_goodfence_tracked(repo: Path) -> bool:
-    rc, out, _ = _git(repo, ["ls-files", "--", ".goodfence"])
-    return rc == 0 and bool(out.strip())
+    rc, out, err = run_git(repo, ["ls-files", "--", ".goodfence"])
+    if rc != 0:
+        raise OSError(err.strip() or "cannot determine whether .goodfence is tracked")
+    return bool(out)
 
 
-def _has_tracked_baseline(repo: Path, target_ref: str) -> bool:
-    head_bl, _ = read_git_file(repo, "HEAD", BASELINE_REL)
-    if head_bl is not None:
-        return True
-    tgt_bl, _ = read_git_file(repo, target_ref, BASELINE_REL)
-    return tgt_bl is not None
+def _append_ignore(existing: str, rule: str) -> str:
+    if rule in existing.splitlines():
+        return existing
+    eol = "\r\n" if "\r\n" in existing else "\n"
+    sep = eol if existing and not existing.endswith("\n") else ""
+    return f"{existing}{sep}{rule}{eol}"
 
 
 def _ensure_local_exclude(admin: GitAdminPaths) -> Path | None:
@@ -68,82 +56,75 @@ def _ensure_local_exclude(admin: GitAdminPaths) -> Path | None:
     if admin.is_linked_worktree or (admin.common_git_dir is not None and admin.worktree_git_dir != admin.common_git_dir):
         return None
 
-    def _add_goodfence(existing: str) -> str:
-        lines = [ln.strip() for ln in existing.splitlines()]
-        if "/.goodfence/" in lines:
-            return existing
-        eol = "\r\n" if "\r\n" in existing else "\n"
-        sep = eol if existing and not existing.endswith("\n") else ""
-        return f"{existing}{sep}/.goodfence/{eol}"
-
-    exclude_path, _ = safe_rmw_repo_file(admin.worktree_git_dir, "info/exclude", _add_goodfence)
+    exclude_path, _ = safe_rmw_repo_file(
+        admin.worktree_git_dir, "info/exclude", lambda existing: _append_ignore(existing, "/.goodfence/"),
+        root_identity=admin.identity, repo=admin.toplevel,
+    )
     return exclude_path
 
 
 def _write_worktree_marker(admin: GitAdminPaths, *, mode: str, target: str) -> Path:
     payload = json.dumps({"schema": 1, "mode": mode, "target": target}, indent=2, sort_keys=True) + "\n"
-    return safe_write_repo_file(admin.worktree_git_dir, MARKER_REL, payload, mode=0o644)
+    return safe_write_repo_file(admin.worktree_git_dir, MARKER_REL, payload,
+                                mode=0o644, root_identity=admin.identity)
+
+
+def _hook_interpreter() -> tuple[str | None, str]:
+    if not sys.executable:
+        return None, "no Python interpreter"
+    exe = os.path.abspath(sys.executable)
+    parts = tuple(part.lower() for part in Path(exe).parts)
+    if safe_display_text(exe) != exe or any(
+        part.startswith(("archive-v", "environments-v")) or
+        (part in ("uv", "pipx") and (".cache" in parts or "caches" in parts))
+        for part in parts
+    ):
+        return None, "Python interpreter is ephemeral or its pathname is unsafe"
+    try:
+        proc = run_bounded(
+            [exe, "-E", "-P", "-c", "import goodfence"], cwd="/", env=build_safe_python_env(),
+            stdout_limit=8192, timeout_s=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None, "Python interpreter could not be started"
+    return (exe, "") if proc.returncode == 0 else (None, "Python cannot import goodfence with -E -P")
 
 
 def _install_pre_push_hook(repo: Path, admin: GitAdminPaths) -> str:
-    rc_hp, hp_out, _ = _git(repo, ["config", "--get", "core.hooksPath"])
-    if rc_hp == 0 and hp_out.strip():
-        return f"skipped pre-push hook (`core.hooksPath` is already set to {hp_out.strip()!r})"
     if not admin.can_write_hooks:
-        return "skipped pre-push hook (linked worktree gitfile; only per-worktree marker written)"
+        return "skipped pre-push hook (linked worktree gitfile; shared hooks untouched)"
+    hooks, err = git_hooks_path(repo)
+    if hooks is None:
+        raise OSError(err or "cannot determine core.hooksPath")
+    if not is_default_hooks_path(hooks, admin.common_git_dir or admin.worktree_git_dir):
+        return f"skipped pre-push hook (custom core.hooksPath={hooks})"
+    exe, reason = _hook_interpreter()
+    if exe is None:
+        return f"skipped pre-push hook ({reason}; install persistently and re-run goodfence attach)"
+    py = shlex.quote(exe)
+    body = (f"#!/bin/sh\n[ -x {py} ] || {{ echo 'goodfence: Python interpreter missing; "
+            f"re-run goodfence attach' >&2; exit 2; }}\nexec {py} -E -P -m goodfence hook pre-push\n")
+    rel = "hooks/pre-push"
     try:
-        hook_path = safe_write_repo_file(
-            admin.worktree_git_dir,
-            "hooks/pre-push",
-            PRE_PUSH_HOOK_CONTENT,
-            mode=0o755,
-            exclusive=True,
-        )
-    except FileExistsError:
-        return f"skipped pre-push hook (already exists at {admin.worktree_git_dir / 'hooks/pre-push'})"
-    return f"installed pre-push hook at {hook_path}"
-
-
-def _is_detached_gitfile_layout(toplevel: Path) -> bool:
-    """Returns True for an owner-safe submodule or `--separate-git-dir` gitfile (still refusing symlink/foreign/hijacked `.git`)."""
-    uid = os.getuid()
-    root = toplevel.resolve()
-    dot_git = root / ".git"
-    try:
-        st = os.lstat(dot_git)
-    except OSError:
-        return False
-    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or st.st_uid != uid:
-        return False
-    try:
-        raw = dot_git.read_text(encoding="utf-8", errors="strict").strip()
-    except OSError:
-        return False
-    if not raw.startswith("gitdir:"):
-        return False
-    target_str = raw[len("gitdir:") :].strip()
-    if not target_str:
-        return False
-    cand = Path(target_str)
-    raw_git_dir = cand if cand.is_absolute() else (root / cand)
-    try:
-        gd_st = os.lstat(raw_git_dir)
-    except OSError:
-        return False
-    if stat.S_ISLNK(gd_st.st_mode) or not stat.S_ISDIR(gd_st.st_mode) or gd_st.st_uid != uid:
-        return False
-    git_dir = raw_git_dir.resolve()
-    if os.path.lexists(git_dir / "gitdir"):
-        return False  # Linked-worktree gitdir whose back-pointer failed validation
-    cfg_file = git_dir / "config"
-    if cfg_file.is_file() and not cfg_file.is_symlink():
-        rc_wt, out_wt, _ = _git(root, ["config", "--file", str(cfg_file), "--get", "core.worktree"])
-        if rc_wt == 0 and out_wt.strip():
-            wt_cand = Path(out_wt.strip())
-            wt_resolved = (wt_cand if wt_cand.is_absolute() else (git_dir / wt_cand)).resolve()
-            return wt_resolved == root
-    # Separate-git-dir layout without core.worktree: still refuse pointing at another worktree's `.git` directory!
-    return git_dir.name != ".git"
+        existing = safe_read_repo_file(admin.worktree_git_dir, rel, root_identity=admin.identity)
+    except FileNotFoundError:
+        try:
+            path = safe_write_repo_file(admin.worktree_git_dir, rel, body, mode=0o755, exclusive=True,
+                                        root_identity=admin.identity)
+            return f"installed pre-push hook at {path}"
+        except FileExistsError:
+            pass
+    except UnsafePathError:
+        pass
+    else:
+        if existing == PRE_PUSH_HOOK_CONTENT.encode("utf-8"):
+            path, changed = safe_rmw_repo_file(
+                admin.worktree_git_dir, rel, lambda text: body if text == PRE_PUSH_HOOK_CONTENT else text,
+                default_mode=0o755, root_identity=admin.identity, repo=repo,
+            )
+            if changed:
+                return f"upgraded pre-push hook at {path}"
+    return f"skipped pre-push hook (already exists at {admin.worktree_git_dir / rel})"
 
 
 def _finish_attach(
@@ -151,122 +132,109 @@ def _finish_attach(
 ) -> tuple[int, str]:
     """Writes per-worktree marker, local policy pin (when requested), and optional pre-push hook."""
     try:
-        if admin is not None:
-            _write_worktree_marker(admin, mode=mode, target=target)
         if write_pin and write_local_policy_pin(toplevel) is None:
             raise RuntimeError("failed to write local policy pin (unsafe git admin or state path)")
-        if not pre_push:
-            return 0, ""
-        hook_msg = (
-            _install_pre_push_hook(toplevel, admin)
-            if admin is not None
-            else "skipped pre-push hook (submodule/separate-git-dir layout; gitdir not mutated)"
-        )
-        return 0, f"\n  hook: {hook_msg}"
+        hook_msg = ""
+        if pre_push:
+            hook_msg = (_install_pre_push_hook(toplevel, admin) if admin is not None else
+                        "skipped pre-push hook (submodule/separate-git-dir layout)")
+        if admin is not None:
+            _write_worktree_marker(admin, mode=mode, target=target)
+        return 0, f"\n  hook: {safe_display_text(hook_msg)}" if hook_msg else ""
     except (UnsafePathError, OSError, RuntimeError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
         return 2, ""
 
 
+@git_revision_snapshot()
 def run_attach_cli(
-    *,
-    repo: Path,
-    target: str | None = None,
-    mode: str = "local",
-    pre_push: bool = False,
+    *, repo: Path, target: str | None = None, mode: str = "local", pre_push: bool = False,
 ) -> int:
+    try:
+        return _attach(repo, target, mode, pre_push)
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
+        return 2
+
+
+def _attach(repo: Path, target: str | None, mode: str, pre_push: bool) -> int:
     from goodfence.cli import cmd_init
 
-    probe = repo.resolve()
-    toplevel = resolve_git_toplevel(probe)
+    toplevel, err = discover_git_toplevel(repo)
     if toplevel is None:
-        print(f"ERROR: not a git repository: {probe}", file=sys.stderr)
-        return 2
-
-    admin: GitAdminPaths | None = None
+        raise RuntimeError(err or f"not a git repository: {repo}")
     try:
         admin = validate_git_admin_paths(toplevel)
-    except UnsafePathError as exc:
-        if not _is_detached_gitfile_layout(toplevel):
-            print(f"ERROR: {exc}", file=sys.stderr)
-            return 2
-
-    rc_sh, out_sh, _ = _git(toplevel, ["rev-parse", "--is-shallow-repository"])
-    if rc_sh == 0 and out_sh.strip().lower() == "true":
-        print(f"ERROR: shallow clone detected at {toplevel}; fetch full history before attaching", file=sys.stderr)
-        return 2
+    except UnsafePathError:
+        if not is_separate_gitfile(toplevel):
+            raise
+        admin = None
+    shallow, err = shallow_status(toplevel)
+    if shallow:
+        raise RuntimeError(err or f"shallow clone detected at {toplevel}; fetch full history before attaching")
     if mode not in ("local", "team"):
-        print(f"ERROR: invalid mode `{mode}` (expected 'local' or 'team')", file=sys.stderr)
-        return 2
-
-    # Resolve target (allow existing config.target when joining a tracked repo!)
-    cfg_existing, _ = load_config(toplevel)
-    effective_target = target or (cfg_existing.target if cfg_existing else None)
-    try:
-        resolved_target = _resolve_attach_target(toplevel, effective_target)
-    except RuntimeError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
-
-    rc_mb, _, mb_err = _git(toplevel, ["merge-base", "HEAD", resolved_target])
-    if rc_mb != 0:
-        print(f"ERROR: target `{resolved_target}` cannot resolve merge-base with HEAD: {mb_err.strip()}", file=sys.stderr)
-        return 2
-
-    # Join path: existing tracked baseline at HEAD or target -> pin + marker + optional pre-push without overwriting!
-    if _has_tracked_baseline(toplevel, resolved_target):
-        joined_mode = cfg_existing.mode if cfg_existing is not None else mode
-        rc, hook_note = _finish_attach(
-            toplevel,
-            admin,
-            joined_mode,
-            resolved_target,
-            pre_push,
-            write_pin=(joined_mode == "local" and (toplevel / BASELINE_REL).is_file()),
-        )
-        if rc != 0:
-            return rc
-        layout_note = " (submodule/separate-git-dir: skipped gitdir writes)" if admin is None else ""
-        print(f"goodfence attach: joined existing tracked baseline at {toplevel} (mode={joined_mode}, target={resolved_target}){layout_note}{hook_note}")
-        return 0
-
-    # Refuse overwriting an already-existing untracked local baseline
-    bl_path = toplevel / BASELINE_REL
-    if bl_path.is_symlink():
-        print(f"ERROR: refusing symlinked {BASELINE_REL}", file=sys.stderr)
-        return 2
-    if bl_path.is_file():
-        print(
-            f"ERROR: {bl_path} already exists; refusing to overwrite an existing baseline. "
-            "Use `goodfence accept` to tighten monotonically or `goodfence init --force` on an interactive TTY.",
-            file=sys.stderr,
-        )
-        return 2
+        raise ValueError(f"invalid mode `{mode}` (expected 'local' or 'team')")
 
     try:
-        safe_write_repo_file(toplevel, CONFIG_REL, format_config(target=resolved_target, mode=mode), mode=0o644)
-        exclude_note = ""
-        if mode == "local" and not _is_goodfence_tracked(toplevel):
-            ex_path = _ensure_local_exclude(admin) if admin is not None else None
-            if ex_path is not None:
-                exclude_note = f" (excluded /.goodfence/ in {ex_path})"
-            else:
-                gi_path = safe_write_repo_file(toplevel, ".goodfence/.gitignore", "*\n", mode=0o644)
-                layout_label = "linked worktree" if admin is not None else "submodule/separate-git-dir"
-                exclude_note = (
-                    f" ({layout_label}: skipped info/exclude; wrote {gi_path} to ignore .goodfence/ locally)"
-                )
-    except (UnsafePathError, OSError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
-
-    init_rc = cmd_init(toplevel, "auto")
-    if init_rc != 0:
-        return init_rc
-
-    rc, hook_note = _finish_attach(toplevel, admin, mode, resolved_target, pre_push, write_pin=(mode == "local"))
+        raw = safe_read_repo_file(toplevel, CONFIG_REL)
+    except FileNotFoundError:
+        cfg = None
+    else:
+        cfg, err = parse_config(raw.decode("utf-8"))
+        if cfg is None:
+            raise ValueError(err or "invalid existing goodfence config")
+        mode = cfg.mode
+    resolved_target, err = resolve_target_ref(toplevel, cli_target=target, config_target=cfg.target if cfg else None)
+    if resolved_target is None:
+        raise RuntimeError(err or "missing target")
+    head, head_err = resolve_commit(toplevel, "HEAD")
+    tip, tip_err = resolve_commit(toplevel, resolved_target)
+    if head is None or tip is None:
+        raise RuntimeError(head_err or tip_err or "cannot resolve attach revisions")
+    rc, _, err = merge_base_of(toplevel, head, tip)
     if rc != 0:
+        raise RuntimeError(f"target `{resolved_target}` cannot resolve merge-base with HEAD: {err.strip()}")
+    tracked = False
+    for revision in dict.fromkeys((head, tip)):
+        baseline, err = read_git_file(toplevel, revision, BASELINE_REL)
+        if err is not None:
+            raise RuntimeError(err)
+        tracked |= baseline is not None
+
+    local_baseline = toplevel / BASELINE_REL
+    if local_baseline.is_symlink():
+        raise UnsafePathError(f"refusing symlinked {BASELINE_REL}")
+    if tracked:
+        pin = pin_file_path(toplevel) if mode == "local" else None
+        has_pin = pin is not None and os.path.lexists(pin)
+        if has_pin and verify_local_policy_pin(toplevel):
+            raise RuntimeError("local policy pin has drifted; run goodfence policy accept to review it")
+        rc, hook = _finish_attach(toplevel, admin, mode, resolved_target, pre_push,
+                                  write_pin=mode == "local" and local_baseline.is_file() and not has_pin)
+        if rc == 0:
+            print(safe_display_text(f"goodfence attach: joined existing tracked baseline at {toplevel} "
+                                    f"(mode={mode}, target={resolved_target})") + hook)
         return rc
 
-    print(f"goodfence attach: attached {toplevel} (mode={mode}, target={resolved_target}){exclude_note}{hook_note}")
-    return 0
+    if os.path.lexists(local_baseline):
+        raise UnsafePathError(f"{local_baseline} already exists; use goodfence accept or goodfence init --force")
+    if cfg is None:
+        safe_write_repo_file(toplevel, CONFIG_REL, format_config(target=resolved_target, mode=mode),
+                             mode=0o644, exclusive=True)
+    exclude_note = ""
+    if mode == "local" and not _is_goodfence_tracked(toplevel):
+        exclude = _ensure_local_exclude(admin) if admin is not None else None
+        if exclude is not None:
+            exclude_note = f" (excluded /.goodfence/ in {exclude})"
+        else:
+            ignore, _ = safe_rmw_repo_file(toplevel, ".goodfence/.gitignore", lambda text: _append_ignore(text, "*"))
+            layout = "linked worktree" if admin is not None else "submodule/separate-git-dir"
+            exclude_note = f" ({layout}: skipped info/exclude; updated {ignore})"
+    rc = cmd_init(toplevel, "auto", pin_policy=False)
+    if rc != 0:
+        return rc
+    rc, hook = _finish_attach(toplevel, admin, mode, resolved_target, pre_push, write_pin=mode == "local")
+    if rc == 0:
+        print(safe_display_text(f"goodfence attach: attached {toplevel} "
+                                f"(mode={mode}, target={resolved_target}){exclude_note}") + hook)
+    return rc

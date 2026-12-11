@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any
 
 from goodfence.model import CycleSummary, Finding, PackageGraph
@@ -10,41 +11,48 @@ BASELINE_REL = ".goodfence/baseline.toml"
 
 
 def compute_sccs(graph: PackageGraph) -> CycleSummary:
-    """Runs iterative-safe Tarjan SCC over `graph` and returns deterministic cycle summaries."""
-    index_counter = 0
+    """Runs iterative Tarjan SCC over `graph` and returns deterministic cycle summaries."""
+    work: list[tuple[str, Iterator[str]]] = []
     stack: list[str] = []
     on_stack: set[str] = set()
     index: dict[str, int] = {}
     lowlink: dict[str, int] = {}
     sccs: list[tuple[str, ...]] = []
 
-    def strongconnect(v: str) -> None:
-        nonlocal index_counter
-        index[v] = index_counter
-        lowlink[v] = index_counter
-        index_counter += 1
+    def discover(v: str) -> None:
+        index[v] = lowlink[v] = len(index)
         stack.append(v)
         on_stack.add(v)
-        for w in graph.edges.get(v, ()):
-            if w not in index:
-                strongconnect(w)
-                lowlink[v] = min(lowlink[v], lowlink[w])
-            elif w in on_stack:
-                lowlink[v] = min(lowlink[v], index[w])
-        if lowlink[v] == index[v]:
-            comp: list[str] = []
-            while True:
-                w = stack.pop()
-                on_stack.remove(w)
-                comp.append(w)
-                if w == v:
-                    break
-            if len(comp) > 1:
-                sccs.append(tuple(sorted(comp)))
+        work.append((v, iter(graph.edges.get(v, ()))))
 
     for node in sorted(graph.nodes):
-        if node not in index:
-            strongconnect(node)
+        if node in index:
+            continue
+        discover(node)
+        while work:
+            v, neighbors = work[-1]
+            w = next(neighbors, None)
+            if w is not None:
+                if w not in index:
+                    discover(w)
+                elif w in on_stack:
+                    lowlink[v] = min(lowlink[v], index[w])
+                continue
+
+            work.pop()
+            if work:
+                parent, _ = work[-1]
+                lowlink[parent] = min(lowlink[parent], lowlink[v])
+            if lowlink[v] == index[v]:
+                comp: list[str] = []
+                while True:
+                    member = stack.pop()
+                    on_stack.remove(member)
+                    comp.append(member)
+                    if member == v:
+                        break
+                if len(comp) > 1:
+                    sccs.append(tuple(sorted(comp)))
 
     sccs.sort()
     in_cyc = {m for comp in sccs for m in comp}
@@ -232,7 +240,7 @@ def evaluate_cycles(
 
         unflagged_cyc = cur_cyc - flagged_mods
         disallowed_cyc = (unflagged_cyc - allowed_cyc) if allowed_cyc is not None else set()
-        over_cap = len(cur_cyc) > cap and len(unflagged_cyc) > cap
+        over_cap = len(cur_cyc) > cap and bool(unflagged_cyc)
         if disallowed_cyc or over_cap:
             report_set = disallowed_cyc or unflagged_cyc
             for comp in summary.sccs:

@@ -5,10 +5,12 @@ from __future__ import annotations
 import posixpath
 import re
 from collections import Counter, defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass
 from hashlib import blake2s
 from pathlib import Path
 
+from goodfence.langs._cfamily_expr import delim_ends
 from goodfence.model import FuncInfo, NormStmt, PackageGraph, SuppressionHit
 
 RUST_EXTS: frozenset[str] = frozenset({".rs"})
@@ -371,42 +373,54 @@ def _norm_rust_stmt(seg: list[RustToken]) -> NormStmt:
 def _extract_rust_fns(rel: str, toks: list[RustToken]) -> list[FuncInfo]:
     out: list[FuncInfo] = []
     seen: Counter[str] = Counter()
+    ends = delim_ends(toks)
 
-    def walk(lo: int, hi: int, scope: tuple[str, ...]) -> None:
-        i = lo
+    def header_end(j: int, hi: int) -> int:
+        pd = 0
+        while j < hi:
+            r = toks[j].raw
+            if r in ("(", "["):
+                pd += 1
+            elif r in (")", "]"):
+                pd = max(0, pd - 1)
+            elif pd == 0 and r in ("{", ";"):
+                break
+            j += 1
+        return j
+
+    scope: list[str] = []
+    stack = [(0, len(toks), 0)]
+    while stack:
+        i, hi, depth = stack.pop()
+        del scope[depth:]
         while i < hi:
             r = toks[i].raw
+            if r == "macro_rules" and i + 3 < hi and toks[i + 1].raw == "!" and toks[i + 3].raw in ("{", "(", "["):
+                i = ends[i + 3] + 1 if ends[i + 3] >= 0 else hi
+                continue
+            scope_name = ""
             if r == "mod" and i + 2 < hi and toks[i + 1].kind in ("IDENT", "RAW_IDENT") and toks[i + 2].raw == "{":
-                cc = _match_delim(toks, i + 2)
-                walk(i + 3, min(cc, hi), scope + (f"mod:{_ident(toks[i + 1])}",))
-                i = cc + 1
-                continue
-            if r == "impl":
-                j = i + 1
-                while j < hi and toks[j].raw not in ("{", ";"):
-                    j += 1
+                j = i + 2
+                scope_name = f"mod:{_ident(toks[i + 1])}"
+            elif r == "impl":
+                j = header_end(i + 1, hi)
                 if j < hi and toks[j].raw == "{":
-                    cc = _match_delim(toks, j)
                     hdr = "".join(t.raw for t in toks[i + 1 : j])[:48]
-                    walk(j + 1, min(cc, hi), scope + (f"impl:{hdr}",))
-                    i = cc + 1
+                    scope_name = f"impl:{hdr}"
+                else:
+                    i = j + 1
                     continue
-                i = j + 1
-                continue
+            if scope_name:
+                cc = min(ends[j], hi) if ends[j] >= 0 else hi
+                stack.append((cc + 1, hi, depth))
+                stack.append((j + 1, cc, depth + 1))
+                scope.append(scope_name)
+                break
             if r == "fn" and i + 1 < hi and toks[i + 1].kind in ("IDENT", "RAW_IDENT"):
                 fn_name = _ident(toks[i + 1])
-                j = i + 2
-                pd = 0
-                while j < hi:
-                    if toks[j].raw in ("(", "["):
-                        pd += 1
-                    elif toks[j].raw in (")", "]"):
-                        pd = max(0, pd - 1)
-                    elif pd == 0 and toks[j].raw in ("{", ";"):
-                        break
-                    j += 1
+                j = header_end(i + 2, hi)
                 if j < hi and toks[j].raw == "{":
-                    cc = _match_delim(toks, j)
+                    cc = ends[j] if ends[j] >= 0 else len(toks) - 1
                     body = toks[j + 1 : min(cc, hi)]
                     base = f"{rel}::{'::'.join(scope)}::{fn_name}" if scope else f"{rel}::{fn_name}"
                     seen[base] += 1
@@ -419,7 +433,6 @@ def _extract_rust_fns(rel: str, toks: list[RustToken]) -> list[FuncInfo]:
                 continue
             i += 1
 
-    walk(0, len(toks), ())
     return out
 
 
@@ -449,29 +462,30 @@ def _extract_allows(rel: str, pkg: str, toks: list[RustToken]) -> list[Suppressi
 
 def _expand_use(toks: list[RustToken], lo: int, hi: int, pfx: list[str]) -> list[list[str]]:
     out: list[list[str]] = []
-    i = lo
-    while i < hi:
-        start, bd = i, 0
-        while i < hi and not (toks[i].raw == "," and bd == 0):
-            bd += (toks[i].raw == "{") - (toks[i].raw == "}" and bd > 0)
-            i += 1
-        seg = toks[start:i]
-        if i < hi and toks[i].raw == ",":
-            i += 1
-        if not seg:
-            continue
-        bp = next((k for k, t in enumerate(seg) if t.raw == "{"), -1)
-        if bp != -1:
-            sub = [_ident(t) for t in seg[:bp] if t.kind in ("IDENT", "RAW_IDENT")]
-            cl = next((k for k in range(len(seg) - 1, bp, -1) if seg[k].raw == "}"), len(seg))
-            out.extend(_expand_use(seg, bp + 1, cl, pfx + sub))
+    path = list(pfx)
+    lengths = [len(path)]
+    alias = has_segment = False
+    for i in range(lo, hi + 1):
+        raw = toks[i].raw if i < hi else ","
+        if raw == "{":
+            lengths.append(len(path))
+            alias = has_segment = False
+        elif raw in (",", "}"):
+            if has_segment:
+                end = len(path) - int(len(path) > lengths[-1] and path[-1] == "self")
+                full = path[:end]
+                if full:
+                    out.append(full)
+            if raw == "}" and len(lengths) > 1:
+                lengths.pop()
+            del path[lengths[-1]:]
+            alias = has_segment = False
         else:
-            ap = next((k for k, t in enumerate(seg) if t.raw == "as"), -1)
-            lhs = seg[:ap] if ap != -1 else seg
-            parts = [_ident(t) for t in lhs if t.kind in ("IDENT", "RAW_IDENT")]
-            full = list(pfx) if parts == ["self"] else (pfx + parts[:-1] if parts and parts[-1] == "self" else pfx + parts)
-            if full:
-                out.append(full)
+            has_segment = True
+            if raw == "as":
+                alias = True
+            elif not alias and toks[i].kind in ("IDENT", "RAW_IDENT"):
+                path.append(_ident(toks[i]))
     return out
 
 
@@ -501,26 +515,29 @@ def _cargo_roots(file_toks: dict[str, list[RustToken]]) -> list[tuple[str, str]]
     return roots
 
 
-def _build_single_root_graph(pkg_key: str, root: str, file_toks: dict[str, list[RustToken]]) -> PackageGraph:
-    """Builds the module dependency graph for a single Cargo root, honoring `#[path = "..."]`."""
-    mod_toks: dict[tuple[str, ...], list[RustToken]] = {}
+def _walk_root_modules(
+    root: str, file_toks: dict[str, list[RustToken]],
+) -> tuple[dict[tuple[str, ...], tuple[str, list[RustToken]]], int]:
+    """Associate each module of this target with its physical source and its own tokens."""
+    modules: dict[tuple[str, ...], tuple[str, list[RustToken]]] = {}
     unresolved = 0
 
-    def walk_mod(mid: tuple[str, ...], frel: str, toks: list[RustToken], inline_sub: tuple[str, ...] = ()) -> None:
-        nonlocal unresolved
-        if mid in mod_toks:
-            return
+    indexes: dict[str, list[int]] = {}
+    stack = [((), root, 0, len(file_toks[root]), 0, frozenset({root}))]
+    while stack:
+        mid, frel, i, n, inline_depth, ancestors = stack.pop()
+        if mid in modules:
+            continue
+        toks = file_toks[frel]
+        if frel not in indexes:
+            indexes[frel] = delim_ends(toks)
+        ends = indexes[frel]
         own: list[RustToken] = []
-        fdir, fstem = posixpath.dirname(frel), Path(frel).stem
-        is_root_file = frel == root or fstem in ("lib", "main", "mod")
-        bdir = fdir if is_root_file else posixpath.normpath(posixpath.join(fdir, fstem))
-        if inline_sub:
-            bdir = posixpath.normpath(posixpath.join(bdir, *inline_sub))
-        i, n = 0, len(toks)
+        children = []
         pending_path: str | None = None
         while i < n:
             if toks[i].raw == "#" and i + 1 < n and toks[i + 1].raw == "[":
-                cb = _match_delim(toks, i + 1)
+                cb = min(ends[i + 1], n - 1) if ends[i + 1] >= 0 else n - 1
                 parsed_p = _parse_path_attr(toks[i + 2 : cb])
                 if parsed_p is not None:
                     pending_path = parsed_p
@@ -529,15 +546,17 @@ def _build_single_root_graph(pkg_key: str, root: str, file_toks: dict[str, list[
                 continue
             j = i
             if toks[j].raw == "pub":
-                j = (_match_delim(toks, j + 1) + 1) if (j + 1 < n and toks[j + 1].raw == "(") else (j + 1)
+                j += 1
+                if j < n and toks[j].raw == "(":
+                    j = ends[j] + 1 if ends[j] >= 0 else n
             if j + 2 < n and toks[j].raw == "mod" and toks[j + 1].kind in ("IDENT", "RAW_IDENT") and toks[j + 2].raw in (";", "{"):
                 mname = _ident(toks[j + 1])
                 cid = mid + (mname,)
                 explicit_path = pending_path
                 pending_path = None
                 if toks[j + 2].raw == "{":
-                    cc = _match_delim(toks, j + 2)
-                    walk_mod(cid, frel, toks[j + 3 : cc], inline_sub + (mname,))
+                    cc = min(ends[j + 2], n) if ends[j + 2] >= 0 else n
+                    children.append((cid, frel, j + 3, cc, inline_depth + 1, ancestors))
                     i = cc + 1
                     continue
                 if explicit_path is not None:
@@ -547,10 +566,13 @@ def _build_single_root_graph(pkg_key: str, root: str, file_toks: dict[str, list[
                         posixpath.normpath(explicit_path),
                     ]
                 else:
-                    cands = [posixpath.normpath(posixpath.join(bdir, r)) if bdir else r for r in (f"{mname}.rs", f"{mname}/mod.rs")]
+                    fdir, fstem = posixpath.dirname(frel), Path(frel).stem
+                    bdir = fdir if frel == root or fstem in ("lib", "main", "mod") else posixpath.join(fdir, fstem)
+                    bdir = posixpath.join(bdir, *mid[len(mid) - inline_depth:])
+                    cands = [posixpath.normpath(posixpath.join(bdir, r)) for r in (f"{mname}.rs", f"{mname}/mod.rs")]
                 tgt = next((c for c in cands if c in file_toks), None)
-                if tgt is not None:
-                    walk_mod(cid, tgt, file_toks[tgt])
+                if tgt is not None and tgt not in ancestors:
+                    children.append((cid, tgt, 0, len(file_toks[tgt]), 0, ancestors | {tgt}))
                 else:
                     unresolved += 1
                 i = j + 3
@@ -559,10 +581,18 @@ def _build_single_root_graph(pkg_key: str, root: str, file_toks: dict[str, list[
                 pending_path = None
             own.append(toks[i])
             i += 1
-        mod_toks[mid] = own
+        modules[mid] = frel, own
+        stack.extend(reversed(children))
+    return modules, unresolved
 
-    walk_mod((), root, file_toks[root])
-    known = set(mod_toks)
+
+def _module_label(mid: tuple[str, ...]) -> str:
+    return "::".join(mid) or "crate"
+
+
+def _build_single_root_graph(pkg_key: str, root: str, file_toks: dict[str, list[RustToken]]) -> PackageGraph:
+    modules, unresolved = _walk_root_modules(root, file_toks)
+    known = set(modules)
 
     def resolve(cur: tuple[str, ...], segs: list[str]) -> tuple[tuple[str, ...] | None, bool]:
         if not segs:
@@ -593,7 +623,7 @@ def _build_single_root_graph(pkg_key: str, root: str, file_toks: dict[str, list[
         return mod, False
 
     edges: dict[tuple[str, ...], set[tuple[str, ...]]] = {m: set() for m in known}
-    for m, toks in mod_toks.items():
+    for m, (_, toks) in modules.items():
         i, n = 0, len(toks)
         while i < n:
             if toks[i].raw == "use":
@@ -622,26 +652,49 @@ def _build_single_root_graph(pkg_key: str, root: str, file_toks: dict[str, list[
                 continue
             i += 1
 
-    label = lambda mid: "crate" if not mid else "::".join(mid)
-    nodes = tuple(sorted(label(m) for m in known))
-    edge_map = {label(m): tuple(sorted(label(d) for d in dsts)) for m, dsts in edges.items()}
+    nodes = tuple(sorted(_module_label(m) for m in known))
+    edge_map = {_module_label(m): tuple(sorted(_module_label(d) for d in dsts)) for m, dsts in edges.items()}
     return PackageGraph(package=pkg_key, lang="rust", nodes=nodes, edges=edge_map, unresolved_edges=unresolved)
 
 
-def _build_crate_graphs(crate: str, file_toks: dict[str, list[RustToken]]) -> dict[str, PackageGraph]:
+def _cargo_targets(crate: str, file_toks: dict[str, list[RustToken]]) -> Iterator[tuple[str, str]]:
     """Walks every Cargo root independently (`lib.rs`, `main.rs`, `src/bin/**`) so `lib.rs` never shadows binary cycles."""
     roots = _cargo_roots(file_toks)
-    if not roots:
-        return {}
-    out: dict[str, PackageGraph] = {}
     multi = len(roots) > 1
     for rtag, rfile in roots:
         if not multi or rtag == "lib":
             pkg_key = f"rust:{crate}"
         else:
             pkg_key = f"rust:{crate}::{rtag}"
-        out[pkg_key] = _build_single_root_graph(pkg_key, rfile, file_toks)
-    return out
+        yield pkg_key, rfile
+
+
+def _production_sources(files: dict[str, str]) -> Iterator[tuple[str, str, str, list[RustToken]]]:
+    for rel, src in sorted(files.items()):
+        if not rel.lower().endswith(".rs") or _is_test_rs(rel):
+            continue
+        code = [t for t in lex_rust(src) if t.kind != "COMMENT"]
+        spans = _cfg_test_spans(code, len(src))
+        prod = [t for t in code if not any(s0 <= t.start < e0 for s0, e0 in spans)]
+        crate, inner_rel = _crate_of(rel)
+        yield rel, crate, inner_rel, prod
+
+
+def _rust_module_info(files: dict[str, str]) -> dict[str, list[tuple[str, str]]]:
+    """Map each production source to all graph nodes it owns across Cargo targets."""
+    crate_files: dict[str, dict[str, list[RustToken]]] = defaultdict(dict)
+    paths = {}
+    result: dict[str, list[tuple[str, str]]] = {}
+    for rel, crate, inner_rel, prod in _production_sources(files):
+        paths[crate, inner_rel] = rel
+        result[rel] = []
+        crate_files[crate][inner_rel] = prod
+    for crate, cfiles in crate_files.items():
+        for pkg_key, root in _cargo_targets(crate, cfiles):
+            modules, _ = _walk_root_modules(root, cfiles)
+            for mid, (inner_rel, _) in modules.items():
+                result[paths[crate, inner_rel]].append((pkg_key, _module_label(mid)))
+    return result
 
 
 def scan_rust(
@@ -654,23 +707,16 @@ def scan_rust(
     suppressions: list[SuppressionHit] = []
     crate_files: dict[str, dict[str, list[RustToken]]] = defaultdict(dict)
 
-    for rel in sorted(files):
-        if _is_test_rs(rel):
-            continue
-        src = files[rel]
-        all_toks = lex_rust(src)
-        code = [t for t in all_toks if t.kind != "COMMENT"]
-        spans = _cfg_test_spans(code, len(src))
-        prod = [t for t in code if not any(s0 <= t.start < e0 for s0, e0 in spans)]
+    for rel, crate, inner_rel, prod in _production_sources(files):
         tok_counts[rel] = len(prod)
         macro_counts[rel] = sum(1 for a, b in zip(prod, prod[1:]) if a.raw in ("include", "macro_rules") and b.raw == "!")
         funcs.extend(_extract_rust_fns(rel, prod))
-        crate, inner_rel = _crate_of(rel)
         pkg = f"rust:{crate}"
         suppressions.extend(_extract_allows(rel, pkg, prod))
         crate_files[crate][inner_rel] = prod
 
     graphs: dict[str, PackageGraph] = {}
     for crate, cfiles in sorted(crate_files.items()):
-        graphs.update(_build_crate_graphs(crate, cfiles))
+        for pkg_key, root in _cargo_targets(crate, cfiles):
+            graphs[pkg_key] = _build_single_root_graph(pkg_key, root, cfiles)
     return funcs, tok_counts, macro_counts, graphs, suppressions

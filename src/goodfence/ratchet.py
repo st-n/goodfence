@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from goodfence.langs._cfamily import Tok, lex_cfamily, match_delim
+from goodfence.langs.csharp import _qualified_name, attribute_name_start
 from goodfence.langs.rust import RustToken, lex_rust
 from goodfence.model import Finding
 
@@ -209,6 +210,7 @@ class _SkipHit:
     lines: frozenset[int]
     snippet: str
     exempt: bool
+    supports_reproducer: bool = True
 
 
 def _synthesize_source(added_lines: list[tuple[int, str]]) -> str:
@@ -531,11 +533,22 @@ def _jsts_header_toks(toks: list[Tok]) -> list[Tok]:
 
 
 def _scan_jsts_skips(src: str, *, jsx: bool = False) -> list[_SkipHit]:
+    expressions: list[list[Tok]] = []
     code = [
         t
-        for t in lex_cfamily(src, template_strings=True, single_quote_string=True, js_regex_literals=True, jsx=jsx)
+        for t in lex_cfamily(
+            src, template_strings=True, single_quote_string=True, js_regex_literals=True, jsx=jsx,
+            template_expressions=expressions,
+        )
         if t.kind != "COMMENT"
     ]
+    hits = _jsts_skip_tokens(code)
+    for expression in expressions:
+        hits.extend(_jsts_skip_tokens(expression))
+    return hits
+
+
+def _jsts_skip_tokens(code: list[Tok]) -> list[_SkipHit]:
     hits: list[_SkipHit] = []
     skip_verbs = frozenset({"skip", "skipIf", "todo", "only"})
     n = len(code)
@@ -588,7 +601,10 @@ def _scan_jsts_skips(src: str, *, jsx: bool = False) -> list[_SkipHit]:
                 is_only = "only" in members
                 exempt = (not is_only) and _has_reproducer_in_str_tokens(all_args, stop_at_brace=True)
                 hits.append(
-                    _SkipHit("JS/TS test.skip/.only/xit", _token_lines(span_toks), _snippet_from_tokens(span_toks), exempt)
+                    _SkipHit(
+                        "JS/TS test.skip/.only/xit", _token_lines(span_toks), _snippet_from_tokens(span_toks),
+                        exempt, supports_reproducer=not is_only,
+                    )
                 )
                 first_brace = next((k for k in range(i, chain_end + 1) if code[k].raw == "{"), -1)
                 i = first_brace + 1 if first_brace != -1 else chain_end + 1
@@ -607,7 +623,10 @@ def _scan_jsts_skips(src: str, *, jsx: bool = False) -> list[_SkipHit]:
             is_skip = code[i].raw.startswith("x")
             exempt = is_skip and _has_reproducer_in_str_tokens(code[i + 2 : close_p], stop_at_brace=True)
             hits.append(
-                _SkipHit("JS/TS test.skip/.only/xit", _token_lines(span_toks), _snippet_from_tokens(span_toks), exempt)
+                _SkipHit(
+                    "JS/TS test.skip/.only/xit", _token_lines(span_toks), _snippet_from_tokens(span_toks),
+                    exempt, supports_reproducer=is_skip,
+                )
             )
             first_brace = next((k for k in range(i + 2, close_p) if code[k].raw == "{"), -1)
             i = first_brace + 1 if first_brace != -1 else close_p + 1
@@ -619,32 +638,19 @@ def _scan_jsts_skips(src: str, *, jsx: bool = False) -> list[_SkipHit]:
 def _scan_csharp_skips(src: str) -> list[_SkipHit]:
     code = [t for t in lex_cfamily(src, csharp_strings=True, preproc_lines=True) if t.kind not in ("COMMENT", "PREPROC")]
     hits: list[_SkipHit] = []
-    skip_param_attrs = frozenset(
-        {
-            "Fact",
-            "Theory",
-            "FactAttribute",
-            "TheoryAttribute",
-            "InlineData",
-            "InlineDataAttribute",
-            "MemberData",
-            "MemberDataAttribute",
-            "ClassData",
-            "ClassDataAttribute",
-        }
-    )
+    skip_param_attrs = {"Fact", "Theory", "InlineData", "MemberData", "ClassData"}
     n = len(code)
     i = 0
     while i < n:
         if code[i].raw == "[":
             cb = match_delim(code, i)
-            inner = code[i + 1 : cb]
+            inner = code[attribute_name_start(code, i + 1, cb) : cb]
             for attr in _split_top_level_commas(inner):
-                chain, arg_pos = _read_dotted_ident(attr, 0)
-                if not chain:
+                name, arg_pos = _qualified_name(attr, 0)
+                if not name:
                     continue
-                head = chain[-1]
-                if head in ("Ignore", "IgnoreAttribute", "Explicit", "ExplicitAttribute"):
+                head = name.rsplit(".", 1)[-1].removesuffix("Attribute")
+                if head in ("Ignore", "Explicit"):
                     arg_toks: list[Tok] = []
                     if arg_pos < len(attr) and attr[arg_pos].raw == "(":
                         cp = match_delim(attr, arg_pos)
@@ -707,8 +713,17 @@ def _scan_cpp_skips(src: str) -> list[_SkipHit]:
     while i < n:
         if code[i].kind == "IDENT" and code[i].raw == "GTEST_SKIP" and i + 1 < n and code[i + 1].raw == "(":
             cp = match_delim(code, i + 1)
-            span_toks = code[i : cp + 1]
-            hits.append(_SkipHit("C/C++ DISABLED_ / GTEST_SKIP", _token_lines(span_toks), _snippet_from_tokens(span_toks), False))
+            end = cp + 1
+            if end < n and code[end].raw == "<<":
+                while end < n and code[end].raw not in (";", "}", ")", "]"):
+                    if code[end].raw in ("(", "{", "["):
+                        end = match_delim(code, end)
+                    end += 1
+                if end < n and code[end].raw == ";":
+                    end += 1
+            span_toks = code[i:end]
+            exempt = _has_reproducer_in_str_tokens(span_toks)
+            hits.append(_SkipHit("C/C++ DISABLED_ / GTEST_SKIP", _token_lines(span_toks), _snippet_from_tokens(span_toks), exempt))
             i = cp + 1
             continue
         if code[i].kind == "IDENT" and code[i].raw in gtest_macros and i + 1 < n and code[i + 1].raw == "(":
@@ -720,7 +735,12 @@ def _scan_cpp_skips(src: str) -> list[_SkipHit]:
             )
             if has_disabled:
                 span_toks = code[i : cp + 1]
-                hits.append(_SkipHit("C/C++ DISABLED_ / GTEST_SKIP", _token_lines(span_toks), _snippet_from_tokens(span_toks), False))
+                hits.append(
+                    _SkipHit(
+                        "C/C++ DISABLED_ / GTEST_SKIP", _token_lines(span_toks), _snippet_from_tokens(span_toks),
+                        exempt=False, supports_reproducer=False,
+                    )
+                )
             i = cp + 1
             continue
         i += 1
@@ -728,7 +748,8 @@ def _scan_cpp_skips(src: str) -> list[_SkipHit]:
 
 
 def _scan_swift_kotlin_skips(src: str, *, is_swift: bool) -> list[_SkipHit]:
-    code = [t for t in lex_cfamily(src, nested_block_comments=True, swift_strings=is_swift) if t.kind != "COMMENT"]
+    toks = lex_cfamily(src, nested_block_comments=True, swift_strings=is_swift, kotlin_strings=not is_swift)
+    code = [t for t in toks if t.kind != "COMMENT"]
     hits: list[_SkipHit] = []
     n = len(code)
     i = 0
@@ -831,7 +852,8 @@ def scan_diff_test_skips(
                     rel,
                     overlap[0],
                     hit.label,
-                    "active test (or explicit `reproducer:` reason inside attribute/call arg)",
+                    "active test (or explicit `reproducer:` reason in the skip directive)"
+                    if hit.supports_reproducer else "active test",
                     hit.snippet,
                     "diff adds test skip/weakening directive",
                     anchor=f"{rel}\x00{hit.label}\x00{ord_idx}",

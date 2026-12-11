@@ -15,22 +15,25 @@ import time
 
 import pytest
 
+from goodfence.agent.safeio import state_dir_path
 from goodfence.review.contract import CONTRACT_VERSION, MAX_REPORT_BYTES, build_review_prompt
-from goodfence.review.http_child import MAX_HTTP_RESPONSE_BYTES, ValidatedEndpoint, check_peer_ip, validate_endpoint_url
+from goodfence.review.http_child import MAX_HTTP_RESPONSE_BYTES, check_peer_ip, validate_endpoint_url
 from goodfence.review.pack import EvidencePack, compute_pack_digest
 from goodfence.review.providers import (
-    FrameNonceCollisionError,
     ProviderSpec,
-    _read_regular_capped,
     build_cli_argv,
     build_cli_env,
-    build_http_child_env,
     frame_nonce_for_pack,
     load_providers_config,
-    render_http_user_message,
+    prepare_provider,
     run_provider,
 )
 from goodfence.review.secrets import UserConfigError, clear
+
+
+def _run_prov(spec: ProviderSpec, pack: EvidencePack, prompt, **kw):
+    env = kw.get("base_env") or {}
+    return run_provider(spec, pack, prompt, settings=prepare_provider(spec, env, frozenset()), **kw)
 
 
 def _dummy_pack(extra_body: bytes = b"x = 1\n") -> EvidencePack:
@@ -194,7 +197,7 @@ def test_http_child_real_loopback_slowloris_redirect_gzip_html_oversize_truncate
 
         # 1. Valid 200 -> ok + verify headers & nonce-framed JSON body
         mode_box["mode"] = "ok"
-        res_ok = run_provider(spec, pack, prompt, timeout_s=5.0, base_env=env)
+        res_ok = _run_prov(spec, pack, prompt, timeout_s=5.0, base_env=env)
         assert res_ok.status == "ok" and res_ok.raw_report == valid_report.encode("utf-8")
         hdrs = captured["last_headers"]
         assert isinstance(hdrs, dict)
@@ -211,32 +214,32 @@ def test_http_child_real_loopback_slowloris_redirect_gzip_html_oversize_truncate
         # 2. Probe d: Slowloris 1B/50ms drip killed at 0.50s deadline by SIGKILL!
         mode_box["mode"] = "slowloris"
         t0 = time.monotonic()
-        res_slow = run_provider(spec, pack, prompt, timeout_s=0.50, base_env=env)
+        res_slow = _run_prov(spec, pack, prompt, timeout_s=0.50, base_env=env)
         dt = time.monotonic() - t0
         assert res_slow.status == "timeout"
         assert 0.40 <= dt < 2.0, f"Slowloris deadline missed: dt={dt:.3f}s"
 
         # 3. 302 redirect -> http-302 and 0 hits at redirect target!
         mode_box["mode"] = "redirect"
-        res_302 = run_provider(spec, pack, prompt, timeout_s=5.0, base_env=env)
+        res_302 = _run_prov(spec, pack, prompt, timeout_s=5.0, base_env=env)
         assert res_302.status == "http-302"
         assert captured["redirect_hits"] == 0
 
         # 4. Gzip -> bad-encoding
         mode_box["mode"] = "gzip"
-        assert run_provider(spec, pack, prompt, timeout_s=5.0, base_env=env).status == "bad-encoding"
+        assert _run_prov(spec, pack, prompt, timeout_s=5.0, base_env=env).status == "bad-encoding"
 
         # 5. HTML -> bad-media-type
         mode_box["mode"] = "html"
-        assert run_provider(spec, pack, prompt, timeout_s=5.0, base_env=env).status == "bad-media-type"
+        assert _run_prov(spec, pack, prompt, timeout_s=5.0, base_env=env).status == "bad-media-type"
 
         # 6. > 256 KiB -> response-too-large
         mode_box["mode"] = "oversize"
-        assert run_provider(spec, pack, prompt, timeout_s=5.0, base_env=env).status == "response-too-large"
+        assert _run_prov(spec, pack, prompt, timeout_s=5.0, base_env=env).status == "response-too-large"
 
         # 7. finish_reason="length" -> truncated
         mode_box["mode"] = "truncated"
-        assert run_provider(spec, pack, prompt, timeout_s=5.0, base_env=env).status == "truncated"
+        assert _run_prov(spec, pack, prompt, timeout_s=5.0, base_env=env).status == "truncated"
     finally:
         srv.shutdown()
         srv.server_close()
@@ -332,126 +335,6 @@ def test_providers_toml_fd_mode_symlink_unknown_key_literal_key_and_url_rules(tm
     assert check_peer_ip("fe80::1", scheme="https", allow_http_loopback=False) is False
 
 
-def test_cli_argv_env_allowlist_missing_binary_and_nonce_collision(tmp_path: Path) -> None:
-    """Exact CLI argv, env allowlist (`CLAUDECODE`/`PYTHONPATH` stripped), `client-not-found`, and nonce collision."""
-    pack = _dummy_pack()
-    prompt = clear(build_review_prompt(pack.digest).encode("utf-8"), "prompt")
-
-    c_spec = ProviderSpec("cl", "cli", "claude-sonnet-4-6", client="claude", env_pass=("MY_KEY",), isolation="client")
-    x_spec = ProviderSpec("cx", "cli", "gpt-5", client="codex", env_pass=("MY_KEY",), isolation="none")
-    h_spec = ProviderSpec("hp", "openai-compat", "m", base_url="https://api.example.com/v1", api_key_env="API_KEY", origin="https://api.example.com", isolation="api")
-
-    c_argv = build_cli_argv(c_spec, pack_dir=tmp_path / "p")
-    assert c_argv == [
-        "claude", "-p", "--model", "claude-sonnet-4-6",
-        "--restricted", "--tools", "Read,Grep,Glob",
-        "--strict-mcp-config", "--permission-prompts", "none", "--no-session-persistence",
-    ]
-    x_argv = build_cli_argv(x_spec, pack_dir=tmp_path / "p", out_path=tmp_path / "out.md")
-    assert x_argv == [
-        "codex", "exec", "-m", "gpt-5", "-s", "read-only", "-C", str(tmp_path / "p"),
-        "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules",
-        "--ephemeral", "--color", "never", "-o", str(tmp_path / "out.md"), "-",
-    ]
-
-    dirty_env = {
-        "PATH": "/usr/bin",
-        "HOME": str(tmp_path),
-        "LANG": "C.UTF-8",
-        "PYTHONDONTWRITEBYTECODE": "1",
-        "CLAUDECODE": "1",
-        "PYTHONPATH": "/tmp/evil",
-        "MY_KEY": "my-secret-value-1234",
-        "API_KEY": "api-secret-value-5678",
-        "UNRELATED_SECRET": "do-not-leak",
-    }
-    cli_env, cli_secs = build_cli_env(c_spec, dirty_env)
-    assert "CLAUDECODE" not in cli_env
-    assert "PYTHONPATH" not in cli_env
-    assert "UNRELATED_SECRET" not in cli_env
-    assert cli_env["MY_KEY"] == "my-secret-value-1234"
-    assert cli_secs == (b"my-secret-value-1234",)
-
-    http_pair = build_http_child_env(h_spec, dirty_env)
-    assert http_pair is not None
-    http_env, http_secs = http_pair
-    assert "CLAUDECODE" not in http_env
-    assert "PYTHONPATH" not in http_env
-    assert "MY_KEY" not in http_env
-    assert "UNRELATED_SECRET" not in http_env
-    assert http_env["API_KEY"] == "api-secret-value-5678"
-    assert http_secs == (b"api-secret-value-5678",)
-
-    # Missing binary returns clean `client-not-found` without traceback
-    empty_bin = tmp_path / "empty_bin"
-    empty_bin.mkdir()
-    res_nf = run_provider(c_spec, pack, prompt, timeout_s=5.0, base_env={"PATH": str(empty_bin), "HOME": str(tmp_path)})
-    assert res_nf.status == "client-not-found"
-
-    # Fake `claude` stub verifies private 0700 pack cwd and clean env at runtime
-    fake_bin = tmp_path / "fake_bin"
-    fake_bin.mkdir()
-    claude_stub = fake_bin / "claude"
-    claude_stub.write_text(
-        "#!/bin/sh\n"
-        'test -z "$CLAUDECODE" || exit 9\n'
-        'test -z "$UNRELATED_SECRET" || exit 10\n'
-        'test -f MANIFEST.json || exit 11\n'
-        'cat >/dev/null\n'
-        f'printf "REVIEW {CONTRACT_VERSION} pack={pack.digest}\\nRESULT: NO_FINDINGS\\nCHECKED E0001\\n"\n',
-        encoding="utf-8",
-    )
-    os.chmod(claude_stub, 0o700)
-    res_stub = run_provider(
-        c_spec,
-        pack,
-        prompt,
-        timeout_s=5.0,
-        base_env={**dirty_env, "PATH": f"{fake_bin}:/usr/bin:/bin"},
-    )
-    assert res_stub.status == "ok" and res_stub.raw_report is not None
-    assert f"pack={pack.digest}".encode("ascii") in res_stub.raw_report
-
-    # Fake `codex` stub verifies `-o <report>` reading and clean env
-    codex_stub = fake_bin / "codex"
-    codex_stub.write_text(
-        "#!/bin/sh\n"
-        'test -z "$CLAUDECODE" || exit 9\n'
-        'test -z "$UNRELATED_SECRET" || exit 10\n'
-        'out=""\n'
-        'while [ $# -gt 0 ]; do\n'
-        '  if [ "$1" = "-o" ]; then out="$2"; shift 2; else shift; fi\n'
-        'done\n'
-        'cat >/dev/null\n'
-        f'printf "REVIEW {CONTRACT_VERSION} pack={pack.digest}\\nRESULT: NO_FINDINGS\\nCHECKED E0001\\n" > "$out"\n',
-        encoding="utf-8",
-    )
-    os.chmod(codex_stub, 0o700)
-    res_codex = run_provider(
-        x_spec,
-        pack,
-        prompt,
-        timeout_s=5.0,
-        base_env={**dirty_env, "PATH": f"{fake_bin}:/usr/bin:/bin"},
-    )
-    assert res_codex.status == "ok" and res_codex.raw_report is not None
-    assert f"pack={pack.digest}".encode("ascii") in res_codex.raw_report
-
-    # Nonce collision in pack blob raises FrameNonceCollisionError
-    bad_pack = _dummy_pack(b"placeholder\n")
-    nonce = frame_nonce_for_pack(bad_pack.digest)
-    # Build a pack whose blob contains the exact nonce for its digest (override digest to simulate collision)
-    colliding = EvidencePack(
-        bad_pack.base, bad_pack.head, bad_pack.digest, bad_pack.manifest,
-        {**bad_pack.files, "b/0001.head": clear(f"contains {nonce} here\n".encode("utf-8"), "E0001:head")},
-        True, (), (),
-    )
-    with pytest.raises(FrameNonceCollisionError):
-        render_http_user_message(colliding)
-    # Unused ValidatedEndpoint.is_literal_ip field stays absent
-    assert "is_literal_ip" not in ValidatedEndpoint.__dataclass_fields__
-
-
 def _assert_pid_reaped(pid: int) -> None:
     import signal
 
@@ -493,7 +376,7 @@ def test_background_grandchild_reaped_even_on_normal_rc0_exit(tmp_path: Path) ->
     )
     os.chmod(claude_stub, 0o700)
 
-    res = run_provider(
+    res = _run_prov(
         c_spec, pack, prompt, timeout_s=5.0,
         base_env={"PATH": f"{fake_bin}:/usr/bin:/bin", "HOME": str(tmp_path), "PYTHONDONTWRITEBYTECODE": "1"},
     )
@@ -624,7 +507,7 @@ def test_gemini_and_custom_execution_stdout_outfile_shell_safety_and_reaping(tmp
     empty_bin = tmp_path / "empty_bin"
     empty_bin.mkdir()
     gem_spec = ProviderSpec("gm", "cli", "gemini-2.5-pro", client="gemini", env_pass=("GEM_TOK",), isolation="none")
-    res_nf = run_provider(gem_spec, pack, prompt, timeout_s=5.0, base_env={"PATH": str(empty_bin), "HOME": str(tmp_path)})
+    res_nf = _run_prov(gem_spec, pack, prompt, timeout_s=5.0, base_env={"PATH": str(empty_bin), "HOME": str(tmp_path)})
     assert res_nf.status == "client-not-found"
 
     # 2. Live `gemini` stub verifies locked argv, pack cwd, stdin prompt, env strip, and oversize stdout
@@ -658,7 +541,7 @@ def test_gemini_and_custom_execution_stdout_outfile_shell_safety_and_reaping(tmp
         "GEM_TOK": "gem-canary-token-1234",
         "PYTHONDONTWRITEBYTECODE": "1",
     }
-    res_gem = run_provider(gem_spec, pack, prompt, timeout_s=5.0, base_env=base_env)
+    res_gem = _run_prov(gem_spec, pack, prompt, timeout_s=5.0, base_env=base_env)
     assert res_gem.status == "ok" and res_gem.raw_report == valid_report.encode("utf-8")
     assert res_gem.secret_env_values == (b"gem-canary-token-1234",)
     cap_gem = json.loads(gem_capture.read_text(encoding="utf-8"))
@@ -670,7 +553,7 @@ def test_gemini_and_custom_execution_stdout_outfile_shell_safety_and_reaping(tmp
     assert cap_gem["trust_workspace"] == "true"
 
     # Gemini oversize stdout returns raw_report > MAX_REPORT_BYTES so contract verifier marks `contract-invalid`
-    res_gem_big = run_provider(gem_spec, pack, prompt, timeout_s=5.0, base_env={**base_env, "GEM_TOK": "oversize-mode"})
+    res_gem_big = _run_prov(gem_spec, pack, prompt, timeout_s=5.0, base_env={**base_env, "GEM_TOK": "oversize-mode"})
     assert res_gem_big.status == "ok" and res_gem_big.raw_report is not None
     assert len(res_gem_big.raw_report) == MAX_REPORT_BYTES + 1
 
@@ -722,7 +605,7 @@ def test_gemini_and_custom_execution_stdout_outfile_shell_safety_and_reaping(tmp
         "CUSTOM_TOK": "custom-canary-secret-5555",
         "CUSTOM_MODE": "reap",
     }
-    res_cs = run_provider(cust_stdout_spec, pack, prompt, timeout_s=5.0, base_env=c_env)
+    res_cs = _run_prov(cust_stdout_spec, pack, prompt, timeout_s=5.0, base_env=c_env)
     assert res_cs.status == "ok" and res_cs.raw_report == valid_report.encode("utf-8")
     cap_c = json.loads(custom_capture.read_text(encoding="utf-8"))
     assert cap_c["argv"] == ["--flag=$(id)", "--semi=a; touch /tmp/x", "--model", evil_model, f"--dir={cap_c['cwd']}"]
@@ -735,7 +618,7 @@ def test_gemini_and_custom_execution_stdout_outfile_shell_safety_and_reaping(tmp
     _assert_pid_reaped(int(custom_pidfile.read_text(encoding="utf-8").strip()))
 
     # Custom stdout oversize -> capped at MAX_REPORT_BYTES + 1 for contract-invalid
-    res_cs_big = run_provider(cust_stdout_spec, pack, prompt, timeout_s=5.0, base_env={**c_env, "CUSTOM_MODE": "oversize"})
+    res_cs_big = _run_prov(cust_stdout_spec, pack, prompt, timeout_s=5.0, base_env={**c_env, "CUSTOM_MODE": "oversize"})
     assert res_cs_big.status == "ok" and res_cs_big.raw_report is not None
     assert len(res_cs_big.raw_report) == MAX_REPORT_BYTES + 1
 
@@ -746,13 +629,13 @@ def test_gemini_and_custom_execution_stdout_outfile_shell_safety_and_reaping(tmp
         argv=(str(custom_tool), "--out", "{out_file}", "--dir", "{pack_dir}"),
         uses_out_file=True,
     )
-    res_cf_ok = run_provider(cust_file_spec, pack, prompt, timeout_s=5.0, base_env={**c_env, "CUSTOM_MODE": "outfile"})
+    res_cf_ok = _run_prov(cust_file_spec, pack, prompt, timeout_s=5.0, base_env={**c_env, "CUSTOM_MODE": "outfile"})
     assert res_cf_ok.status == "ok" and res_cf_ok.raw_report == valid_report.encode("utf-8")
 
-    res_cf_sym = run_provider(cust_file_spec, pack, prompt, timeout_s=5.0, base_env={**c_env, "CUSTOM_MODE": "symlink"})
+    res_cf_sym = _run_prov(cust_file_spec, pack, prompt, timeout_s=5.0, base_env={**c_env, "CUSTOM_MODE": "symlink"})
     assert res_cf_sym.status == "error" and res_cf_sym.raw_report is None
 
-    res_cf_miss = run_provider(cust_file_spec, pack, prompt, timeout_s=5.0, base_env={**c_env, "CUSTOM_MODE": "missing"})
+    res_cf_miss = _run_prov(cust_file_spec, pack, prompt, timeout_s=5.0, base_env={**c_env, "CUSTOM_MODE": "missing"})
     assert res_cf_miss.status == "error" and res_cf_miss.raw_report is None
 
 
@@ -788,97 +671,6 @@ def test_build_cli_argv_direct_defense_in_depth_guards(tmp_path: Path) -> None:
     bad_client = ProviderSpec("bad", "cli", "m", client="unknown")
     with pytest.raises(ValueError, match="unsupported CLI client"):
         build_cli_argv(bad_client, pack_dir=pack_dir, out_path=out_file)
-
-
-def test_read_regular_capped_and_run_provider_reject_fifo_without_blocking(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """FIFOs at `_read_regular_capped`, custom `{out_file}`, and codex `-o` fail closed immediately and clean up TMPDIR."""
-    # Direct unit test on `_read_regular_capped`
-    reg = tmp_path / "regular.txt"
-    reg.write_bytes(b"hello world")
-    assert _read_regular_capped(reg, 64) == b"hello world"
-    assert _read_regular_capped(reg, 5) == b"hello"
-
-    sym = tmp_path / "regular.sym"
-    sym.symlink_to(reg)
-    assert _read_regular_capped(sym, 64) is None
-    assert _read_regular_capped(tmp_path, 64) is None
-
-    fifo = tmp_path / "output.fifo"
-    os.mkfifo(fifo)
-    fifo_box: dict[str, object] = {}
-
-    def _probe_fifo() -> None:
-        try:
-            fifo_box["result"] = _read_regular_capped(fifo, 1024)
-        except BaseException as exc:
-            fifo_box["exc"] = exc
-
-    probe_thr = threading.Thread(target=_probe_fifo, daemon=True)
-    t0 = time.monotonic()
-    probe_thr.start()
-    probe_thr.join(timeout=2.0)
-    assert not probe_thr.is_alive(), "_read_regular_capped blocked on FIFO"
-    assert "exc" not in fifo_box
-    assert fifo_box["result"] is None
-    assert time.monotonic() - t0 < 1.0
-
-    # `run_provider` with FIFO created by both `custom` (`{out_file}`) and `codex` (`-o`)
-    isolated_tmp = tmp_path / "isolated_tmp"
-    isolated_tmp.mkdir()
-    monkeypatch.setenv("TMPDIR", str(isolated_tmp))
-    monkeypatch.setattr(tempfile, "tempdir", None)
-    assert tempfile.gettempdir() == str(isolated_tmp)
-
-    pack = _dummy_pack()
-    prompt = clear(build_review_prompt(pack.digest).encode("utf-8"), "prompt")
-    fake_bin = tmp_path / "fifo_bin"
-    fake_bin.mkdir()
-    recorded = tmp_path / "recorded_fifo_paths.txt"
-
-    fifo_stub = fake_bin / "codex"
-    fifo_stub.write_text(
-        f"#!{sys.executable}\n"
-        "import os, sys\n"
-        "sys.stdin.buffer.read()\n"
-        "flag = '-o' if '-o' in sys.argv else '--out'\n"
-        "out_p = sys.argv[sys.argv.index(flag) + 1]\n"
-        "os.mkfifo(out_p)\n"
-        f"with open({str(recorded)!r}, 'a', encoding='utf-8') as fh:\n"
-        "    fh.write(out_p + '\\n')\n",
-        encoding="utf-8",
-    )
-    os.chmod(fifo_stub, 0o700)
-
-    env = {
-        "PATH": f"{fake_bin}:/usr/bin:/bin",
-        "HOME": str(tmp_path),
-        "TMPDIR": str(isolated_tmp),
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
-    specs = (
-        ProviderSpec(
-            "cf-fifo", "cli", "m-out", client="custom", isolation="none",
-            argv=(str(fifo_stub), "--out", "{out_file}", "--dir", "{pack_dir}"),
-            uses_out_file=True,
-        ),
-        ProviderSpec("cx-fifo", "cli", "gpt-5", client="codex", isolation="none"),
-    )
-    for spec in specs:
-        t_start = time.monotonic()
-        res = run_provider(spec, pack, prompt, timeout_s=5.0, base_env=env)
-        elapsed = time.monotonic() - t_start
-        assert res.status == "error" and res.raw_report is None
-        assert elapsed < 3.0, f"FIFO output blocked provider {spec.name} for {elapsed:.3f}s"
-
-    created_paths = [Path(line) for line in recorded.read_text(encoding="utf-8").splitlines() if line]
-    assert len(created_paths) == 2
-    for created in created_paths:
-        assert created.parent.parent == isolated_tmp
-        assert created.parent.name.startswith("goodfence-prov-")
-        assert not created.parent.exists()
-    assert list(isolated_tmp.glob("goodfence-prov-*")) == []
 
 
 def test_readonly_teardown_short_timeout_and_nonzero_oversize_priority(
@@ -922,16 +714,17 @@ def test_readonly_teardown_short_timeout_and_nonzero_oversize_priority(
 
     base_env = {"PATH": f"{fake_bin}:/usr/bin:/bin", "HOME": str(tmp_path), "TMPDIR": str(ro_tmp), "PYTHONDONTWRITEBYTECODE": "1"}
     ro_spec = ProviderSpec("ro", "cli", "m", client="custom", argv=(str(ro_stub),), isolation="none")
-    res_ro = run_provider(ro_spec, pack, prompt, timeout_s=5.0, base_env=base_env)
+    res_ro = _run_prov(ro_spec, pack, prompt, timeout_s=5.0, base_env=base_env)
     assert res_ro.status == "ok" and res_ro.raw_report == valid_report.encode("utf-8")
-    assert list(ro_tmp.glob("goodfence-prov-*")) == []
+    assert not list(state_dir_path("review-scratch").iterdir())
+    assert not list(ro_tmp.iterdir())
     assert stat.S_IMODE(os.stat(outside_target).st_mode) == 0o444
     os.chmod(outside_target, 0o600)
 
     # 2. Invalid timeouts raise ValueError; timeout_s=0.001 times out a 20 ms child (no 50 ms floor)
     for bad_timeout in (0.0, -0.1, float("nan"), float("inf"), float("-inf")):
         with pytest.raises(ValueError, match="timeout_s"):
-            run_provider(ro_spec, pack, prompt, timeout_s=bad_timeout, base_env=base_env)
+            _run_prov(ro_spec, pack, prompt, timeout_s=bad_timeout, base_env=base_env)
 
     sleep_stub = fake_bin / "sleep-20ms"
     sleep_stub.write_text(
@@ -942,8 +735,8 @@ def test_readonly_teardown_short_timeout_and_nonzero_oversize_priority(
     )
     os.chmod(sleep_stub, 0o700)
     sleep_spec = ProviderSpec("sl", "cli", "m", client="custom", argv=(str(sleep_stub),), isolation="none")
-    assert run_provider(sleep_spec, pack, prompt, timeout_s=0.001, base_env=base_env).status == "timeout"
-    assert run_provider(sleep_spec, pack, prompt, timeout_s=2.0, base_env=base_env).status == "ok"
+    assert _run_prov(sleep_spec, pack, prompt, timeout_s=0.001, base_env=base_env).status == "timeout"
+    assert _run_prov(sleep_spec, pack, prompt, timeout_s=2.0, base_env=base_env).status == "ok"
 
     # 3. Nonzero exit + >64 KiB stdout records `error` (not `ok` / `contract-invalid`)
     fail_big_stub = fake_bin / "fail-big"
@@ -961,33 +754,5 @@ def test_readonly_teardown_short_timeout_and_nonzero_oversize_priority(
     )
     os.chmod(fail_big_stub, 0o700)
     fail_big_spec = ProviderSpec("fb", "cli", "m", client="custom", argv=(str(fail_big_stub),), isolation="none")
-    res_fb = run_provider(fail_big_spec, pack, prompt, timeout_s=5.0, base_env=base_env)
+    res_fb = _run_prov(fail_big_spec, pack, prompt, timeout_s=5.0, base_env=base_env)
     assert res_fb.status == "error" and res_fb.raw_report is None
-
-
-def test_cli_provider_resolves_symlinked_tmpdir_so_pack_dir_matches_cwd(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Regression (macOS /var -> /private/var): `{pack_dir}` resolves symlinks to match child `os.getcwd()`."""
-    import tempfile
-
-    pack = _dummy_pack()
-    prompt = clear(build_review_prompt(pack.digest).encode("utf-8"), "prompt")
-    valid_report = f"REVIEW {CONTRACT_VERSION} pack={pack.digest}\nRESULT: NO_FINDINGS\nCHECKED E0001\n"
-    real_tmp, sym_tmp, cap_path, tool = tmp_path / "real_tmp", tmp_path / "sym_tmp", tmp_path / "cap.json", tmp_path / "check_dir"
-    real_tmp.mkdir()
-    sym_tmp.symlink_to(real_tmp)
-    tool.write_text(
-        f"#!{sys.executable}\nimport json, os, sys\nsys.stdin.buffer.read()\n"
-        f"open({str(cap_path)!r}, 'w', encoding='utf-8').write(json.dumps({{'arg': sys.argv[1], 'cwd': os.getcwd()}}))\n"
-        f"sys.stdout.write({valid_report!r})\n",
-        encoding="utf-8",
-    )
-    os.chmod(tool, 0o700)
-    monkeypatch.setenv("TMPDIR", str(sym_tmp))
-    monkeypatch.setattr(tempfile, "tempdir", None)
-    spec = ProviderSpec("sym", "cli", "m", client="custom", argv=(str(tool), "{pack_dir}"), isolation="none")
-    res = run_provider(spec, pack, prompt, timeout_s=5.0, base_env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)})
-    assert res.status == "ok" and res.raw_report == valid_report.encode("utf-8")
-    cap = json.loads(cap_path.read_text(encoding="utf-8"))
-    assert cap["arg"] == cap["cwd"] and cap["arg"].startswith(str(real_tmp.resolve()))

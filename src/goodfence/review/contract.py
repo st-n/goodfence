@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import hashlib
 import re
 from typing import Any
+import unicodedata
 
 CONTRACT_VERSION = "goodfence-review/1"
 MAX_REPORT_BYTES = 65536  # 64 KiB
@@ -18,8 +19,10 @@ _HEADER_RE = re.compile(r"^REVIEW goodfence-review/1 pack=([0-9a-f]{64})$")
 _FINDING_RE = re.compile(r"^FINDING (MUST_CHANGE|SHOULD_CHANGE|NIT) (E[0-9]{4}) (base|head) ([0-9]{1,9})-([0-9]{1,9}) (.+)$")
 _RESULT_FINDINGS_RE = re.compile(r"^RESULT: FINDINGS ([1-9][0-9]{0,8})$")
 _CHECKED_RE = re.compile(r"^CHECKED (E[0-9]{4})$")
-_CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
-_BODY_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+_FORBIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
+_INVISIBLE_RE = re.compile(
+    r"[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\u180f\u2800\u3164\uffa0\ufe00-\ufe0f\U000e0100-\U000e01ef]"
+)
 
 REVIEW_SYSTEM_PROMPT = (
     "You are a blind, independent code reviewer inspecting a sealed Evidence Pack (goodfence-pack/2).\n"
@@ -58,11 +61,10 @@ class ReviewFinding:
     def to_summary_dict(self) -> dict[str, Any]:
         return {
             "severity": self.severity,
-            "entry_id": self.entry_id,
+            "entry": self.entry_id,
             "side": self.side,
-            "start_line": self.start_line,
-            "end_line": self.end_line,
-            "title": self.title,
+            "start": self.start_line,
+            "end": self.end_line,
         }
 
 
@@ -90,6 +92,13 @@ def build_review_prompt(pack_digest: str) -> str:
 def prompt_sha256(prompt: str) -> str:
     """Returns SHA-256 hex digest of the UTF-8 review prompt."""
     return hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+
+
+def _has_forbidden_chars(text: str, *, body: bool = False) -> bool:
+    allowed = "\t\n" if body else ""
+    return _INVISIBLE_RE.search(text) is not None or any(
+        char not in allowed and unicodedata.category(char) in _FORBIDDEN_CATEGORIES for char in text
+    )
 
 
 def _validate_citation(
@@ -194,7 +203,7 @@ def verify_report(
                     i += 1
                     continue
                 sev, eid, side, s_str, e_str, title = fm.groups()
-                if len(title) > MAX_TITLE_CHARS or _CTRL_RE.search(title) or not title.strip():
+                if len(title) > MAX_TITLE_CHARS or _has_forbidden_chars(title) or not title.strip():
                     violations.append(f"invalid FINDING title at line {i + 1}")
                 start, end, cite_err = _validate_citation(eid, side, s_str, e_str, entries_by_id, pack_files)
                 if cite_err is not None:
@@ -214,7 +223,7 @@ def verify_report(
                     violations.append(f"unterminated FINDING block for {eid}")
                     break
                 body = "\n".join(body_lines)
-                if _BODY_CTRL_RE.search(body):
+                if _has_forbidden_chars(body, body=True):
                     violations.append(f"FINDING body for {eid} contains forbidden control character")
                 body_len = len(body.encode("utf-8"))
                 if body_len > MAX_FINDING_BODY_BYTES:

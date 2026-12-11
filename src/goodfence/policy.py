@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import datetime
 import hashlib
 import json
@@ -15,7 +15,10 @@ from typing import Any
 
 from goodfence.agent.safeio import (
     UnsafePathError,
-    ensure_state_dir,
+    ensure_state_dir_identity,
+    read_state_file,
+    safe_read_repo_file,
+    state_dir_path,
     safe_rmw_repo_file,
     safe_write_repo_file,
     validate_git_admin_paths,
@@ -36,6 +39,7 @@ from goodfence.git_io import (
     resolve_git_toplevel,
     resolve_merge_base,
     resolve_target_ref,
+    run_git,
     walk_tree_files,
 )
 from goodfence.langs import LANG_REGISTRY, resolve_langs, scan_files, scan_repository
@@ -216,18 +220,22 @@ def evaluate_snapshot_against_policy(
 # ---------------------------------------------------------------------------
 
 
-def _resolve_local_pin_target(repo: Path) -> tuple[Path, str] | None:
+def _resolve_local_pin_target(
+    repo: Path, *, create: bool = False,
+) -> tuple[Path, str, tuple[int, int] | None] | None:
     """Unified pin location for BOTH readers and writers: validated worktree git dir, or `0700` state dir fallback."""
     toplevel = resolve_git_toplevel(repo)
     if toplevel is None:
         return None
     try:
         admin = validate_git_admin_paths(toplevel)
-        return admin.worktree_git_dir, PIN_REL
+        return admin.worktree_git_dir, PIN_REL, admin.identity
     except UnsafePathError:
-        repo_hash = hashlib.sha256(str(toplevel).encode("utf-8")).hexdigest()
+        repo_hash = hashlib.sha256(os.fsencode(toplevel)).hexdigest()
         try:
-            return ensure_state_dir("pins"), f"{repo_hash}.json"
+            root, identity = (ensure_state_dir_identity("pins", repo=toplevel) if create else
+                              (state_dir_path("pins"), None))
+            return root, f"{repo_hash}.json", identity
         except (UnsafePathError, OSError):
             return None
 
@@ -260,23 +268,24 @@ def snapshot_worktree_policy_pin(repo: Path) -> dict[str, dict[str, Any]]:
 
 def write_local_policy_pin(repo: Path) -> Path | None:
     """Writes per-worktree local policy pin (path, mode, SHA-256) atomically via safeio."""
-    target = _resolve_local_pin_target(repo)
+    target = _resolve_local_pin_target(repo, create=True)
     if target is None:
         return None
-    pin_root, pin_rel = target
+    pin_root, pin_rel, identity = target
     body = json.dumps({"schema": 1, "files": snapshot_worktree_policy_pin(repo)}, indent=2, sort_keys=True) + "\n"
     try:
-        return safe_write_repo_file(pin_root, pin_rel, body, mode=0o644)
+        return safe_write_repo_file(pin_root, pin_rel, body, mode=0o644 if pin_rel == PIN_REL else 0o600,
+                                    root_identity=identity, enforce_mode=pin_rel != PIN_REL)
     except (UnsafePathError, OSError):
         return None
 
 
 def update_local_policy_pin_file(repo: Path, rel_path: str) -> Path | None:
     """Atomically updates ONLY `rel_path`'s hash/mode entry inside the existing per-worktree policy pin."""
-    target = _resolve_local_pin_target(repo)
+    target = _resolve_local_pin_target(repo, create=True)
     if target is None:
         return None
-    pin_root, pin_rel = target
+    pin_root, pin_rel, identity = target
     snap_entry = snapshot_worktree_policy_pin(repo)[rel_path]
 
     def _update(existing: str) -> str:
@@ -288,7 +297,10 @@ def update_local_policy_pin_file(repo: Path, rel_path: str) -> Path | None:
         return json.dumps({"schema": 1, "files": files_tbl}, indent=2, sort_keys=True) + "\n"
 
     try:
-        pin_path, _ = safe_rmw_repo_file(pin_root, pin_rel, _update, default_mode=0o644)
+        pin_path, _ = safe_rmw_repo_file(
+            pin_root, pin_rel, _update, default_mode=0o644 if pin_rel == PIN_REL else 0o600,
+            root_identity=identity, enforce_mode=pin_rel != PIN_REL, repo=repo,
+        )
         return pin_path
     except (UnsafePathError, OSError):
         return None
@@ -301,13 +313,18 @@ def _drift(rel: str, expected: str, actual: str, detail: str, *, symbol: str | N
 def verify_local_policy_pin(repo: Path, *, files: Sequence[str] = POLICY_FILES) -> list[Finding]:
     """Checks local `.goodfence/*.toml` files against per-worktree pin; fails closed on missing/malformed pin or mismatch."""
     hint = "run `goodfence policy accept` on an interactive TTY"
-    ppath = pin_file_path(repo)
-    if ppath is None or not ppath.is_file():
-        return [_drift(CONFIG_REL, "existing local policy pin", "missing pin file", f"local mode requires a valid policy pin; {hint}", symbol="policy-pin")]
+    target = _resolve_local_pin_target(repo)
     try:
-        pinned = json.loads(ppath.read_text(encoding="utf-8"))
+        if target is None:
+            raise FileNotFoundError("no pin location")
+        root, name, identity = target
+        raw = (safe_read_repo_file(root, name, root_identity=identity) if identity is not None
+               else read_state_file("pins", name, repo=repo))
+        pinned = json.loads(raw.decode("utf-8"))
         pinned_files = pinned.get("files") if isinstance(pinned, dict) else None
-    except Exception as exc:
+    except FileNotFoundError:
+        return [_drift(CONFIG_REL, "existing local policy pin", "missing pin file", f"local mode requires a valid policy pin; {hint}", symbol="policy-pin")]
+    except (OSError, ValueError, RecursionError) as exc:
         return [_drift(CONFIG_REL, "valid pin JSON", str(exc), hint, symbol="policy-pin")]
     if not isinstance(pinned_files, dict) or not all(
         isinstance(k, str) and isinstance(v, dict) for k, v in pinned_files.items()
@@ -485,6 +502,73 @@ def _evaluate_bootstrap(
     return PolicyCheckOutcome(all_findings, waived_notes, notices, [], pP.config.mode, pP.digest, _meta_of(snap_P, cur_cycles))
 
 
+def _team_policy_at(repo: Path, ref: str) -> PolicyBundle | None:
+    commit, _ = resolve_commit(repo, ref)
+    if commit:
+        policy, _ = load_policy_from_tree(repo, commit)
+        if policy and policy.present and not policy.errors and policy.config.mode == "team":
+            return policy
+    return None
+
+
+def _attached_team_target(repo: Path) -> str | None:
+    toplevel = resolve_git_toplevel(repo)
+    if toplevel is None:
+        return None
+    try:
+        admin = validate_git_admin_paths(toplevel)
+        directory = os.open(admin.worktree_git_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            def open_marker(name: str, flags: int) -> int:
+                return os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+
+            with open("goodfence-attached.json", encoding="utf-8", opener=open_marker) as marker:
+                if not stat.S_ISREG(os.fstat(marker.fileno()).st_mode):
+                    return None
+                data = json.load(marker)
+        finally:
+            os.close(directory)
+        target = data.get("target") if isinstance(data, dict) else None
+        if isinstance(target, str) and target.strip() and _team_policy_at(repo, target.strip()):
+            return target.strip()
+    except (OSError, ValueError, RecursionError):
+        # Unusable attachment metadata leaves the remote and HEAD fallbacks available.
+        pass
+    return None
+
+
+def _origin_target(repo: Path) -> str | None:
+    rc, ref, _ = run_git(repo, ["symbolic-ref", "refs/remotes/origin/HEAD"])
+    ref = ref.strip()
+    if rc == 0 and ref.startswith("refs/remotes/origin/") and resolve_commit(repo, ref)[0]:
+        return ref
+    fallback = "refs/remotes/origin/main"
+    return fallback if resolve_commit(repo, fallback)[0] else None
+
+
+def _anchored_non_ci_target(repo: Path) -> str | None:
+    attached = _attached_team_target(repo)
+    if attached:
+        return attached
+    remote = _origin_target(repo)
+    if remote:
+        origin_policy = _team_policy_at(repo, remote)
+        if origin_policy:
+            target = origin_policy.config.target
+            if target:
+                rc, ref, _ = run_git(repo, ["rev-parse", "--symbolic-full-name", "--verify", "--end-of-options", target])
+                ref = ref.strip()
+                if rc == 0 and ref.startswith("refs/remotes/"):
+                    commit, _ = resolve_commit(repo, ref)
+                    if commit and commit != resolve_commit(repo, "HEAD")[0]:
+                        return ref
+            return remote
+    head_policy = _team_policy_at(repo, "HEAD")
+    if head_policy and head_policy.config.target and resolve_commit(repo, head_policy.config.target)[0]:
+        return head_policy.config.target
+    return None
+
+
 def evaluate_policy_check(
     repo: Path,
     cli_langs: str | None,
@@ -572,23 +656,9 @@ def evaluate_policy_check(
     if is_shallow_repo(repo):
         return _fatal("shallow clone detected (`--is-shallow-repository=true`): fetch full history before running goodfence check", pP.config.mode, pP.digest)
 
-    # Prefer HEAD's team target if resolvable so a worktree cannot tamper `target` alongside `mode`
-    effective_cfg_target = pP.config.target
-    if not target_ref:
-        head_commit, _ = resolve_commit(repo, "HEAD")
-        if head_commit is not None:
-            head_p, _ = load_policy_from_tree(repo, head_commit)
-            if (
-                head_p is not None
-                and head_p.present
-                and not head_p.errors
-                and head_p.config.mode == "team"
-                and head_p.config.target
-                and resolve_commit(repo, head_p.config.target)[0] is not None
-            ):
-                effective_cfg_target = head_p.config.target
-
-    res_target, rt_err = resolve_target_ref(repo, cli_target=target_ref, config_target=effective_cfg_target)
+    target_ref = (target_ref or "").strip() or None
+    anchored = _anchored_non_ci_target(repo) if target_ref is None else None
+    res_target, rt_err = resolve_target_ref(repo, cli_target=target_ref, config_target=anchored or pP.config.target)
     if rt_err or res_target is None:
         return _fatal(rt_err or "missing target ref", pP.config.mode, pP.digest)
     target_commit, tc_err = resolve_commit(repo, res_target)
@@ -604,6 +674,15 @@ def evaluate_policy_check(
     pT, pT_err = load_policy_from_tree(repo, target_commit)
     if pT_err or pT is None:
         return _fatal(pT_err or "failed to read target policy", pP.config.mode, pP.digest)
+    team_mode = anchored is not None or pP.config.mode == "team" or (pT.present and pT.config.mode == "team")
+    if team_mode and target_ref is None and target_commit == resolve_commit(repo, "HEAD")[0]:
+        remote = _origin_target(repo)
+        protected_commit = resolve_commit(repo, remote)[0] if remote else None
+        if (
+            protected_commit is not None and protected_commit != target_commit
+            or protected_commit is None and res_target in ("HEAD", "@", "HEAD~0", "HEAD^0")
+        ):
+            return _fatal(f"self-referential team target `{res_target}`: configure a protected branch", "team", pP.digest)
 
     merge_base, mb_err = resolve_merge_base(repo, target_commit)
     if mb_err or merge_base is None:
@@ -713,6 +792,16 @@ def _evaluate_against_target(
         if t_walk_err is not None:
             return _fatal(t_walk_err, pT.config.mode, pT.digest)
         pT_eff = remap_policy_for_renames(pT, rename_map, files_T, files_P_pP)
+        # An untouched baseline describes the target tree. Interpret its cycle and
+        # suppression entries in the same coordinates on both sides of the check.
+        if pP.baseline_text == pT.baseline_text and pP.baseline_doc and pT_eff.baseline_doc:
+            pP = replace(pP, baseline_doc={
+                **pP.baseline_doc,
+                "cycles": pT_eff.baseline_doc["cycles"],
+                "suppressions": pT_eff.baseline_doc["suppressions"],
+            })
+        if pP.waivers_text == pT.waivers_text:
+            pP = replace(pP, waivers_raw=pT_eff.waivers_raw)
 
     existing_pkgs = set(cur_cycles_pP.keys()) | set(snap_P_pP.suppression_counts.keys())
     existing_mods = {pkg: set(c.acyclic) | set(c.cyclic) for pkg, c in cur_cycles_pP.items()}

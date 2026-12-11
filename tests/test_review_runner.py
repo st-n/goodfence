@@ -14,6 +14,7 @@ import time
 
 import pytest
 
+from goodfence.agent.safeio import state_dir_path
 from goodfence.cli import main as cli_main
 from goodfence.git_io import resolve_git_worktree_paths
 from goodfence.review.contract import CONTRACT_VERSION
@@ -171,8 +172,8 @@ def test_secret_and_canary_env_leak_report_refused_and_never_published(tmp_path:
         assert rc == 3
         assert canary not in captured.out and canary not in captured.err
         assert synth_aws not in captured.out and synth_aws not in captured.err
-        assert not (out_dir / "p-canary.report.md").exists()
-        assert not (out_dir / "p-secret.report.md").exists()
+        assert not (out_dir / "p-canary.report.txt").exists()
+        assert not (out_dir / "p-secret.report.txt").exists()
 
         receipt_raw = (out_dir / "review-receipt.json").read_text(encoding="utf-8")
         assert canary not in receipt_raw
@@ -246,7 +247,7 @@ def test_blind_isolation_concurrent_publish_and_exit_code_precedence(tmp_path: P
         assert b_saw_files_during_run == [[]], f"Provider B saw published files mid-run: {b_saw_files_during_run}"
         assert stat.S_IMODE(os.stat(out_ok).st_mode) == 0o700
         assert stat.S_IMODE(os.stat(out_ok / "review-receipt.json").st_mode) == 0o600
-        assert (out_ok / "pa.report.md").is_file() and (out_ok / "pb.report.md").is_file()
+        assert (out_ok / "pa.report.txt").is_file() and (out_ok / "pb.report.txt").is_file()
 
         # Reusing populated --out fails closed with exit 2 (O_EXCL refuses overwrite)
         assert run_review_cli(repo, with_providers="pa", target_ref="main", out_dir=out_ok, timeout_s=5.0, base_env=env) == 2
@@ -258,15 +259,15 @@ def test_blind_isolation_concurrent_publish_and_exit_code_precedence(tmp_path: P
         assert rc1 == 1
         default_dir = Path(os.environ["GOODFENCE_STATE_DIR"]) / "reviews" / digest[:16]
         assert (default_dir / "review-receipt.json").is_file()
-        assert (default_dir / "pm.report.md").is_file()
+        assert (default_dir / "pm.report.txt").is_file()
 
         # 3. MUST_CHANGE + contract-invalid -> exit 3 (precedence 3 > 1); invalid report NOT published!
         out_mix = tmp_path / "out_mix"
         rc3 = run_review_cli(repo, with_providers="pm,pi", target_ref="main", out_dir=out_mix, timeout_s=5.0, base_env=env)
         capsys.readouterr()
         assert rc3 == 3
-        assert (out_mix / "pm.report.md").is_file()
-        assert not (out_mix / "pi.report.md").exists()
+        assert (out_mix / "pm.report.txt").is_file()
+        assert not (out_mix / "pi.report.txt").exists()
         rec_mix = json.loads((out_mix / "review-receipt.json").read_text(encoding="utf-8"))
         by_name = {p["name"]: p for p in rec_mix["providers"]}
         assert by_name["pm"]["status"] == "ok" and by_name["pi"]["status"] == "contract-invalid"
@@ -368,7 +369,7 @@ def test_oversized_int_e2e_prompt_sha256_out_precedence_state_dir_and_timeout(
         assert rc_big == 3
         rec_big = json.loads((out_big / "review-receipt.json").read_text(encoding="utf-8"))
         assert [p["status"] for p in rec_big["providers"]] == ["contract-invalid", "contract-invalid"]
-        assert not (out_big / "h-bigline.report.md").exists() and not (out_big / "h-bigcnt.report.md").exists()
+        assert not (out_big / "h-bigline.report.txt").exists() and not (out_big / "h-bigcnt.report.txt").exists()
 
         # Defense-in-depth: unexpected parser exception maps to contract-invalid + rc=3 + valid receipt
         out_did = tmp_path / "out_did"
@@ -387,7 +388,7 @@ def test_oversized_int_e2e_prompt_sha256_out_precedence_state_dir_and_timeout(
         rc_can = run_review_cli(repo, with_providers="h-trimmed", target_ref="main", out_dir=out_can, timeout_s=5.0, base_env=env)
         capsys.readouterr()
         assert rc_can == 3
-        assert not (out_can / "h-trimmed.report.md").exists()
+        assert not (out_can / "h-trimmed.report.txt").exists()
         assert json.loads((out_can / "review-receipt.json").read_text(encoding="utf-8"))["providers"][0]["status"] == "report-refused"
 
         # 4. Non-finite and non-positive --timeout values exit 2
@@ -507,24 +508,24 @@ def test_multi_provider_claude_gemini_custom_concurrent_and_hardening_e2e(tmp_pa
         'kind = "cli"\n'
         'client = "claude"\n'
         'model = "claude-sonnet-4-6"\n'
-        'env_pass = ["TEST_CONCURRENT"]\n\n'
+        'require_env = ["TEST_CONCURRENT"]\n\n'
         "[providers.gem-main]\n"
         'kind = "cli"\n'
         'client = "gemini"\n'
         'model = "gemini-2.5-pro"\n'
-        'env_pass = ["TEST_GEM_OVERSIZE", "TEST_CONCURRENT"]\n\n'
+        'require_env = ["TEST_GEM_OVERSIZE", "TEST_CONCURRENT"]\n\n'
         "[providers.cust-out]\n"
         'kind = "cli"\n'
         'client = "custom"\n'
         'model = "custom-v1"\n'
         f'argv = [{json.dumps(str(custom_bin))}, "--model", "{{model}}", "--pack", "{{pack_dir}}", "--out", "{{out_file}}"]\n'
-        'env_pass = ["TEST_CUST_MODE"]\n\n'
+        'require_env = ["TEST_CUST_MODE"]\n\n'
         "[providers.cust-std]\n"
         'kind = "cli"\n'
         'client = "custom"\n'
         'model = "custom-v2"\n'
         f'argv = [{json.dumps(str(custom_bin))}, "--model", "{{model}}", "--pack", "{{pack_dir}}"]\n'
-        'env_pass = ["TEST_CUST_MODE", "CUSTOM_CANARY_TOK"]\n'
+        'require_env = ["TEST_CUST_MODE"]\nenv_pass = ["CUSTOM_CANARY_TOK"]\n'
     )
 
     canary_tok = "CUSTOM-ENV-CANARY-8877665544"
@@ -533,6 +534,9 @@ def test_multi_provider_claude_gemini_custom_concurrent_and_hardening_e2e(tmp_pa
         "HOME": os.environ["HOME"],
         "PYTHONDONTWRITEBYTECODE": "1",
         "CUSTOM_CANARY_TOK": canary_tok,
+        "TEST_CUST_MODE": "ok",
+        "TEST_CONCURRENT": "0",
+        "TEST_GEM_OVERSIZE": "0",
     }
 
     # 1. Decoy repo provider name is unknown (exit 2) — proves `.goodfence/providers.toml` is ignored
@@ -556,7 +560,7 @@ def test_multi_provider_claude_gemini_custom_concurrent_and_hardening_e2e(tmp_pa
     assert by_name["cust-std"]["isolation"] == "none" and by_name["cust-std"]["client"] == "custom"
     for name in ("cl-main", "gem-main", "cust-out", "cust-std"):
         assert by_name[name]["status"] == "ok"
-        assert (out_all / f"{name}.report.md").is_file()
+        assert (out_all / f"{name}.report.txt").is_file()
 
     # 3. End-to-end oversize stdout on `gemini` & `custom` -> `contract-invalid` (rc=3)
     out_over = tmp_path / "out_over"
@@ -568,7 +572,7 @@ def test_multi_provider_claude_gemini_custom_concurrent_and_hardening_e2e(tmp_pa
     assert rc_over == 3
     rec_over = json.loads((out_over / "review-receipt.json").read_text(encoding="utf-8"))
     assert [p["status"] for p in rec_over["providers"]] == ["contract-invalid", "contract-invalid"]
-    assert not (out_over / "gem-main.report.md").exists() and not (out_over / "cust-std.report.md").exists()
+    assert not (out_over / "gem-main.report.txt").exists() and not (out_over / "cust-std.report.txt").exists()
 
     # 4. End-to-end `custom` env_pass canary leak -> `report-refused` (rc=3) + symlink `{out_file}` -> `error` (rc=3)
     out_hard = tmp_path / "out_hard"
@@ -583,7 +587,7 @@ def test_multi_provider_claude_gemini_custom_concurrent_and_hardening_e2e(tmp_pa
     assert canary_tok not in rec_hard_raw
     rec_hard = json.loads(rec_hard_raw)
     assert [p["status"] for p in rec_hard["providers"]] == ["report-refused", "error"]
-    assert not (out_hard / "cust-std.report.md").exists() and not (out_hard / "cust-out.report.md").exists()
+    assert not (out_hard / "cust-std.report.txt").exists() and not (out_hard / "cust-out.report.txt").exists()
 
     out_sym = tmp_path / "out_sym"
     rc_sym = run_review_cli(
@@ -672,8 +676,8 @@ def test_fifo_output_file_fails_closed_without_blocking_e2e(
 
     assert rc == 3
     assert elapsed < 3.0, f"goodfence review blocked on FIFO output for {elapsed:.3f}s"
-    assert not (out_fifo / "cust-fifo.report.md").exists()
-    assert not (out_fifo / "codex-fifo.report.md").exists()
+    assert not (out_fifo / "cust-fifo.report.txt").exists()
+    assert not (out_fifo / "codex-fifo.report.txt").exists()
 
     receipt = json.loads((out_fifo / "review-receipt.json").read_text(encoding="utf-8"))
     assert receipt["schema"] == RECEIPT_SCHEMA
@@ -687,10 +691,11 @@ def test_fifo_output_file_fails_closed_without_blocking_e2e(
     assert {tag for tag, _ in entries} == {"custom", "codex"}
     for _, raw_path in entries:
         work_dir = Path(raw_path).parent
-        assert work_dir.parent == isolated_tmp
+        assert work_dir.parent == state_dir_path("review-scratch").resolve()
         assert work_dir.name.startswith("goodfence-prov-")
         assert not work_dir.exists()
-    assert list(isolated_tmp.glob("goodfence-prov-*")) == []
+    assert not list(isolated_tmp.iterdir())
+    assert not list(state_dir_path("review-scratch").iterdir())
 
 
 def test_staging_exception_still_checks_failed_provider_secrets_against_siblings_and_receipt(
@@ -776,7 +781,7 @@ def test_staging_exception_still_checks_failed_provider_secrets_against_siblings
     cap_cli = capsys.readouterr()
     assert rc_cli == 3
     assert cli_secret not in cap_cli.out and cli_secret not in cap_cli.err
-    assert not (out_cli / "p-ok-cli.report.md").exists()
+    assert not (out_cli / "p-ok-cli.report.txt").exists()
     rec_cli_raw = (out_cli / "review-receipt.json").read_text(encoding="utf-8")
     assert cli_secret not in rec_cli_raw
     assert [p["status"] for p in json.loads(rec_cli_raw)["providers"]] == ["report-refused", "error"]
@@ -790,7 +795,7 @@ def test_staging_exception_still_checks_failed_provider_secrets_against_siblings
     cap_http = capsys.readouterr()
     assert rc_http == 3
     assert http_secret not in cap_http.out and http_secret not in cap_http.err
-    assert not (out_http / "p-ok-http.report.md").exists()
+    assert not (out_http / "p-ok-http.report.txt").exists()
     rec_http_raw = (out_http / "review-receipt.json").read_text(encoding="utf-8")
     assert http_secret not in rec_http_raw
     assert [p["status"] for p in json.loads(rec_http_raw)["providers"]] == ["report-refused", "error"]
@@ -805,4 +810,4 @@ def test_staging_exception_still_checks_failed_provider_secrets_against_siblings
     assert rc_rec == 3
     assert cli_secret not in cap_rec.out and cli_secret not in cap_rec.err
     assert not (out_rec / "review-receipt.json").exists()
-    assert not (out_rec / "p-ok-rec.report.md").exists()
+    assert not (out_rec / "p-ok-rec.report.txt").exists()

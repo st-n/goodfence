@@ -26,16 +26,17 @@ jobs:
 
     steps:
       - name: Checkout repository (full history)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: false
+          version: "0.13.10"
 
       - name: Sync development environment
         run: uv sync --python ${{ matrix.python-version }}
@@ -46,7 +47,7 @@ jobs:
         run: uv run pytest -v
 
       - name: Build wheel and sdist
-        run: uv build --out-dir dist
+        run: uv build --no-create-gitignore --out-dir dist
 
       - name: Smoke-test installed wheel from filesystem root
         shell: bash
@@ -72,21 +73,41 @@ jobs:
 
     steps:
       - name: Checkout candidate repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           python-version: "3.12"
           enable-cache: false
+          version: "0.13.10"
 
       - name: Build candidate wheel and sdist
-        run: uv build --out-dir dist
+        run: uv build --no-create-gitignore --out-dir dist
+
+      - name: Validate candidate artifact directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob dotglob
+          entries=(dist/*)
+          wheels=(dist/goodfence-*.whl)
+          sdists=(dist/goodfence-*.tar.gz)
+          if (( ${#entries[@]} != 2 || ${#wheels[@]} != 1 || ${#sdists[@]} != 1 )); then
+            echo "::error::Expected exactly a wheel and an sdist in dist/"
+            exit 1
+          fi
+          for entry in "${entries[@]}"; do
+            if [[ ! -f "$entry" || -L "$entry" ]]; then
+              echo "::error::Expected regular, non-symlink artifacts"
+              exit 1
+            fi
+          done
 
       - name: Upload candidate build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: candidate-dist
           path: dist/*
@@ -102,19 +123,19 @@ jobs:
 
     steps:
       - name: Checkout repository (full history)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Download candidate build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: candidate-dist
           path: ${{ runner.temp }}/candidate-dist
 
       - name: Set up Python (stdlib-only trusted runner)
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
@@ -127,13 +148,20 @@ jobs:
           DIST_DIR="${{ runner.temp }}/candidate-dist"
           TRUSTED_DIR="$(mktemp -d)"
           trap 'rm -rf "$TRUSTED_DIR"' EXIT
-          shopt -s nullglob
+          shopt -s nullglob dotglob
+          entries=("$DIST_DIR"/*)
           WHEELS=("$DIST_DIR"/goodfence-*.whl)
           SDISTS=("$DIST_DIR"/goodfence-*.tar.gz)
-          if [ "${#WHEELS[@]}" -ne 1 ] || [ "${#SDISTS[@]}" -ne 1 ]; then
-            echo "::error::Expected exactly 1 wheel and 1 sdist in $DIST_DIR, found ${#WHEELS[@]} wheel(s) and ${#SDISTS[@]} sdist(s)"
+          if (( ${#entries[@]} != 2 || ${#WHEELS[@]} != 1 || ${#SDISTS[@]} != 1 )); then
+            echo "::error::Expected exactly a wheel and an sdist in the downloaded artifact directory"
             exit 1
           fi
+          for entry in "${entries[@]}"; do
+            if [[ ! -f "$entry" || -L "$entry" ]]; then
+              echo "::error::Expected regular, non-symlink artifacts"
+              exit 1
+            fi
+          done
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             if git cat-file -e "${BASE_REF}:scripts/verify_export.py" 2>/dev/null && git cat-file -e "${BASE_REF}:export/INVENTORY.txt" 2>/dev/null; then
               git show "${BASE_REF}:scripts/verify_export.py" > "$TRUSTED_DIR/verify_export.py"

@@ -12,7 +12,7 @@ Coding agents write code fast. Left to grade their own work, they also cut corne
 `goodfence` splits that problem into two separate fences:
 
 1. **Deterministic structural ratchets (`goodfence check`):** record where a repository stands today across 7 languages and block backward drift without requiring a big-bang cleanup of existing debt.
-2. **Blind cross-vendor review (`goodfence review`):** seals the git diff and changed blobs into a read-only evidence pack, clears every path and file through `secrets/2`, and hands the bundle to an independent model without your chat history (with client-enforced filesystem restriction on `claude`, an isolated HTTP child on `openai-compat`, and operator-scoped `isolation = "none"` on `codex`/`gemini`/`custom`).
+2. **Blind cross-vendor review (`goodfence review`):** seals the git diff and changed blobs into a read-only evidence pack, clears every path and file through `secrets/3`, optionally enforces a root-owned enterprise egress policy (`/etc/goodfence/review-policy.toml`), and hands the bundle to an independent model without your chat history (with client-enforced filesystem restriction on `claude`, an isolated HTTP child on `openai-compat`, and operator-scoped `isolation = "none"` on `codex`/`gemini`/`custom`).
 
 ```mermaid
 flowchart LR
@@ -30,9 +30,9 @@ flowchart LR
     subgraph F2["2. Blind Review (goodfence review)"]
         direction TB
         PK["Blob Pack (goodfence-pack/2, merge-base..HEAD)"]
-        SC["Secret Choke Point (secrets/2)"]
-        PR["Isolated Providers (claude, codex, gemini, custom, openai-compat)"]
-        VR["Contract Check (goodfence-review/1) -> Reports + Receipt"]
+        SC["Secret Choke Point (secrets/3)"]
+        PR["Isolated Providers + Egress Policy (claude, codex, gemini, custom, openai-compat)"]
+        VR["Contract Check (goodfence-review/1) -> Reports + Receipt v2"]
         PK --> SC --> PR --> VR
     end
 
@@ -121,13 +121,13 @@ A pull request should not get to rewrite the rules that judge it. When `--ci` is
 - Case-folded directory aliases such as `.Goodfence/` (`goodfence-policy-alias`), symlinked or non-regular policy entries, and worktree `mode = "local"` downgrades against a `mode = "team"` target tip are rejected.
 - In `--mode local`, per-worktree SHA-256 and file-mode pins (`goodfence policy accept`, `goodfence policy status`) catch unapproved local edits (`goodfence-policy-drift`), and widening commands (`waive`, `variant add`, `policy accept`, `init --force`) require an interactive TTY.
 
-## Blind Cross-Vendor Review (`v0.4.0`)
+## Blind Cross-Vendor Review (`v0.5.0`)
 
-Having the same coding session review its own patch mostly tests how persuasive its commit messages are. `goodfence review` constructs a deterministic Evidence Pack (`goodfence-pack/2`) from git blobs between `merge-base(HEAD, <target>)` and `HEAD`: `MANIFEST.json`, changed base and head text/symlink bodies, a literal-pathspec `patch` when budget allows, and bounded unchanged symbol-context files within a `2 MiB` / `400`-file cap.
+Having the same coding session review its own patch mostly tests how persuasive its commit messages are. `goodfence review` constructs a deterministic Evidence Pack (`goodfence-pack/2`) from git blobs between `merge-base(HEAD, <target>)` and `HEAD`: `MANIFEST.json`, changed base and head text/symlink bodies, and a literal-pathspec `patch` when budget allows (`2 MiB` / `400`-file cap). Unchanged symbol-context files are **off by default** and opt-in via `--include-context` (filtered by merge-base exclusions and language-family suffixes), and `--dry-run` prints the complete packed file inventory offline.
 
-Every raw path, blob, patch, manifest, and prompt goes through a single whole-buffer `secrets/2` choke point (11 token/key/URL rules, 8 MiB scan ceiling, optional SHA-256 allowlist in `~/.config/goodfence/review-allowlist.txt`). If a secret matches or a required text blob does not fit the budget (`omitted[]`), `review` exits `3` without sending anything. `--dry-run` runs the full pack build, budget check, and secret scan offline.
+Every raw path, blob, patch, manifest, prompt, and serialized HTTP body goes through `secrets/3` (bounded ReDoS-safe rules across cloud/API/auth/PEM/JWT/URL/high-entropy credentials, 8 MiB ceiling, full-span `rule:64hex` allowlist in `~/.config/goodfence/review-allowlist.txt`, per-run HMAC-SHA256 stderr tags) plus pre-dispatch screening against configured `api_key_env`/`env_pass` values (`>= 8` bytes). Changed credential/key files (`.env*` excluding examples/templates, `*.pem`, `*.key`, `*.tfstate*`, `*.tfvars*`, `.npmrc`, `.pypirc`, `.netrc`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`, `id_dsa*`) and budget omissions refuse with exit `3` before any provider starts.
 
-Providers are configured in `~/.config/goodfence/providers.toml` (`chmod 0600`, `schema = 2`, never read from `.goodfence/`). Pass 1 to N configured provider names to `--with` to run them concurrently. Put environment variable names in `providers.toml`, not literal keys (literal secrets fail config loading with exit `2`):
+Providers are configured in `~/.config/goodfence/providers.toml` (`chmod 0600`, `schema = 2`, never read from `.goodfence/`). Pass 1 to N configured provider names to `--with` to run them concurrently. Put environment variable names in `providers.toml`, not literal keys (literal secrets fail config loading with exit `2`). Enterprise deployments can also install a root-owned `/etc/goodfence/review-policy.toml` (`allowed_origins`, `allowed_kinds`, `allowed_clients`, `allow_http_loopback`, `allow_unsandboxed_cli`) to restrict provider kinds and allowed origins. Goodfence enforces `openai-compat` origins at the socket and supports corporate trust anchors via `ca_file`. For CLI clients it validates the gateway routes declared in `require_env`. Under a policy, named clients accept only their supported route variables there:
 
 ```toml
 schema = 2
@@ -135,6 +135,8 @@ schema = 2
 kind = "cli"
 client = "claude"
 model = "your-claude-model"
+# Optional for corporate gateways (validated against /etc/goodfence/review-policy.toml):
+# require_env = ["ANTHROPIC_BASE_URL"]
 [providers.codex-main]
 kind = "cli"
 client = "codex"
@@ -155,9 +157,31 @@ base_url = "https://api.example.com/v1"
 api_key_env = "OPENAI_API_KEY"
 ```
 
-- **Provider isolation:** each CLI run receives a private `0700` pack directory and a minimal environment. `review-receipt.json` records what each backend actually enforces: `"client"` for `claude` (client-restricted read-only tools and strict MCP isolation), `"api"` for `openai-compat` (an isolated stdlib HTTP child with no local filesystem tools), and `"none"` for `codex`, `gemini`, and operator-defined `custom` commands (operator-scoped under your UID). See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`SECURITY.md`](SECURITY.md) for full flag tables and threat-model details.
-- **Strict report contract (`goodfence-review/1`):** every reply must pass `secrets/2`, an environment-value leak check (`>= 8` bytes), and line-range verification against stored pack blobs, ending with `CHECKED <E####>` lines covering every required manifest entry.
-- **Confinement & exit codes:** `--out` and `$GOODFENCE_STATE_DIR` (default `~/.local/state/goodfence/reviews/<digest16>/`) reject paths inside the repository, `.git` or common gitdir, and any sibling git worktrees. Verified `<name>.report.md` files and `review-receipt.json` are written (`0600`, `O_NOFOLLOW | O_EXCL`) only after all providers finish. Exit precedence is `2` (usage/config/git error), `3` (secret refusal, budget omission, or any provider not `ok`), `1` (all `ok`, at least one `MUST_CHANGE`), `0` (nothing to review or zero `MUST_CHANGE`).
+- **Provider isolation:** each CLI run receives a private `0700` pack directory under external `review-scratch` (never inside a repo-local `TMPDIR`) and a minimal environment. `review-receipt.json` (`goodfence-review-receipt/2`) records `review_policy_sha256`, what each backend actually enforces (`"client"` for `claude`, `"api"` for `openai-compat`, `"none"` for `codex`/`gemini`/`custom`), `os_sandbox`, socket-enforced `origin` (`openai-compat` only), and `declared_origin` (validated CLI gateway env). See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`SECURITY.md`](SECURITY.md) for full flag tables and threat-model details.
+- **Strict report contract (`goodfence-review/1`):** every reply must pass `secrets/3`, an environment-value leak check (`>= 8` bytes), Unicode control/bidi/Variation-Selector rejection, and line-range verification against stored pack blobs, ending with `CHECKED <E####>` lines covering every required manifest entry.
+- **Confinement & exit codes:** `--out` and `$GOODFENCE_STATE_DIR` (default `~/.local/state/goodfence/reviews/<digest16>/`) reject paths inside the repository, `.git` or common gitdir, and any sibling git worktrees. Verified `<name>.report.txt` files and `review-receipt.json` (committed last with atomic rollback on failure) are written (`0600`, `O_NOFOLLOW | O_EXCL`) only after all providers finish. Exit precedence is `2` (usage/config/policy/git error), `3` (secret/scope refusal, budget omission, or any provider not `ok`), `1` (all `ok`, at least one `MUST_CHANGE`), `0` (nothing to review or zero `MUST_CHANGE`).
+
+## Benchmarks (`v0.5.0`)
+
+Measured end-to-end on real public repositories spanning all 7 supported languages (`goodfence report`, full clone + Tarjan SCC cycle + suppression + file-size scan; single-process CPython 3.14 on Linux x86_64, zero third-party extensions):
+
+| Repository (commit) | Language | Files | Physical LOC | Full Scan (ms/KLOC) | Peak RSS | EOF Canary Misses |
+|---|---|---:|---:|---:|---:|---:|
+| `cline/cline` (`271201e`) | JS / TS / TSX | 3,606 | 1,160,176 | 4.77s (4.11) | 637 MiB | 0 / 400 |
+| `square/okhttp` (`86886b5`) | Kotlin | 622 | 144,159 | 0.57s (3.93) | 89 MiB | 0 / 400 |
+| `google/googletest` (`fcf5529`) | C++ | 157 | 88,188 | 0.57s (6.41) | 67 MiB | 0 / 157 |
+| `fmtlib/fmt` (`2c2c2b2`) | C++ | 75 | 72,511 | 0.46s (6.41) | 59 MiB | 0 / 74 |
+| `AutoMapper/AutoMapper` (`6fb123e`) | C# | 520 | 66,602 | 0.77s (11.53) | 100 MiB | 0 / 400 |
+| `BurntSushi/ripgrep` (`3e85c6c`) | Rust | 105 | 58,530 | 0.46s (7.93) | 62 MiB | 0 / 105 |
+| `Aider-AI/aider` (`5dc9490`) | Python | 147 | 38,281 | 0.37s (9.54) | 38 MiB | 0 / 147 |
+| `apple/swift-argument-parser` (`56a2bc5`) | Swift | 171 | 34,656 | 0.27s (7.66) | 45 MiB | 0 / 171 |
+| **Total (8 public repos)** | **7 languages** | **5,403** | **1,663,103** | **3.9–11.5 ms/KLOC** | — | **0 / 1,854** |
+
+Additional verification gates run on `v0.5.0`:
+- **Parser sync-loss resistance (EOF canaries):** EOF canaries were recovered in all **1,854 sampled source and test files** (up to 400 per repository). A separate set of 18 input-doubling probes measured up to **2.19×** per doubling on inputs including nested templates, unclosed directives, and malformed headers.
+- **Glob matcher parity:** `202,560 / 202,560` path-vs-pattern comparisons matched Python 3.14 `PurePosixPath.full_match` with **0 mismatches** on the 40-pattern benchmark suite, including mid-path `/**/` and anchored `dir/**`.
+- **Secret scanner (`secrets/3`) ReDoS resistance:** scanning 8 MiB near-miss buffers took **0.114s–0.54s** across clean alpha, dense `eyJ` JWT prefixes, URLs, and mixed credential seeds (**1.14s** on a worst-case synthetic `api_key='<shuffled16>'` 8 MiB stress buffer, **0.28s** at the 2 MiB pack cap). Hit-dense inputs scaled linearly at about **0.17 s/MiB**, taking **at most 0.35s** at the 2 MiB pack cap.
+- **Self-dogfooding & test suite:** `goodfence` enforces zero clones, zero cycles, zero suppressions, and `< 1,000` lines per file on itself, backed by **899 tests** passing on Python 3.11–3.14 wheels.
 
 ## Three Failure Modes It Was Built to Catch
 
@@ -168,9 +192,9 @@ An early prototype anchored `baseline.toml` to `merge-base`, read `config.toml` 
 Spawning `python -m goodfence` with `cwd` inside an untrusted repo prepends `""` to `sys.path`, so a repo containing `goodfence/__main__.py` executes repo code as soon as an agent's Stop hook runs. Using `python -I` with `sys.path.insert(0, pkg_dir)` still let a sibling `tomllib.py` shadow the stdlib, and `-P` alone did not strip an inherited `PYTHONPATH=.`. Child launches now run `[sys.executable, "-P", "-m", ...]` from an empty temp directory with `PYTHON*` scrubbed (keeping only `PYTHONDONTWRITEBYTECODE`), repo writes walk fds with `O_NOFOLLOW | O_DIRECTORY`, and `.git` gitfiles require valid `<git-dir>/gitdir` back-pointers. When an untrusted caller might export `PYTHONPATH` before invoking the parent hook itself, run `/abs/path/to/python -I -m goodfence hook stop --repo /path/to/repo`.
 
 ### 3. Quiet parser and release-scanner blind spots
-Three false negatives originally hid behind green tests: calling `.lower()` before `endswith(("Test.cs", "Test.kt", "Tests.swift"))` made the mixed-case suffix check always `False`; regex-stripping JS/TS block comments let `"api/*"` in a string literal swallow later `import` statements and hide real cycles; and checking `b"\x00" not in data[:4096]` while masking long hex runs before denylist matching missed UTF-32 BOM files, `.tar.xz` archives, shebang `.pyz` zipapps, and 40-char hex secrets. Fixing those led to token-based JS/TS import lexing, full head-blob skip lexing, and the standalone `<= 300`-line `python3 -I -S scripts/verify_export.py` artifact verifier.
+Three false negatives originally hid behind green tests: calling `.lower()` before `endswith(("Test.cs", "Test.kt", "Tests.swift"))` made the mixed-case suffix check always `False`; regex-stripping JS/TS block comments let `"api/*"` in a string literal swallow later `import` statements and hide real cycles; and checking `b"\x00" not in data[:4096]` while masking long hex runs before denylist matching missed UTF-32 BOM files, `.tar.xz` archives, shebang `.pyz` zipapps, and 40-char hex secrets. Fixing those led to token-based JS/TS import lexing, full head-blob skip lexing, and the standalone `<= 350`-line `python3 -I -S scripts/verify_export.py` artifact verifier.
 
-## CLI Reference (`v0.4.0`)
+## CLI Reference (`v0.5.0`)
 
 | Command | Purpose |
 |---|---|
@@ -179,7 +203,7 @@ Three false negatives originally hid behind green tests: calling `.lower()` befo
 | `goodfence report` | Print ranked clones, Tarjan SCC cycles, unresolved edges, suppressions, and largest files (`--json`). |
 | `goodfence check` | Evaluate ratchets (`--root`, `--target`, `--ci`, `--langs`, `--as-of`, `--format {text,json,sarif}`, `--json`, `--output`). |
 | `goodfence accept` | Monotonically tighten `.goodfence/baseline.toml` under `flock` (`--root`, `--langs`). |
-| `goodfence review` | Build `goodfence-pack/2`, run `secrets/2`, and execute `--dry-run` or concurrent `--with` reviews (`--target`, `--out`, `--timeout`). |
+| `goodfence review` | Build `goodfence-pack/2`, run `secrets/3`, and execute `--dry-run` or concurrent `--with` reviews (`--target`, `--include-context`, `--out`, `--timeout`). |
 | `goodfence waive` / `goodfence variant add` | Append a dated waiver or signed clone variant on an interactive TTY. |
 | `goodfence policy accept\|status` | Pin or check local-mode `.goodfence/*.toml` SHA-256 and file-mode pins (`accept` requires TTY). |
 | `goodfence migrate` | Validate and canonicalize `.goodfence/baseline.toml` to `goodfence/1` under `flock`. |

@@ -1,47 +1,23 @@
-"""Shared parameterized lexer and statement normalizer for brace-delimited languages."""
+"""Shared function extraction and statement normalization for brace-delimited languages."""
 
 from __future__ import annotations
 
 import posixpath
+import re
 from collections import Counter
-from dataclasses import dataclass
 from hashlib import blake2s
 
-from goodfence.model import FuncInfo, NormStmt
-
-DEFAULT_MULTI_OPS: tuple[str, ...] = (
-    "===",
-    "!==",
-    ">>>",
-    "<<=",
-    ">>=",
-    "..=",
-    "...",
-    "..",
-    "<=",
-    ">=",
-    "==",
-    "!=",
-    "&&",
-    "||",
-    "::",
-    "->",
-    "=>",
-    "??",
-    "?.",
-    "<<",
-    ">>",
-    "+=",
-    "-=",
-    "*=",
-    "/=",
-    "%=",
-    "&=",
-    "|=",
-    "^=",
-    "++",
-    "--",
+from goodfence.langs._cfamily_expr import (
+    CS_NOT_FN_NAME,
+    after_generic_params,
+    cs_rhs_end,
+    delim_ends,
+    kotlin_expr_body,
+    kotlin_fun_header,
+    kotlin_header_end,
 )
+from goodfence.langs._cfamily_lex import Tok, lex_cfamily
+from goodfence.model import FuncInfo, NormStmt
 
 NON_FN_HEADER_KW: frozenset[str] = frozenset(
     {
@@ -71,508 +47,41 @@ NON_FN_HEADER_KW: frozenset[str] = frozenset(
         "typeof",
         "decltype",
         "alignof",
+        "public", "private", "protected", "internal", "static", "virtual", "override",
+        "abstract", "sealed", "readonly", "partial", "unsafe", "extern", "const",
+        "constexpr", "inline", "explicit", "friend",
     }
 )
 
-
-_JS_REGEX_PREV_KW: frozenset[str] = frozenset(
-    {
-        "return",
-        "throw",
-        "case",
-        "of",
-        "in",
-        "instanceof",
-        "typeof",
-        "void",
-        "delete",
-        "yield",
-        "await",
-        "new",
-        "else",
-        "do",
-        "export",
-        "default",
-    }
+_TYPE_KW = {
+    "cpp": {"class", "struct", "namespace", "enum"},
+    "csharp": {"class", "struct", "record", "namespace", "interface", "enum"},
+    "kotlin": {"class", "interface", "object"},
+    "swift": {"class", "struct", "enum", "protocol", "extension"},
+    "jsts": {"class", "interface", "namespace", "enum"},
+}
+_MEMBER_ACCESS = ("::", ".", "?.")
+_CS_NOT_TYPE = NON_FN_HEADER_KW | frozenset(
+    "is as in await async or and not when case out ref switch with else "
+    "select from let join on equals by into orderby group delegate".split()
 )
-
-
-@dataclass(frozen=True)
-class Tok:
-    """Single lexed token for C-family and brace-delimited languages."""
-
-    kind: str  # "IDENT", "NUM", "STR", "CHAR", "REGEX", "OP", "COMMENT", "PREPROC"
-    raw: str
-    line: int
-    start: int
-    end: int
-
-
-_JSX_PREV_OP: frozenset[str] = frozenset(
-    {"(", "[", "{", ",", ";", "=", "=>", ":", "?", "&&", "||", "??", "!"}
+_OPERATOR_SYMBOLS = frozenset(
+    "+ - * / % ^ & | ~ ! = < > <= >= << >> == != += -= *= /= %= ^= &= |= <<= >>= ++ -- && || , ->".split()
 )
-
-
-def _can_start_js_regex(src: str, prev: Tok | None, cur_pos: int, *, jsx: bool = False) -> bool:
-    if jsx and cur_pos + 1 < len(src) and src[cur_pos + 1] == ">" and prev is not None and prev.raw in ("}", ">"):
-        return False  # JSX self-closing tag `/>` after `attr={expr}` or `<Comp<T> />`
-    if prev is None:
-        return True
-    if prev.kind == "IDENT":
-        return prev.raw in _JS_REGEX_PREV_KW
-    if prev.kind == "OP":
-        if prev.raw == "<" and prev.end == cur_pos:
-            return False  # JSX closing tag `</tag>`
-        return prev.raw not in (")", "]", "++", "--")
-    return False
-
-
-def _can_start_jsx(prev: Tok | None) -> bool:
-    if prev is None:
-        return True
-    if prev.kind == "IDENT":
-        return prev.raw in _JS_REGEX_PREV_KW
-    if prev.kind == "OP":
-        return prev.raw in _JSX_PREV_OP
-    return False
-
-
-def _is_jsx_open_tag(src: str, lt_idx: int) -> bool:
-    """Returns True if `<` at `lt_idx` opens a JSX fragment `<>` or element `<Tag ...>` (not TS `<T,>` / `<T extends ...>`)."""
-    n = len(src)
-    if lt_idx + 1 >= n:
-        return False
-    nxt = src[lt_idx + 1]
-    if nxt == ">":
-        return True
-    if not (nxt.isalpha() or nxt in ("_", "$")):
-        return False
-    j = lt_idx + 2
-    while j < n and (src[j].isalnum() or src[j] in ("_", "$", ".", ":", "-")):
-        j += 1
-    while j < n:
-        if src[j] in " \t\r\n":
-            j += 1
-        elif src.startswith("//", j):
-            nl = src.find("\n", j + 2)
-            j = n if nl == -1 else nl + 1
-        elif src.startswith("/*", j):
-            end_c = src.find("*/", j + 2)
-            j = n if end_c == -1 else end_c + 2
-        else:
-            break
-    if j >= n:
-        return False
-    c = src[j]
-    if c in (">", "<", "{"):
-        return True
-    if c == "/" and j + 1 < n and src[j + 1] == ">":
-        return True
-    if c.isalpha() or c in ("_", "$"):
-        if src.startswith("extends", j) and (j + 7 >= n or not (src[j + 7].isalnum() or src[j + 7] in ("_", "$"))):
-            k = j + 7
-            while k < n and src[k] in " \t\r\n":
-                k += 1
-            if k < n and src[k] not in ("=", "/", ">"):
-                return False
-        return True
-    return False
-
-
-def _scan_js_regex(src: str, slash_idx: int) -> int:
-    """Scans a JS/TS regex literal `/pattern/flags` on a single line; returns end index or -1 if invalid."""
-    n = len(src)
-    j = slash_idx + 1
-    in_class = False
-    while j < n:
-        c = src[j]
-        if c in ("\n", "\r"):
-            return -1
-        if c == "\\":
-            if j + 1 >= n or src[j + 1] in ("\n", "\r"):
-                return -1
-            j += 2
-            continue
-        if c == "[":
-            in_class = True
-            j += 1
-            continue
-        if c == "]" and in_class:
-            in_class = False
-            j += 1
-            continue
-        if c == "/" and not in_class:
-            j += 1
-            while j < n and src[j].isalpha():
-                j += 1
-            return j
-        j += 1
-    return -1
-
-
-def _scan_swift_extended_string(src: str, start: int) -> int:
-    """Scans Swift extended raw string `#+"..."#+` or `#+\"\"\"...\"\"\"#+`; returns end index or -1."""
-    n = len(src)
-    j = start
-    while j < n and src[j] == "#":
-        j += 1
-    hashes = j - start
-    if hashes == 0 or j >= n or src[j] != '"':
-        return -1
-    is_triple = src.startswith('"""', j)
-    closing = ('"""' if is_triple else '"') + ("#" * hashes)
-    esc_prefix = "\\" + ("#" * hashes)
-    k = j + (3 if is_triple else 1)
-    while k < n:
-        if src.startswith(esc_prefix, k):
-            k += len(esc_prefix) + 1
-            continue
-        if src.startswith(closing, k):
-            return k + len(closing)
-        k += 1
-    return n
-
-
-def _scan_quoted(
-    src: str, quote_idx: int, quote_ch: str, line: int, *, stop_at_newline: bool = True
-) -> tuple[int, int]:
-    n = len(src)
-    j = quote_idx + 1
-    while j < n:
-        ch = src[j]
-        if ch == "\\":
-            if j + 1 < n and src[j + 1] == "\n":
-                line += 1
-            elif j + 2 < n and src[j + 1] == "\r" and src[j + 2] == "\n":
-                line += 1
-                j += 3
-                continue
-            j = min(n, j + 2)
-            continue
-        if ch == quote_ch:
-            return j + 1, line
-        if ch == "\n":
-            if stop_at_newline:
-                return j, line
-            line += 1
-        j += 1
-    return n, line
-
-
-def lex_cfamily(
-    src: str,
-    *,
-    nested_block_comments: bool = False,
-    cpp_raw_strings: bool = False,
-    csharp_strings: bool = False,
-    template_strings: bool = False,
-    preproc_lines: bool = False,
-    single_quote_string: bool = False,
-    js_regex_literals: bool = False,
-    jsx: bool = False,
-    swift_strings: bool = False,
-    multi_ops: tuple[str, ...] = DEFAULT_MULTI_OPS,
-) -> list[Tok]:
-    """Lexes source into typed tokens while faithfully skipping comments, strings, and JSX text."""
-    n = len(src)
-    toks: list[Tok] = []
-    last_code_tok: Tok | None = None
-    jsx_stack: list[list[int | str]] = []  # frames: ["TAG", angle_depth] | ["CHILDREN", 0] | ["EXPR", brace_depth]
-    i = 0
-    line = 1
-    at_line_start = True
-
-    def _emit(tok: Tok) -> None:
-        nonlocal last_code_tok
-        toks.append(tok)
-        if tok.kind not in ("COMMENT", "PREPROC"):
-            last_code_tok = tok
-
-    while i < n:
-        ch = src[i]
-        if jsx_stack and jsx_stack[-1][0] == "CHILDREN":
-            if ch == "{":
-                _emit(Tok("OP", "{", line, i, i + 1))
-                jsx_stack.append(["EXPR", 1])
-                i += 1
-                at_line_start = False
-                continue
-            if ch == "<":
-                if i + 1 < n and src[i + 1] == "/":
-                    _emit(Tok("OP", "<", line, i, i + 1))
-                    _emit(Tok("OP", "/", line, i + 1, i + 2))
-                    j = i + 2
-                    while j < n and src[j] in " \t\r\n":
-                        if src[j] == "\n":
-                            line += 1
-                        j += 1
-                    tstart = j
-                    tline = line
-                    while j < n and (src[j].isalnum() or src[j] in ("_", "$", ".", ":", "-")):
-                        j += 1
-                    if j > tstart:
-                        _emit(Tok("IDENT", src[tstart:j], tline, tstart, j))
-                    while j < n and src[j] in " \t\r\n":
-                        if src[j] == "\n":
-                            line += 1
-                        j += 1
-                    if j < n and src[j] == ">":
-                        _emit(Tok("OP", ">", line, j, j + 1))
-                        j += 1
-                    jsx_stack.pop()
-                    i = j
-                    at_line_start = False
-                    continue
-                if _is_jsx_open_tag(src, i):
-                    if i + 1 < n and src[i + 1] == ">":
-                        _emit(Tok("OP", "<", line, i, i + 1))
-                        _emit(Tok("OP", ">", line, i + 1, i + 2))
-                        jsx_stack.append(["CHILDREN", 0])
-                        i += 2
-                    else:
-                        _emit(Tok("OP", "<", line, i, i + 1))
-                        jsx_stack.append(["TAG", 0])
-                        i += 1
-                    at_line_start = False
-                    continue
-            j = i + 1 if ch == "<" else i
-            while j < n and src[j] not in ("<", "{"):
-                if src[j] == "\n":
-                    line += 1
-                j += 1
-            i = j
-            at_line_start = i > 0 and src[i - 1] == "\n"
-            continue
-
-        if ch == "\n":
-            line += 1
-            i += 1
-            at_line_start = True
-            continue
-        if ch in " \t\r":
-            i += 1
-            continue
-
-        start = i
-        start_line = line
-
-        if preproc_lines and at_line_start and ch == "#":
-            j = i + 1
-            while j < n:
-                if src[j] == "\\" and j + 1 < n and src[j + 1] == "\n":
-                    line += 1
-                    j += 2
-                    continue
-                if src[j] == "\n":
-                    break
-                j += 1
-            _emit(Tok("PREPROC", src[start:j], start_line, start, j))
-            i = j
-            at_line_start = False
-            continue
-
-        at_line_start = False
-
-        if ch == "/" and i + 1 < n and src[i + 1] == "/":
-            j = i + 2
-            while j < n and src[j] != "\n":
-                j += 1
-            _emit(Tok("COMMENT", src[start:j], start_line, start, j))
-            i = j
-            continue
-
-        if ch == "/" and i + 1 < n and src[i + 1] == "*":
-            j = i + 2
-            depth = 1
-            while j < n and depth > 0:
-                if nested_block_comments and src[j] == "/" and j + 1 < n and src[j + 1] == "*":
-                    depth += 1
-                    j += 2
-                elif src[j] == "*" and j + 1 < n and src[j + 1] == "/":
-                    depth -= 1
-                    j += 2
-                else:
-                    if src[j] == "\n":
-                        line += 1
-                    j += 1
-            _emit(Tok("COMMENT", src[start:j], start_line, start, j))
-            i = j
-            continue
-
-        in_jsx_tag = bool(jsx_stack and jsx_stack[-1][0] == "TAG")
-        if in_jsx_tag:
-            angle_depth = int(jsx_stack[-1][1])
-            if ch == "{":
-                _emit(Tok("OP", "{", start_line, start, i + 1))
-                jsx_stack.append(["EXPR", 1])
-                i += 1
-                continue
-            if ch == "/" and i + 1 < n and src[i + 1] == ">" and angle_depth == 0:
-                _emit(Tok("OP", "/", start_line, i, i + 1))
-                _emit(Tok("OP", ">", start_line, i + 1, i + 2))
-                jsx_stack.pop()
-                i += 2
-                continue
-            if ch == "<":
-                jsx_stack[-1][1] = angle_depth + 1
-                _emit(Tok("OP", "<", start_line, start, i + 1))
-                i += 1
-                continue
-            if ch == ">":
-                _emit(Tok("OP", ">", start_line, start, i + 1))
-                if angle_depth > 0:
-                    jsx_stack[-1][1] = angle_depth - 1
-                else:
-                    jsx_stack[-1] = ["CHILDREN", 0]
-                i += 1
-                continue
-            if ch == ";" and angle_depth == 0:
-                jsx_stack.pop()
-                _emit(Tok("OP", ";", start_line, start, i + 1))
-                i += 1
-                continue
-
-        if js_regex_literals and not in_jsx_tag and ch == "/" and _can_start_js_regex(src, last_code_tok, i, jsx=jsx):
-            re_end = _scan_js_regex(src, i)
-            if re_end != -1:
-                _emit(Tok("REGEX", src[start:re_end], start_line, start, re_end))
-                i = re_end
-                continue
-
-        if jsx and not in_jsx_tag and ch == "<" and _can_start_jsx(last_code_tok) and _is_jsx_open_tag(src, i):
-            if i + 1 < n and src[i + 1] == ">":
-                _emit(Tok("OP", "<", start_line, i, i + 1))
-                _emit(Tok("OP", ">", start_line, i + 1, i + 2))
-                jsx_stack.append(["CHILDREN", 0])
-                i += 2
-            else:
-                _emit(Tok("OP", "<", start_line, start, i + 1))
-                jsx_stack.append(["TAG", 0])
-                i += 1
-            continue
-
-        if swift_strings and ch == "#":
-            sw_end = _scan_swift_extended_string(src, i)
-            if sw_end != -1:
-                line += src.count("\n", start, sw_end)
-                _emit(Tok("STR", src[start:sw_end], start_line, start, sw_end))
-                i = sw_end
-                continue
-
-        if cpp_raw_strings:
-            r_idx = -1
-            if ch == "R" and i + 1 < n and src[i + 1] == '"':
-                r_idx = i
-            elif src.startswith('u8R"', i):
-                r_idx = i + 2
-            elif ch in ("u", "U", "L") and i + 2 < n and src[i + 1] == "R" and src[i + 2] == '"':
-                r_idx = i + 1
-            if r_idx != -1:
-                paren = src.find("(", r_idx + 2)
-                if paren != -1 and paren - (r_idx + 2) <= 16:
-                    delim = src[r_idx + 2 : paren]
-                    if not any(c in " \t\r\n()\\" for c in delim):
-                        closing = ")" + delim + '"'
-                        end_idx = src.find(closing, paren + 1)
-                        end = n if end_idx == -1 else end_idx + len(closing)
-                        line += src.count("\n", start, end)
-                        _emit(Tok("STR", src[start:end], start_line, start, end))
-                        i = end
-                        continue
-
-        if csharp_strings and ch in ("@", "$"):
-            prefix_end = i
-            is_verbatim = False
-            while prefix_end < n and src[prefix_end] in ("@", "$") and prefix_end - i < 2:
-                if src[prefix_end] == "@":
-                    is_verbatim = True
-                prefix_end += 1
-            if prefix_end < n and src[prefix_end] == '"':
-                if is_verbatim:
-                    j = prefix_end + 1
-                    while j < n:
-                        if src[j] == '"':
-                            if j + 1 < n and src[j + 1] == '"':
-                                j += 2
-                                continue
-                            j += 1
-                            break
-                        if src[j] == "\n":
-                            line += 1
-                        j += 1
-                    _emit(Tok("STR", src[start:j], start_line, start, j))
-                    i = j
-                    continue
-                end, line = _scan_quoted(src, prefix_end, '"', line, stop_at_newline=True)
-                _emit(Tok("STR", src[start:end], start_line, start, end))
-                i = end
-                continue
-
-        if ch == '"' and src.startswith('"""', i):
-            end_idx = src.find('"""', i + 3)
-            end = n if end_idx == -1 else end_idx + 3
-            line += src.count("\n", start, end)
-            _emit(Tok("STR", src[start:end], start_line, start, end))
-            i = end
-            continue
-
-        if ch == '"':
-            end, line = _scan_quoted(src, i, '"', line, stop_at_newline=True)
-            _emit(Tok("STR", src[start:end], start_line, start, end))
-            i = end
-            continue
-
-        if template_strings and ch == "`":
-            end, line = _scan_quoted(src, i, "`", line, stop_at_newline=False)
-            _emit(Tok("STR", src[start:end], start_line, start, end))
-            i = end
-            continue
-
-        if ch == "'":
-            end, line = _scan_quoted(src, i, "'", line, stop_at_newline=True)
-            kind = "STR" if single_quote_string else "CHAR"
-            _emit(Tok(kind, src[start:end], start_line, start, end))
-            i = end
-            continue
-
-        if ch.isalpha() or ch in ("_", "$"):
-            j = i + 1
-            while j < n and (src[j].isalnum() or src[j] in ("_", "$")):
-                j += 1
-            _emit(Tok("IDENT", src[start:j], start_line, start, j))
-            i = j
-            continue
-
-        if ch.isdigit():
-            j = i + 1
-            while j < n:
-                if src[j].isalnum() or src[j] in ("_", "."):
-                    j += 1
-                elif cpp_raw_strings and src[j] == "'" and j + 1 < n and src[j + 1].isalnum():
-                    j += 2
-                else:
-                    break
-            _emit(Tok("NUM", src[start:j], start_line, start, j))
-            i = j
-            continue
-
-        if jsx_stack and jsx_stack[-1][0] == "EXPR":
-            if ch == "{":
-                jsx_stack[-1][1] = int(jsx_stack[-1][1]) + 1
-            elif ch == "}":
-                new_depth = int(jsx_stack[-1][1]) - 1
-                if new_depth <= 0:
-                    jsx_stack.pop()
-                else:
-                    jsx_stack[-1][1] = new_depth
-
-        matched_op = next((op for op in multi_ops if src.startswith(op, i)), None)
-        end = i + len(matched_op) if matched_op is not None else i + 1
-        _emit(Tok("OP", src[start:end], start_line, start, end))
-        i = end
-
-    return toks
-
+_CS_OPERATOR_SYMBOLS = _OPERATOR_SYMBOLS | {">>>"}
+_JSTS_DECL_START = frozenset(
+    "function export import class interface type const let var async declare namespace enum abstract "
+    "private protected public readonly override static if for while switch try return throw".split()
+)
+_SWIFT_DECL_START = frozenset(
+    "func var let class struct enum protocol extension typealias associatedtype init deinit subscript import "
+    "public private fileprivate internal open static mutating nonmutating override final required convenience "
+    "actor nonisolated indirect @".split()
+)
+_JSTS_TYPE_PREFIX = {":", "|", "&", "<", ",", "=>", "?", "is", "extends", "keyof"}
+_JSTS_TYPE_START = {"import", "readonly"}
+_JSTS_TYPE_CONT = _JSTS_TYPE_PREFIX | {".", "extends", "readonly"}
+_JSTS_TYPE_SUFFIX = _JSTS_TYPE_CONT | {">", ">>", ">>>", "["}
 
 def match_delim(toks: list[Tok], open_idx: int) -> int:
     """Returns index of matching closing delimiter for `toks[open_idx]`, or `len(toks) - 1`."""
@@ -588,6 +97,12 @@ def match_delim(toks: list[Tok], open_idx: int) -> int:
             if depth == 0:
                 return idx
     return len(toks) - 1
+
+
+def _delim_close(toks: list[Tok], i: int, ends: list[int] | None) -> int:
+    if ends is None:
+        return match_delim(toks, i)
+    return ends[i] if ends[i] >= 0 else len(toks) - 1
 
 
 def split_brace_stmts(
@@ -692,6 +207,313 @@ def normalize_stmt(
     return NormStmt(key=digest, token_count=len(seg), norm_tokens=tuple(norm))
 
 
+def _cpp_attribute_end(toks: list[Tok], i: int, hi: int, ends: list[int] | None) -> int:
+    """Return the first token after a declaration attribute, or i if absent."""
+    if i + 1 < hi:
+        raw, nxt = toks[i].raw, toks[i + 1].raw
+        if raw == "[" and nxt == "[":
+            return _delim_close(toks, i, ends) + 1
+        if raw in ("__attribute__", "__declspec", "alignas") and nxt == "(":
+            return _delim_close(toks, i + 1, ends) + 1
+    return i
+
+
+def _parse_type_decl_header(
+    toks: list[Tok], i: int, hi: int, lang: str, ends: list[int] | None = None
+) -> tuple[str, int] | None:
+    """Find the declared type's name and opening brace within the current scope."""
+    j = i + 1
+    if lang == "cpp" and toks[i].raw in ("class", "struct", "enum"):
+        if toks[i].raw == "enum" and j < hi and toks[j].raw in ("class", "struct"):
+            j += 1
+        name = ""
+        while j < hi:
+            after_attr = _cpp_attribute_end(toks, j, hi, ends)
+            if after_attr != j:
+                j = after_attr
+                continue
+            raw = toks[j].raw
+            if name and raw == "<":
+                j = after_generic_params(toks, j, hi, strict=False)
+                continue
+            if raw == "::":
+                j += 1
+                continue
+            if toks[j].kind != "IDENT" or (name and raw == "final"):
+                break
+            if j + 1 < hi and toks[j + 1].raw == "(":
+                if name:
+                    return None  # elaborated return type: struct Foo make_foo()
+                j = _delim_close(toks, j + 1, ends) + 1  # parameterized export macro
+            else:
+                name = raw  # the last identifier follows any bare export macros
+                j += 1
+        if not name or j >= hi or toks[j].raw not in ("{", ":", "final"):
+            return None
+    else:
+        if lang == "csharp" and toks[i].raw == "record" and j < hi and toks[j].raw in ("class", "struct"):
+            j += 1
+        if j >= hi or toks[j].kind != "IDENT":
+            return None
+        name = toks[j].raw
+        j += 1
+
+    if lang == "kotlin":
+        j = kotlin_header_end(toks, ends if ends is not None else delim_ends(toks), j, hi, type_decl=True)
+        return (name, j) if j < hi and toks[j].raw == "{" else None
+
+    while j < hi and toks[j].raw not in ("{", ";"):
+        if toks[j].raw in ("(", "["):
+            j = _delim_close(toks, j, ends) + 1
+        else:
+            j += 1
+    return (name, j) if j < hi and toks[j].raw == "{" else None
+
+
+def _find_function_body(
+    toks: list[Tok], ends: list[int], k: int, hi: int, lang: str, is_bare_macro: bool, no_semi_starts: set[int]
+) -> tuple[int, int] | None:
+    """Find the body without crossing the end of a declarator."""
+    mode = "qual"
+    angle_depth = 0
+    if lang == "jsts" and (k >= hi or toks[k].raw not in ("{", ":")):
+        return None
+    k0 = k
+    for _ in range(min(hi - k, 512) if lang == "cpp" else 128):
+        if k >= hi:
+            break
+        raw = toks[k].raw
+        if raw == "=>" and lang == "csharp" and (
+            k == k0 or toks[k0].raw == "where"
+            or (toks[k0].raw == ":" and toks[k0 + 1].raw in ("base", "this"))
+        ):
+            semi, _ = cs_rhs_end(toks, ends, k + 1, hi, _CS_NOT_TYPE, no_semi_starts)
+            return (k, semi) if semi >= 0 else None
+        if raw in (";", "=", "}", ")", "]") or (raw == "=>" and lang != "jsts"):
+            return None
+        if raw == "{":
+            end = min(_delim_close(toks, k, ends), hi)
+            if lang == "jsts" and toks[k - 1].raw in _JSTS_TYPE_PREFIX:
+                k = end + 1
+                continue
+            if end + 1 < hi:
+                nxt = toks[end + 1].raw
+                if (
+                    (mode == "ctor" and nxt in ("{", ",", "..."))
+                    or (mode == "requires" and nxt in ("{", "&&", "||", "and", "or"))
+                ):
+                    k = end + 1
+                    continue
+            return (k, end) if angle_depth == 0 else None
+        if lang == "cpp" and mode == "qual":
+            after_attr = _cpp_attribute_end(toks, k, hi, ends)
+            if after_attr != k:
+                k = after_attr
+                continue
+            if raw in ("const", "volatile", "&", "&&", "override", "final", "try"):
+                k += 1
+                continue
+            if raw in ("->", "requires", ":"):
+                mode = {"->": "ret", "requires": "requires", ":": "ctor"}[raw]
+            elif raw in ("noexcept", "throw") or (toks[k].kind == "IDENT" and raw.isupper() and not is_bare_macro):
+                if k + 1 < hi and toks[k + 1].raw == "(":
+                    k = _delim_close(toks, k + 1, ends)
+                elif raw == "throw":
+                    return None
+            else:
+                return None
+        elif lang == "jsts" and toks[k].line > toks[k - 1].line and (
+            _jsts_decl_start(raw, toks[k - 1].raw)
+            or (raw not in _JSTS_TYPE_SUFFIX and toks[k - 1].raw not in _JSTS_TYPE_CONT)
+        ):
+            return None
+        elif raw in ("(", "["):
+            k = _delim_close(toks, k, ends)
+        elif lang == "cpp":
+            if raw in ("class", "struct", "enum") and toks[k - 1].raw == "->":
+                k += 1
+                continue
+            if raw in (
+                "namespace", "class", "struct", "enum", "template", "static", "extern", "using",
+                "typedef", "inline", "virtual", "constexpr", "consteval", "friend", "explicit",
+            ):
+                return None
+            if mode == "ret":
+                if raw == "<":
+                    angle_depth += 1
+                elif raw in (">", ">>", ">>>"):
+                    angle_depth -= len(raw)
+                    if angle_depth < 0:
+                        return None
+                elif raw == "requires" and angle_depth == 0:
+                    mode = "requires"
+            elif mode == "requires" and raw == ":":
+                mode = "ctor"
+        k += 1
+    return None
+
+
+def _csharp_type_end(toks: list[Tok], j: int, lo: int) -> bool:
+    return j >= lo and (
+        toks[j].raw in (">", ">>", ">>>", "]", ")", "*")
+        or (toks[j].kind == "IDENT" and toks[j].raw not in NON_FN_HEADER_KW)
+    )
+
+
+def _explicit_interface_prefix(toks: list[Tok], dot: int, lo: int) -> bool:
+    """Walk back over the qualified interface name to the method's return type."""
+    j = dot
+    while j >= lo and toks[j].raw in (".", "::"):
+        j -= 1
+        depth = 0
+        while j >= lo:
+            raw = toks[j].raw
+            if raw in (">", ">>", ">>>"):
+                depth += len(raw)
+            elif depth == 0:
+                break
+            elif raw == "<":
+                depth -= 1
+            elif raw in (";", "{", "}", "="):
+                return False
+            j -= 1
+        if depth or j < lo or toks[j].kind != "IDENT":
+            return False
+        j -= 1
+    if j >= lo and toks[j].raw == "?":
+        j -= 1
+    return _csharp_type_end(toks, j, lo)
+
+
+def _op_end(toks: list[Tok], j: int, hi: int, lang: str) -> int:
+    if lang == "cpp":
+        if j + 1 < hi:
+            pair = toks[j].raw, toks[j + 1].raw
+            if pair in (("[", "]"), ("(", ")")) or (
+                pair in (("<=", ">"), ("->", "*")) and toks[j].end == toks[j + 1].start
+            ):
+                return j + 2
+        return j + int(j < hi and toks[j].raw in _OPERATOR_SYMBOLS)
+    while j < hi and toks[j].raw in _CS_OPERATOR_SYMBOLS:
+        j += 1
+    return j
+
+
+def _operator_head(toks: list[Tok], ends: list[int], j: int, hi: int, lang: str) -> tuple[str, int]:
+    start = j
+    if j < hi and lang == "csharp" and toks[j].raw == "checked":
+        j += 1
+    if j < hi and toks[j].raw in ({"new", "delete", "co_await"} if lang == "cpp" else {"true", "false"}):
+        name = "operator " + toks[j].raw
+        j += 1
+        if lang == "cpp" and j + 1 < hi and toks[j].raw == "[" and toks[j + 1].raw == "]":
+            name += "[]"
+            j += 2
+        return name, j
+    end = _op_end(toks, j, hi, lang)
+    if end > j:
+        prefix = "operator checked" if j > start else "operator"
+        return prefix + ("" if toks[j].raw == "(" else "".join(t.raw for t in toks[j:end])), end
+    if lang == "csharp" and toks[start - 2].raw not in ("implicit", "explicit"):
+        return "operator", start
+    name = "operator"
+    if lang == "csharp" and j < hi and toks[j].raw == "(" and j < ends[j] < hi:
+        next_tok = ends[j] + 1
+        if next_tok < hi and toks[next_tok].raw == "(":
+            return "".join(t.raw for t in toks[j:next_tok]), next_tok
+    while j < hi:
+        tok = toks[j]
+        if tok.kind == "IDENT":
+            if tok.raw not in ("const", "volatile", "typename", "unsigned", "signed"):
+                name = tok.raw
+        elif tok.raw == "<":
+            j = after_generic_params(toks, j, hi)
+            continue
+        elif lang == "csharp" and tok.raw == "[" and j < ends[j] < hi:
+            j = ends[j] + 1
+            continue
+        elif tok.raw not in ("::", ".", "*", "&", "&&", "?"):
+            break
+        j += 1
+    return name, j
+
+
+def _c_style_body(
+    toks: list[Tok], ends: list[int], i: int, lo: int, hi: int, lang: str, scope_name: str, prev: str,
+    no_semi_starts: set[int], failed_generics: set[int],
+) -> tuple[str, int, int] | None:
+    name = toks[i].raw
+    if lang == "csharp" and name in CS_NOT_FN_NAME:
+        # Keep the destination type as the name of a conversion operator.
+        if prev != "operator" or i < lo + 2 or toks[i - 2].raw not in ("implicit", "explicit"):
+            return None
+    if prev in (".", "?") and lang == "csharp":
+        if prev == "." and not _explicit_interface_prefix(toks, i - 1, lo):
+            return None
+        if prev == "?" and not _csharp_type_end(toks, i - 2, lo):
+            return None
+    elif prev == ":":
+        if lang != "cpp" or i < lo + 2 or toks[i - 2].raw not in ("public", "private", "protected"):
+            return None
+    elif prev in (".", "?.", "->", "=>", "=", ",", "(", "[", "return", "new", "throw", "&&", "||", "?"):
+        return None
+    paren = i + 1
+    if name == "operator" and lang in ("cpp", "csharp"):
+        name, paren = _operator_head(toks, ends, paren, hi, lang)
+    if paren < hi and toks[paren].raw == "<" and lang in ("csharp", "cpp"):
+        paren = after_generic_params(toks, paren, hi, failed=failed_generics)
+    if paren >= hi or toks[paren].raw != "(":
+        return None
+    k = _delim_close(toks, paren, ends) + 1
+    if lang == "csharp" and prev in (".", "?") and (k >= hi or toks[k].raw not in ("{", "where", "=>")):
+        return None
+    is_ctor_name = name == scope_name
+    is_bare_macro = name.isupper() and not is_ctor_name and (prev in ("", ";", "}", ")", "]") or prev.isupper())
+    body = _find_function_body(toks, ends, k, hi, lang, is_bare_macro, no_semi_starts)
+    return (name, *body) if body is not None else None
+
+
+def _jsts_decl_start(raw: str, prev: str) -> bool:
+    return raw in _JSTS_DECL_START and not (raw in _JSTS_TYPE_START and prev in _JSTS_TYPE_CONT)
+
+
+def _keyword_header_end(
+    toks: list[Tok], ends: list[int], j: int, hi: int, lang: str, *, arrow_type: bool = False,
+) -> int:
+    while j < hi:
+        tok = toks[j]
+        prev = toks[j - 1]
+        if arrow_type and (tok.raw in ("=>", ")", "]") or (
+            tok.line > prev.line and tok.raw not in _JSTS_TYPE_SUFFIX and prev.raw not in _JSTS_TYPE_CONT
+        )):
+            break
+        if tok.raw in (";", "}") or (
+            tok.line > prev.line
+            and (_jsts_decl_start(tok.raw, prev.raw) if lang == "jsts" else tok.raw in _SWIFT_DECL_START)
+        ):
+            break
+        if tok.raw == "{" and not (lang == "jsts" and prev.raw in _JSTS_TYPE_PREFIX):
+            break
+        j = _delim_close(toks, j, ends) + 1 if tok.raw in ("(", "[", "{") else j + 1
+    return j
+
+
+def _csharp_property_end(toks: list[Tok], ends: list[int], i: int, hi: int) -> int:
+    close = ends[i]
+    j = i + 1
+    while j < close < hi:
+        raw = toks[j].raw
+        if raw in ("get", "set", "init"):
+            return close + 1
+        if raw == "[" and j < ends[j] < close:
+            j = ends[j] + 1
+        elif raw in ("public", "private", "protected", "internal", "readonly"):
+            j += 1
+        else:
+            break
+    return i
+
+
 def extract_brace_functions(
     rel: str,
     lang: str,
@@ -707,12 +529,15 @@ def extract_brace_functions(
     member_ops: frozenset[str] = frozenset({".", "->"}),
 ) -> list[FuncInfo]:
     """Extracts production functions/methods and normalized statement lists from brace-language tokens."""
+    type_kw = _TYPE_KW[lang]
     n = len(code_toks)
+    ends = delim_ends(code_toks)
     out: list[FuncInfo] = []
     seen: Counter[str] = Counter()
+    deferred: list[tuple[str, str, list[Tok]]] = []
 
-    def record(name: str, body: list[Tok]) -> None:
-        base = f"{rel}::{name}"
+    def record(scope: str, name: str, body: list[Tok]) -> None:
+        base = f"{rel}::{scope}::{name}" if scope else f"{rel}::{name}"
         seen[base] += 1
         fid = f"{base}#{seen[base]}" if seen[base] > 1 else base
         stmts = tuple(
@@ -726,56 +551,81 @@ def extract_brace_functions(
         )
         out.append(FuncInfo(fn_id=fid, rel_path=rel, lang=lang, body_tokens=len(body), stmts=stmts))
 
-    def scan_range(lo: int, hi: int, scope: str = "") -> None:
-        i = lo
+    scope: list[str] = []
+    stack: list[tuple[int, int, int, bool, int, set[int], set[int]]] = [(0, 0, n, False, 0, set(), set())]
+    while stack:
+        i, lo, hi, in_type, depth, no_semi_starts, failed_generics = stack.pop()
+        del scope[depth:]
         while i < hi:
             tok = code_toks[i]
             raw = tok.raw
+            prev_raw = code_toks[i - 1].raw if i > lo else ""
 
-            if raw in ("class", "struct", "namespace", "interface", "object", "extension", "protocol", "enum"):
-                if i + 1 < hi and code_toks[i + 1].kind == "IDENT":
-                    cname = code_toks[i + 1].raw
-                    j = i + 2
-                    while j < hi and code_toks[j].raw not in ("{", ";"):
-                        j += 1
-                    if j < hi and code_toks[j].raw == "{":
-                        close_c = match_delim(code_toks, j)
-                        next_scope = f"{scope}::{cname}" if scope else cname
-                        scan_range(j + 1, min(close_c, hi), next_scope)
-                        i = close_c + 1
+            if lang == "cpp":
+                after_attr = _cpp_attribute_end(code_toks, i, hi, ends)
+                if after_attr != i:
+                    i = after_attr
+                    continue
+
+            if lang == "csharp" and in_type:
+                if raw == "{" and (prop_end := _csharp_property_end(code_toks, ends, i, hi)) != i:
+                    i = prop_end
+                    continue
+                if raw in ("(", "[") and i < ends[i] < hi:
+                    i = ends[i] + 1
+                    continue
+                if raw in ("=", "=>"):
+                    semi, resume = cs_rhs_end(code_toks, ends, i + 1, hi, _CS_NOT_TYPE, no_semi_starts)
+                    if semi >= 0 or resume > i + 1:
+                        i = semi + 1 if semi >= 0 else resume
                         continue
-                i += 1
-                continue
 
-            if fn_kw and raw in fn_kw:
+            if (
+                raw in type_kw and prev_raw not in _MEMBER_ACCESS
+                and not (i + 1 < hi and code_toks[i + 1].raw in fn_kw)
+            ):
+                header = _parse_type_decl_header(code_toks, i, hi, lang, ends)
+                if header is not None:
+                    cname, j = header
+                    close_c = min(ends[j], hi) if ends[j] >= 0 else hi
+                    stack.append((close_c + 1, lo, hi, in_type, depth, no_semi_starts, failed_generics))
+                    stack.append((j + 1, j + 1, close_c, raw not in ("namespace", "enum"), depth + 1, set(), set()))
+                    scope.append(cname)
+                    break
+                if raw != "record" or lang != "csharp":
+                    i += 1
+                    continue
+
+            if raw in fn_kw and prev_raw not in _MEMBER_ACCESS:
                 j = i + 1
-                if j < hi and code_toks[j].raw == "<":
-                    depth = 0
-                    while j < hi:
-                        if code_toks[j].raw == "<":
-                            depth += 1
-                        elif code_toks[j].raw in (">", ">>"):
-                            depth -= 2 if code_toks[j].raw == ">>" else 1
-                            if depth <= 0:
-                                j += 1
-                                break
+                if lang == "kotlin":
+                    if j < hi and code_toks[j].raw == "interface":
+                        i = j
+                        continue
+                    fname, j = kotlin_fun_header(code_toks, ends, j, hi)
+                    if not fname:
+                        i += 1
+                        continue
+                    if j < hi and code_toks[j].raw == "=":
+                        end = kotlin_expr_body(code_toks, ends, j + 1, hi)
+                        if end > j + 1:
+                            record("::".join(scope), fname, code_toks[j + 1 : end])
+                        i = end
+                        continue
+                else:
+                    if j < hi and code_toks[j].raw == "<":
+                        j = after_generic_params(code_toks, j, hi, strict=False)
+                    fname = "anon"
+                    if j < hi and code_toks[j].kind == "IDENT":
+                        fname = code_toks[j].raw
                         j += 1
-                fname = "anon"
-                if j < hi and code_toks[j].kind == "IDENT":
-                    fname = code_toks[j].raw
-                    j += 1
-                while j < hi and code_toks[j].raw not in ("{", ";"):
-                    if code_toks[j].raw in ("(", "["):
-                        j = match_delim(code_toks, j) + 1
-                    else:
-                        j += 1
+                    j = _keyword_header_end(code_toks, ends, j, hi, lang)
                 if j < hi and code_toks[j].raw == "{":
-                    close_c = match_delim(code_toks, j)
-                    full_name = f"{scope}::{fname}" if scope else fname
-                    record(full_name, code_toks[j + 1 : min(close_c, hi)])
+                    close_c = _delim_close(code_toks, j, ends)
+                    record("::".join(scope), fname, code_toks[j + 1 : min(close_c, hi)])
                     i = close_c + 1
                     continue
-                i = j + 1
+                i = j
                 continue
 
             if allow_arrow and raw == "=" and i > lo and code_toks[i - 1].kind == "IDENT":
@@ -783,17 +633,16 @@ def extract_brace_functions(
                 j = i + 1
                 if j < hi and code_toks[j].raw == "async":
                     j += 1
+                if j < hi and code_toks[j].raw == "<":
+                    j = after_generic_params(code_toks, j, hi, failed=failed_generics)
                 if j < hi and code_toks[j].raw == "(":
-                    close_p = match_delim(code_toks, j)
+                    close_p = _delim_close(code_toks, j, ends)
                     k = close_p + 1
                     if k < hi and code_toks[k].raw == ":":
-                        k += 1
-                        while k < hi and code_toks[k].raw not in ("=>", ";", "{"):
-                            k += 1
+                        k = _keyword_header_end(code_toks, ends, k + 1, hi, lang, arrow_type=True)
                     if k + 1 < hi and code_toks[k].raw == "=>" and code_toks[k + 1].raw == "{":
-                        close_c = match_delim(code_toks, k + 1)
-                        full_name = f"{scope}::{fname}" if scope else fname
-                        record(full_name, code_toks[k + 2 : min(close_c, hi)])
+                        close_c = _delim_close(code_toks, k + 1, ends)
+                        record("::".join(scope), fname, code_toks[k + 2 : min(close_c, hi)])
                         i = close_c + 1
                         continue
 
@@ -802,38 +651,27 @@ def extract_brace_functions(
                 and tok.kind == "IDENT"
                 and raw not in NON_FN_HEADER_KW
                 and raw not in kept_kw
-                and i + 1 < hi
-                and code_toks[i + 1].raw == "("
+                and not (lang == "cpp" and raw in ("requires", "noexcept"))
             ):
-                prev_raw = code_toks[i - 1].raw if i > lo else ""
-                if prev_raw not in (".", "->", "=", ",", "(", "[", "return", "new", "throw", "&&", "||", "?", ":"):
-                    close_p = match_delim(code_toks, i + 1)
-                    k = close_p + 1
-                    p_depth = 0
-                    found_brace = -1
-                    while k < hi and k - close_p <= 64:
-                        kr = code_toks[k].raw
-                        if kr in ("(", "["):
-                            p_depth += 1
-                        elif kr in (")", "]"):
-                            p_depth = max(0, p_depth - 1)
-                        elif p_depth == 0:
-                            if kr == "{":
-                                found_brace = k
-                                break
-                            if kr in (";", "=", "}"):
-                                break
-                        k += 1
-                    if found_brace != -1:
-                        close_c = match_delim(code_toks, found_brace)
-                        full_name = f"{scope}::{raw}" if scope else raw
-                        record(full_name, code_toks[found_brace + 1 : min(close_c, hi)])
-                        i = close_c + 1
-                        continue
+                body = _c_style_body(
+                    code_toks, ends, i, lo, hi, lang, scope[-1] if scope else "", prev_raw,
+                    no_semi_starts, failed_generics,
+                )
+                if body is not None:
+                    name, open_c, close_c = body
+                    body_toks = code_toks[open_c + 1 : close_c]
+                    if code_toks[open_c].raw == "=>":
+                        deferred.append(("::".join(scope), name, body_toks))
+                    else:
+                        record("::".join(scope), name, body_toks)
+                    i = close_c + 1
+                    continue
 
             i += 1
 
-    scan_range(0, n)
+    # Block bodies keep their existing overload IDs even when an arrow precedes them.
+    for scope, name, body in deferred:
+        record(scope, name, body)
     return out
 
 
@@ -871,6 +709,46 @@ def is_test_path(rel_path: str) -> bool:
     )
 
 
+_CONDITIONAL = re.compile(r"#\s*(if|ifdef|ifndef|elif|elifdef|elifndef|else|endif)\b")
+_DIRECTIVE_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
+_BRANCH_DELTA = {"(": ("(", 1), ")": ("(", -1), "[": ("[", 1), "]": ("[", -1), "{": ("{", 1), "}": ("{", -1)}
+
+
+def _filter_code_tokens(toks: list[Tok], skip_kinds: frozenset[str]) -> list[Tok]:
+    if "PREPROC" not in skip_kinds:
+        return [t for t in toks if t.kind not in skip_kinds]
+    code: list[Tok] = []
+    # Positions in the filtered stream let nested groups resolve from the inside out.
+    groups: list[tuple[list[int], list[Counter[str]], int]] = []
+    for tok in toks:
+        if tok.kind not in skip_kinds:
+            code.append(tok)
+            if groups and tok.kind == "OP" and (delta := _BRANCH_DELTA.get(tok.raw)):
+                opener, change = delta
+                groups[-1][1][-1][opener] += change
+            continue
+        if tok.kind != "PREPROC" or not (m := _CONDITIONAL.match(tok.raw)):
+            continue
+        directive = m.group(1)
+        if directive in ("if", "ifdef", "ifndef"):
+            disabled = directive == "if" and _DIRECTIVE_COMMENT.sub(" ", tok.raw[m.end():]).strip() == "0"
+            groups.append(([len(code)], [Counter()], int(disabled)))
+        elif groups and directive != "endif":
+            groups[-1][0].append(len(code))
+            groups[-1][1].append(Counter())
+        elif groups:
+            starts, balances, preferred = groups.pop()
+            disabled_only = preferred and len(starts) == 1
+            if disabled_only or (len(starts) > 1 and any(any(balance.values()) for balance in balances)):
+                starts.append(len(code))
+                code[starts[0]:] = code[starts[preferred]:starts[preferred + 1]] if preferred < len(balances) else []
+                balances = balances[preferred:preferred + 1]
+            if groups:
+                for balance in balances:
+                    groups[-1][1][-1].update(balance)
+    return code
+
+
 def scan_brace_corpus(
     files: dict[str, str],
     *,
@@ -890,7 +768,7 @@ def scan_brace_corpus(
             toks = lex_cfamily(src, **lex_kwargs, jsx=True)
         else:
             toks = lex_cfamily(src, **lex_kwargs)
-        code = [t for t in toks if t.kind not in skip_kinds]
+        code = _filter_code_tokens(toks, skip_kinds)
         toks_by_file[rel] = toks
         tok_counts[rel] = len(code)
         funcs.extend(extract_brace_functions(rel, lang, code, **extract_kwargs))

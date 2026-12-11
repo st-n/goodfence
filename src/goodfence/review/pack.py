@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 import hashlib
 import json
 import os
@@ -11,14 +12,17 @@ from pathlib import Path
 import posixpath
 import re
 import struct
+from types import MappingProxyType
 from typing import Any
 
+from goodfence.config import CONFIG_REL, GoodfenceConfig, matches_any_glob, parse_config
 from goodfence.git_io import (
     cat_file_batch_check, git_diff_literal_patch, git_diff_raw_z, git_grep_literal_word_z,
     is_git_repo, is_shallow_repo, list_tree_entries_raw, peek_blob_prefix, read_blobs_batch,
-    resolve_commit, resolve_target_ref, run_git,
+    resolve_commit, resolve_target_ref, run_git, run_git_bytes,
 )
-from goodfence.review.secrets import Cleared, clear
+from goodfence.langs import LANG_REGISTRY
+from goodfence.review.secrets import MAX_USER_CONFIG_BYTES, Cleared, SecretRefusal, clear
 
 PACK_SCHEMA = "goodfence-pack/2"
 MAX_PACK_BYTES = 2 << 20
@@ -33,6 +37,20 @@ _PEEK_BYTES = 8192
 _UTF16_32_BOMS = (b"\x00\x00\xfe\xff", b"\xff\xfe\x00\x00", b"\xff\xfe", b"\xfe\xff")
 
 _REGULAR_MODES = frozenset({"100644", "100755"})
+_DENIED_NAMES = (
+    b".env", b".env.*", b"*.env", b"*.pem", b"*.key", b"*.p12", b"*.pfx", b"*.kdbx",
+    b"*.tfvars", b"*.tfvars.*", b"*.tfstate", b"*.tfstate.*", b"*.ppk", b"*.jks", b"*.keystore",
+    b".npmrc", b".pypirc", b".netrc", b"_netrc", b".pgpass", b".git-credentials",
+    b"id_rsa*", b"id_ed25519*", b"id_ecdsa*", b"id_dsa*",
+)
+_ENV_TEMPLATES = frozenset({b".env.example", b".env.sample", b".env.template", b".env.schema"})
+_SENSITIVE_DATA_SUFFIXES = frozenset({
+    b".yaml", b".yml", b".json", b".toml", b".ini", b".cfg", b".conf", b".properties", b".txt", b".env",
+})
+_LANG_BY_SUFFIX = {
+    suffix: ("swift" if suffix == ".swift" else "kotlin") if lang == "mobile" else lang
+    for lang, (suffixes, _) in LANG_REGISTRY.items() for suffix in suffixes
+}
 _DEF_LINE_RE = re.compile(
     r"^\s*(?:(?:pub(?:\([^)]*\))?|export|default|async|static|final|abstract|public|private|protected|"
     r"internal|open|override|inline|constexpr|extern|virtual|unsafe|const)\s+)*"
@@ -40,6 +58,10 @@ _DEF_LINE_RE = re.compile(
     r"([A-Za-z_][A-Za-z0-9_]{3,})\b"
 )
 _ASSIGN_DEF_RE = re.compile(r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_][A-Za-z0-9_]{3,})\s*=")
+_CPP_DECL_RE = re.compile(
+    r"^\s*(?!(?:return|co_return|throw|new|delete|case)\b)"
+    r"[A-Za-z_]\w*(?:[ \t]+[A-Za-z_]\w*)*[ \t*&]+([A-Za-z_]\w{3,})\s*\("
+)
 _SKIP_SYMBOLS = frozenset({"self", "this", "None", "True", "False", "true", "false", "init", "main", "test"})
 
 
@@ -47,18 +69,34 @@ class PackGitError(RuntimeError):
     """Raised on git repository, revision, shallow-clone, or target-resolution failures (exit 2)."""
 
 
-@dataclass(frozen=True)
+class PackScopeRefusal(SecretRefusal):
+    """Raised when outbound pack scope or hard byte/member limits refuse dispatch (exit 3)."""
+
+
+def _freeze(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: _freeze(item) for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(map(_freeze, value))
+    return value
+
+
+@dataclass(frozen=True, slots=True)
 class EvidencePack:
     """Sealed, secret-cleared Evidence Pack v2 ready for dry-run inspection or blind provider dispatch."""
 
     base: str
     head: str
     digest: str
-    manifest: dict[str, Any]
+    manifest: Mapping[str, Any]
     files: Mapping[str, Cleared]
     has_required: bool
-    omitted: tuple[dict[str, Any], ...]
-    non_text: tuple[dict[str, Any], ...]
+    omitted: tuple[Mapping[str, Any], ...]
+    non_text: tuple[Mapping[str, Any], ...]
+
+    def __post_init__(self) -> None:
+        for name in ("manifest", "files", "omitted", "non_text"):
+            object.__setattr__(self, name, _freeze(getattr(self, name)))
 
 
 @dataclass
@@ -153,7 +191,7 @@ def _peek_is_binary(repo: Path, oid: str, cache: dict[str, bool]) -> bool:
     if oid not in cache:
         prefix, err = peek_blob_prefix(repo, oid, _PEEK_BYTES)
         if err is not None:
-            raise PackGitError(err)
+            raise PackGitError("git blob prefix read failed")
         cache[oid] = (not prefix.startswith(_UTF16_32_BOMS)) and (b"\x00" in prefix)
     return cache[oid]
 
@@ -198,14 +236,90 @@ def _raw_suffix(raw: bytes) -> str:
     return posixpath.splitext(raw.rsplit(b"/", 1)[-1].decode("utf-8", "surrogateescape"))[1].lower()
 
 
-def _extract_base_symbols(base_texts: list[bytes]) -> list[str]:
-    syms: set[str] = set()
-    for raw in base_texts:
-        for line in raw.decode("utf-8", errors="strict").splitlines():
+def _extract_base_symbols(entries: list[_Entry], files: Mapping[str, Cleared]) -> dict[str, set[str]]:
+    symbols: dict[str, set[str]] = {}
+    for entry in entries:
+        language = _LANG_BY_SUFFIX.get(_raw_suffix(entry.raw_path))
+        if not language or entry.kind["base"] != "text":
+            continue
+        side = "head" if entry.same_blob else "base"
+        for line in files[f"b/{entry.num:04d}.{side}"].data.decode("utf-8").splitlines():
             m = _DEF_LINE_RE.match(line) or _ASSIGN_DEF_RE.match(line)
+            if m is None and language == "cpp":
+                m = _CPP_DECL_RE.match(line)
             if m is not None and m.group(1) not in _SKIP_SYMBOLS:
-                syms.add(m.group(1))
-    return sorted(syms)[:MAX_CONTEXT_SYMBOLS]
+                symbols.setdefault(m.group(1), set()).add(language)
+    return {name: symbols[name] for name in sorted(symbols)[:MAX_CONTEXT_SYMBOLS]}
+
+
+def _sensitive_name(name: bytes) -> bool:
+    return b"secret" in name or b"credential" in name
+
+
+def _denied_path(raw: bytes, deny_paths: Sequence[str]) -> bool:
+    name = raw.rsplit(b"/", 1)[-1].lower()
+    if name not in _ENV_TEMPLATES and any(fnmatchcase(name, pattern) for pattern in _DENIED_NAMES):
+        return True
+    if _sensitive_name(name) and posixpath.splitext(name)[1] in _SENSITIVE_DATA_SUFFIXES:
+        return True
+    if not deny_paths:
+        return False
+    path = os.fsdecode(raw)
+    components = path.split("/")
+    return any(
+        matches_any_glob(path, (pattern,)) if "/" in pattern
+        else any(fnmatchcase(component, pattern) for component in components)
+        for pattern in deny_paths
+    )
+
+
+def _merge_base_config(repo: Path, base_oid: str) -> GoodfenceConfig:
+    rc, out, _ = run_git_bytes(repo, ["--literal-pathspecs", "ls-tree", "-z", "-l", base_oid, "--", CONFIG_REL])
+    if rc:
+        raise PackGitError("cannot list merge-base config")
+    if not out:
+        return GoodfenceConfig()
+    metadata, _, name = out.partition(b"\t")
+    fields = metadata.split()
+    if name != CONFIG_REL.encode() + b"\x00" or len(fields) != 4:
+        raise PackGitError("invalid merge-base config tree entry")
+    mode, kind, oid, size_text = fields
+    if mode.decode("ascii", "replace") not in _REGULAR_MODES or kind != b"blob" or not size_text.isdigit():
+        raise PackGitError("merge-base config must be a regular Git blob")
+    size = int(size_text)
+    if size > MAX_USER_CONFIG_BYTES:
+        raise PackGitError("merge-base config exceeds the size limit")
+    oid_text = oid.decode("ascii", "replace")
+    blobs, err = read_blobs_batch(repo, [oid_text])
+    if err is not None or oid_text not in blobs or len(blobs[oid_text]) != size:
+        raise PackGitError("cannot read merge-base config blob")
+    try:
+        cfg, _ = parse_config(blobs[oid_text].decode("utf-8"))
+    except UnicodeDecodeError:
+        raise PackGitError("merge-base config is not valid UTF-8") from None
+    if cfg is None:
+        raise PackGitError("cannot parse merge-base config")
+    return cfg
+
+
+def _context_excluded(raw: bytes, deny_paths: Sequence[str], dirs: set[str], globs: tuple[str, ...]) -> bool:
+    parts = raw.split(b"/")
+    return (
+        _denied_path(raw, deny_paths)
+        or any(_sensitive_name(part.lower()) for part in parts)
+        or any(os.fsdecode(part) in dirs for part in parts[:-1])
+        or matches_any_glob(os.fsdecode(raw), globs)
+    )
+
+
+def _has_path_overlap(paths: set[bytes]) -> bool:
+    for path in paths:
+        end = path.find(b"/")
+        while end != -1:
+            if path[:end] in paths:
+                return True
+            end = path.find(b"/", end + 1)
+    return False
 
 
 def _fill_side_phase(
@@ -250,7 +364,7 @@ def _fill_side_phase(
             ent.kind["base"], ent.lines["base"] = _classify_blob(raw, ent.mode["base"]), n_lines
 
     def _oversize_or_omit(ent: _Entry, size: int, oid: str, reason: str) -> None:
-        if size > budget.rem_bytes and _peek_is_binary(repo, oid, peek_bin):
+        if _peek_is_binary(repo, oid, peek_bin):
             _mark_binary(ent)
         else:
             _omit(ent, size, reason)
@@ -276,7 +390,7 @@ def _fill_side_phase(
             break
         blobs, berr = read_blobs_batch(repo, [it[2] for it in batch])
         if berr is not None:
-            raise PackGitError(berr)
+            raise PackGitError("git blob read failed")
         blob_cache.update(blobs)
         for _sz, idx, oid in batch:
             _apply(entries[idx], blob_cache[oid])
@@ -294,7 +408,7 @@ def _filter_text_context_cands(
     if missing:
         meta, cerr = cat_file_batch_check(repo, missing)
         if cerr is not None:
-            raise PackGitError(cerr)
+            raise PackGitError("git context blob size check failed")
         size_cache.update({o: sz for o, (_t, sz) in meta.items()})
 
     text_cands: list[tuple[bytes, str, str]] = []
@@ -317,7 +431,7 @@ def _filter_text_context_cands(
         if batch_oids:
             blobs, berr = read_blobs_batch(repo, batch_oids)
             if berr is not None:
-                raise PackGitError(berr)
+                raise PackGitError("git blob read failed")
             for boid, raw in blobs.items():
                 text_ok[boid] = _is_strict_utf8_text(raw)
             del blobs
@@ -340,39 +454,38 @@ def _filter_text_context_cands(
 
 
 def _collect_context(
-    repo: Path, head_oid: str, entries: list[_Entry], files: dict[str, Cleared],
+    repo: Path, base_oid: str, head_oid: str, entries: list[_Entry], files: dict[str, Cleared],
     blob_cache: dict[str, bytes], peek_bin: dict[str, bool], allowlist: frozenset[str], budget: _Budget,
+    deny_paths: Sequence[str],
 ) -> tuple[list[_Entry], list[str]]:
     """Selects bounded unchanged text context files matching base-side defined symbols."""
-    changed_raw = {e.raw_path for e in entries}
-    suffixes = {_raw_suffix(e.raw_path) for e in entries if "text" in (e.kind["base"], e.kind["head"])} - {""}
-    base_texts = [
-        files[k].data
-        for e in entries
-        if e.kind["base"] == "text"
-        for k in (f"b/{e.num:04d}.head" if e.same_blob else f"b/{e.num:04d}.base",)
-        if k in files
-    ]
-    symbols = _extract_base_symbols(base_texts) if (base_texts and suffixes and budget.ctx_max_files > 0 and budget.ctx_max_bytes > 0) else []
+    if budget.ctx_max_files <= 0 or budget.ctx_max_bytes <= 0:
+        return [], []
+    symbols = _extract_base_symbols(entries, files)
     if not symbols:
         return [], []
+    changed_raw = {e.raw_path for e in entries}
+    defaults, cfg = GoodfenceConfig(), _merge_base_config(repo, base_oid)
+    exclude_dirs = set(defaults.exclude_dirs + cfg.exclude_dirs)
+    exclude_globs = tuple(dict.fromkeys(defaults.generated_globs + cfg.generated_globs + cfg.vendor_globs))
     head_tree, tree_err = list_tree_entries_raw(repo, head_oid)
     if tree_err is not None:
-        raise PackGitError(tree_err)
+        raise PackGitError("git head tree read failed")
 
     dropped: list[str] = []
     selected: dict[bytes, tuple[str, str, bytes]] = {}
     size_cache: dict[str, int] = {}
     text_ok: dict[str, bool] = {}
 
-    for sym in symbols:
+    for sym, languages in symbols.items():
         raw_hits, gerr = git_grep_literal_word_z(repo, head_oid, sym)
         if gerr is not None:
-            raise PackGitError(gerr)
+            raise PackGitError("git context symbol search failed")
         cands = [
             (rp, ti[0], ti[2])
             for rp in raw_hits
-            if rp not in changed_raw and _raw_suffix(rp) in suffixes
+            if rp not in changed_raw and _LANG_BY_SUFFIX.get(_raw_suffix(rp)) in languages
+            and not _context_excluded(rp, deny_paths, exclude_dirs, exclude_globs)
             and (ti := head_tree.get(rp)) is not None and ti[1] == "blob" and ti[0] in _REGULAR_MODES
         ]
         if not cands:
@@ -411,7 +524,7 @@ def _collect_context(
         if need_oids:
             picked_blobs, berr = read_blobs_batch(repo, need_oids)
             if berr is not None:
-                raise PackGitError(berr)
+                raise PackGitError("git blob read failed")
         for rp, mode, oid in to_pick:
             raw = blob_cache[oid] if oid in blob_cache else picked_blobs[oid]
             selected[rp] = (mode, oid, raw)
@@ -460,36 +573,64 @@ def _reconcile_manifest_budget(
 
 def _resolve_base_head(root: Path, target_ref: str | None, head_ref: str) -> tuple[str, str]:
     if not is_git_repo(root):
-        raise PackGitError(f"not a git repository: {root}")
+        raise PackGitError("not a git repository")
     if is_shallow_repo(root):
         raise PackGitError("shallow clone detected (`--is-shallow-repository=true`): fetch full history first")
     head_oid, head_err = resolve_commit(root, head_ref)
     if head_err or head_oid is None:
-        raise PackGitError(head_err or f"cannot resolve `{head_ref}`")
+        raise PackGitError("cannot resolve review head")
     resolved_target, t_err = resolve_target_ref(root, cli_target=target_ref)
     if t_err or resolved_target is None:
         raise PackGitError(
             "cannot determine target ref: pass `--target <ref>` or configure `refs/remotes/origin/HEAD` "
             "(refusing unsafe HEAD~1/@{upstream} fallback)"
         )
-    rc_mb, out_mb, err_mb = run_git(root, ["merge-base", head_oid, resolved_target])
+    rc_mb, out_mb, _ = run_git(root, ["merge-base", "--", head_oid, resolved_target])
     if rc_mb != 0 or not out_mb.strip():
-        raise PackGitError(f"cannot resolve `git merge-base {head_ref} {resolved_target}`: {err_mb.strip() or 'unrelated'}")
+        raise PackGitError("cannot resolve git merge-base")
     return out_mb.strip(), head_oid
+
+
+def pack_inventory(pack: EvidencePack) -> list[tuple[str, str, str, int]]:
+    """Deterministic `(encoded_path, status, side, packed_bytes)` inventory for dry-run inspection."""
+    rows: list[tuple[str, str, str, int]] = []
+    other_members = set(pack.files)
+    for entry in pack.manifest["entries"]:
+        prefix = f"b/{entry['id'][1:]}"
+        for side in ("base", "head"):
+            kind = entry[f"kind_{side}"]
+            if kind == "absent":
+                continue
+            status, size = entry["status"], 0
+            member = f"{prefix}.{side}"
+            if member in pack.files:
+                size = len(pack.files[member])
+                other_members.remove(member)
+            elif side == "base" and entry["same_blob"] and f"{prefix}.head" in pack.files:
+                status += ":same_blob"
+            else:
+                status += f":{kind}"
+            rows.append((entry["path"], status, side, size))
+    rows.extend((name, "member", "pack", len(pack.files[name])) for name in other_members)
+    return sorted(rows)
 
 
 def build_evidence_pack(
     repo: Path, *, target_ref: str | None = None, head_ref: str = "HEAD",
     allowlist: frozenset[str] = frozenset(), max_bytes: int = MAX_PACK_BYTES,
     max_files: int = MAX_PACK_FILES, max_context_bytes: int = MAX_CONTEXT_BYTES,
-    max_context_files: int = MAX_CONTEXT_FILES,
+    max_context_files: int = MAX_CONTEXT_FILES, include_context: bool = False,
+    deny_paths: Sequence[str] = (),
 ) -> EvidencePack:
     """Builds a deterministic, secret-cleared `goodfence-pack/2` between `merge-base(head, target)` and `head`."""
     root = repo.resolve()
     base_oid, head_oid = _resolve_base_head(root, target_ref, head_ref)
     raw_entries, diff_err = git_diff_raw_z(root, base_oid, head_oid)
     if diff_err is not None:
-        raise PackGitError(diff_err)
+        raise PackGitError("git diff metadata failed")
+    changed_paths = {item[-1] for item in raw_entries}
+    if any(_denied_path(path, deny_paths) for path in changed_paths):
+        raise PackScopeRefusal("changed path matches the review denylist")
 
     entries: list[_Entry] = []
     blob_oids: list[str] = []
@@ -513,10 +654,10 @@ def build_evidence_pack(
     if blob_oids:
         meta, check_err = cat_file_batch_check(root, blob_oids)
         if check_err is not None:
-            raise PackGitError(check_err)
+            raise PackGitError("git changed blob size check failed")
         for oid, (obj_type, sz) in meta.items():
             if obj_type != "blob":
-                raise PackGitError(f"expected blob for `{oid}`, got `{obj_type}`")
+                raise PackGitError("git changed object is not a blob")
             sizes[oid] = sz
     for ent in entries:
         for side in ("base", "head"):
@@ -552,7 +693,7 @@ def build_evidence_pack(
     budget.rem_bytes = max(0, budget.max_bytes - body_bytes - len(m_raw))
 
     patch_name: str | None = None
-    if not omitted:
+    if not omitted and not _has_path_overlap(changed_paths):
         patch_paths = [
             e.raw_path for e in entries
             if all(k in ("absent", "text", "symlink") for k in (e.kind["base"], e.kind["head"]))
@@ -560,7 +701,7 @@ def build_evidence_pack(
         ]
         patch_b, perr = git_diff_literal_patch(root, base_oid, head_oid, patch_paths)
         if perr is not None:
-            raise PackGitError(perr)
+            raise PackGitError("git patch generation failed")
         if patch_b and budget.files_used < budget.max_files:
             _, m_patch, _ = _serialize_manifest(
                 base_oid, head_oid, budget, "patch", entries, [], omitted, [],
@@ -574,7 +715,11 @@ def build_evidence_pack(
                 m_raw = m_patch
                 budget.rem_bytes = max(0, budget.max_bytes - body_bytes - len(m_raw))
 
-    ctx_entries, dropped = _collect_context(root, head_oid, entries, files, blob_cache, peek_bin, allowlist, budget) if not omitted else ([], [])
+    ctx_entries, dropped = [], []
+    if include_context and not omitted:
+        ctx_entries, dropped = _collect_context(
+            root, base_oid, head_oid, entries, files, blob_cache, peek_bin, allowlist, budget, deny_paths
+        )
 
     def _pop_context_entry() -> int | None:
         if not ctx_entries:
@@ -589,6 +734,12 @@ def build_evidence_pack(
         base_oid, head_oid, budget, patch_name, entries, ctx_entries, omitted, dropped, files, _pop_context_entry
     )
 
+    used_bytes = len(m_raw) + sum(len(member) for member in files.values())
+    used_files = len(files) + 1
+    if (used_bytes, used_files) != (manifest["budget"]["used_bytes"], manifest["budget"]["used_files"]):
+        raise PackScopeRefusal("serialized evidence pack does not match its budget counters")
+    if used_bytes > min(max_bytes, MAX_PACK_BYTES) or used_files > min(max_files, MAX_PACK_FILES):
+        raise PackScopeRefusal("serialized evidence pack exceeds its byte or member limit")
     files["MANIFEST.json"] = clear(m_raw, "MANIFEST.json", allowlist=allowlist)
     return EvidencePack(
         base_oid, head_oid, compute_pack_digest(files), manifest, files,

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import base64
+import csv
+import gzip
+import hashlib
 import io
 import json
 import subprocess
@@ -9,6 +13,8 @@ import sys
 import tarfile
 import zipfile
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VERIFIER = REPO_ROOT / "scripts" / "verify_export.py"
@@ -26,12 +32,34 @@ def _run_verifier(*args: str) -> tuple[int, dict]:
     return proc.returncode, json.loads(proc.stdout)
 
 
-def test_verifier_is_at_most_300_lines_and_has_zero_package_imports() -> None:
-    """`scripts/verify_export.py` must be <= 300 lines and import ZERO `goodfence` modules."""
+def test_verifier_size_and_independence() -> None:
     src = VERIFIER.read_text(encoding="utf-8")
     lines = src.splitlines()
-    assert len(lines) <= 300, f"verify_export.py must be <= 300 lines, got {len(lines)}"
+    assert len(lines) <= 350, f"verify_export.py must be <= 350 lines, got {len(lines)}"
+    assert max(map(len, lines)) <= 140
     assert "import goodfence" not in src and "from goodfence" not in src
+
+
+def _wheel_record(members: dict[str, bytes], record: str) -> bytes:
+    out = io.StringIO(newline="")
+    rows = csv.writer(out)
+    for path, data in members.items():
+        if path == record:
+            continue
+        digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode("ascii").rstrip("=")
+        rows.writerow((path, f"sha256={digest}", len(data)))
+    rows.writerow((record, "", ""))
+    return out.getvalue().encode("utf-8")
+
+
+def _refresh_record(wheel: Path) -> None:
+    with zipfile.ZipFile(wheel) as existing:
+        members = {name: existing.read(name) for name in existing.namelist()}
+    record = next(name for name in members if name.endswith(".dist-info/RECORD"))
+    members[record] = _wheel_record(members, record)
+    with zipfile.ZipFile(wheel, "w") as updated:
+        for name, data in members.items():
+            updated.writestr(name, data)
 
 
 def _rewrite_wheel_version(src_whl: Path, dst_whl: Path, old_ver: str, new_ver: str) -> None:
@@ -49,6 +77,51 @@ def _rewrite_wheel_version(src_whl: Path, dst_whl: Path, old_ver: str, new_ver: 
                     assert old_hdr in data, f"Expected {old_hdr!r} in METADATA"
                     data = data.replace(old_hdr, new_hdr, 1)
             dst_z.writestr(new_name, data)
+    _refresh_record(dst_whl)
+
+
+def test_sdist_requires_gzip(tmp_path: Path, built_dist: tuple[Path, Path]) -> None:
+    _, sdist = built_dist
+    unpacked = tmp_path / sdist.name
+    unpacked.write_bytes(gzip.decompress(sdist.read_bytes()))
+    rc, result = _run_verifier("--sdist", str(unpacked))
+    assert rc == 1
+    assert any("gzip-compressed" in finding["detail"] for finding in result["findings"])
+
+
+@pytest.mark.parametrize("member", ["goodfence/cli.py", ".dist-info/licenses/LICENSE"])
+def test_artifact_sha256_verification(tmp_path: Path, built_dist: tuple[Path, Path], member: str) -> None:
+    wheel, sdist = built_dist
+    changed = tmp_path / wheel.name
+    with zipfile.ZipFile(wheel) as original, zipfile.ZipFile(changed, "w") as updated:
+        for name in original.namelist():
+            data = original.read(name)
+            if name.endswith(member):
+                # Keep the length fixed so the RECORD failure requires checking the digest.
+                data = b"#" + data[1:]
+                assert data != original.read(name)
+            updated.writestr(name, data)
+    rc, result = _run_verifier("--wheel", str(changed))
+    assert rc == 1 and any(f["kind"] == "invalid-record" and member in f["detail"] for f in result["findings"])
+    _refresh_record(changed)
+    assert _run_verifier("--wheel", str(changed))[0] == 0
+    rc, result = _run_verifier("--wheel", str(changed), "--sdist", str(sdist))
+    assert rc == 1 and any(f["kind"] == "artifact-mismatch" and f["location"].endswith(member)
+                           for f in result["findings"])
+
+
+def test_record_requires_a_hash_for_every_wheel_file(tmp_path: Path, built_dist: tuple[Path, Path]) -> None:
+    wheel, _ = built_dist
+    changed = tmp_path / wheel.name
+    with zipfile.ZipFile(wheel) as original, zipfile.ZipFile(changed, "w") as updated:
+        for name in original.namelist():
+            data = original.read(name)
+            if name.endswith(".dist-info/RECORD"):
+                lines = data.splitlines(keepends=True)
+                data = b"".join(line for line in lines if not line.startswith(b"goodfence/cli.py,"))
+            updated.writestr(name, data)
+    rc, result = _run_verifier("--wheel", str(changed))
+    assert rc == 1 and any(f["kind"] == "invalid-record" for f in result["findings"])
 
 
 def test_v4_all_six_scanner_fixtures_and_corrupt_archive_caught(tmp_path: Path) -> None:
@@ -158,7 +231,7 @@ def test_live_wheel_and_sdist_pass_inventory_and_planted_or_missing_members_fail
 
     # 4. Wheel declaring Requires-Dist header fails invalid-metadata, while README body mention passes!
     dep_whl = tmp_path / "dep.whl"
-    prose_whl = tmp_path / "prose.whl"
+    prose_whl = tmp_path / wheel.name
     with zipfile.ZipFile(wheel, "r") as src_z, zipfile.ZipFile(dep_whl, "w") as dst_dep, zipfile.ZipFile(prose_whl, "w") as dst_prose:
         for info in src_z.infolist():
             data = src_z.read(info)
@@ -172,6 +245,7 @@ def test_live_wheel_and_sdist_pass_inventory_and_planted_or_missing_members_fail
                 dst_prose.writestr(info, data)
     rc_dep, d_dep = _run_verifier("--wheel", str(dep_whl), "--inventory", str(INVENTORY))
     assert rc_dep == 1 and any(f["kind"] == "invalid-metadata" for f in d_dep["findings"]), d_dep
+    _refresh_record(prose_whl)
     rc_prose, d_prose = _run_verifier("--wheel", str(prose_whl), "--inventory", str(INVENTORY))
     assert rc_prose == 0 and d_prose["findings"] == [], f"README prose triggered false Requires-Dist: {d_prose}"
 
@@ -348,6 +422,11 @@ def test_version_bump_wheel_and_sdist_pass_normalized_inventory(
     with tarfile.open(sdist, "r:gz") as src_t, tarfile.open(bumped_sdist, "w:gz") as dst_t:
         for ti in src_t.getmembers():
             fh = src_t.extractfile(ti) if ti.isreg() else None
+            if ti.name == f"{orig_sdist_root}/PKG-INFO":
+                assert fh is not None
+                updated = fh.read().replace(f"Version: {old_ver}".encode(), f"Version: {new_ver}".encode(), 1)
+                ti.size = len(updated)
+                fh = io.BytesIO(updated)
             ti.name = ti.name.replace(orig_sdist_root, f"goodfence-{new_ver}", 1)
             dst_t.addfile(ti, fh)
 

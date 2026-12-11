@@ -8,6 +8,7 @@ import posixpath
 import re
 import tokenize
 from collections import Counter
+from collections.abc import Iterator
 from hashlib import blake2s
 from pathlib import Path
 
@@ -263,6 +264,26 @@ def _python_module_info(files: dict[str, str]) -> dict[str, tuple[str, str]]:
     return result
 
 
+def _runtime_blocks(stmt: ast.stmt) -> Iterator[list[ast.stmt]]:
+    if isinstance(stmt, ast.If):
+        test = stmt.test
+        type_checking = (
+            isinstance(test, ast.Name) and test.id == "TYPE_CHECKING"
+            or isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+        )
+        if not type_checking:
+            yield stmt.body
+        yield stmt.orelse
+    elif isinstance(stmt, ast.Try):
+        yield stmt.body
+        for handler in stmt.handlers:
+            yield handler.body
+        yield stmt.orelse
+        yield stmt.finalbody
+    elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+        yield stmt.body
+
+
 def scan_python(
     files: dict[str, str],
 ) -> tuple[list[FuncInfo], dict[str, int], dict[str, int], dict[str, PackageGraph], list[SuppressionHit]]:
@@ -303,6 +324,9 @@ def scan_python(
                     seen[base] += 1
                     fid = f"{base}#{seen[base]}" if seen[base] > 1 else base
                     funcs.append(FuncInfo(fid, rel, "python", body_toks, stmts))
+                else:
+                    for block in _runtime_blocks(node):
+                        walk_defs(block, scope)
 
         walk_defs(tree.body)
 
@@ -320,33 +344,12 @@ def scan_python(
                     return True
             return False
 
-        def is_type_checking_guard(test: ast.expr) -> bool:
-            if isinstance(test, ast.Name) and test.id == "TYPE_CHECKING":
-                return True
-            if isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING":
-                return True
-            return False
-
         def walk_module_imports(stmts: list[ast.stmt]) -> None:
             for stmt in stmts:
-                if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    continue
-                if isinstance(stmt, ast.If):
-                    if is_type_checking_guard(stmt.test):
-                        walk_module_imports(stmt.orelse)
-                        continue
-                    walk_module_imports(stmt.body)
-                    walk_module_imports(stmt.orelse)
-                elif isinstance(stmt, (ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith, ast.ClassDef)):
+                if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While, ast.ClassDef)):
                     walk_module_imports(stmt.body)
                     if hasattr(stmt, "orelse") and isinstance(stmt.orelse, list):
                         walk_module_imports(stmt.orelse)
-                elif isinstance(stmt, ast.Try):
-                    walk_module_imports(stmt.body)
-                    for h in stmt.handlers:
-                        walk_module_imports(h.body)
-                    walk_module_imports(stmt.orelse)
-                    walk_module_imports(stmt.finalbody)
                 elif isinstance(stmt, ast.Import):
                     for alias in stmt.names:
                         if not record_target(alias.name):
@@ -377,6 +380,9 @@ def scan_python(
                             stmt.module == top_pkg_name or stmt.module.startswith(top_pkg_name + ".")
                         ):
                             gb.add_unresolved(pkg)
+                else:
+                    for block in _runtime_blocks(stmt):
+                        walk_module_imports(block)
 
         walk_module_imports(tree.body)
 

@@ -5,13 +5,16 @@ from __future__ import annotations
 import datetime as dt
 import importlib.metadata
 import importlib.resources
-import subprocess
 from pathlib import Path
 
 from goodfence import __version__
 from goodfence.baseline import BASELINE_REL, WAIVERS_REL
 from goodfence.config import load_config
-from goodfence.git_io import is_shallow_repo, resolve_git_toplevel, resolve_merge_base
+from goodfence.git_io import (
+    discover_git_toplevel, git_hooks_path, is_default_hooks_path, resolve_git_common_dir,
+    resolve_merge_base, shallow_status,
+)
+from goodfence.sarif import safe_display_text
 from goodfence.ratchet import load_and_check_waivers
 
 
@@ -20,16 +23,6 @@ def _pkg_version(dist_name: str) -> str:
         return importlib.metadata.version(dist_name)
     except importlib.metadata.PackageNotFoundError:
         return __version__
-
-
-def _git(repo: Path, args: list[str]) -> tuple[int, str, str]:
-    proc = subprocess.run(
-        ["git", "--no-optional-locks", "-C", str(repo), *args],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return proc.returncode, proc.stdout, proc.stderr
 
 
 def _bundled_skill_ok() -> tuple[bool, str]:
@@ -79,9 +72,9 @@ def run_doctor(
     # 4. Optional repo checks (skipped in --install mode)
     if not install_only:
         probe_dir = (repo or Path.cwd()).resolve()
-        toplevel = resolve_git_toplevel(probe_dir)
+        toplevel, discovery_error = discover_git_toplevel(probe_dir)
         if toplevel is None:
-            rows.append(("WARN", f"repo: {probe_dir} is not a git repository"))
+            rows.append(("FAIL", discovery_error) if discovery_error else ("WARN", f"repo: {probe_dir} is not a git repository"))
         else:
             cfg, cfg_err = load_config(toplevel)
             if cfg_err or cfg is None:
@@ -93,8 +86,9 @@ def run_doctor(
                 else:
                     rows.append(("OK", f"goodfence: attached (mode={cfg.mode}, target={cfg.target or 'origin/HEAD'})"))
 
-                if is_shallow_repo(toplevel):
-                    rows.append(("FAIL", "git: shallow clone detected (fetch full history)"))
+                shallow, shallow_err = shallow_status(toplevel)
+                if shallow:
+                    rows.append(("FAIL", shallow_err or "git: shallow clone detected (fetch full history)"))
                 else:
                     mb, mb_err = resolve_merge_base(toplevel, None, config_target=cfg.target)
                     if mb_err or mb is None:
@@ -114,20 +108,18 @@ def run_doctor(
                     else:
                         rows.append(("OK", f"waivers: {len(active)} active, 0 expired"))
 
-                rc_hp, hp_out, _ = _git(toplevel, ["config", "--get", "core.hooksPath"])
-                if rc_hp == 0 and hp_out.strip():
-                    rows.append(("OK", f"hooks: custom core.hooksPath={hp_out.strip()}"))
+                hooks, hooks_err = git_hooks_path(toplevel)
+                common_dir, paths_err = resolve_git_common_dir(toplevel)
+                if hooks is None or common_dir is None:
+                    rows.append(("FAIL", f"hooks: {hooks_err or paths_err}"))
+                elif not is_default_hooks_path(hooks, common_dir):
+                    rows.append(("OK", f"hooks: custom core.hooksPath={hooks}"))
+                elif (hooks / "pre-push").is_file():
+                    rows.append(("OK", "hooks: pre-push present (pre-push)"))
                 else:
-                    rc_pp, pp_out, _ = _git(toplevel, ["rev-parse", "--git-path", "hooks/pre-push"])
-                    pp_path = Path(pp_out.strip()) if rc_pp == 0 and pp_out.strip() else None
-                    if pp_path is not None and not pp_path.is_absolute():
-                        pp_path = toplevel / pp_path
-                    if pp_path is not None and pp_path.is_file():
-                        rows.append(("OK", f"hooks: pre-push present ({pp_path.name})"))
-                    else:
-                        rows.append(("WARN", "hooks: no pre-push hook (opt-in via `goodfence attach --pre-push`)"))
+                    rows.append(("WARN", "hooks: no pre-push hook (opt-in via `goodfence attach --pre-push`)"))
 
-    rows = rows[:15]
+    rows = [(level, safe_display_text(message)) for level, message in rows[:15]]
     has_fail = any(level == "FAIL" for level, _ in rows)
     return rows, (1 if has_fail else 0)
 

@@ -157,7 +157,7 @@ def test_gitattributes_minus_diff_hides_nothing_and_context_drop_over_25(tmp_pat
     )
     git_commit_all(repo, "edit under -diff")
 
-    pack = build_evidence_pack(repo, target_ref="main")
+    pack = build_evidence_pack(repo, target_ref="main", include_context=True)
     assert pack.omitted == ()
     assert pack.manifest["patch"] == "patch"
     patch_txt = pack.files["patch"].data.decode("utf-8")
@@ -284,7 +284,7 @@ def test_manifest_budget_binary_context_quotepath_missing_target_and_oversize_bi
     git_run(repo_ctx, "checkout", "-b", "feat/ctx")
     (repo_ctx / "pkg/core.py").write_text("def only_real_caller_sym(x):\n    return x + 2\n", encoding="utf-8")
     git_commit_all(repo_ctx, "edit core")
-    p_ctx = build_evidence_pack(repo_ctx, target_ref="main")
+    p_ctx = build_evidence_pack(repo_ctx, target_ref="main", include_context=True)
     assert [e["path"] for e in p_ctx.manifest["entries"] if e["status"] == "context"] == ["pkg/caller.py"]
     assert "only_real_caller_sym" not in p_ctx.manifest["context_dropped_symbols"]
 
@@ -314,7 +314,7 @@ def test_manifest_budget_binary_context_quotepath_missing_target_and_oversize_bi
     git_run(repo_trunc, "checkout", "-b", "feat/trunc127")
     (repo_trunc / "pkg/core.py").write_text("def bounded_inspect_sym(x):\n    return x + 2\n", encoding="utf-8")
     git_commit_all(repo_trunc, "edit core 127")
-    p_127 = build_evidence_pack(repo_trunc, target_ref="main")
+    p_127 = build_evidence_pack(repo_trunc, target_ref="main", include_context=True)
     assert [e["path"] for e in p_127.manifest["entries"] if e["status"] == "context"] == ["pkg/z_caller.py"]
     assert "bounded_inspect_sym" not in p_127.manifest["context_dropped_symbols"]
 
@@ -324,7 +324,7 @@ def test_manifest_budget_binary_context_quotepath_missing_target_and_oversize_bi
     git_run(repo_trunc, "checkout", "-b", "feat/trunc128")
     (repo_trunc / "pkg/core.py").write_text("def bounded_inspect_sym(x):\n    return x + 3\n", encoding="utf-8")
     git_commit_all(repo_trunc, "edit core 128")
-    p_128 = build_evidence_pack(repo_trunc, target_ref="main")
+    p_128 = build_evidence_pack(repo_trunc, target_ref="main", include_context=True)
     assert [e["path"] for e in p_128.manifest["entries"] if e["status"] == "context"] == []
     assert "bounded_inspect_sym" in p_128.manifest["context_dropped_symbols"]
 

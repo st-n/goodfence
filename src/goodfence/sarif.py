@@ -28,7 +28,7 @@ def effective_anchor(finding: Finding) -> str:
 
 def compute_fingerprint(rule: str, anchor: str) -> str:
     """Computes `sha256('goodfence-fp/1\\0' + rule + '\\0' + anchor)`."""
-    payload = f"{_FINGERPRINT_PREFIX}\x00{rule}\x00{anchor}".encode("utf-8", errors="surrogateescape")
+    payload = _identity_bytes(f"{_FINGERPRINT_PREFIX}\x00{rule}\x00{anchor}")
     return hashlib.sha256(payload).hexdigest()
 
 
@@ -41,12 +41,32 @@ def _to_relative_posix(path_str: str) -> str:
 
 
 def _encode_artifact_uri(path_str: str) -> str:
-    return quote_from_bytes(os.fsencode(path_str), safe=b"/")
+    return quote_from_bytes(_identity_bytes(path_str), safe=b"/")
+
+
+def _identity_bytes(text: str) -> bytes:
+    try:
+        return text.encode("utf-8", errors="surrogateescape")
+    except UnicodeEncodeError:
+        return b"".join(bytes((ord(ch) - 0xDC00,)) if 0xDC80 <= ord(ch) <= 0xDCFF
+                        else ch.encode("utf-8", errors="surrogatepass") for ch in text)
 
 
 def safe_display_text(text: str) -> str:
-    """Renders surrogateescape POSIX paths safely for UTF-8 text/JSON output."""
-    return text.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="backslashreplace")
+    """Render untrusted single-line fields with visible control and surrogate escapes."""
+    parts = []
+    for ch in text:
+        code = ord(ch)
+        if 0xDC80 <= code <= 0xDCFF:
+            parts.append(f"\\x{code - 0xDC00:02x}")
+        elif code < 32 or 0x7F <= code <= 0x9F:
+            parts.append({"\r": r"\r", "\n": r"\n", "\t": r"\t"}.get(ch, f"\\x{code:02x}"))
+        elif (0xD800 <= code <= 0xDFFF or 0x2028 <= code <= 0x202E
+              or 0x2066 <= code <= 0x2069 or code in (0x061C, 0x200E, 0x200F)):
+            parts.append(f"\\u{code:04x}")
+        else:
+            parts.append(ch)
+    return "".join(parts)
 
 
 def _format_finding_message(f: Finding) -> str:
@@ -88,7 +108,7 @@ def build_sarif_log(
                             "toolExecutionNotifications": [
                                 {
                                     "level": "error",
-                                    "message": {"text": fatal_error},
+                                    "message": {"text": safe_display_text(fatal_error)},
                                 }
                             ],
                         }

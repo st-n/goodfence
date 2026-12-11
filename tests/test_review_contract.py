@@ -114,6 +114,9 @@ def test_probe_c_fenced_finding_and_result_in_body_and_empty_file_0_0_citation()
     res = verify_report(report, manifest, DIGEST, pack_files=pack_files)
     assert res.ok is True, res.violations
     assert len(res.findings) == 3
+    assert res.findings[0].to_summary_dict() == {
+        "severity": "MUST_CHANGE", "entry": "E0001", "side": "head", "start": 3, "end": 7,
+    }
     assert "RESULT: NO_FINDINGS" in res.findings[0].body
     assert res.findings[1].start_line == 0 and res.findings[1].end_line == 0
 
@@ -215,7 +218,7 @@ def test_oversized_integers_body_controls_bidi_and_strict_blank_lines() -> None:
     assert verify_report(uni_cnt, manifest, DIGEST).ok is False
 
     # C0, DEL, C1 controls (U+0085, U+009B) and Unicode bidi overrides/isolates (U+202E, U+2066) rejected in body & title
-    for bad_ch in ("\x01", "\x7f", "\x0b", "\u0085", "\u009b", "\u202e", "\u2066"):
+    for bad_ch in ("\x01", "\x7f", "\x0b", "\u0085", "\u009b", "\u202e", "\u2066", "\u034f", "\u061c", "\ufe0f", "\U000e0100"):
         ctrl_body = (
             f"REVIEW {CONTRACT_VERSION} pack={DIGEST}\n"
             f"FINDING NIT E0001 head 1-2 Control char check\n"

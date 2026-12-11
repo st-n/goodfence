@@ -32,7 +32,7 @@ from goodfence.baseline import (
 from goodfence.clones import detect_clones, evaluate_clones
 from goodfence.config import CONFIG_REL, GoodfenceConfig, load_config
 from goodfence.cycles import compute_all_cycles, format_scc
-from goodfence.git_io import is_git_repo
+from goodfence.git_io import discover_git_toplevel, git_revision_snapshot, is_git_repo
 from goodfence.langs import resolve_langs, scan_repository
 from goodfence.model import Finding
 from goodfence.policy import (
@@ -46,6 +46,7 @@ from goodfence.policy import (
 )
 from goodfence.ratchet import NON_WAIVABLE_RULES
 from goodfence.review.runner import run_review_cli
+from goodfence.review.secrets import fixture_allowlist
 from goodfence.sarif import format_sarif, safe_display_text
 
 
@@ -84,13 +85,14 @@ class _RmwAbort(Exception):
         self.exit_code = exit_code
 
 
-def cmd_init(repo: Path, cli_langs: str | None, *, force: bool = False) -> int:
+def cmd_init(repo: Path, cli_langs: str | None, *, force: bool = False, pin_policy: bool = True) -> int:
     cfg, cfg_err = load_config(repo)
     if cfg_err or cfg is None:
-        print(f"ERROR: {cfg_err}", file=sys.stderr)
+        print(f"ERROR: {safe_display_text(str(cfg_err))}", file=sys.stderr)
         return 2
     baseline_path = repo / BASELINE_REL
-    if baseline_path.is_file():
+    overwrite = baseline_path.is_file()
+    if overwrite:
         if not force:
             print(
                 f"ERROR: {BASELINE_REL} already exists; refusing to overwrite baseline. "
@@ -112,11 +114,12 @@ def cmd_init(repo: Path, cli_langs: str | None, *, force: bool = False) -> int:
             snap.suppression_counts,
             warn_lines=cfg.warn_lines,
             hard_fail_lines=cfg.fail_lines,
+            force=overwrite,
         )
     except (UnsafePathError, OSError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
         return 2
-    if cfg.mode == "local" and is_git_repo(repo):
+    if pin_policy and cfg.mode == "local" and is_git_repo(repo):
         write_local_policy_pin(repo)
     total_toks = sum(f.tokens for f in families)
     cyc_mods = sum(c.in_cycle for c in cycles.values())
@@ -135,7 +138,7 @@ def cmd_init(repo: Path, cli_langs: str | None, *, force: bool = False) -> int:
 def cmd_migrate(repo: Path) -> int:
     cfg, cfg_err = load_config(repo)
     if cfg_err or cfg is None:
-        print(f"ERROR: {cfg_err}", file=sys.stderr)
+        print(f"ERROR: {safe_display_text(str(cfg_err))}", file=sys.stderr)
         return 2
     bl_path = repo / BASELINE_REL
     if bl_path.is_symlink():
@@ -158,10 +161,10 @@ def cmd_migrate(repo: Path) -> int:
     try:
         _, wrote = safe_rmw_repo_file(repo, BASELINE_REL, _transform, default_mode=0o644)
     except _RmwAbort as abort:
-        print(f"ERROR: {abort.message}", file=sys.stderr)
+        print(f"ERROR: {safe_display_text(str(abort.message))}", file=sys.stderr)
         return abort.exit_code
     except (UnsafePathError, OSError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
         return 2
     if not wrote:
         print(f"goodfence migrate: {BASELINE_REL} is already at `{DETECTOR_VERSION}`")
@@ -179,7 +182,7 @@ def _publish_output(text: str, output_path: Path | None) -> bool:
     try:
         safe_write_output_file(output_path, text)
     except (UnsafePathError, OSError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
         return False
     return True
 
@@ -202,10 +205,15 @@ def _emit_error(
         if not _publish_output(text, output_path):
             return 2
     else:
-        print(f"ERROR: {message}", file=sys.stderr)
+        text = f"ERROR: {safe_display_text(message)}\n"
+        if output_path is None:
+            sys.stderr.write(text)
+        elif not _publish_output(text, output_path):
+            return 2
     return exit_code
 
 
+@git_revision_snapshot()
 def cmd_check(
     repo: Path,
     cli_langs: str | None,
@@ -225,6 +233,9 @@ def cmd_check(
             fmt=eff_fmt,
             output_path=output_path,
         )
+    _, discovery_error = discover_git_toplevel(repo)
+    if discovery_error is not None:
+        return _emit_error(discovery_error, exit_code=2, fmt=eff_fmt, output_path=output_path)
     outcome = evaluate_policy_check(
         repo,
         cli_langs,
@@ -286,18 +297,18 @@ def _emit_check_result(
             return 2
         return 1 if hard_fails else 0
 
-    lines: list[str] = [*advisory_banner, *notice_list]
+    lines = [safe_display_text(line) for line in (*advisory_banner, *notice_list)]
     status = "FAIL" if hard_fails else "OK"
     lines.append(f"goodfence check: {status} (hard_fail={len(hard_fails)}, warn={len(warns)}, waived={len(waived_notes)})")
     for note in waived_notes:
-        lines.append(f"  {note}")
+        lines.append(f"  {safe_display_text(note)}")
     if findings:
         lines.append(f"  {'SEVERITY':<10} {'RULE':<28} {'LOCATION':<34} {'SYMBOL':<24} {'EXPECTED -> ACTUAL'}")
         for f in findings:
             loc = f"{safe_display_text(f.file)}:{f.line}"
             extra = f" [{safe_display_text(f.detail)}]" if f.detail else ""
             lines.append(
-                f"  {f.severity:<10} {f.rule:<28} {loc:<34} {safe_display_text(f.symbol):<24} "
+                f"  {safe_display_text(f.severity):<10} {safe_display_text(f.rule):<28} {loc:<34} {safe_display_text(f.symbol):<24} "
                 f"{safe_display_text(f.expected)} -> {safe_display_text(f.actual)}{extra}"
             )
     if not _publish_output("\n".join(lines) + "\n", output_path):
@@ -308,7 +319,7 @@ def _emit_check_result(
 def cmd_accept(repo: Path, cli_langs: str | None) -> int:
     cfg, cfg_err = load_config(repo)
     if cfg_err or cfg is None:
-        print(f"ERROR: {cfg_err}", file=sys.stderr)
+        print(f"ERROR: {safe_display_text(str(cfg_err))}", file=sys.stderr)
         return 2
     if not _check_local_pin_before_single_file_edit(repo, cfg.mode):
         return 1
@@ -349,10 +360,10 @@ def cmd_accept(repo: Path, cli_langs: str | None) -> int:
     try:
         safe_rmw_repo_file(repo, BASELINE_REL, _transform, default_mode=0o644)
     except _RmwAbort as abort:
-        print(f"ERROR: {abort.message}", file=sys.stderr)
+        print(f"ERROR: {safe_display_text(str(abort.message))}", file=sys.stderr)
         return abort.exit_code
     except (UnsafePathError, OSError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
         return 2
     _update_single_local_pin(repo, cfg.mode, BASELINE_REL)
     n_fams, n_toks, n_cyc, n_supps = summary_holder[0]
@@ -373,17 +384,17 @@ def cmd_policy_accept(repo: Path) -> int:
         return 2
     aliases = check_worktree_policy_aliases(repo)
     if aliases:
-        print(f"ERROR: {aliases[0].file}: {aliases[0].actual}", file=sys.stderr)
+        print(f"ERROR: {safe_display_text(aliases[0].file)}: {safe_display_text(aliases[0].actual)}", file=sys.stderr)
         return 2
     bundle = load_policy_from_worktree(repo)
     if bundle.errors:
-        print(f"ERROR: {bundle.errors[0].file}: {bundle.errors[0].actual}", file=sys.stderr)
+        print(f"ERROR: {safe_display_text(bundle.errors[0].file)}: {safe_display_text(bundle.errors[0].actual)}", file=sys.stderr)
         return 2
     ppath = write_local_policy_pin(repo)
     if ppath is None:
         print("ERROR: failed to write local policy pin (unsafe git admin or state path)", file=sys.stderr)
         return 2
-    print(f"goodfence policy accept: pinned local `.goodfence/` policy ({bundle.digest[:12]}) at {ppath}")
+    print(f"goodfence policy accept: pinned local `.goodfence/` policy ({bundle.digest[:12]}) at {safe_display_text(str(ppath))}")
     return 0
 
 
@@ -399,11 +410,11 @@ def cmd_policy_status(repo: Path) -> int:
         return 0
     drift = verify_local_policy_pin(repo)
     if not drift:
-        print(f"goodfence policy status: OK (pin matches at {ppath})")
+        print(f"goodfence policy status: OK (pin matches at {safe_display_text(str(ppath))})")
         return 0
     print(f"goodfence policy status: DRIFT ({len(drift)} file(s) differ from pin)")
     for f in drift:
-        print(f"  - {f.file}: expected {f.expected}, actual {f.actual}")
+        print(f"  - {safe_display_text(f.file)}: expected {safe_display_text(f.expected)}, actual {safe_display_text(f.actual)}")
     return 1
 
 
@@ -447,7 +458,7 @@ def cmd_report(repo: Path, cli_langs: str | None, *, as_json: bool = False) -> i
     print(f"  Files scanned ({sum(file_counts.values())}): {fc_s}")
     print(f"  Clone families ({len(families)}, {sum(f.tokens for f in families)} redundant tokens):")
     for fam in families[:10]:
-        print(f"    - {fam.id}: {fam.tokens} tok | {', '.join(fam.members)}")
+        print(f"    - {fam.id}: {fam.tokens} tok | {', '.join(map(safe_display_text, fam.members))}")
     if not families:
         print("    (none)")
 
@@ -456,19 +467,19 @@ def cmd_report(repo: Path, cli_langs: str | None, *, as_json: bool = False) -> i
     for pkg, c in sorted(cycles.items()):
         for comp in c.sccs:
             any_cyc = True
-            print(f"    - {pkg}: {format_scc(comp)}")
+            print(f"    - {safe_display_text(pkg)}: {safe_display_text(format_scc(comp))}")
     if not any_cyc:
         print("    (none)")
 
     print(f"  Unresolved edges ({sum(unresolved_edges.values())} total):")
     for pkg, cnt in sorted(unresolved_edges.items()):
-        print(f"    - {pkg}: {cnt}")
+        print(f"    - {safe_display_text(pkg)}: {cnt}")
     if not unresolved_edges:
         print("    (none)")
 
     print("  Suppression hotspots:")
     for pkg, cnt in supp_hotspots[:10]:
-        print(f"    - {pkg}: {cnt}")
+        print(f"    - {safe_display_text(pkg)}: {cnt}")
     if not supp_hotspots:
         print("    (none)")
 
@@ -501,12 +512,12 @@ def cmd_waive(
     if not _require_interactive_tty("waive"):
         return 2
     if rule.strip() in NON_WAIVABLE_RULES:
-        print(f"ERROR: rule `{rule}` is non-waivable", file=sys.stderr)
+        print(f"ERROR: rule `{safe_display_text(str(rule))}` is non-waivable", file=sys.stderr)
         return 2
     try:
         datetime.date.fromisoformat(expires.strip())
     except ValueError:
-        print(f"ERROR: invalid --expires date `{expires}` (expected YYYY-MM-DD)", file=sys.stderr)
+        print(f"ERROR: invalid --expires date `{safe_display_text(str(expires))}` (expected YYYY-MM-DD)", file=sys.stderr)
         return 2
     entry = (
         "\n[[waiver]]\n"
@@ -518,7 +529,7 @@ def cmd_waive(
     )
     cfg, cfg_err = load_config(repo)
     if cfg_err or cfg is None:
-        print(f"ERROR: {cfg_err}", file=sys.stderr)
+        print(f"ERROR: {safe_display_text(str(cfg_err))}", file=sys.stderr)
         return 2
     if not _check_local_pin_before_single_file_edit(repo, cfg.mode):
         return 1
@@ -530,10 +541,10 @@ def cmd_waive(
             + (entry.replace("\n", "\r\n") if "\r\n" in existing else entry),
         )
     except (UnsafePathError, OSError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
         return 2
     _update_single_local_pin(repo, cfg.mode, WAIVERS_REL)
-    print(f"goodfence waive: added `{waiver_id}` to {WAIVERS_REL} (expires {expires.strip()})")
+    print(f"goodfence waive: added `{safe_display_text(str(waiver_id))}` to {WAIVERS_REL} (expires {expires.strip()})")
     return 0
 
 
@@ -562,7 +573,7 @@ def cmd_variant_add(
     )
     cfg, cfg_err = load_config(repo)
     if cfg_err or cfg is None:
-        print(f"ERROR: {cfg_err}", file=sys.stderr)
+        print(f"ERROR: {safe_display_text(str(cfg_err))}", file=sys.stderr)
         return 2
     if not _check_local_pin_before_single_file_edit(repo, cfg.mode):
         return 1
@@ -574,7 +585,7 @@ def cmd_variant_add(
             + (entry.replace("\n", "\r\n") if "\r\n" in existing else entry),
         )
     except (UnsafePathError, OSError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
         return 2
     _update_single_local_pin(repo, cfg.mode, VARIANTS_REL)
     print(f"goodfence variant add: appended signed variant ({tokens} tokens) to {VARIANTS_REL}")
@@ -620,6 +631,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_rev.add_argument("--out", type=Path, default=None, help="Output directory strictly outside git repo/admin dirs")
     p_rev.add_argument("--timeout", type=float, default=120.0, help="Per-provider wall-clock deadline in seconds (default: 120)")
     p_rev.add_argument("--dry-run", action="store_true", help="Seal pack, scan secrets, verify budget, print digest, send nothing")
+
+    p_rev.add_argument("--include-context", action="store_true", help="Include unchanged context in the evidence pack")
+    sub.add_parser("allowlist-hash", help="Read fixture bytes from stdin and print review allowlist entries")
 
     p_mig = sub.add_parser("migrate", help="Validate and canonicalize .goodfence/baseline.toml to goodfence/1")
     p_mig.add_argument("--root", type=Path, default=Path("."))
@@ -691,12 +705,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "skills" and args.skills_cmd == "install":
         return run_skills_install_cli(source_dir=args.source, dry_run=args.dry_run)
 
+    if args.command == "allowlist-hash":
+        limit = 1024**2
+        try:
+            data = sys.stdin.buffer.read(limit + 1)
+            if len(data) > limit:
+                raise ValueError("allowlist fixture exceeds 1 MiB")
+            entries = fixture_allowlist(data)
+        except (OSError, ValueError) as exc:
+            return _emit_error(str(exc), exit_code=2)
+        for entry in entries:
+            print(entry)
+        return 0
+
     repo = args.root.resolve()
     if args.command == "init":
         try:
             return cmd_init(repo, args.langs, force=args.force)
         except ValueError as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
+            print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
             return 2
     if args.command == "migrate":
         return cmd_migrate(repo)
@@ -727,7 +754,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             return cmd_accept(repo, args.langs)
         except ValueError as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
+            print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
             return 2
     if args.command == "report":
         try:
@@ -742,6 +769,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             out_dir=args.out,
             timeout_s=args.timeout,
             dry_run=args.dry_run,
+            include_context=args.include_context,
         )
     if args.command == "waive":
         return cmd_waive(

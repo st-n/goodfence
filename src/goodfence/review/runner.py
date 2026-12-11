@@ -1,31 +1,39 @@
-"""Concurrent blind review runner (`goodfence-review-receipt/1`), `--dry-run`, and `--out` confinement."""
+"""Concurrent blind review runner (`goodfence-review-receipt/2`), `--dry-run`, and `--out` confinement."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import copy_context
 import json
 import math
 import os
 from pathlib import Path
+import signal
 import stat
 import sys
+import threading
 from typing import Any
 
 from goodfence import __version__
-from goodfence.agent.safeio import UnsafePathError, ensure_state_dir, resolve_owner_safe_path, state_dir_path
+from goodfence.agent.safeio import _write_temp_in_dir_fd, state_dir_path
 from goodfence.git_io import resolve_git_worktree_paths
-from goodfence.review.contract import build_review_prompt, prompt_sha256, verify_report
-from goodfence.review.pack import EvidencePack, PackGitError, build_evidence_pack
+from goodfence.review.contract import build_review_prompt, verify_report
+from goodfence.review.egress_policy import ReviewEgressPolicy, load_policy, open_storage_dir
+from goodfence.review.pack import (
+    EvidencePack, PackGitError, PackScopeRefusal, build_evidence_pack, compute_pack_digest, pack_inventory,
+)
 from goodfence.review.providers import (
     FrameNonceCollisionError,
     ProviderRunResult,
     ProviderSpec,
-    build_cli_env,
-    build_http_child_env,
-    frame_nonce_for_pack,
+    ProviderSettings,
     load_providers_config,
+    prepare_http_body,
+    prepare_provider,
     run_provider,
+    sweep_scratch,
 )
 from goodfence.review.secrets import (
     SCANNER_ID,
@@ -35,20 +43,17 @@ from goodfence.review.secrets import (
     check_no_env_leak,
     clear,
     load_allowlist,
+    scan_run,
 )
+from goodfence.sarif import safe_display_text
 
-RECEIPT_SCHEMA = "goodfence-review-receipt/1"
+RECEIPT_SCHEMA = "goodfence-review-receipt/2"
 
 
-def _is_inside_forbidden(candidate: Path, forbidden_roots: Sequence[Path]) -> Path | None:
-    """Returns the matching forbidden git path if `candidate` (lexical or resolved) lies inside it."""
-    abs_cand = Path(os.path.abspath(str(candidate)))
-    real_cand = candidate.resolve()
-    for froot in forbidden_roots:
-        freal = froot.resolve()
-        if real_cand.is_relative_to(freal) or abs_cand.is_relative_to(freal):
-            return freal
-    return None
+def _check_storage_location(path: Path, roots: Sequence[Path]) -> None:
+    lexical = Path(os.path.abspath(path))
+    if any(candidate.is_relative_to(root) for candidate in (lexical, path.resolve()) for root in roots):
+        raise UserConfigError(f"`{path}` must lie strictly outside git repository/admin paths")
 
 
 def _validate_out_dir(
@@ -58,94 +63,92 @@ def _validate_out_dir(
     expected_files: Sequence[str] = (),
     create: bool = False,
 ) -> int | None:
-    """Validates `out_dir` lies strictly outside git roots and has no conflicting outputs.
-
-    When `create=False`, performs all confinement, symlink, ownership, and existing-file checks without
-    creating any directories and returns `None`. When `create=True`, creates missing `0700` directories
-    and returns an open `O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC` directory descriptor.
-    """
-    if os.path.lexists(out_dir) and out_dir.is_symlink():
-        raise UserConfigError(f"refusing symlinked --out directory: `{out_dir}`")
-    hit = _is_inside_forbidden(out_dir, forbidden_roots)
-    if hit is not None:
-        raise UserConfigError(f"--out `{out_dir}` must lie strictly outside git repository/admin path `{hit}`")
-
-    out_abs = Path(os.path.abspath(str(out_dir)))
-    if not out_abs.name:
+    """Validate confinement and reserve an output directory descriptor for publication."""
+    _check_storage_location(out_dir, forbidden_roots)
+    if not Path(os.path.abspath(out_dir)).name:
         raise UserConfigError(f"invalid --out directory: `{out_dir}`")
     try:
-        safe_parent = resolve_owner_safe_path(
-            out_abs.parent, create_parents=create, create_leaf=create, create_mode=0o700
-        )
-    except UnsafePathError as exc:
-        raise UserConfigError(f"unsafe --out parent directory: {exc}") from exc
-
-    target = safe_parent / out_abs.name
-    if os.path.lexists(target) and target.is_symlink():
-        raise UserConfigError(f"refusing symlinked --out directory: `{out_dir}`")
-    hit_resolved = _is_inside_forbidden(target, forbidden_roots)
-    if hit_resolved is not None:
-        raise UserConfigError(f"--out `{out_dir}` resolves inside forbidden git path `{hit_resolved}`")
-
-    d_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-    try:
-        dir_fd = os.open(str(target), d_flags)
+        with open_storage_dir(out_dir, forbidden_roots, create=create) as (dir_fd, target):
+            st = os.fstat(dir_fd)
+            if st.st_uid != os.geteuid():
+                raise UserConfigError(f"--out directory `{target}` is not owned by current user")
+            for fname in expected_files:
+                try:
+                    os.stat(fname, dir_fd=dir_fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    continue
+                raise UserConfigError(f"refusing to overwrite existing output file `{fname}` (pass a fresh --out dir)")
+            if create:
+                if stat.S_IMODE(st.st_mode) != 0o700:
+                    os.fchmod(dir_fd, 0o700)
+                return os.dup(dir_fd)
     except FileNotFoundError:
-        if not create:
-            return None
-        try:
-            os.mkdir(target, 0o700)
-        except FileExistsError:
-            pass
-        try:
-            dir_fd = os.open(str(target), d_flags)
-        except OSError as exc:
-            raise UserConfigError(f"cannot open --out directory `{target}`: {exc}") from exc
-    except OSError as exc:
-        raise UserConfigError(f"refusing unsafe --out directory `{target}`: {exc}") from exc
+        if create:
+            raise
+    return None
 
+
+class _Interrupted(Exception):
+    def __init__(self, signum: int) -> None:
+        self.exit_code = 128 + signum
+
+
+class _RunSignals:
+    signum = 0
+
+    def latch(self, signum: int, _frame: object) -> None:
+        if not self.signum:
+            self.signum = signum
+
+    def cancelled(self) -> bool:
+        return bool(self.signum)
+
+    def check(self) -> None:
+        if self.signum:
+            raise _Interrupted(self.signum)
+
+
+@contextmanager
+def _review_signals():
+    state = _RunSignals()
+    previous = {}
     try:
-        st = os.fstat(dir_fd)
-        if st.st_uid != os.geteuid():
-            raise UserConfigError(f"--out directory `{target}` is not owned by current user")
-        if create and (stat.S_IMODE(st.st_mode) & 0o077):
-            os.fchmod(dir_fd, 0o700)
-        for fname in expected_files:
-            try:
-                os.stat(fname, dir_fd=dir_fd, follow_symlinks=False)
-            except FileNotFoundError:
-                continue
-            raise UserConfigError(f"refusing to overwrite existing output file `{fname}` (pass a fresh --out dir)")
-    except Exception:
-        os.close(dir_fd)
+        if threading.current_thread() is threading.main_thread():
+            for sig in (signal.SIGTERM, signal.SIGHUP):
+                handler = signal.getsignal(sig)
+                if handler not in (None, signal.SIG_IGN):
+                    signal.signal(sig, state.latch)
+                    previous[sig] = handler
+        yield state
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
+def _publish(dir_fd: int, files: Sequence[tuple[str, bytes]], signals: _RunSignals) -> None:
+    """Stage on the output filesystem, then link final names with the receipt last."""
+    staged: dict[str, str] = {}
+    linked: list[str] = []
+    try:
+        for name, data in files:
+            signals.check()
+            staged[name] = _write_temp_in_dir_fd(dir_fd, name, data, 0o600)
+        for name, temp in staged.items():
+            signals.check()
+            os.link(temp, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd, follow_symlinks=False)
+            linked.append(name)
+        for name, temp in list(staged.items()):
+            os.unlink(temp, dir_fd=dir_fd)
+            del staged[name]
+        os.fsync(dir_fd)
+        signals.check()
+    except (OSError, _Interrupted):
+        for name in reversed(linked):
+            os.unlink(name, dir_fd=dir_fd)
         raise
-    if not create:
-        os.close(dir_fd)
-        return None
-    return dir_fd
-
-
-def _write_exclusive_0600(dir_fd: int, filename: str, data: bytes) -> None:
-    """Writes `filename` inside `dir_fd` using `O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC` (0600)."""
-    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC
-    try:
-        fd = os.open(filename, flags, 0o600, dir_fd=dir_fd)
-    except FileExistsError as exc:
-        raise UserConfigError(f"refusing to overwrite existing output file `{filename}` (pass a fresh --out dir)") from exc
-    except OSError as exc:
-        raise UserConfigError(f"cannot write output file `{filename}`: {exc}") from exc
-    try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-            fh.flush()
-            os.fsync(fh.fileno())
-    except Exception:
-        try:
-            os.unlink(filename, dir_fd=dir_fd)
-        except OSError:
-            pass
-        raise
+    finally:
+        for temp in staged.values():
+            os.unlink(temp, dir_fd=dir_fd)
 
 
 def _parse_provider_names(with_spec: str | None, *, dry_run: bool) -> list[str]:
@@ -164,13 +167,6 @@ def _parse_provider_names(with_spec: str | None, *, dry_run: bool) -> list[str]:
     return names
 
 
-def _check_http_nonce_collisions(pack: EvidencePack) -> None:
-    nonce_b = frame_nonce_for_pack(pack.digest).encode("ascii")
-    for rel in sorted(pack.files):
-        if nonce_b in pack.files[rel].data:
-            raise FrameNonceCollisionError(f"pack file `{rel}` contains HTTP framing nonce")
-
-
 def _print_dry_run_summary(pack: EvidencePack) -> None:
     req_n = sum(1 for e in pack.manifest["entries"] if e["required"])
     ctx_n = sum(1 for e in pack.manifest["entries"] if e["status"] == "context")
@@ -186,20 +182,56 @@ def _print_dry_run_summary(pack: EvidencePack) -> None:
     )
 
 
+def _print_pack_inventory(pack: EvidencePack) -> None:
+    for path, status, side, size in pack_inventory(pack):
+        print(f"  {path} {status} {side} {size} bytes")
+
+
 def _collect_configured_env_secrets(
-    specs: Sequence[ProviderSpec],
-    base_env: Mapping[str, str] | None,
+    specs: Iterable[ProviderSpec], base_env: Mapping[str, str], *, selected: Collection[str],
 ) -> tuple[bytes, ...]:
-    """Collects configured `env_pass` and `api_key_env` values across all selected providers before execution."""
-    values: list[bytes] = []
+    values: dict[bytes, None] = {}
     for spec in specs:
-        if spec.kind == "cli":
-            _, secrets = build_cli_env(spec, base_env=base_env)
-        else:
-            env_pair = build_http_child_env(spec, base_env=base_env)
-            secrets = env_pair[1] if env_pair is not None else ()
-        values.extend(secrets)
-    return tuple(dict.fromkeys(values))
+        variables = (spec.api_key_env,) if spec.api_key_env is not None else spec.env_pass
+        for key in variables:
+            if key not in base_env:
+                continue
+            value = os.fsencode(base_env[key])
+            trimmed = os.fsencode(base_env[key].strip())
+            if len(trimmed) < 8 and spec.name in selected:
+                raise UserConfigError(
+                    f"configured secret variable `{key}` requires at least 8 non-padding bytes. "
+                    "Move non-secret flags to require_env."
+                )
+            values[value] = None
+            values[trimmed] = None
+    return tuple(values)
+
+
+def _screen_env(data: bytes, secrets: Sequence[bytes]) -> None:
+    # The location can itself be derived from user-controlled metadata.
+    try:
+        check_no_env_leak(data, secrets, min_len=8)
+    except SecretRefusal:
+        raise SecretRefusal("configured secret value detected") from None
+
+
+def _prepare_outbound(
+    specs: Sequence[ProviderSpec], pack: EvidencePack, prompt: Cleared,
+    secrets: Sequence[bytes], allowlist: frozenset[str],
+) -> dict[str, bytes]:
+    if compute_pack_digest(pack.files) != pack.digest:
+        raise SecretRefusal("pack digest changed before dispatch")
+    for member in pack.files.values():
+        _screen_env(member.data, secrets)
+    _screen_env(prompt.data, secrets)
+    bodies: dict[str, bytes] = {}
+    for spec in specs:
+        if spec.kind == "openai-compat":
+            body = prepare_http_body(spec, pack, prompt, allowlist)
+            _screen_env(body, secrets)
+            bodies[spec.name] = body
+    return bodies
 
 
 def _evaluate_provider_result(
@@ -207,6 +239,7 @@ def _evaluate_provider_result(
     pack: EvidencePack,
     allowlist: frozenset[str],
     all_secret_env_values: Sequence[bytes],
+    settings: ProviderSettings,
 ) -> tuple[dict[str, Any], Cleared | None, bool]:
     """Clears and contract-verifies one provider's raw report; returns `(receipt_entry, cleared_or_None, has_must)`."""
     spec = res.spec
@@ -222,8 +255,8 @@ def _evaluate_provider_result(
             status = "error"
         else:
             try:
-                cleared_cand = clear(res.raw_report, f"{spec.name}.report.md", allowlist=allowlist)
-                check_no_env_leak(cleared_cand.data, all_secret_env_values, where=f"{spec.name}.report.md")
+                cleared_cand = clear(res.raw_report, f"{spec.name}.report.txt", allowlist=allowlist)
+                _screen_env(cleared_cand.data, all_secret_env_values)
             except SecretRefusal:
                 status = "report-refused"
             else:
@@ -247,7 +280,9 @@ def _evaluate_provider_result(
         "kind": spec.kind,
         "client": spec.client,
         "model": spec.model,
-        "origin": spec.origin,
+        "origin": spec.origin if spec.kind == "openai-compat" else None,
+        "declared_origin": settings.declared_origin,
+        "os_sandbox": False if spec.kind == "cli" else None,
         "isolation": spec.isolation,
         "status": status,
         "report_sha256": report_sha256,
@@ -255,6 +290,92 @@ def _evaluate_provider_result(
         "contract_violations": violations_out,
     }
     return entry, cleared_rep, has_must
+
+
+def _review_roots(repo: Path) -> list[Path]:
+    roots, error = resolve_git_worktree_paths(repo)
+    if error is not None:
+        raise UserConfigError(error)
+    return roots
+
+
+def _dispatch(
+    specs: Sequence[ProviderSpec], pack: EvidencePack, prompt: Cleared,
+    settings: Mapping[str, ProviderSettings], bodies: Mapping[str, bytes], *,
+    signals: _RunSignals, scratch_root: Path, roots: Sequence[Path], timeout_s: float, allowlist: frozenset[str],
+    base_env: Mapping[str, str], python_exe: str | None,
+) -> list[ProviderRunResult]:
+    if any(setting.gateway_missing for setting in settings.values()):
+        return [
+            ProviderRunResult(
+                spec, "gateway-env-missing" if settings[spec.name].gateway_missing else "not-dispatched", None, (),
+            )
+            for spec in specs
+        ]
+
+    signals.check()
+    scratch_root = sweep_scratch(scratch_root, roots)
+    for spec in specs:
+        if spec.kind == "cli":
+            print(
+                f"WARNING: CLI provider `{spec.name}` ({spec.client}) can read outside the pack "
+                "and may access same-UID process data.",
+                file=sys.stderr,
+            )
+
+    def invoke(spec: ProviderSpec) -> ProviderRunResult:
+        try:
+            return run_provider(
+                spec, pack, prompt, timeout_s=timeout_s, allowlist=allowlist, base_env=base_env,
+                python_exe=python_exe, scratch_root=scratch_root, cancelled=signals.cancelled,
+                settings=settings[spec.name], http_body=bodies.get(spec.name),
+            )
+        except (OSError, SecretRefusal, FrameNonceCollisionError):
+            raise
+        except Exception:
+            return ProviderRunResult(spec, "error", None, ())
+
+    with ThreadPoolExecutor(max_workers=len(specs)) as pool:
+        futures = [pool.submit(copy_context().run, invoke, spec) for spec in specs]
+        return [future.result() for future in futures]
+
+
+def _receipt(
+    results: Sequence[ProviderRunResult], pack: EvidencePack, prompt: Cleared,
+    settings: Mapping[str, ProviderSettings], policy: ReviewEgressPolicy | None,
+    allowlist: frozenset[str], configured_secrets: Sequence[bytes],
+) -> tuple[int, list[dict[str, Any]], list[tuple[str, bytes]]]:
+    env_secrets = tuple(dict.fromkeys((*configured_secrets, *(v for r in results for v in r.secret_env_values))))
+    entries: list[dict[str, Any]] = []
+    files: list[tuple[str, bytes]] = []
+    must_change = False
+    for result in results:
+        entry, report, has_must = _evaluate_provider_result(
+            result, pack, allowlist, env_secrets, settings[result.spec.name],
+        )
+        entries.append(entry)
+        must_change |= has_must
+        if report is not None:
+            files.append((f"{result.spec.name}.report.txt", report.data))
+    exit_code = 3 if any(entry["status"] != "ok" for entry in entries) else int(must_change)
+    receipt = {
+        "schema": RECEIPT_SCHEMA,
+        "tool_version": __version__,
+        "review_policy_sha256": policy.sha256 if policy is not None else None,
+        "pack_sha256": pack.digest,
+        "prompt_sha256": prompt.sha256,
+        "base": pack.base,
+        "head": pack.head,
+        "budget": dict(pack.manifest["budget"]),
+        "scanner": SCANNER_ID,
+        "exit_code": exit_code,
+        "providers": entries,
+    }
+    receipt_bytes = (json.dumps(receipt, indent=2) + "\n").encode("utf-8")
+    clear(receipt_bytes, "review-receipt.json", allowlist=allowlist)
+    _screen_env(receipt_bytes, env_secrets)
+    files.append(("review-receipt.json", receipt_bytes))
+    return exit_code, entries, files
 
 
 def run_review_cli(
@@ -265,174 +386,94 @@ def run_review_cli(
     out_dir: Path | None = None,
     timeout_s: float = 120.0,
     dry_run: bool = False,
+    include_context: bool = False,
     providers_path: Path | None = None,
     allowlist_path: Path | None = None,
+    policy_path: Path | None = None,
     base_env: Mapping[str, str] | None = None,
     python_exe: str | None = None,
 ) -> int:
-    """Executes `goodfence review` with strict exit-code precedence (2, 3, 1, 0)."""
-    if not math.isfinite(timeout_s) or timeout_s <= 0:
-        print("ERROR: --timeout must be a finite number > 0", file=sys.stderr)
-        return 2
-
-    try:
-        selected_names = _parse_provider_names(with_providers, dry_run=dry_run)
-        allowlist = load_allowlist(allowlist_path)
-        selected_specs: list[ProviderSpec] = []
-        if selected_names:
-            prov_map = load_providers_config(providers_path, allowlist=allowlist)
-            for name in selected_names:
-                if name not in prov_map:
+    """Authorize, seal, dispatch and publish one review."""
+    src = dict(os.environ if base_env is None else base_env)
+    with scan_run(), _review_signals() as signals:
+        try:
+            if not math.isfinite(timeout_s) or timeout_s <= 0:
+                raise UserConfigError("--timeout must be a finite number > 0")
+            policy = load_policy(policy_path)
+            names = _parse_provider_names(with_providers, dry_run=dry_run)
+            allowlist = load_allowlist(allowlist_path)
+            configs = load_providers_config(providers_path, allowlist=allowlist) if names else {}
+            specs = []
+            for name in names:
+                if name not in configs:
                     raise UserConfigError(f"unknown provider `{name}` (not defined in providers.toml)")
-                selected_specs.append(prov_map[name])
-    except UserConfigError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
+                specs.append(configs[name])
+            configured_secrets = _collect_configured_env_secrets(configs.values(), src, selected=names)
 
-    root = repo.resolve()
-    forbidden_roots, git_err = resolve_git_worktree_paths(root)
-    if git_err is not None:
-        print(f"ERROR: {git_err}", file=sys.stderr)
-        return 2
+            root = repo.resolve()
+            roots = _review_roots(root)
+            settings = {
+                spec.name: prepare_provider(spec, src, allowlist, policy=policy, forbidden_roots=roots)
+                for spec in specs
+            }
+            expected = ("review-receipt.json", *(f"{spec.name}.report.txt" for spec in specs))
+            if out_dir is not None:
+                _validate_out_dir(out_dir, roots, expected_files=() if dry_run else expected)
+            elif not dry_run:
+                _validate_out_dir(state_dir_path("reviews"), roots)
+            scratch = state_dir_path("review-scratch")
+            if not dry_run:
+                _check_storage_location(scratch, roots)
 
-    expected_out_files = ("review-receipt.json", *(f"{s.name}.report.md" for s in selected_specs))
-    try:
-        if out_dir is not None:
-            _validate_out_dir(out_dir, forbidden_roots, expected_files=() if dry_run else expected_out_files, create=False)
-        elif not dry_run:
-            _validate_out_dir(state_dir_path(), forbidden_roots, create=False)
-            _validate_out_dir(state_dir_path("reviews"), forbidden_roots, create=False)
-    except (UserConfigError, UnsafePathError, OSError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
-
-    try:
-        pack = build_evidence_pack(root, target_ref=target_ref, allowlist=allowlist)
-    except PackGitError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
-    except SecretRefusal as exc:
-        print(f"REFUSED: {exc}", file=sys.stderr)
-        return 3
-
-    if out_dir is None and not dry_run:
-        try:
-            _validate_out_dir(
-                state_dir_path("reviews", pack.digest[:16]),
-                forbidden_roots,
-                expected_files=expected_out_files,
-                create=False,
-            )
-        except (UserConfigError, UnsafePathError, OSError) as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            return 2
-
-    if pack.omitted:
-        print(
-            f"REFUSED: {len(pack.omitted)} required pack body/bodies omitted by budget (pack={pack.digest}); nothing sent",
-            file=sys.stderr,
-        )
-        return 3
-
-    if not pack.has_required:
-        print(
-            f"goodfence review: nothing to review (0 required entries, {len(pack.non_text)} non-text) pack={pack.digest}"
-        )
-        return 0
-
-    if dry_run:
-        _print_dry_run_summary(pack)
-        return 0
-
-    if any(s.kind == "openai-compat" for s in selected_specs):
-        try:
-            _check_http_nonce_collisions(pack)
-        except FrameNonceCollisionError as exc:
-            print(f"REFUSED: {exc}; nothing sent", file=sys.stderr)
-            return 3
-
-    prompt_text = build_review_prompt(pack.digest)
-    p_sha256 = prompt_sha256(prompt_text)
-    try:
-        cleared_prompt = clear(prompt_text.encode("utf-8"), "prompt", allowlist=allowlist)
-    except SecretRefusal as exc:
-        print(f"REFUSED: {exc}", file=sys.stderr)
-        return 3
-
-    try:
-        resolved_out = out_dir if out_dir is not None else ensure_state_dir("reviews", pack.digest[:16])
-        dir_fd = _validate_out_dir(resolved_out, forbidden_roots, expected_files=expected_out_files, create=True)
-        if dir_fd is None:
-            raise RuntimeError(f"failed to open output directory descriptor for `{resolved_out}`")
-    except (UserConfigError, UnsafePathError, OSError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
-
-    pre_env_secrets = _collect_configured_env_secrets(selected_specs, base_env)
-
-    try:
-        def _invoke(spec: ProviderSpec) -> ProviderRunResult:
-            try:
-                return run_provider(
-                    spec, pack, cleared_prompt, timeout_s=timeout_s,
-                    allowlist=allowlist, base_env=base_env, python_exe=python_exe,
+            pack = build_evidence_pack(root, target_ref=target_ref, allowlist=allowlist, include_context=include_context)
+            signals.check()
+            if dry_run:
+                _print_pack_inventory(pack)
+            if pack.omitted:
+                print(
+                    f"REFUSED: {len(pack.omitted)} required pack body/bodies omitted by budget "
+                    f"(pack={pack.digest}); nothing sent", file=sys.stderr,
                 )
-            except (SecretRefusal, FrameNonceCollisionError):
-                return ProviderRunResult(spec, "report-refused", None, ())
-            except Exception:
-                return ProviderRunResult(spec, "error", None, ())
+                return 3
+            if not pack.has_required:
+                print(f"goodfence review: nothing to review (0 required entries, {len(pack.non_text)} non-text) pack={pack.digest}")
+                return 0
 
-        with ThreadPoolExecutor(max_workers=len(selected_specs)) as pool:
-            raw_results = list(pool.map(_invoke, selected_specs))
+            prompt = clear(build_review_prompt(pack.digest).encode("utf-8"), "prompt", allowlist=allowlist)
+            bodies = _prepare_outbound(specs, pack, prompt, configured_secrets, allowlist)
+            if dry_run:
+                if any(setting.gateway_missing for setting in settings.values()):
+                    print("REFUSED: required provider environment is missing or blank", file=sys.stderr)
+                    return 3
+                _print_dry_run_summary(pack)
+                return 0
 
-        all_env_secrets = tuple(
-            dict.fromkeys((*pre_env_secrets, *(val for r in raw_results for val in r.secret_env_values)))
-        )
-        provider_receipts: list[dict[str, Any]] = []
-        publishable: list[tuple[str, Cleared]] = []
-        any_not_ok = False
-        any_must_change = False
+            output = out_dir if out_dir is not None else state_dir_path("reviews", pack.digest[:16])
+            if out_dir is None:
+                _validate_out_dir(output, roots, expected_files=expected)
+            results = _dispatch(
+                specs, pack, prompt, settings, bodies, signals=signals, scratch_root=scratch, roots=roots,
+                timeout_s=timeout_s, allowlist=allowlist, base_env=src, python_exe=python_exe,
+            )
+            signals.check()
+            exit_code, entries, files = _receipt(results, pack, prompt, settings, policy, allowlist, configured_secrets)
+            signals.check()
+            dir_fd = _validate_out_dir(output, roots, expected_files=expected, create=True)
+            assert dir_fd is not None
+            try:
+                _publish(dir_fd, files, signals)
+            finally:
+                os.close(dir_fd)
 
-        for r in raw_results:
-            entry, cleared_rep, has_must = _evaluate_provider_result(r, pack, allowlist, all_env_secrets)
-            provider_receipts.append(entry)
-            if entry["status"] != "ok":
-                any_not_ok = True
-            else:
-                if has_must:
-                    any_must_change = True
-                if cleared_rep is not None:
-                    publishable.append((f"{r.spec.name}.report.md", cleared_rep))
-
-        exit_code = 3 if any_not_ok else (1 if any_must_change else 0)
-        receipt = {
-            "schema": RECEIPT_SCHEMA,
-            "tool_version": __version__,
-            "pack_sha256": pack.digest,
-            "prompt_sha256": p_sha256,
-            "base": pack.base,
-            "head": pack.head,
-            "budget": pack.manifest["budget"],
-            "scanner": SCANNER_ID,
-            "exit_code": exit_code,
-            "providers": provider_receipts,
-        }
-        receipt_bytes = (json.dumps(receipt, indent=2) + "\n").encode("utf-8")
-        try:
-            check_no_env_leak(receipt_bytes, all_env_secrets, where="review-receipt.json")
-        except SecretRefusal as exc:
-            print(f"REFUSED: {exc}", file=sys.stderr)
-            return 3
-
-        for fname, cleared_rep in publishable:
-            _write_exclusive_0600(dir_fd, fname, cleared_rep.data)
-        _write_exclusive_0600(dir_fd, "review-receipt.json", receipt_bytes)
-
-        summary_parts = [f"{p['name']}={p['status']}({len(p['findings'])})" for p in provider_receipts]
-        print(f"goodfence review: exit={exit_code} pack={pack.digest[:16]} out={resolved_out} [{', '.join(summary_parts)}]")
-        return exit_code
-    except UserConfigError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
-    finally:
-        os.close(dir_fd)
+            summary = ", ".join(f"{p['name']}={p['status']}({len(p['findings'])})" for p in entries)
+            display_path = safe_display_text(str(output))
+            print(f"goodfence review: exit={exit_code} pack={pack.digest[:16]} out={display_path} [{summary}]")
+            return exit_code
+        except _Interrupted as exc:
+            return exc.exit_code
+        except (SecretRefusal, PackScopeRefusal, FrameNonceCollisionError) as exc:
+            print(f"REFUSED: {safe_display_text(str(exc))}", file=sys.stderr)
+            return 128 + signals.signum if signals.cancelled() else 3
+        except (OSError, PackGitError, ValueError, RuntimeError) as exc:
+            print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
+            return 128 + signals.signum if signals.cancelled() else 2

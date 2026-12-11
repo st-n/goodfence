@@ -225,11 +225,14 @@ def parse_config(text: str) -> tuple[GoodfenceConfig | None, str | None]:
 def load_config(repo: Path) -> tuple[GoodfenceConfig | None, str | None]:
     """Loads `.goodfence/config.toml` from `repo` or returns default `GoodfenceConfig()` if absent."""
     cfg_path = repo / CONFIG_REL
-    if cfg_path.is_symlink():
-        return None, f"{CONFIG_REL}: policy file must be a regular file (symlink refused)"
-    if not cfg_path.is_file():
-        return GoodfenceConfig(), None
-    return parse_config(cfg_path.read_text(encoding="utf-8"))
+    try:
+        if cfg_path.is_symlink():
+            return None, f"{CONFIG_REL}: policy file must be a regular file (symlink refused)"
+        if not cfg_path.is_file():
+            return GoodfenceConfig(), None
+        return parse_config(cfg_path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, OSError) as exc:
+        return None, f"{CONFIG_REL}: cannot read policy file: {exc}"
 
 
 def format_config(
@@ -270,30 +273,30 @@ def format_config(
 
 
 def _strip_leading_dot_slash(path: str) -> str:
-    """Normalizes path separators and strips leading `./` prefixes without stripping leading `.` from dot-dirs."""
-    norm = path.replace("\\", "/")
-    while norm.startswith("./"):
-        norm = norm[2:]
-    return norm
+    """Strip relative prefixes from a POSIX path, preserving literal backslashes."""
+    while path.startswith("./"):
+        path = path[2:]
+    return path
 
 
 def _match_glob_pattern(rel: str, pattern: str) -> bool:
     """Matches POSIX relative path `rel` against glob `pattern` (supporting `**/` segments)."""
-    rel_norm = _strip_leading_dot_slash(rel)
-    pat = _strip_leading_dot_slash(pattern)
-    if fnmatch.fnmatchcase(rel_norm, pat):
-        return True
-    if pat.startswith("**/"):
-        tail = pat[3:]
-        if fnmatch.fnmatchcase(rel_norm, tail):
-            return True
-        if "/" in rel_norm and fnmatch.fnmatchcase(rel_norm.rsplit("/", 1)[-1], tail):
-            return True
-    if "/**/" in pat or pat.endswith("/**"):
-        core = pat.removeprefix("**/").removesuffix("/**")
-        if core and (rel_norm.startswith(core + "/") or f"/{core}/" in rel_norm):
-            return True
-    return False
+    segments = _strip_leading_dot_slash(rel).split("/")
+    parts = _strip_leading_dot_slash(pattern).rstrip("/").split("/")
+    # matched[i] tracks whether the pattern so far matches the first i path segments.
+    matched = [True] + [False] * len(segments)
+    for pos, part in enumerate(parts):
+        if part == "**":
+            if pos > 0 and pos == len(parts) - 1:
+                # A trailing /** requires a descendant of a matched directory.
+                return any(prefix and seg for prefix, seg in zip(matched, segments))
+            for i in range(1, len(matched)):
+                matched[i] = matched[i] or matched[i - 1]
+        else:
+            matched = [False] + [
+                prefix and fnmatch.fnmatchcase(seg, part) for prefix, seg in zip(matched, segments)
+            ]
+    return matched[-1]
 
 
 def matches_any_glob(rel: str, globs: tuple[str, ...]) -> bool:

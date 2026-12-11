@@ -6,16 +6,22 @@ import json
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
+import pytest
+
+from goodfence.agent.hook import run_hook_pre_push, run_hook_stop
 from goodfence.cli import main as cli_main
 from goodfence.clones import detect_clones, evaluate_clones
-from goodfence.config import format_config
+from goodfence.config import format_config, load_config
 from goodfence.cycles import compute_all_cycles
 from goodfence.langs.python import scan_python
-from goodfence.langs.rust import scan_rust
+from goodfence.langs.rust import _rust_module_info, scan_rust
 from goodfence.model import CloneFamily
-from tests._kit import git_commit_all, git_init_and_commit, run_check_json
+from goodfence.policy import _anchored_non_ci_target
+from goodfence.policy_diff import POLICY_FILES, load_policy_from_worktree
+from tests._kit import git_commit_all, git_init_and_commit, git_run, run_check_json
 
 
 def _make_py_body(idx: int) -> str:
@@ -592,3 +598,284 @@ def test_worktree_non_utf8_source_file_caught_by_local_check_report_and_hook(cap
         assert os.fsdecode(b"pkg/supp_\xfe.py") in sources_all
         assert os.fsdecode(b"pkg/supp_\xff.py") in sources_all
         assert "pkg/supp_\\xff.py" in sources_all
+
+
+def _init_team_repo(root: Path, files: dict[str, str], capsys, *, target: str = "main", waiver: str = "") -> None:
+    config = format_config(mode="team", target=target).split("[cycles]")[0] + '[cycles]\ngate = "all"\n'
+    git_init_and_commit(root, {**files, ".goodfence/config.toml": config})
+    assert cli_main(["init", "--root", str(root)]) == 0
+    capsys.readouterr()
+    if waiver:
+        (root / ".goodfence/waivers.toml").write_text(waiver, encoding="utf-8")
+    git_commit_all(root, "team baseline")
+    git_run(root, "switch", "-c", "feature")
+
+
+def _replace_in_file(path: Path, old: str, new: str) -> None:
+    src = path.read_text(encoding="utf-8")
+    assert old in src
+    path.write_text(src.replace(old, new), encoding="utf-8")
+
+
+def _check_rename(root: Path, capsys, *rules: str) -> None:
+    rc, data = run_check_json(root, "--ci", "--target", "main", capsys=capsys)
+    assert rc == (1 if rules else 0), data
+    assert set(rules) <= {f["rule"] for f in data["findings"]}, data
+
+
+# Keep edited source files above the same Git -M90% threshold used by the policy check.
+_RENAME_BODY = "".join(f"// documentation for public member {i}\n" for i in range(20))
+
+
+def test_kotlin_rename_preserves_caps_cycle_and_waiver(tmp_path, capsys):
+    root = tmp_path
+    _init_team_repo(root, {
+        "A.kts": 'package oldpkg.api\nimport peer.B\n@Suppress("unused")\nobject A\n' + _RENAME_BODY,
+        "B.kt": "package peer\nimport oldpkg.api.A\nobject B\n",
+    }, capsys, waiver=(
+        'schema = 1\n[[waiver]]\nid = "W-KT"\nrule = "goodfence-suppression-grown"\n'
+        'symbol = "suppressions.kotlin:oldpkg"\nreason = "existing cap"\nexpires = "2099-12-31"\n'
+    ))
+    waiver = root / ".goodfence/waivers.toml"
+    git_run(root, "mv", "A.kts", "Moved.kts")
+    for path in (root / "Moved.kts", root / "B.kt", waiver):
+        _replace_in_file(path, "oldpkg", "newpkg")
+    baseline = root / ".goodfence/baseline.toml"
+    original = tomllib.loads(baseline.read_text())
+    assert original["suppressions"]["kotlin:oldpkg"] == 1
+    assert set(original["cycles"]["kotlin:workspace"]["cyclic"]) == {"oldpkg.api", "peer"}
+    _replace_in_file(baseline, "oldpkg", "newpkg")
+    git_commit_all(root, "rename Kotlin package and its baseline")
+    _check_rename(root, capsys)
+    _replace_in_file(root / "B.kt", "object B", 'import extra.C\n@Suppress("unused")\nobject B')
+    (root / "C.kt").write_text("package extra\nimport peer.B\nobject C\n")
+    git_commit_all(root, "add a new cycle member and suppression")
+    _check_rename(root, capsys, "goodfence-cycle-new", "goodfence-suppression-grown")
+
+
+def test_rust_rename_across_cargo_targets_and_new_cycle(tmp_path, capsys):
+    root = tmp_path
+    _init_team_repo(root, {
+        "src/lib.rs": "mod a;\nmod b;\nmod c;\n",
+        "src/main.rs": "mod a;\nmod b;\nfn main() {}\n",
+        "src/a.rs": "use crate::b;\n",
+        "src/b.rs": "use crate::a;\n",
+        "src/c.rs": "use crate::b;\n",
+    }, capsys)
+    git_run(root, "mv", "src/a.rs", "src/a_new.rs")
+    for name in ("lib", "main", "b"):
+        _replace_in_file(root / f"src/{name}.rs", "a;", "a_new;")
+    git_commit_all(root, "rename Rust file module in both targets")
+    _check_rename(root, capsys)
+    baseline = root / ".goodfence/baseline.toml"
+    for pkg in ("rust:root", "rust:root::main"):
+        assert set(tomllib.loads(baseline.read_text())["cycles"][pkg]["cyclic"]) == {"a", "b"}
+    _replace_in_file(baseline, '"a"', '"a_new"')
+    git_commit_all(root, "record renamed modules in baseline")
+    _check_rename(root, capsys)
+    (root / "src/b.rs").write_text("use crate::{a_new, c};\n")
+    git_commit_all(root, "introduce a new Rust cycle")
+    _check_rename(root, capsys, "goodfence-cycle-new")
+
+
+def test_rust_module_info_uses_logical_paths_and_excludes_tests():
+    files = {
+        "src/lib.rs": 'mod outer;\n#[cfg(test)] mod hidden;\n',
+        "src/outer/mod.rs": '#[path = "detail.rs"] mod named;\n',
+        "src/outer/detail.rs": "mod inline {}\n",
+        "src/hidden.rs": "",
+        "tests/lib.rs": "",
+    }
+    modules = _rust_module_info(files)
+    assert set(modules["src/outer/detail.rs"]) == {("rust:root", "outer::named"), ("rust:root", "outer::named::inline")}
+    assert modules["src/outer/mod.rs"] == [("rust:root", "outer")]
+    assert modules["src/hidden.rs"] == []
+    assert "tests/lib.rs" not in modules
+
+
+@pytest.mark.parametrize("namespace,shared", [(True, False), (False, False), (True, True)])
+def test_csharp_namespace_or_path_rename_and_split(tmp_path, capsys, namespace, shared):
+    root = tmp_path
+    old, new = ("Legacy", "Renamed") if namespace else ("app.A", "app.Moved")
+    files = {
+        "app/A.cs": "using Peer;\n" + ("namespace Legacy;\n" if namespace else "") + "class A {}\n" + _RENAME_BODY,
+        "app/B.cs": f"using {old};\nnamespace Peer;\nclass B {{}}\n",
+    }
+    if shared:
+        files["app/Other.cs"] = "namespace Legacy;\nclass Other {}\n"
+    _init_team_repo(root, files, capsys)
+    git_run(root, "mv", "app/A.cs", "app/Moved.cs")
+    if namespace:
+        _replace_in_file(root / "app/Moved.cs", old, new)
+    _replace_in_file(root / "app/B.cs", old, new)
+    git_commit_all(root, "rename C# cycle member")
+    _check_rename(root, capsys, *(("goodfence-cycle-new",) if shared else ()))
+    _replace_in_file(root / ".goodfence/baseline.toml", f'"{old}"', f'"{new}"')
+    git_commit_all(root, "update namespace in baseline")
+    _check_rename(root, capsys, *(("goodfence-policy-mixed",) if shared else ()))
+
+
+@pytest.mark.parametrize("attached", [False, True])
+@pytest.mark.parametrize("target", ["HEAD", "feature"])
+def test_implicit_team_target_after_feature_commit(tmp_path, capsys, attached, target):
+    root = tmp_path
+    _init_team_repo(root, {"tests/test_ok.py": "def test_ok():\n    assert True\n"}, capsys, target="origin/main")
+    git_run(root, "update-ref", "refs/remotes/origin/main", "main")
+    git_run(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    if attached:
+        assert cli_main(["attach", str(root), "--mode", "team", "--target", "origin/main"]) == 0
+        capsys.readouterr()
+    config = root / ".goodfence/config.toml"
+    _replace_in_file(config, 'target = "origin/main"', f'target = "{target}"')
+    _replace_in_file(config, 'gate = "all"', 'gate = []')
+    _replace_in_file(root / "tests/test_ok.py", "def test_ok", 'import pytest\n@pytest.mark.skip(reason="pending")\ndef test_ok')
+    git_commit_all(root, "retarget and loosen policy alongside a test skip")
+    rc, data = run_check_json(root, capsys=capsys)
+    assert rc == 1 and any(f["rule"] == "goodfence-policy-mixed" for f in data["findings"]), data
+    assert run_hook_stop(repo=root, payload={"session_id": "committed-target"}) == 2
+    assert "goodfence-policy-mixed" in capsys.readouterr().err
+    assert run_hook_pre_push(repo=root) == 1
+    assert "goodfence-policy-mixed" in capsys.readouterr().out
+    rc, data = run_check_json(root, "--target", "HEAD", capsys=capsys)
+    assert rc == 0, data
+
+
+@pytest.mark.parametrize("target", ["HEAD", "@", "HEAD~0", "HEAD^0"])
+def test_remote_free_team_config_rejects_self_reference(tmp_path, capsys, target):
+    _init_team_repo(tmp_path, {"file.py": ""}, capsys, target=target)
+    rc, data = run_check_json(tmp_path, capsys=capsys)
+    assert rc == 2 and "self-referential team target" in data["error"], data
+    rc, data = run_check_json(tmp_path, "--target", "HEAD", capsys=capsys)
+    assert rc == 0, data
+
+
+def test_swift_workspace_cycle_module_move(tmp_path, capsys):
+    _init_team_repo(tmp_path, {
+        "Sources/Legacy/A.swift": "import Peer\nstruct A {}\n",
+        "Sources/Peer/B.swift": "import Legacy\nstruct B {}\n",
+    }, capsys)
+    git_run(tmp_path, "mv", "Sources/Legacy", "Sources/Renamed")
+    _replace_in_file(tmp_path / "Sources/Peer/B.swift", "Legacy", "Renamed")
+    baseline = tmp_path / ".goodfence/baseline.toml"
+    assert set(tomllib.loads(baseline.read_text())["cycles"]["swift:workspace"]["cyclic"]) == {"Legacy", "Peer"}
+    _replace_in_file(baseline, '"Legacy"', '"Renamed"')
+    git_commit_all(tmp_path, "rename Swift module in cycle")
+    _check_rename(tmp_path, capsys)
+
+
+@pytest.mark.parametrize("retained", ["oldpkg", "newpkg"])
+def test_kotlin_shared_or_existing_package_cannot_inherit_cycle(tmp_path, capsys, retained):
+    _init_team_repo(tmp_path, {
+        "A.kt": "package oldpkg\nimport peer.B\nobject A\n" + _RENAME_BODY,
+        "Other.kt": f"package {retained}\nobject Other\n",
+        "B.kt": "package peer\nimport oldpkg.A\nobject B\n",
+    }, capsys)
+    git_run(tmp_path, "mv", "A.kt", "Moved.kt")
+    for path in ("Moved.kt", "B.kt"):
+        _replace_in_file(tmp_path / path, "oldpkg", "newpkg")
+    git_commit_all(tmp_path, "split or merge Kotlin packages")
+    _check_rename(tmp_path, capsys, "goodfence-cycle-new")
+
+
+def test_attached_target_priority_and_remote_fallback(tmp_path, capsys):
+    root = tmp_path
+    _init_team_repo(root, {"file.py": ""}, capsys, target="release")
+    git_run(root, "branch", "release", "main")
+    git_run(root, "update-ref", "refs/remotes/origin/main", "main")
+    git_run(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    assert cli_main(["attach", str(root), "--target", "main", "--mode", "team"]) == 0
+    assert _anchored_non_ci_target(root) == "main"
+    marker = root / ".git/goodfence-attached.json"
+    marker.rename(root / "marker-copy")
+    marker.symlink_to(root / "marker-copy")
+    assert _anchored_non_ci_target(root) == "refs/remotes/origin/main"
+    marker.unlink()
+    marker.write_text('{"target": "missing"}')
+    git_run(root, "branch", "-d", "release")
+    assert _anchored_non_ci_target(root) == "refs/remotes/origin/main"
+
+
+def test_rust_binary_rename_preserves_target_cycle(tmp_path, capsys):
+    _init_team_repo(tmp_path, {
+        "src/lib.rs": "",
+        "src/bin/tool.rs": "mod a { use crate::b; }\nmod b { use crate::a; }\nfn main() {}\n",
+    }, capsys)
+    git_run(tmp_path, "mv", "src/bin/tool.rs", "src/bin/renamed.rs")
+    baseline = tmp_path / ".goodfence/baseline.toml"
+    assert tomllib.loads(baseline.read_text())["cycles"]["rust:root::bin/tool"]["in_cycle"] == 2
+    _replace_in_file(baseline, "rust:root::bin/tool", "rust:root::bin/renamed")
+    git_commit_all(tmp_path, "rename Cargo binary target")
+    _check_rename(tmp_path, capsys)
+
+
+@pytest.mark.parametrize("symbolic_remote", [True, False])
+@pytest.mark.parametrize("target", ["main", "HEAD", "origin/release"])
+def test_implicit_team_target_is_pinned_to_protected_remote(tmp_path, capsys, symbolic_remote, target):
+    _init_team_repo(tmp_path, {"pkg/app.py": "value = 1\n"}, capsys, target=target)
+    git_run(tmp_path, "update-ref", "refs/remotes/origin/main", "main")
+    if symbolic_remote:
+        git_run(tmp_path, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    git_run(tmp_path, "switch", "main")
+    path = tmp_path / "pkg/app.py"
+    path.write_text("value = 2  # noqa: F401\n", encoding="utf-8")
+    git_commit_all(tmp_path, "production source change")
+    git_run(tmp_path, "update-ref", "refs/remotes/origin/release", "HEAD")
+    assert _anchored_non_ci_target(tmp_path) == "refs/remotes/origin/main"
+    rc, data = run_check_json(tmp_path, capsys=capsys)
+    assert rc == 1 and "goodfence-suppression-grown" in {f["rule"] for f in data["findings"]}, data
+
+
+def test_implicit_team_target_rejects_attachment_at_head_ahead_of_remote(tmp_path, capsys):
+    _init_team_repo(tmp_path, {"pkg/app.py": ""}, capsys, target="main")
+    git_run(tmp_path, "update-ref", "refs/remotes/origin/main", "main")
+    assert cli_main(["attach", str(tmp_path), "--mode", "team", "--target", "main"]) == 0
+    capsys.readouterr()
+    git_run(tmp_path, "switch", "main")
+    git_run(tmp_path, "commit", "--allow-empty", "-m", "main moves ahead of origin")
+    rc, data = run_check_json(tmp_path, capsys=capsys)
+    assert rc == 2 and "self-referential team target" in data["error"], data
+
+
+@pytest.mark.parametrize("rel", POLICY_FILES)
+@pytest.mark.parametrize("read_error", [False, True])
+def test_worktree_policy_read_errors_are_structured(tmp_path, monkeypatch, rel, read_error):
+    path = tmp_path / rel
+    path.parent.mkdir()
+    path.write_bytes(b"\xff")
+    if read_error:
+        def fail_read(self, **kwargs):
+            raise PermissionError("fixture is unreadable")
+        monkeypatch.setattr(Path, "read_text", fail_read)
+    bundle = load_policy_from_worktree(tmp_path)
+    error, = bundle.errors
+    assert bundle.present and error.file == rel and error.rule == "goodfence-baseline-invalid"
+    assert "cannot read policy file" in error.actual
+    if path.name == "config.toml":
+        config, error = load_config(tmp_path)
+        assert config is None and "cannot read policy file" in error
+
+
+@pytest.mark.parametrize(("old", "new", "app", "directive"), [
+    ("legacy/old.ts", "core/old.test.ts", "core/app.ts", "// @ts-ignore\n"),
+    ("legacy/old.cpp", "core/old_test.cpp", "core/app.cpp", "// NOLINT(readability)\n"),
+    ("legacy/src/old.rs", "core/tests/old.rs", "core/src/lib.rs", "#![allow(dead_code)]\n"),
+])
+def test_move_to_test_path_does_not_transfer_suppression_budget(tmp_path, capsys, old, new, app, directive):
+    _init_team_repo(tmp_path, {old: directive, app: ""}, capsys)
+    (tmp_path / new).parent.mkdir(parents=True, exist_ok=True)
+    git_run(tmp_path, "mv", old, new)
+    (tmp_path / app).write_text(directive, encoding="utf-8")
+    git_commit_all(tmp_path, "move legacy source to the test tree")
+    _check_rename(tmp_path, capsys, "goodfence-suppression-grown")
+
+
+def test_nested_directory_move_preserves_cycle_and_suppression_budget(tmp_path, capsys):
+    _init_team_repo(tmp_path, {
+        "src/oldp/__init__.py": "from oldp import a  # noqa: F401\n",
+        "src/oldp/a.py": "from . import b\nvalue = b.value\n",
+        "src/oldp/b.py": "from . import a\nvalue = 1\n",
+    }, capsys)
+    git_run(tmp_path, "mv", "src/oldp", "src/newp")
+    _replace_in_file(tmp_path / "src/newp/__init__.py", "oldp", "newp")
+    git_commit_all(tmp_path, "relocate package under src")
+    _check_rename(tmp_path, capsys)
