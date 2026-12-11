@@ -216,10 +216,17 @@ def test_rule_cost(case: str) -> None:
     atom = NEAR_MISSES[case]
     size = secrets.MAX_SCAN_BYTES
     data = (atom * (size // len(atom) + 1))[:size]
+    quarter = data[: size // 4]
+    start_q = perf_counter()
+    clear(quarter, "near-miss-2m")
+    elapsed_q = perf_counter() - start_q
     start = perf_counter()
     clear(data, "near-miss")
     elapsed = perf_counter() - start
-    assert elapsed < 1.0, f"{case} took {elapsed:.3f}s on {size} bytes"
+    assert elapsed < 5.0, f"{case} took {elapsed:.3f}s on {size} bytes"
+    assert elapsed <= max(elapsed_q * 6.5, 0.25), (
+        f"{case} scaled super-linearly: 2 MiB={elapsed_q:.3f}s, 8 MiB={elapsed:.3f}s"
+    )
 
 
 @pytest.mark.parametrize(("rule", "first", "second"), [

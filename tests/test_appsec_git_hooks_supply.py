@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import io
 import json
@@ -213,17 +214,50 @@ def test_discovery(tmp_path, bad, monkeypatch):
     assert not (repo / ".goodfence").exists()
 
 
+def _commit_raw_paths(repo: Path, parent_oid: str, paths: list[bytes], body: bytes) -> str:
+    git_cfg = ["git", "-c", "user.name=test", "-c", "user.email=test@example.com", "-C", str(repo)]
+    blob_oid = subprocess.run(
+        [*git_cfg, "hash-object", "-w", "--stdin"], input=body, capture_output=True, check=True
+    ).stdout.decode().strip()
+    pkg_entries = b"".join(
+        b"100644 blob " + blob_oid.encode() + b"\t" + p.removeprefix(b"pkg/") + b"\0" for p in paths
+    )
+    pkg_tree = subprocess.run(
+        [*git_cfg, "mktree", "-z"], input=pkg_entries, capture_output=True, check=True
+    ).stdout.decode().strip()
+    root_tree = subprocess.run(
+        [*git_cfg, "mktree", "-z"],
+        input=b"040000 tree " + pkg_tree.encode() + b"\tpkg\0",
+        capture_output=True,
+        check=True,
+    ).stdout.decode().strip()
+    return subprocess.run(
+        [*git_cfg, "commit-tree", root_tree, "-p", parent_oid, "-m", "distinct paths"],
+        capture_output=True,
+        check=True,
+    ).stdout.decode().strip()
+
+
 def test_paths_and_limits(repo, monkeypatch):
     oid, _ = git_io.resolve_commit(repo, "HEAD")
     assert oid
     paths = [b"pkg/byte_\xfe.py", b"pkg/byte_\xff.py", b"pkg/byte_\\xff.py"]
-    for path in paths:
-        (repo / os.fsdecode(path)).write_bytes(b"value = '\xff'\n")
-    added, err = git_io.git_added_lines_by_file(repo, oid)
+    body = b"value = '\xff'\n"
+    try:
+        for path in paths:
+            (repo / os.fsdecode(path)).write_bytes(body)
+    except (OSError, UnicodeEncodeError) as exc:
+        if isinstance(exc, OSError) and exc.errno not in (errno.EILSEQ, errno.EINVAL):
+            raise
+        head_rev = _commit_raw_paths(repo, oid, paths, body)
+        added, err = git_io.git_added_lines_by_file(repo, oid, head_tree=head_rev)
+    else:
+        added, err = git_io.git_added_lines_by_file(repo, oid)
+        git_commit_all(repo, "distinct paths")
+        head_rev = "HEAD"
     assert err is None and set(added) == {os.fsdecode(p) for p in paths}
     assert all("�" in lines[0][1] for lines in added.values())
-    git_commit_all(repo, "distinct paths")
-    blobs, err = git_io.walk_tree_files(repo, "HEAD", frozenset({".py"}))
+    blobs, err = git_io.walk_tree_files(repo, head_rev, frozenset({".py"}))
     assert err is None and set(blobs) >= set(added)
 
     calls = []
