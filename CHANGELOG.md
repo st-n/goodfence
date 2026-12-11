@@ -2,6 +2,12 @@
 
 All notable changes to `goodfence` are documented in this file.
 
+## [0.5.1] - 2026-12-10
+
+### Fixed
+- **Multithreaded review signal cancellation (`goodfence.review.runner._dispatch`):** Replaced unbounded main-thread `future.result()` blocking with a bounded `concurrent.futures.wait(..., timeout=0.05)` loop (plus `SIGINT`/interrupt latching on `BaseException`), closing a POSIX signal-delivery deadlock where `SIGTERM`/`SIGHUP` routed by the kernel to a worker thread left the main thread asleep until provider timeout instead of cancelling and reaping providers immediately.
+- **Cross-platform CI test portability (`tests/`):** Added a `git mktree`/`commit-tree` fallback in `test_paths_and_limits` for filesystems rejecting raw non-UTF-8 filenames (macOS APFS `EILSEQ`), replaced desktop-calibrated ReDoS wall-clock cutoffs with CPU-independent O(N) scaling (`8 MiB` vs `2 MiB <= 6.5x`) plus a `5.0s` ceiling, and added deterministic worker-thread `pthread_kill` regression coverage in `test_signal_cleanup`.
+
 ## [0.5.0] - 2026-12-10
 
 Enterprise AppSec hardening release (`secrets/3`, `goodfence-review-receipt/2`, admin egress policy, offline Git hardening) plus polyglot parser hardening across 7 languages validated against 8 public open-source codebases (1.66M LOC).

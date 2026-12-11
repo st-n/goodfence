@@ -872,8 +872,11 @@ def test_signal_thread_and_ignored(review_case):
         signal.signal(signal.SIGHUP, previous)
 
 
-@pytest.mark.parametrize(("signum", "during_spawn"), [(signal.SIGTERM, False), (signal.SIGHUP, True)])
-def test_signal_cleanup(tmp_path, review_case, signum, during_spawn):
+@pytest.mark.parametrize(
+    ("signum", "mode"),
+    [(signal.SIGTERM, "after"), (signal.SIGHUP, "during"), (signal.SIGHUP, "worker"), (signal.SIGTERM, "worker")],
+)
+def test_signal_cleanup(tmp_path, review_case, signum, mode):
     marker = tmp_path / "pids"
     cmd = "import os,sys,time; sys.stdin.read(); sys.stdout.close(); os.close(1); time.sleep(30)"
     review_case.config(a=_cli(argv=[sys.executable, "-c", cmd]), b=_cli(argv=[sys.executable, "-c", cmd]))
@@ -882,18 +885,21 @@ import os, signal, sys, threading
 from goodfence.review import providers, runner
 from pathlib import Path
 root, config, out, pids, sig, mode = sys.argv[1:]
-spawn, seen = providers.subprocess.Popen, []
+spawn, seen, lock = providers.subprocess.Popen, [], threading.Lock()
 before = signal.getsignal(int(sig))
 def track(*a, **kw):
     proc = spawn(*a, **kw)
     if kw.get("start_new_session"):
-        seen.append(proc.pid)
-        threshold = 1 if mode == "True" else 2
-        if len(seen) == threshold:
-            if threshold == 1:
-                os.kill(os.getpid(), int(sig))
-            else:
-                threading.Timer(0.2, os.kill, (os.getpid(), int(sig))).start()
+        with lock:
+            seen.append(proc.pid)
+            count = len(seen)
+        if mode == "during" and count == 1:
+            os.kill(os.getpid(), int(sig))
+        elif mode == "worker" and count == 1:
+            tid = threading.get_ident()
+            threading.Timer(0.15, signal.pthread_kill, (tid, int(sig))).start()
+        elif mode == "after" and count == 2:
+            threading.Timer(0.2, os.kill, (os.getpid(), int(sig))).start()
     return proc
 providers.subprocess.Popen = track
 rc = runner.run_review_cli(Path(root), with_providers="a,b", target_ref="main",
@@ -904,7 +910,7 @@ raise SystemExit(rc)
 """
     proc = subprocess.run(
         [sys.executable, "-c", script, str(review_case.repo), str(review_case.options["providers_path"]),
-         str(review_case.out), str(marker), str(int(signum)), str(during_spawn)], capture_output=True, timeout=5,
+         str(review_case.out), str(marker), str(int(signum)), mode], capture_output=True, timeout=5,
     )
     assert proc.returncode == 128 + signum, proc.stderr
     for pid in marker.read_text().split():

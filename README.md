@@ -181,7 +181,7 @@ Additional verification gates run on `v0.5.0`:
 - **Parser sync-loss resistance (EOF canaries):** EOF canaries were recovered in all **1,854 sampled source and test files** (up to 400 per repository). A separate set of 18 input-doubling probes measured up to **2.19×** per doubling on inputs including nested templates, unclosed directives, and malformed headers.
 - **Glob matcher parity:** `202,560 / 202,560` path-vs-pattern comparisons matched Python 3.14 `PurePosixPath.full_match` with **0 mismatches** on the 40-pattern benchmark suite, including mid-path `/**/` and anchored `dir/**`.
 - **Secret scanner (`secrets/3`) ReDoS resistance:** scanning 8 MiB near-miss buffers took **0.114s–0.54s** across clean alpha, dense `eyJ` JWT prefixes, URLs, and mixed credential seeds (**1.14s** on a worst-case synthetic `api_key='<shuffled16>'` 8 MiB stress buffer, **0.28s** at the 2 MiB pack cap). Hit-dense inputs scaled linearly at about **0.17 s/MiB**, taking **at most 0.35s** at the 2 MiB pack cap.
-- **Self-dogfooding & test suite:** `goodfence` enforces zero clones, zero cycles, zero suppressions, and `< 1,000` lines per file on itself, backed by **899 tests** passing on Python 3.11–3.14 wheels.
+- **Self-dogfooding & test suite:** `goodfence` enforces zero clones, zero cycles, zero suppressions, and `< 1,000` lines per file on itself, backed by **901 tests** passing on Python 3.11–3.14 wheels.
 
 ## Three Failure Modes It Was Built to Catch
 

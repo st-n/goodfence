@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from contextvars import copy_context
 import json
@@ -337,6 +337,13 @@ def _dispatch(
 
     with ThreadPoolExecutor(max_workers=len(specs)) as pool:
         futures = [pool.submit(copy_context().run, invoke, spec) for spec in specs]
+        pending = set(futures)
+        try:
+            while pending:
+                _, pending = wait(pending, timeout=0.05)
+        except BaseException:
+            signals.latch(signal.SIGINT, None)
+            raise
         return [future.result() for future in futures]
 
 
