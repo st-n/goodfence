@@ -10,9 +10,11 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import tarfile
 import subprocess
 import sys
+import threading
 import time
 import venv
 import zipfile
@@ -26,7 +28,7 @@ from goodfence.baseline import BASELINE_REL, write_init_files
 from goodfence.config import CONFIG_REL, format_config
 from goodfence.policy import pin_file_path, verify_local_policy_pin, write_local_policy_pin
 from goodfence.sarif import build_sarif_log, compute_fingerprint, safe_display_text
-from tests._kit import git_commit_all, git_init_and_commit, git_run
+from tests._kit import git_commit_all, git_init_and_commit, git_run, run_check_json
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -114,6 +116,33 @@ def test_git_lookup_prefers_trusted_path(repo, tmp_path):
     writable.chmod(0o777)
     path = os.pathsep.join(("relative", str(nested), str(writable), str(trusted), os.defpath))
     assert git_io._pinned_git(path, (repo.resolve(),)) == str(trusted.resolve() / "git")
+
+
+@pytest.mark.parametrize("layout", ["direct", "directory-link", "executable-link"])
+@pytest.mark.parametrize("parent_mode", [0o777, 0o1777])
+def test_git_lookup_checks_ancestors(repo, tmp_path, layout, parent_mode):
+    writable = tmp_path / "shared"
+    real_bin = writable / "local" / "bin" if layout != "directory-link" else tmp_path / "real" / "bin"
+    real_bin.mkdir(parents=True)
+    writable.mkdir(exist_ok=True)
+    writable.chmod(parent_mode)
+    real_bin.chmod(0o775)
+    (real_bin / "git").write_text("#!/bin/sh\nexit 0\n")
+    (real_bin / "git").chmod(0o775)
+    entry = real_bin
+    if layout == "directory-link":
+        entry = writable / "linked-bin"
+        entry.symlink_to(real_bin, target_is_directory=True)
+    elif layout == "executable-link":
+        entry = tmp_path / "bin"
+        entry.mkdir()
+        (entry / "git").symlink_to(real_bin / "git")
+    fallback = tmp_path / "fallback"
+    fallback.mkdir()
+    shutil.copy2(real_bin / "git", fallback / "git")
+    forbidden = (repo.resolve(),)
+    expected_dir = real_bin if parent_mode & 0o1000 else fallback
+    assert git_io._pinned_git(os.pathsep.join(map(str, (entry, fallback))), forbidden) == str(expected_dir.resolve() / "git")
 
 
 def test_git_authority(repo, tmp_path, monkeypatch):
@@ -271,6 +300,50 @@ def test_paths_and_limits(repo, monkeypatch):
     assert calls == [["cat-file", "--batch-check"]]
 
 
+def test_tree_entry_limit_names_cap(repo, monkeypatch):
+    monkeypatch.setattr(git_io, "run_git_bytes", lambda *_: (0, b"x\0" * 100_001, b""))
+    assert git_io.list_tree_entries_raw(repo, "HEAD") == ({}, "git ls-tree exceeds 100000 entries")
+
+
+@pytest.mark.parametrize("kind", ["directory", "worktree", "tree"])
+def test_policy_directory_exclusion_is_root_only(tmp_path, monkeypatch, kind):
+    files = {".goodfence/private.py": "private = True\n", "web/.goodfence/x.py": "public = True\n"}
+    if kind == "directory":
+        monkeypatch.setattr(git_io, "discover_git_toplevel", lambda _: (None, None))
+        for rel, body in {**files, "web/.git/admin.py": "private = True\n"}.items():
+            path = tmp_path / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body)
+    else:
+        git_init_and_commit(tmp_path, files)
+    expected = {"web/.goodfence/x.py": files["web/.goodfence/x.py"]}
+    if kind == "tree":
+        assert git_io.walk_tree_files(tmp_path, "HEAD", frozenset({".py"})) == (expected, None)
+    else:
+        assert git_io.walk_repo_files(tmp_path, frozenset({".py"})) == expected
+
+
+@pytest.mark.parametrize("error", [errno.EACCES, errno.ENOENT, errno.ENOTDIR])
+def test_directory_walk_handles_scan_errors(tmp_path, monkeypatch, error):
+    blocked = tmp_path.resolve() / "blocked"
+    blocked.mkdir()
+    (tmp_path / "ok.py").write_text("x = 1\n")
+    scandir = os.scandir
+
+    def fail(path):
+        if path == str(blocked):
+            raise OSError(error, os.strerror(error), path)
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", fail)
+    monkeypatch.setattr(git_io, "discover_git_toplevel", lambda _: (None, None))
+    if error == errno.EACCES:
+        with pytest.raises(ValueError, match="cannot read worktree source `blocked`:.*Permission denied"):
+            git_io.walk_repo_files(tmp_path, frozenset({".py"}))
+    else:
+        assert git_io.walk_repo_files(tmp_path, frozenset({".py"})) == {"ok.py": "x = 1\n"}
+
+
 def test_batch_streams_both_directions(repo):
     data = b"".join(f"sample {n}\n".encode() for n in range(2300))
     paths = []
@@ -285,6 +358,18 @@ def test_batch_streams_both_directions(repo):
     blobs, err = git_io.read_blobs_batch(repo, oids)
     assert err is None and len(blobs) == len(oids)
     assert b"".join(blobs[oid] for oid in oids) == data
+
+
+def test_git_diff_with_truncated_crlf_warnings_still_returns_added_lines(tmp_path):
+    names = [f"{idx:03}-{'x' * 125}.py" for idx in range(400)]
+    git_init_and_commit(tmp_path, {".gitattributes": "*.py text eol=crlf\n", **dict.fromkeys(names, "x = 1\n")})
+    git_run(tmp_path, "config", "core.safecrlf", "warn")
+    for name in names:
+        (tmp_path / name).write_text("x = 2\n")
+    rc, _, err = git_io.run_git_bytes(tmp_path, ["diff", "--no-ext-diff", "HEAD"])
+    assert rc == 0 and b"LF will be replaced by CRLF" in err and err.endswith(b"\n... [stderr truncated]")
+    added, error = git_io.git_added_lines_by_file(tmp_path, "HEAD")
+    assert error is None and added == dict.fromkeys(names, [(1, "x = 2")])
 
 
 def test_fd_custody(tmp_path, monkeypatch):
@@ -403,7 +488,7 @@ def test_installed_hook(repo, tmp_path, monkeypatch):
     assert ran.returncode == 2 and "re-run goodfence attach" in ran.stderr
 
 
-@pytest.mark.parametrize("source", ["regular", "devnull", "pipe"])
+@pytest.mark.parametrize("source", ["regular", "devnull", "pipe", "closed"])
 def test_hook_bounds_and_retry(repo, tmp_path, source):
     payload = tmp_path / "payload.json"
     payload.write_text('{"session_id":"vendor","stop_hook_active":false,"hook_event_name":"Stop","cwd":"/"}')
@@ -411,6 +496,12 @@ def test_hook_bounds_and_retry(repo, tmp_path, source):
     cmd = [sys.executable, "-E", "-P", "-m", "goodfence", "hook", "stop", "--repo", str(repo)]
     if source == "pipe":
         proc = subprocess.run(cmd, input=payload.read_bytes(), capture_output=True, timeout=10)
+    elif source == "closed":
+        script = (
+            "import os; from pathlib import Path; from goodfence.agent.hook import run_hook_stop; "
+            f"os.close(0); raise SystemExit(run_hook_stop(repo=Path({str(repo)!r})))"
+        )
+        proc = subprocess.run([sys.executable, "-P", "-c", script], capture_output=True, timeout=10)
     else:
         with (payload if source == "regular" else Path(os.devnull)).open("rb") as stdin:
             proc = subprocess.run(cmd, stdin=stdin, capture_output=True, timeout=10)
@@ -425,13 +516,26 @@ def test_bad_stop_payload_blocks_once(repo, raw):
     assert hook.run_hook_stop(repo=repo, raw_stdin=raw) == 0
 
 
+def test_stdin_missing_object_skips_fstat_and_other_errors_propagate(monkeypatch):
+    fstat = os.fstat
+
+    def error_on_stdin(fd):
+        if fd == 0:
+            raise OSError(errno.EACCES, "stdin refused")
+        return fstat(fd)
+
+    monkeypatch.setattr(os, "fstat", error_on_stdin)
+    monkeypatch.setattr(sys, "stdin", io.StringIO())
+    with pytest.raises(PermissionError, match="stdin refused"):
+        hook._read_stdin(float("inf"))
+    monkeypatch.setattr(sys, "stdin", None)
+    assert hook._read_stdin(float("inf")) == b""
+
+
 def test_bounded_child_and_pre_push_discovery(repo, tmp_path):
     env = dict(os.environ)
     with pytest.raises(OSError, match="stdout exceeds"):
         run_bounded([sys.executable, "-c", "print('x' * 1024)"], cwd="/", env=env, stdout_limit=64)
-    with pytest.raises(OSError, match="stderr exceeds"):
-        run_bounded([sys.executable, "-c", "import sys; sys.stderr.write('x' * 65537)"],
-                    cwd="/", env=env, stdout_limit=64)
     start = time.monotonic()
     with pytest.raises(subprocess.TimeoutExpired):
         run_bounded([sys.executable, "-c", "import time; time.sleep(10)"], cwd="/", env=env,
@@ -442,6 +546,102 @@ def test_bounded_child_and_pre_push_discovery(repo, tmp_path):
     broken.mkdir()
     (broken / ".git").write_text("not a gitfile\n")
     assert hook.run_hook_pre_push(repo=broken) == 2
+
+
+@pytest.mark.parametrize(("size", "exit_code"), [(65536, 7), (1024**2, 0)])
+def test_bounded_child_drains_stderr_and_preserves_status(size, exit_code):
+    script = f"import sys; sys.stderr.buffer.write(b'x' * {size}); print('finished'); sys.exit({exit_code})"
+    proc = run_bounded([sys.executable, "-c", script], cwd="/", env=os.environ, stdout_limit=64, timeout_s=5)
+    marker = b"\n... [stderr truncated]" if size > 65536 else b""
+    assert proc.stderr == b"x" * 65536 + marker
+    assert proc.stdout == b"finished\n" and proc.returncode == exit_code
+
+
+@pytest.mark.parametrize("escape", [False, True])
+def test_bounded_child_kills_group_before_reaping_and_drains(tmp_path, monkeypatch, escape):
+    helper_pid = tmp_path / "helper"
+    has_waitid = hasattr(os, "waitid")
+    spawn_helper = (
+        f"child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session={escape})\n"
+        f"Path({str(helper_pid)!r}).write_text(str(child.pid))\n"
+        if has_waitid else ""
+    )
+    script = f"""
+import subprocess, sys
+from pathlib import Path
+{spawn_helper}sys.stdout.buffer.write(b'x' * (3 * 1024**2))
+sys.stderr.buffer.write(b'done')
+sys.exit(7)
+"""
+    reaped = []
+    killpg = os.killpg
+
+    def check_leader(pid, sig):
+        try:
+            if has_waitid:
+                state = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+                assert state is not None and state.si_pid == pid
+            reaped.append(pid)
+        finally:
+            killpg(pid, sig)
+
+    monkeypatch.setattr(os, "killpg", check_leader)
+    try:
+        proc = run_bounded([sys.executable, "-c", script], cwd="/", env=os.environ,
+                           stdout_limit=4 * 1024**2, timeout_s=5, process_group=True)
+        assert proc.stdout == b"x" * (3 * 1024**2) and proc.stderr == b"done"
+        assert proc.returncode == 7
+        if has_waitid:
+            assert len(reaped) == 1
+            with pytest.raises(ChildProcessError):
+                os.waitpid(reaped[0], os.WNOHANG)
+    finally:
+        if escape and helper_pid.exists():
+            killpg(int(helper_pid.read_text()), signal.SIGKILL)
+
+
+@pytest.mark.parametrize("entrypoint", ["stop", "pre_push"])
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGHUP])
+def test_signalled_hook_reaps_detached_checker(tmp_path, entrypoint, sig):
+    ready = tmp_path / "checker"
+    checker = (
+        f"import os, time; from pathlib import Path; p = Path({str(ready)!r}); "
+        "p.with_suffix('.tmp').write_text(str(os.getpid())); p.with_suffix('.tmp').rename(p); time.sleep(60)"
+    )
+    args = ", payload={}" if entrypoint == "stop" else ""
+    script = f"""
+import sys
+from pathlib import Path
+from goodfence.agent import hook, launch
+hook.discover_git_toplevel = lambda root: (root, None)
+hook._check_worktree_attachment = lambda root: (True, None, None)
+launch.build_safe_cmd = lambda *a, **kw: [sys.executable, '-c', {checker!r}]
+raise SystemExit(hook.run_hook_{entrypoint}(repo=Path({str(tmp_path)!r}){args}))
+"""
+    pid = None
+    with subprocess.Popen([sys.executable, "-P", "-c", script], stderr=subprocess.PIPE) as parent:
+        try:
+            until = time.monotonic() + 5
+            while not ready.exists():
+                assert parent.poll() is None, parent.stderr.read()
+                assert time.monotonic() < until, "checker never started"
+                time.sleep(0.01)
+            pid = int(ready.read_text())
+            assert os.getpgid(pid) == pid
+            parent.send_signal(sig)
+            _, stderr = parent.communicate(timeout=5)
+            assert parent.returncode == 128 + sig, stderr
+            with pytest.raises(ProcessLookupError):
+                os.kill(pid, 0)
+            pid = None
+        finally:
+            if parent.poll() is None:
+                parent.kill()
+            if pid is not None:
+                try:
+                    os.killpg(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
 
 
 def test_display_and_fatal_output(repo, tmp_path, capsys):
@@ -479,6 +679,12 @@ def test_release_pair_and_wiring(repo, built_dist, tmp_path, monkeypatch):
                 assert stream is not None
                 raw = stream.read().replace(f"Version: {old_root.removeprefix('goodfence-')}".encode(),
                                             b"Version: 9.9.9rc1", 1)
+                entry.size = len(raw)
+                stream = io.BytesIO(raw)
+            elif entry.name == f"{old_root}/pyproject.toml":
+                assert stream is not None
+                raw = stream.read().replace(f'version = "{old_root.removeprefix("goodfence-")}"'.encode(),
+                                            b'version = "9.9.9rc1"', 1)
                 entry.size = len(raw)
                 stream = io.BytesIO(raw)
             entry.name = entry.name.replace(old_root, new_root, 1)
@@ -580,6 +786,40 @@ def test_unusable_git_file_listing_fails_report_and_check(repo, capsys, monkeypa
         assert "goodfence-no-such-user/ignore" in captured.err and not captured.out
 
 
+def test_repeated_checks_during_torn_saves_never_pass(repo, capsys, monkeypatch):
+    assert cli.main(["attach", str(repo), "--target", "main", "--mode", "local"]) == 0
+    capsys.readouterr()
+    source = repo / "pkg/sample.py"
+    contents = b"x = 1\n" * 3000
+    source.write_bytes(contents)
+    identity = source.stat()
+    fstat = os.fstat
+    remaining_tears = 0
+
+    def non_atomic_save(fd):
+        nonlocal remaining_tears
+        st = fstat(fd)
+        if remaining_tears and (st.st_dev, st.st_ino) == (identity.st_dev, identity.st_ino):
+            if st.st_size == len(contents):
+                source.write_bytes(contents[:6])
+            else:
+                source.write_bytes(contents)
+                remaining_tears -= 1
+        return st
+
+    monkeypatch.setattr(os, "fstat", non_atomic_save)
+    for attempt in range(30):
+        remaining_tears = attempt % 4
+        rc, result = run_check_json(repo, "--target", "main", capsys=capsys)
+        if attempt % 4 == 3:
+            assert rc == 2 and "pkg/sample.py`: file modified during read" in result["error"], result
+        elif attempt % 4 in (1, 2):
+            assert rc == 2 and "pkg/sample.py`: file modified during check" in result["error"], result
+        else:
+            assert rc == 1 and any(f["severity"] == "HARD FAIL" for f in result["findings"]), result
+        assert remaining_tears == 0 and source.read_bytes() == contents
+
+
 def test_safe_directory_lookup_is_scoped_to_revision_snapshot(repo, monkeypatch):
     lookup = git_io._safe_directory
     calls = []
@@ -649,3 +889,90 @@ def test_allowlist_hash_preserves_stdin_bytes(monkeypatch, capsys):
     monkeypatch.setattr(cli, "fixture_allowlist", fixture)
     assert cli.main(["allowlist-hash"]) == 0
     assert capsys.readouterr().out == f"fixture:{hashlib.sha256(data).hexdigest()}\n"
+
+
+def test_unreadable_untracked_directory_fails_closed(repo, capsys):
+    assert cli.main(["attach", str(repo), "--target", "main", "--mode", "team"]) == 0
+    git_commit_all(repo, "init policy")
+    capsys.readouterr()
+    locked = repo / "pkg" / "locked"
+    locked.mkdir(parents=True)
+    (locked / "huge.py").write_text("x = 1\n" * 2600, encoding="utf-8")
+    locked.chmod(0o000)
+    try:
+        rc, result = run_check_json(repo, "--target", "main", capsys=capsys)
+        if os.geteuid() == 0:
+            assert rc == 1 and any(f["severity"] == "HARD FAIL" for f in result["findings"]), result
+        else:
+            assert rc == 2 and "could not open directory" in result["error"], result
+    finally:
+        locked.chmod(0o700)
+    rc_ok, result_ok = run_check_json(repo, "--target", "main", capsys=capsys)
+    assert rc_ok == 1 and any(f["severity"] == "HARD FAIL" for f in result_ok["findings"]), result_ok
+
+
+@pytest.mark.parametrize("mode", ("team", "local"))
+@pytest.mark.parametrize("tracked", (False, True))
+def test_slow_paused_non_atomic_resave_never_silently_passes(repo, capsys, mode, tracked):
+    assert cli.main(["attach", str(repo), "--target", "main", "--mode", mode]) == 0
+    if mode == "team":
+        git_commit_all(repo, "init policy")
+    capsys.readouterr()
+    target = repo / "pkg" / ("tracked_big.py" if tracked else "untracked_big.py")
+    payload = "".join(f"x_{i} = {i}\n" for i in range(2600)).encode("utf-8")
+    target.write_bytes(payload)
+    if tracked:
+        git_commit_all(repo, "add big tracked file")
+        target.write_bytes(payload + b"y = 1\n")
+    stop = threading.Event()
+    chunks = [payload[i:i + 4096] for i in range(0, len(payload), 4096)]
+
+    def resaver():
+        while not stop.is_set():
+            with open(target, "wb") as fh:
+                for chunk in chunks:
+                    fh.write(chunk)
+                    fh.flush()
+                    time.sleep(0.0002)
+
+    worker = threading.Thread(target=resaver, daemon=True)
+    worker.start()
+    try:
+        for _ in range(10):
+            rc, result = run_check_json(repo, "--target", "main", capsys=capsys)
+            assert rc != 0, f"silent rc=0 pass ({mode=}, {tracked=}): {result}"
+            if rc == 2:
+                assert "file modified during" in result["error"] or "signal" in result["error"], result
+    finally:
+        stop.set()
+        worker.join(timeout=5)
+
+
+@pytest.mark.parametrize("mode", ("local", "team"))
+@pytest.mark.parametrize(("rel", "extra"), (("tests/test_a.py", ()), ("tests/test_a.py", ("--langs", "rust")), ("build/tests/test_a.py", ())))
+def test_torn_diff_restored_before_lstat_never_passes(repo, capsys, monkeypatch, mode, rel, extra):
+    test_file = repo / rel
+    test_file.parent.mkdir(parents=True, exist_ok=True)
+    base = "def test_ok():\n    assert True\n"
+    viol = base + "\n@pytest.mark.skip\ndef test_z():\n    pass\n"
+    test_file.write_text(base, encoding="utf-8")
+    git_commit_all(repo, "add test")
+    assert cli.main(["attach", str(repo), "--target", "main", "--mode", mode]) == 0
+    if mode == "team":
+        git_commit_all(repo, "init policy")
+    capsys.readouterr()
+    test_file.write_text(viol, encoding="utf-8")
+    real_git = git_io.run_git_bytes
+
+    def tear_during_u0(root, args, *a, **kw):
+        if "--unified=0" in args:
+            test_file.write_text("", encoding="utf-8")
+            try:
+                return real_git(root, args, *a, **kw)
+            finally:
+                test_file.write_text(viol, encoding="utf-8")
+        return real_git(root, args, *a, **kw)
+
+    monkeypatch.setattr(git_io, "run_git_bytes", tear_during_u0)
+    rc, result = run_check_json(repo, "--target", "main", *extra, capsys=capsys)
+    assert rc == 2 and "file modified during check" in result["error"], result

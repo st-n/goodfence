@@ -711,6 +711,22 @@ def test_csharp_region_does_not_splice_physical_lines() -> None:
     ]
 
 
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029"])
+def test_js_line_comment_ends_before_live_code_on_same_physical_line(separator: str) -> None:
+    rel = "tests/live.ts"
+    src = f"// comment{separator}it.skip('live', () => {{}});\n"
+    hit, = scan_diff_test_skips({rel: [(1, src)]}, head_sources={rel: src})
+    assert hit.rule == "goodfence-test-skip-added"
+    assert hit.line == 1
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\u0085"])
+def test_csharp_line_comment_ends_at_unicode_line_separator(separator: str) -> None:
+    tokens = lex_cfamily(f"// comment{separator}Keep();\nNext();", **_LEX["cs"])
+    assert (tokens[0].raw, tokens[0].line) == ("// comment", 1)
+    assert [(t.raw, t.line) for t in tokens if t.kind == "IDENT"] == [("Keep", 1), ("Next", 2)]
+
+
 def test_cpp_directive_does_not_expose_pragma_in_block_comment() -> None:
     rel = "src/macro.cc"
     src = "#define X /*\n#pragma warning(disable: 1)\n*/\n"

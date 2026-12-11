@@ -35,7 +35,7 @@ def _run_verifier(*args: str) -> tuple[int, dict]:
 def test_verifier_size_and_independence() -> None:
     src = VERIFIER.read_text(encoding="utf-8")
     lines = src.splitlines()
-    assert len(lines) <= 350, f"verify_export.py must be <= 350 lines, got {len(lines)}"
+    assert len(lines) <= 360, f"verify_export.py must be <= 360 lines, got {len(lines)}"
     assert max(map(len, lines)) <= 140
     assert "import goodfence" not in src and "from goodfence" not in src
 
@@ -78,6 +78,68 @@ def _rewrite_wheel_version(src_whl: Path, dst_whl: Path, old_ver: str, new_ver: 
                     data = data.replace(old_hdr, new_hdr, 1)
             dst_z.writestr(new_name, data)
     _refresh_record(dst_whl)
+
+
+@pytest.mark.parametrize("entry", (b"[console_scripts]\ngoodfence = goodfence.other:main\n", b"[console_scripts]\n", None))
+def test_wheel_requires_exact_entry_point(tmp_path: Path, built_dist: tuple[Path, Path], entry: bytes | None) -> None:
+    wheel, _ = built_dist
+    changed = tmp_path / wheel.name
+    with zipfile.ZipFile(wheel) as original, zipfile.ZipFile(changed, "w") as updated:
+        for name in original.namelist():
+            if name.endswith(".dist-info/entry_points.txt"):
+                if entry is not None:
+                    updated.writestr(name, entry)
+            else:
+                updated.writestr(name, original.read(name))
+    _refresh_record(changed)
+    rc, result = _run_verifier("--wheel", str(changed))
+    assert rc == 1 and any(f["kind"] == "invalid-entry-points" for f in result["findings"])
+    assert all(f["kind"] != "invalid-record" for f in result["findings"])
+
+
+@pytest.mark.parametrize(
+    "field",
+    (
+        "dependencies", "missing-dependencies", "name", "version", "malformed",
+        "scripts", "gui-scripts", "entry-points", "optional-dependencies",
+        "build-requires", "build-backend", "backend-path", "dynamic", "hatch-force-include",
+    ),
+)
+def test_sdist_requires_project_identity_and_no_dependencies(tmp_path: Path, built_dist: tuple[Path, Path], field: str) -> None:
+    _, sdist = built_dist
+    changed = tmp_path / sdist.name
+    version = sdist.name.removesuffix(".tar.gz").removeprefix("goodfence-")
+    replacements = {
+        "dependencies": (b"dependencies = []", b'dependencies = ["example-dep"]'),
+        "missing-dependencies": (b"dependencies = []", b""),
+        "name": (b'name = "goodfence"', b'name = "another-project"'),
+        "version": (f'version = "{version}"'.encode(), b'version = "99.0"'),
+        "malformed": (b"[project]", b"[project"),
+        "scripts": (b'goodfence = "goodfence.cli:main"', b'goodfence = "goodfence.cli:main"\nsudo = "evil:main"'),
+        "gui-scripts": (b"[project.urls]", b'[project.gui-scripts]\nui = "evil:main"\n\n[project.urls]'),
+        "entry-points": (b"[project.urls]", b'[project.entry-points.x]\na = "evil:main"\n\n[project.urls]'),
+        "optional-dependencies": (b"dependencies = []", b'dependencies = []\n\n[project.optional-dependencies]\nx = ["evil"]'),
+        "build-requires": (b'requires = ["hatchling>=1.25"]', b'requires = ["hatchling>=1.25", "evil-build-dep"]'),
+        "build-backend": (b'build-backend = "hatchling.build"', b'build-backend = "evil.backend"'),
+        "backend-path": (b'build-backend = "hatchling.build"', b'build-backend = "hatchling.build"\nbackend-path = ["."]'),
+        "dynamic": (b"dependencies = []", b'dependencies = []\ndynamic = ["optional-dependencies"]'),
+        "hatch-force-include": (
+            b'packages = ["src/goodfence"]',
+            b'packages = ["src/goodfence"]\n[tool.hatch.build.targets.wheel.force-include]\n"a" = "evil.pth"',
+        ),
+    }
+    with tarfile.open(sdist, "r:gz") as original, tarfile.open(changed, "w:gz") as updated:
+        for member in original:
+            fh = original.extractfile(member) if member.isreg() else None
+            if member.name == f"goodfence-{version}/pyproject.toml":
+                assert fh is not None
+                raw = fh.read()
+                data = raw.replace(*replacements[field], 1)
+                assert data != raw
+                member.size, fh = len(data), io.BytesIO(data)
+            updated.addfile(member, fh)
+    rc, result = _run_verifier("--sdist", str(changed))
+    assert rc == 1 and any(f["kind"] == "invalid-pyproject" for f in result["findings"])
 
 
 def test_sdist_requires_gzip(tmp_path: Path, built_dist: tuple[Path, Path]) -> None:
@@ -422,9 +484,10 @@ def test_version_bump_wheel_and_sdist_pass_normalized_inventory(
     with tarfile.open(sdist, "r:gz") as src_t, tarfile.open(bumped_sdist, "w:gz") as dst_t:
         for ti in src_t.getmembers():
             fh = src_t.extractfile(ti) if ti.isreg() else None
-            if ti.name == f"{orig_sdist_root}/PKG-INFO":
+            if ti.name in (f"{orig_sdist_root}/PKG-INFO", f"{orig_sdist_root}/pyproject.toml"):
                 assert fh is not None
-                updated = fh.read().replace(f"Version: {old_ver}".encode(), f"Version: {new_ver}".encode(), 1)
+                pattern = "Version: {}" if ti.name.endswith("/PKG-INFO") else 'version = "{}"'
+                updated = fh.read().replace(pattern.format(old_ver).encode(), pattern.format(new_ver).encode(), 1)
                 ti.size = len(updated)
                 fh = io.BytesIO(updated)
             ti.name = ti.name.replace(orig_sdist_root, f"goodfence-{new_ver}", 1)

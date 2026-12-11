@@ -6,7 +6,7 @@ Thank you for helping make deterministic polyglot governance stronger.
 
 - **Zero runtime dependencies:** `goodfence` uses the Python 3.11+ standard library exclusively (`dependencies = []`). Do not add runtime packages.
 - **No silent weakening:** Never add lint suppressions (`# noqa`, `# type: ignore`) or unexplained test skips to pass CI. Every bug fix or security hardening PR should ship a failing-before reproducer and a negative control.
-- **Keep files focused:** Production Python modules stay well below 1,000 lines; `scripts/verify_export.py` stays at or under 350 lines and imports zero `goodfence` modules.
+- **Keep files focused:** Production Python modules stay well below 1,000 lines; `scripts/verify_export.py` stays at or under 360 lines and imports zero `goodfence` modules.
 
 ## Local Development Setup
 

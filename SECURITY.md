@@ -26,7 +26,7 @@ Attachment installs an opt-in pre-push hook with an absolute, persistent Python 
 
 ## Review and provider boundaries
 
-The integrated v0.5.0 review pipeline uses `goodfence-pack/2` and `secrets/3`. The pack treats changed policy files as evidence alongside other changed files. Unchanged context requires `--include-context`. Dry runs make no provider requests and report the sealed inventory, omissions and digest. The allowlist uses rule-qualified hashes for exemptible fixture spans. Feed fixture bytes to `goodfence allowlist-hash` on stdin and keep its output in an owner-only allowlist file.
+The integrated v0.5.2 review pipeline uses `goodfence-pack/2` and `secrets/4`. The pack treats changed policy files as evidence alongside other changed files. Unchanged context requires `--include-context`. Dry runs make no provider requests and report the sealed inventory, omissions and digest. The allowlist uses rule-qualified hashes for exemptible fixture spans. Feed fixture bytes to `goodfence allowlist-hash` on stdin and keep its output in an owner-only allowlist file.
 
 Live review uses the operator's private provider configuration. When the optional administrator policy at `/etc/goodfence/review-policy.toml` is present, Goodfence enforces it fail-closed. It enforces `openai-compat` origins at the socket and validates CLI origins declared through `require_env`. It scans outbound content and provider reports, checks reports for leaked credential environment values and uses verified TLS for HTTPS. Treat client isolation labels as statements about the execution controls in use. Client options alone do not restrict arbitrary same-UID filesystem access.
 
@@ -34,7 +34,7 @@ Validated provider reports publish as `*.report.txt` alongside `review-receipt.j
 
 ## Export verification
 
-The standalone verifier runs with `python3 -I -S` and is at most 350 lines. It binds artifact names, internal roots and release metadata, requires a gzip-compressed sdist, and checks the exact owner-approved inventory and denylist. It requires a valid SHA-256 digest in `RECORD` for every other wheel file and checks SHA-256 parity for shared package files and the license across the wheel and sdist. The shared 32 MiB budget charges reads across archive layers. CI pins Action revisions and uv and checks the full artifact directory before upload and after download.
+The standalone verifier runs with `python3 -I -S` and is at most 360 lines. It binds artifact names, internal roots, `entry_points.txt`, sdist `pyproject.toml`, and release metadata, requires a gzip-compressed sdist, and checks the exact owner-approved inventory and denylist. It requires a valid SHA-256 digest in `RECORD` for every other wheel file and checks SHA-256 parity for shared package files and the license across the wheel and sdist. The shared 32 MiB budget charges reads across archive layers. CI pins Action revisions and uv and checks the full artifact directory before upload and after download.
 
 ## Reporting a Vulnerability
 

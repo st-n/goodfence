@@ -30,7 +30,7 @@ from goodfence.review.contract import CONTRACT_VERSION, build_review_prompt
 from goodfence.review.http_child import ValidatedEndpoint, validate_endpoint_url
 from goodfence.review.pack import EvidencePack, PackScopeRefusal, compute_pack_digest
 from goodfence.review.providers import (
-    FrameNonceCollisionError, ProviderRunResult, ProviderSettings, ProviderSpec, _read_regular_capped,
+    FrameNonceCollisionError, ProviderRunResult, ProviderSettings, ProviderSpec,
     build_cli_argv, build_cli_env, build_http_child_env, frame_nonce_for_pack,
     render_http_user_message, run_provider,
 )
@@ -148,82 +148,6 @@ def test_cli_argv_env_allowlist_missing_binary_and_nonce_collision(tmp_path: Pat
     with pytest.raises(FrameNonceCollisionError):
         render_http_user_message(colliding)
     assert "is_literal_ip" not in ValidatedEndpoint.__dataclass_fields__
-
-
-def test_read_regular_capped_and_run_provider_reject_fifo_without_blocking(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """FIFOs at `_read_regular_capped`, custom `{out_file}`, and codex `-o` fail closed immediately and clean up TMPDIR."""
-    reg = tmp_path / "regular.txt"
-    reg.write_bytes(b"hello world")
-    assert _read_regular_capped(reg, 64) == b"hello world"
-    assert _read_regular_capped(reg, 5) == b"hello"
-    sym = tmp_path / "regular.sym"
-    sym.symlink_to(reg)
-    assert _read_regular_capped(sym, 64) is None
-    assert _read_regular_capped(tmp_path, 64) is None
-    fifo = tmp_path / "output.fifo"
-    os.mkfifo(fifo)
-    fifo_results = []
-    probe_thr = threading.Thread(target=lambda: fifo_results.append(_read_regular_capped(fifo, 1024)), daemon=True)
-    t0 = time.monotonic()
-    probe_thr.start()
-    probe_thr.join(timeout=2.0)
-    assert not probe_thr.is_alive(), "_read_regular_capped blocked on FIFO"
-    assert fifo_results == [None]
-    assert time.monotonic() - t0 < 1.0
-    isolated_tmp = tmp_path / "isolated_tmp"
-    isolated_tmp.mkdir()
-    monkeypatch.setenv("TMPDIR", str(isolated_tmp))
-    monkeypatch.setattr(tempfile, "tempdir", None)
-    assert tempfile.gettempdir() == str(isolated_tmp)
-    pack = _dummy_pack()
-    prompt = clear(build_review_prompt(pack.digest).encode("utf-8"), "prompt")
-    fake_bin = tmp_path / "fifo_bin"
-    fake_bin.mkdir()
-    recorded = tmp_path / "recorded_fifo_paths.txt"
-    fifo_stub = fake_bin / "codex"
-    fifo_stub.write_text(
-        f"#!{sys.executable}\n"
-        "import os, sys\n"
-        "sys.stdin.buffer.read()\n"
-        "flag = '-o' if '-o' in sys.argv else '--out'\n"
-        "out_p = sys.argv[sys.argv.index(flag) + 1]\n"
-        "os.mkfifo(out_p)\n"
-        f"with open({str(recorded)!r}, 'a', encoding='utf-8') as fh:\n"
-        "    fh.write(out_p + '\\n')\n",
-        encoding="utf-8",
-    )
-    os.chmod(fifo_stub, 0o700)
-    env = {
-        "PATH": f"{fake_bin}:/usr/bin:/bin",
-        "HOME": str(tmp_path),
-        "TMPDIR": str(isolated_tmp),
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
-    specs = (
-        ProviderSpec(
-            "cf-fifo", "cli", "m-out", client="custom", isolation="none",
-            argv=(str(fifo_stub), "--out", "{out_file}", "--dir", "{pack_dir}"),
-            uses_out_file=True,
-        ),
-        ProviderSpec("cx-fifo", "cli", "gpt-5", client="codex", isolation="none"),
-    )
-    for spec in specs:
-        t_start = time.monotonic()
-        res = run_provider(spec, pack, prompt, settings=ProviderSettings(), timeout_s=5.0, base_env=env)
-        elapsed = time.monotonic() - t_start
-        assert res.status == "error" and res.raw_report is None
-        assert elapsed < 3.0, f"FIFO output blocked provider {spec.name} for {elapsed:.3f}s"
-    created_paths = [Path(line) for line in recorded.read_text(encoding="utf-8").splitlines() if line]
-    assert len(created_paths) == 2
-    for created in created_paths:
-        worker = created.parent
-        assert worker.parent == state_dir_path("review-scratch").resolve()
-        assert worker.name.startswith("goodfence-prov-") and not worker.exists()
-    assert not list(state_dir_path("review-scratch").iterdir())
-    assert not list(isolated_tmp.iterdir())
-
 
 
 def test_cli_provider_resolves_symlinked_state_parent_so_pack_dir_matches_cwd(
@@ -535,6 +459,7 @@ def test_required_route(tmp_path, monkeypatch, review_case):
     "PYTHONPATH", "NODE_OPTIONS", "BASH_ENV", "ENV", "AWS_ENDPOINT_URL_S3", "CLAUDECODE",
     "TMPDIR", "TEMP", "TMP", "PATH", "HOME", "GEMINI_CLI_TRUST_WORKSPACE", "SESSION_AUTH", "ACCESS_TOKEN",
     "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "GCONV_PATH",
+    "OPENSSL_CONF", "NODE_TLS_REJECT_UNAUTHORIZED", "SSLKEYLOGFILE",
     "CLAUDE_CODE_USE_BEDROCK", "claude_code_use_vertex", "GOOGLE_GENAI_USE_VERTEXAI",
 ])
 def test_env_smuggling(var, review_case):
@@ -860,6 +785,49 @@ def test_external_scratch(tmp_path, monkeypatch, review_case):
     assert case.run("a", out_dir=tmp_path / "again") == 2
 
 
+def test_scratch_lock_budgets(tmp_path, monkeypatch, capsys):
+    scratch = tmp_path / "scratch"
+    scratch.mkdir(mode=0o700)
+    fd = os.open(scratch, os.O_RDONLY)
+    original = providers._lock_ex
+    budgets = []
+
+    def shorten(fd, deadline, cancelled):
+        budgets.append(deadline - time.monotonic())
+        return original(fd, min(deadline, time.monotonic() + 0.05), cancelled)
+
+    monkeypatch.setattr(providers, "_lock_ex", shorten)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        assert providers.sweep_scratch(scratch, ()) == scratch.resolve()
+        assert providers.sweep_scratch(scratch, (), lambda: True) == scratch.resolve()
+        assert "sweep (timeout)" in capsys.readouterr().err
+        pack = _dummy_pack()
+        spec = ProviderSpec("local", "cli", "local", client="custom", argv=("/bin/true",))
+        def run(**kwargs):
+            return run_provider(
+                spec, pack, clear(b"prompt", "fixture"), settings=ProviderSettings(), scratch_root=scratch,
+                timeout_s=0.05, base_env={"PATH": os.defpath}, **kwargs,
+            )
+
+        assert run().status == "timeout"
+        cancel_on_allocation = iter((False, True))
+        assert run(cancelled=lambda: next(cancel_on_allocation, True)).status == "cancelled"
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        cancel = threading.Event()
+        with providers._provider_scratch(scratch, "goodfence-prov-", time.monotonic() + 1, cancel.is_set) as work:
+            assert isinstance(work, Path)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            cancel.set()
+        assert work.exists() and "cleanup (timeout)" in capsys.readouterr().err
+        assert budgets[:2] == pytest.approx([5.0, 5.0], abs=0.02)
+        assert budgets[-1] == pytest.approx(2.0, abs=0.02)
+    finally:
+        os.close(fd)
+    providers.sweep_scratch(scratch, ())
+    assert not list(scratch.iterdir())
+
+
 def test_signal_thread_and_ignored(review_case):
     review_case.config(a=_cli())
     with ThreadPoolExecutor(1) as pool:
@@ -918,7 +886,7 @@ raise SystemExit(rc)
     assert not review_case.out.exists() and not list(state_dir_path("review-scratch").iterdir())
 
 
-@pytest.mark.parametrize("failure", ["selector", "stage", "write", "file-sync", "link-2", "receipt", "dir-sync", "signal"])
+@pytest.mark.parametrize("failure", ["selector", "stage", "write", "file-sync", "link-2", "receipt", "dir-sync", "signal", "sigint"])
 def test_acquire_and_publish_rollback(monkeypatch, review_case, failure):
     case = review_case
     case.config(a=_cli(), b=_cli())
@@ -948,14 +916,74 @@ def test_acquire_and_publish_rollback(monkeypatch, review_case, failure):
                         (out / name).write_bytes(b"competitor")
                     elif failure == "signal":
                         signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
-                    else:
+                    elif failure == "receipt":
                         fail()
-                return link(src, name, **kw)
+                link(src, name, **kw)
+                if failure == "sigint" and name == _RECEIPT:
+                    signal.raise_signal(signal.SIGINT)
             patch.setattr(os, "link", exclusive)
-        assert case.run(timeout_s=2.0) == (128 + signal.SIGTERM if failure == "signal" else 2)
+        if failure == "sigint":
+            with pytest.raises(KeyboardInterrupt):
+                case.run(timeout_s=2.0)
+        else:
+            assert case.run(timeout_s=2.0) == (128 + signal.SIGTERM if failure == "signal" else 2)
     if failure == "link-2":
         competing = out / "b.report.txt"
         assert competing.read_bytes() == b"competitor"
         competing.unlink()
     assert not out.exists() or not list(out.iterdir())
     assert case.run() == 0
+
+
+def test_interrupted_submit_cancels_started_provider(monkeypatch, review_case):
+    review_case.config(a=_cli(), b=_cli())
+    submit = ThreadPoolExecutor.submit
+    started, cancelled = threading.Event(), threading.Event()
+
+    def invoke(spec, *_args, **kwargs):
+        started.set()
+        deadline = time.monotonic() + 1.0
+        while time.monotonic() < deadline:
+            if kwargs["cancelled"]():
+                cancelled.set()
+                return ProviderRunResult(spec, "cancelled", None, ())
+            time.sleep(0.005)
+
+    def interrupt(pool, fn, context_fn, spec):
+        if spec.name == "b":
+            assert started.wait(1)
+            raise KeyboardInterrupt
+        return submit(pool, fn, context_fn, spec)
+
+    monkeypatch.setattr(runner, "run_provider", invoke)
+    monkeypatch.setattr(runner.ThreadPoolExecutor, "submit", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        review_case.run()
+    assert cancelled.is_set() and not review_case.out.exists()
+
+
+def test_published_receipt_survives_closed_stdout(review_case):
+    case = review_case
+    case.config(a=_cli())
+    script = """
+import sys
+from pathlib import Path
+from goodfence.review import runner
+from goodfence.review.contract import CONTRACT_VERSION
+def run(spec, pack, *args, **kwargs):
+    report = f"REVIEW {CONTRACT_VERSION} pack={pack.digest}\\nRESULT: NO_FINDINGS\\nCHECKED E0001\\n"
+    return runner.ProviderRunResult(spec, "ok", report.encode(), ())
+runner.run_provider = run
+repo, config, out = map(Path, sys.argv[1:])
+raise SystemExit(runner.run_review_cli(repo, with_providers="a", target_ref="main", providers_path=config, out_dir=out))
+"""
+    read_fd, write_fd = os.pipe()
+    os.close(read_fd)
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", script, str(case.repo), str(case.options["providers_path"]), str(case.out)],
+            stdout=write_fd, stderr=subprocess.PIPE, timeout=5,
+        )
+    finally:
+        os.close(write_fd)
+    assert result.returncode == json.loads((case.out / _RECEIPT).read_bytes())["exit_code"] == 0, result.stderr

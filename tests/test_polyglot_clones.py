@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import tempfile
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
 
 from goodfence.cli import main as cli_main
-from goodfence.langs import _cfamily
+from goodfence.clones import detect_clones
+from goodfence.langs import _cfamily, scan_files
 from goodfence.langs.cpp import scan_cpp
 from goodfence.langs.csharp import scan_csharp
 from goodfence.langs.jsts import scan_jsts
 from goodfence.langs.mobile import scan_mobile
+from goodfence.langs.rust import lex_rust
 from tests._kit import git_commit_all, git_init_and_commit, run_check_json
 
 
@@ -137,6 +142,27 @@ LANG_CASES = [
         f"\nfun computeBeta(first: State, second: State): Long {{\n{_kotlin_body('first', 'second', 'outSum')}\n}}\n",
     ),
 ]
+
+
+@pytest.mark.parametrize("lexer", [_cfamily.lex_cfamily, lex_rust])
+def test_lexer_tokens_use_slots(lexer) -> None:
+    token, = lexer("name")
+    assert not hasattr(token, "__dict__")
+
+
+def test_polyglot_detector_golden_digest() -> None:
+    files = {rel: initial + suffix for _, rel, initial, suffix in LANG_CASES}
+    functions = sorted(scan_files(files).functions, key=lambda fn: fn.fn_id)
+    families = sorted(detect_clones(functions), key=lambda family: family.id)
+    assert {fn.lang for fn in functions} == {lang for lang, *_ in LANG_CASES}
+    assert len(families) == 7
+    payload = {
+        "functions": [asdict(fn) for fn in functions],
+        "families": [asdict(family) for family in families],
+    }
+    canonical = json.dumps(payload, default=bytes.hex, sort_keys=True, separators=(",", ":")).encode("ascii")
+    # Computed on v0.5.1 (4218eef) before the frontend changes.
+    assert hashlib.sha256(canonical).hexdigest() == "1de83315975fdf0b4ef9594c782e88dd79eead2a593a101ee71b64bb65473a1c"
 
 
 @pytest.mark.parametrize("lang_label,rel_path,initial_src,clone_suffix", LANG_CASES)

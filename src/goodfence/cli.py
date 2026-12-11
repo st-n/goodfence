@@ -27,12 +27,19 @@ from goodfence.baseline import (
     migrate_baseline_text,
     parse_baseline_toml,
     tighten_baseline,
+    toml_str,
     write_init_files,
 )
 from goodfence.clones import detect_clones, evaluate_clones
 from goodfence.config import CONFIG_REL, GoodfenceConfig, load_config
 from goodfence.cycles import compute_all_cycles, format_scc
-from goodfence.git_io import discover_git_toplevel, git_revision_snapshot, is_git_repo
+from goodfence.git_io import (
+    discover_git_toplevel,
+    git_revision_snapshot,
+    is_git_repo,
+    track_worktree_reads,
+    verify_worktree_reads,
+)
 from goodfence.langs import resolve_langs, scan_repository
 from goodfence.model import Finding
 from goodfence.policy import (
@@ -71,9 +78,11 @@ def _check_local_pin_before_single_file_edit(repo: Path, mode: str) -> bool:
     return False
 
 
-def _update_single_local_pin(repo: Path, mode: str, rel_path: str) -> None:
-    if mode == "local" and is_git_repo(repo):
-        update_local_policy_pin_file(repo, rel_path)
+def _update_single_local_pin(repo: Path, mode: str, rel_path: str) -> bool:
+    if mode == "local" and is_git_repo(repo) and update_local_policy_pin_file(repo, rel_path) is None:
+        print("ERROR: failed to update local policy pin", file=sys.stderr)
+        return False
+    return True
 
 
 class _RmwAbort(Exception):
@@ -85,11 +94,39 @@ class _RmwAbort(Exception):
         self.exit_code = exit_code
 
 
-def cmd_init(repo: Path, cli_langs: str | None, *, force: bool = False, pin_policy: bool = True) -> int:
+def _scan_and_analyze(repo: Path, langs: list[str], cfg: GoodfenceConfig):
+    with track_worktree_reads() as wt_reads:
+        snap = scan_repository(repo, langs, config=cfg)
+        families = detect_clones(snap.functions)
+        cycles = compute_all_cycles(snap.graphs)
+        verify_worktree_reads(wt_reads)
+    return snap, families, cycles
+
+
+def _prepare_baseline_cmd(
+    repo: Path, *, missing: tuple[str, int] | None = None, check_pin: bool = False,
+) -> tuple[GoodfenceConfig | None, int]:
     cfg, cfg_err = load_config(repo)
     if cfg_err or cfg is None:
         print(f"ERROR: {safe_display_text(str(cfg_err))}", file=sys.stderr)
-        return 2
+        return None, 2
+    if check_pin and missing is not None and not _check_local_pin_before_single_file_edit(repo, cfg.mode):
+        return None, 1
+    bl_path = repo / BASELINE_REL
+    if missing is not None:
+        if bl_path.is_symlink():
+            print(f"ERROR: refusing symlinked {BASELINE_REL}", file=sys.stderr)
+            return None, 2
+        if not bl_path.is_file():
+            print(f"ERROR: {BASELINE_REL} not found ({missing[0]})", file=sys.stderr)
+            return None, missing[1]
+    return cfg, 0
+
+
+def cmd_init(repo: Path, cli_langs: str | None, *, force: bool = False, pin_policy: bool = True) -> int:
+    cfg, err_rc = _prepare_baseline_cmd(repo)
+    if cfg is None:
+        return err_rc
     baseline_path = repo / BASELINE_REL
     overwrite = baseline_path.is_file()
     if overwrite:
@@ -103,9 +140,7 @@ def cmd_init(repo: Path, cli_langs: str | None, *, force: bool = False, pin_poli
         if not _require_interactive_tty("init --force"):
             return 2
     langs = _resolve_active_langs(cli_langs, cfg)
-    snap = scan_repository(repo, langs, config=cfg)
-    families = detect_clones(snap.functions)
-    cycles = compute_all_cycles(snap.graphs)
+    snap, families, cycles = _scan_and_analyze(repo, langs, cfg)
     try:
         write_init_files(
             repo,
@@ -120,7 +155,9 @@ def cmd_init(repo: Path, cli_langs: str | None, *, force: bool = False, pin_poli
         print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
         return 2
     if pin_policy and cfg.mode == "local" and is_git_repo(repo):
-        write_local_policy_pin(repo)
+        if write_local_policy_pin(repo) is None:
+            print("ERROR: failed to write local policy pin", file=sys.stderr)
+            return 2
     total_toks = sum(f.tokens for f in families)
     cyc_mods = sum(c.in_cycle for c in cycles.values())
     total_supps = sum(snap.suppression_counts.values())
@@ -136,24 +173,18 @@ def cmd_init(repo: Path, cli_langs: str | None, *, force: bool = False, pin_poli
 
 
 def cmd_migrate(repo: Path) -> int:
-    cfg, cfg_err = load_config(repo)
-    if cfg_err or cfg is None:
-        print(f"ERROR: {safe_display_text(str(cfg_err))}", file=sys.stderr)
-        return 2
-    bl_path = repo / BASELINE_REL
-    if bl_path.is_symlink():
-        print(f"ERROR: refusing symlinked {BASELINE_REL}", file=sys.stderr)
-        return 2
-    if not bl_path.is_file():
-        print(f"ERROR: {BASELINE_REL} not found (nothing to migrate)", file=sys.stderr)
-        return 2
+    cfg, err_rc = _prepare_baseline_cmd(repo, missing=("nothing to migrate", 2))
+    if cfg is None:
+        return err_rc
     if not _check_local_pin_before_single_file_edit(repo, cfg.mode):
         return 1
 
     def _transform(existing: str) -> str:
         if not existing:
             raise _RmwAbort(f"{BASELINE_REL} not found (nothing to migrate)", 2)
-        new_txt, changed, err = migrate_baseline_text(existing)
+        new_txt, changed, err = migrate_baseline_text(
+            existing, warn_lines=cfg.warn_lines, hard_fail_lines=cfg.fail_lines,
+        )
         if err or new_txt is None:
             raise _RmwAbort(err or f"invalid {BASELINE_REL}", 2)
         return existing if (not changed and new_txt == existing) else new_txt
@@ -163,13 +194,14 @@ def cmd_migrate(repo: Path) -> int:
     except _RmwAbort as abort:
         print(f"ERROR: {safe_display_text(str(abort.message))}", file=sys.stderr)
         return abort.exit_code
-    except (UnsafePathError, OSError) as exc:
+    except (OSError, ValueError) as exc:
         print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
         return 2
     if not wrote:
         print(f"goodfence migrate: {BASELINE_REL} is already at `{DETECTOR_VERSION}`")
         return 0
-    _update_single_local_pin(repo, cfg.mode, BASELINE_REL)
+    if not _update_single_local_pin(repo, cfg.mode, BASELINE_REL):
+        return 2
     print(f"goodfence migrate: upgraded {BASELINE_REL} to `{DETECTOR_VERSION}`")
     return 0
 
@@ -236,13 +268,10 @@ def cmd_check(
     _, discovery_error = discover_git_toplevel(repo)
     if discovery_error is not None:
         return _emit_error(discovery_error, exit_code=2, fmt=eff_fmt, output_path=output_path)
-    outcome = evaluate_policy_check(
-        repo,
-        cli_langs,
-        target_ref=target_ref,
-        ci_mode=ci_mode,
-        as_of=as_of,
-    )
+    try:
+        outcome = evaluate_policy_check(repo, cli_langs, target_ref=target_ref, ci_mode=ci_mode, as_of=as_of)
+    except ValueError as exc:
+        return _emit_error(str(exc), exit_code=2, fmt=eff_fmt, output_path=output_path)
     if outcome.fatal_error is not None:
         return _emit_error(outcome.fatal_error, exit_code=2, fmt=eff_fmt, output_path=output_path)
     return _emit_check_result(
@@ -276,7 +305,7 @@ def _emit_check_result(
     warns = [f for f in findings if f.severity == "WARN"]
     notice_list = notices or []
     if eff_fmt == "sarif":
-        if not _publish_output(format_sarif(findings), output_path):
+        if not _publish_output(format_sarif(findings, notices=notice_list), output_path):
             return 2
         return 1 if hard_fails else 0
     if eff_fmt == "json":
@@ -317,24 +346,12 @@ def _emit_check_result(
 
 
 def cmd_accept(repo: Path, cli_langs: str | None) -> int:
-    cfg, cfg_err = load_config(repo)
-    if cfg_err or cfg is None:
-        print(f"ERROR: {safe_display_text(str(cfg_err))}", file=sys.stderr)
-        return 2
-    if not _check_local_pin_before_single_file_edit(repo, cfg.mode):
-        return 1
+    cfg, err_rc = _prepare_baseline_cmd(repo, missing=("run `goodfence init` first", 1), check_pin=True)
+    if cfg is None:
+        return err_rc
     langs = _resolve_active_langs(cli_langs, cfg)
-    bl_path = repo / BASELINE_REL
-    if bl_path.is_symlink():
-        print(f"ERROR: refusing symlinked {BASELINE_REL}", file=sys.stderr)
-        return 2
-    if not bl_path.is_file():
-        print(f"ERROR: {BASELINE_REL} not found (run `goodfence init` first)", file=sys.stderr)
-        return 1
 
-    snap = scan_repository(repo, langs, config=cfg)
-    cur_fams = detect_clones(snap.functions)
-    cur_cycles = compute_all_cycles(snap.graphs)
+    snap, cur_fams, cur_cycles = _scan_and_analyze(repo, langs, cfg)
     summary_holder: list[tuple[int, int, int, int]] = []
 
     def _transform(existing: str) -> str:
@@ -365,7 +382,8 @@ def cmd_accept(repo: Path, cli_langs: str | None) -> int:
     except (UnsafePathError, OSError) as exc:
         print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
         return 2
-    _update_single_local_pin(repo, cfg.mode, BASELINE_REL)
+    if not _update_single_local_pin(repo, cfg.mode, BASELINE_REL):
+        return 2
     n_fams, n_toks, n_cyc, n_supps = summary_holder[0]
     print(
         f"goodfence accept: monotonically tightened {BASELINE_REL}\n"
@@ -423,9 +441,7 @@ def cmd_report(repo: Path, cli_langs: str | None, *, as_json: bool = False) -> i
     if cfg_err or cfg is None:
         return _emit_error(cfg_err or f"invalid {CONFIG_REL}", exit_code=2, as_json=as_json)
     langs = _resolve_active_langs(cli_langs, cfg)
-    snap = scan_repository(repo, langs, config=cfg)
-    families = detect_clones(snap.functions)
-    cycles = compute_all_cycles(snap.graphs)
+    snap, families, cycles = _scan_and_analyze(repo, langs, cfg)
     largest = sorted(snap.file_line_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:15]
     supp_hotspots = sorted(((k, v) for k, v in snap.suppression_counts.items() if v > 0), key=lambda kv: (-kv[1], kv[0]))
     file_counts = {lang: len(files) for lang, files in sorted(snap.files_by_lang.items())}
@@ -519,14 +535,6 @@ def cmd_waive(
     except ValueError:
         print(f"ERROR: invalid --expires date `{safe_display_text(str(expires))}` (expected YYYY-MM-DD)", file=sys.stderr)
         return 2
-    entry = (
-        "\n[[waiver]]\n"
-        f"id = {json.dumps(waiver_id.strip())}\n"
-        f"rule = {json.dumps(rule.strip())}\n"
-        f"symbol = {json.dumps(symbol.strip())}\n"
-        f"reason = {json.dumps(reason.strip())}\n"
-        f"expires = {json.dumps(expires.strip())}\n"
-    )
     cfg, cfg_err = load_config(repo)
     if cfg_err or cfg is None:
         print(f"ERROR: {safe_display_text(str(cfg_err))}", file=sys.stderr)
@@ -534,16 +542,25 @@ def cmd_waive(
     if not _check_local_pin_before_single_file_edit(repo, cfg.mode):
         return 1
     try:
+        entry = (
+            "\n[[waiver]]\n"
+            f"id = {toml_str(waiver_id.strip())}\n"
+            f"rule = {toml_str(rule.strip())}\n"
+            f"symbol = {toml_str(symbol.strip())}\n"
+            f"reason = {toml_str(reason.strip())}\n"
+            f"expires = {toml_str(expires.strip())}\n"
+        )
         safe_rmw_repo_file(
             repo,
             WAIVERS_REL,
             lambda existing: (existing if existing.strip() else format_empty_waivers_toml())
             + (entry.replace("\n", "\r\n") if "\r\n" in existing else entry),
         )
-    except (UnsafePathError, OSError) as exc:
+    except (OSError, ValueError) as exc:
         print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
         return 2
-    _update_single_local_pin(repo, cfg.mode, WAIVERS_REL)
+    if not _update_single_local_pin(repo, cfg.mode, WAIVERS_REL):
+        return 2
     print(f"goodfence waive: added `{safe_display_text(str(waiver_id))}` to {WAIVERS_REL} (expires {expires.strip()})")
     return 0
 
@@ -562,15 +579,6 @@ def cmd_variant_add(
     if tokens <= 0 or len(members) < 2 or not signed.strip():
         print("ERROR: variant requires --tokens > 0, >= 2 members, and non-empty --signed", file=sys.stderr)
         return 2
-    members_s = ", ".join(json.dumps(m.strip()) for m in members)
-    entry = (
-        "\n[[variant]]\n"
-        f"tokens = {tokens}\n"
-        f"members = [{members_s}]\n"
-        f"reason = {json.dumps(reason.strip())}\n"
-        f"parity = {json.dumps(parity.strip())}\n"
-        f"signed = {json.dumps(signed.strip())}\n"
-    )
     cfg, cfg_err = load_config(repo)
     if cfg_err or cfg is None:
         print(f"ERROR: {safe_display_text(str(cfg_err))}", file=sys.stderr)
@@ -578,16 +586,26 @@ def cmd_variant_add(
     if not _check_local_pin_before_single_file_edit(repo, cfg.mode):
         return 1
     try:
+        members_s = ", ".join(toml_str(m.strip()) for m in members)
+        entry = (
+            "\n[[variant]]\n"
+            f"tokens = {tokens}\n"
+            f"members = [{members_s}]\n"
+            f"reason = {toml_str(reason.strip())}\n"
+            f"parity = {toml_str(parity.strip())}\n"
+            f"signed = {toml_str(signed.strip())}\n"
+        )
         safe_rmw_repo_file(
             repo,
             VARIANTS_REL,
             lambda existing: (existing if existing.strip() else format_empty_variants_toml())
             + (entry.replace("\n", "\r\n") if "\r\n" in existing else entry),
         )
-    except (UnsafePathError, OSError) as exc:
+    except (OSError, ValueError) as exc:
         print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
         return 2
-    _update_single_local_pin(repo, cfg.mode, VARIANTS_REL)
+    if not _update_single_local_pin(repo, cfg.mode, VARIANTS_REL):
+        return 2
     print(f"goodfence variant add: appended signed variant ({tokens} tokens) to {VARIANTS_REL}")
     return 0
 

@@ -18,7 +18,7 @@ from pathlib import Path
 import re
 import stat
 
-SCANNER_ID = "secrets/3"
+SCANNER_ID = "secrets/4"
 SCANNER_VERSION = SCANNER_ID
 MAX_SCAN_BYTES = 8 << 20
 MAX_USER_CONFIG_BYTES = 1 << 20
@@ -116,7 +116,8 @@ _PPK_MARKER = re.compile(rb"(?m)^PuTTY-User-Key-File-[0-9]{1,3}:|^Private-Lines:
 
 _ASSIGNMENT = re.compile(
     rb"""(?m)^[ \t]*+\[([^\]\r\n]++)\][ \t]*+\r?$|"""
-    rb"""(?<![\w-])(?:password|secret|api[_-]?key|token|[a-z][a-z0-9]*+_password)['"]?[ \t]*+([=:])[ \t]*+"""
+    rb"""(?<![\w.-])(?:[a-z0-9]++[_.-])*(?:password|passwd|secret|api[_-]?key|token)(?:[_-]key)?"""
+    rb"""['"]?[ \t]*+([=:])[ \t]*+"""
 )
 _QUOTED = re.compile(rb"""(?:"((?:[^"\\\r\n]++|\\[^\r\n])*+)"|'((?:[^'\\\r\n]++|\\[^\r\n])*+)')""")
 _SCALAR = re.compile(rb"[^\s'\"]++(?:[ \t]++[^\s'\"]++)*+(?=\r?$)", re.M)
@@ -125,8 +126,9 @@ _PYPI_SECTIONS = frozenset({b"pypi", b"testpypi", b"distutils", b"server-login"}
 _UUID = re.compile(rb"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 _CODE_CHAIN = re.compile(rb"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)++")
 _DIGIT = re.compile(rb"[0-9]")
+_ASSIGNMENT_HEX = re.compile(rb"[0-9a-fA-F]{16,}+")
 _RULE_NAMES = frozenset(rule for rule, _, _ in (*_VENDOR_PATTERNS, *_FIELD_PATTERNS)) | {
-    "jwt", "url-cred", "pem", "pct-pem", "wide-pem", "ppk", "b64-gh", "assignment", "pypirc",
+    "jwt", "url-cred", "pem", "pct-pem", "wide-pem", "ppk", "b64-gh", "b64-pem", "assignment", "pypirc",
 }
 
 
@@ -158,8 +160,10 @@ def _encoded_vendor_spans(data: bytes) -> Iterator[tuple[str, int, int]]:
         except binascii.Error:
             continue
         decoded = decoded.replace(b"\r", b"").replace(b"\n", b"")
-        if any(any(seed in decoded for seed in seeds) and pattern.search(decoded)
-               for _, seeds, pattern in _VENDOR_PATTERNS):
+        if b"PRIVATE KEY-----" in decoded:
+            yield "b64-pem", *atom.span()
+        elif any(any(seed in decoded for seed in seeds) and pattern.search(decoded)
+                 for _, seeds, pattern in _VENDOR_PATTERNS):
             yield "b64-gh", *atom.span()
         elif len(raw) <= 128 and len(misses) < _MISS_CACHE_CAP:
             misses.add(raw)
@@ -254,7 +258,7 @@ def _assignment_spans(data: bytes, folded: bytes) -> Iterator[tuple[str, int, in
         pypirc = section in _PYPI_SECTIONS and key.startswith(b"password") and field[2] == b"="
         value = _QUOTED.match(data, field.end())
         if value is None:
-            if line_start >= 0 and (section or field[2] == b":") and not data[line_start:field.start()].strip():
+            if line_start >= 0 and folded[line_start:field.start()].strip() in (b"", b"export", b"-"):
                 value = (_SCALAR if pypirc else _SCALAR_ATOM).match(data, field.end())
         if value is None:
             continue
@@ -269,7 +273,7 @@ def _assignment_spans(data: bytes, folded: bytes) -> Iterator[tuple[str, int, in
             and not any(char in raw for char in (b"(", b"[", b"{", b"<", b"$"))
             and not _UUID.fullmatch(raw) and not (value.lastindex is None and _CODE_CHAIN.fullmatch(raw))
         ):
-            if _entropy_candidate(raw):
+            if _entropy_candidate(raw) or (_ASSIGNMENT_HEX.fullmatch(raw) and len(set(raw.lower())) >= 8):
                 yield "assignment", start, start + len(raw)
             elif len(raw) <= 128 and len(low_entropy) < _MISS_CACHE_CAP:
                 low_entropy.add(raw)
@@ -300,7 +304,7 @@ def _spans(data: bytes) -> Iterator[tuple[str, int, int]]:
     yield from _pem_spans(data)
     if b"PuTTY-User-Key-File-" in data and b"Private-Lines:" in data:
         yield from _ppk_spans(data)
-    if any(seed in folded for seed in (b"password", b"secret", b"api", b"token")):
+    if any(seed in folded for seed in (b"password", b"passwd", b"secret", b"api", b"token")):
         yield from _assignment_spans(data, folded)
     yield from _encoded_vendor_spans(data)
 
@@ -481,7 +485,7 @@ def load_allowlist(path: Path | None = None) -> frozenset[str]:
         rule, _, digest = entry.partition(":")
         if rule not in _RULE_NAMES or not _HEX64_RE.fullmatch(digest):
             raise UserConfigError(
-                f"invalid secrets/3 allowlist entry at `{target}:{lineno}`: expected a known rule:64-hex SHA-256. "
+                f"invalid {SCANNER_ID} allowlist entry at `{target}:{lineno}`: expected a known rule:64-hex SHA-256. "
                 "Regenerate legacy entries from the original fixture bytes."
             )
         entries.add(f"{rule}:{digest.lower()}")

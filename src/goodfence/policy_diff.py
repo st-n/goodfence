@@ -13,6 +13,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from goodfence.agent.safeio import open_dir_nofollow
 from goodfence.baseline import (
     BASELINE_REL,
     VARIANTS_REL,
@@ -360,17 +361,44 @@ def load_policy_from_tree(repo: Path, tree_or_rev: str) -> tuple[PolicyBundle | 
     return bundle, None
 
 
-def load_policy_from_worktree(repo: Path) -> PolicyBundle:
+def read_worktree_policy_file(repo: Path, rel: str) -> tuple[bytes | None, str | None]:
+    """Reads policy bytes and their Git-style mode from the same descriptor."""
+    parent, name = rel.split("/")
+    try:
+        dir_fd = open_dir_nofollow(repo, (parent,))
+        try:
+            st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+            if not stat.S_ISREG(st.st_mode):
+                return None, "120000" if stat.S_ISLNK(st.st_mode) else "other"
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+            with os.fdopen(os.open(name, flags, dir_fd=dir_fd), "rb") as stream:
+                st = os.fstat(stream.fileno())
+                if not stat.S_ISREG(st.st_mode):
+                    return None, "other"
+                return stream.read(), "100755" if st.st_mode & 0o111 else "100644"
+        finally:
+            os.close(dir_fd)
+    except FileNotFoundError:
+        return None, None
+
+
+def policy_pin_entry(raw: bytes | None, mode: str | None) -> dict[str, Any]:
+    return {"present": mode is not None, "mode": mode, "sha256": hashlib.sha256(raw).hexdigest() if raw is not None else None}
+
+
+def load_policy_from_worktree(
+    repo: Path, *, pin_snapshot: dict[str, dict[str, Any]] | None = None,
+) -> PolicyBundle:
     """Loads and parses the 4 policy files from the local working tree (refusing symlinks)."""
     blobs: dict[str, str | None] = {}
     errors: list[Finding] = []
     for rel in POLICY_FILES:
-        fpath = repo / rel
         try:
-            if fpath.parent.is_symlink():
-                break
-            if not fpath.is_symlink() and fpath.is_file():
-                blobs[rel] = fpath.read_text(encoding="utf-8")
+            raw, mode = read_worktree_policy_file(repo, rel)
+            if pin_snapshot is not None:
+                pin_snapshot[rel] = policy_pin_entry(raw, mode)
+            if raw is not None:
+                blobs[rel] = raw.decode("utf-8")
         except (UnicodeDecodeError, OSError) as exc:
             errors.append(Finding(
                 "HARD FAIL", "goodfence-baseline-invalid", rel, 1, rel,

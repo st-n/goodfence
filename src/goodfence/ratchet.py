@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+import ast
 import datetime
 import io
 import re
@@ -12,10 +13,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from goodfence.cycles import compute_sccs, format_scc
 from goodfence.langs._cfamily import Tok, lex_cfamily, match_delim
 from goodfence.langs.csharp import _qualified_name, attribute_name_start
 from goodfence.langs.rust import RustToken, lex_rust
-from goodfence.model import Finding
+from goodfence.model import Finding, GraphBuilder, ScanSnapshot
 
 WAIVERS_REL = ".goodfence/waivers.toml"
 
@@ -36,6 +38,7 @@ NON_WAIVABLE_RULES: frozenset[str] = frozenset(
 )
 
 _REPRODUCER_RE = re.compile(r"reproducer\s*:", re.IGNORECASE)
+_BARE_CR_RE = re.compile(r"\r(?!\n)")
 
 
 @dataclass(frozen=True)
@@ -207,7 +210,7 @@ def evaluate_file_sizes(
 @dataclass(frozen=True)
 class _SkipHit:
     label: str
-    lines: frozenset[int]
+    lines: frozenset[int] | None  # None covers the entire file.
     snippet: str
     exempt: bool
     supports_reproducer: bool = True
@@ -322,18 +325,29 @@ def _scan_python_skips(src: str) -> list[_SkipHit]:
             else:
                 kind = "OP"
             toks.append(Tok(kind, t.string, t.start[0], t.start[1], t.end[0]))
-    except (tokenize.TokenError, IndentationError):
-        pass
+    except (tokenize.TokenError, SyntaxError):
+        try:
+            ast.parse(src)
+        except SyntaxError:
+            pass
+        else:
+            return [_SkipHit(
+                "Python tokenization failed", None,
+                "valid Python source could not be scanned for test skips", False, supports_reproducer=False,
+            )]
 
     n = len(toks)
     skip_decorator_chains = (
         ("pytest", "mark", "skip"),
         ("pytest", "mark", "skipif"),
+        ("pytest", "mark", "xfail"),
         ("mark", "skip"),
         ("mark", "skipif"),
+        ("mark", "xfail"),
         ("unittest", "skip"),
         ("unittest", "skipIf"),
         ("unittest", "skipUnless"),
+        ("unittest", "expectedFailure"),
     )
 
     imported_skip_decs: set[str] = set()
@@ -378,12 +392,12 @@ def _scan_python_skips(src: str) -> list[_SkipHit]:
                     orig = item[0].raw
                     local = item[2].raw if len(item) >= 3 and item[1].raw == "as" and item[2].kind == "IDENT" else orig
                     if mod_name == "unittest" or mod_name.startswith("unittest."):
-                        if orig in ("skip", "skipIf", "skipUnless"):
+                        if orig in ("skip", "skipIf", "skipUnless", "expectedFailure"):
                             imported_skip_decs.add(local)
                         elif orig == "SkipTest":
                             imported_skiptest.add(local)
                     elif mod_name == "pytest" or mod_name.startswith("pytest."):
-                        if orig == "skip":
+                        if orig in ("skip", "xfail"):
                             imported_skip_calls.add(local)
                         elif orig == "mark":
                             imported_mark_names.add(local)
@@ -405,7 +419,7 @@ def _scan_python_skips(src: str) -> list[_SkipHit]:
     def _is_skip_chain(chain_t: tuple[str, ...]) -> bool:
         if any(chain_t == sc or chain_t[-len(sc) :] == sc for sc in skip_decorator_chains):
             return True
-        if len(chain_t) >= 2 and chain_t[-2] in imported_mark_names and chain_t[-1] in ("skip", "skipif"):
+        if len(chain_t) >= 2 and chain_t[-2] in imported_mark_names and chain_t[-1] in ("skip", "skipif", "xfail"):
             return True
         return False
 
@@ -456,7 +470,7 @@ def _scan_python_skips(src: str) -> list[_SkipHit]:
             has_call = j < n and toks[j].raw == "("
             is_mark_or_ut_skip = _is_skip_chain(chain_t)
             is_direct_skip_call = has_call and (
-                chain_t == ("pytest", "skip")
+                chain_t in (("pytest", "skip"), ("pytest", "xfail"))
                 or (len(chain_t) == 1 and chain_t[0] in imported_skip_calls)
                 or (len(chain_t) >= 2 and chain_t[-1] == "skipTest")
                 or (len(chain_t) >= 2 and chain_t[-1] == "SkipTest")
@@ -471,6 +485,8 @@ def _scan_python_skips(src: str) -> list[_SkipHit]:
                     end_idx = close_p
                 span_toks = toks[i : end_idx + 1]
                 label = "Python pytest.skip()" if is_direct_skip_call else "Python pytest/unittest skip"
+                if chain_t == ("pytest", "xfail"):
+                    label = "Python pytest.xfail()"
                 exempt = _has_reproducer_in_str_tokens(arg_toks)
                 hits.append(_SkipHit(label, _token_lines(span_toks, use_end_line=True), _snippet_from_tokens(span_toks), exempt))
                 i = end_idx + 1
@@ -825,22 +841,28 @@ def scan_diff_test_skips(
     *,
     head_sources: dict[str, str] | None = None,
 ) -> list[Finding]:
-    """Lexes head blobs across all 7 languages and reports code-token skip directives overlapping added diff lines."""
+    """Checks changed files for bare CRs and lexes added lines for test skip directives."""
     findings: list[Finding] = []
     sources = head_sources or {}
-    for rel, added_lines in sorted(added_lines_by_file.items()):
+    for rel in sorted(added_lines_by_file.keys() | sources.keys()):
+        added_lines = added_lines_by_file.get(rel, [])
+        src = sources.get(rel)
+        if src is None:
+            src = _synthesize_source(added_lines)
+        if _BARE_CR_RE.search(src):
+            findings.append(Finding(
+                "HARD FAIL", "goodfence-bare-cr", rel, 1, rel, "LF or CRLF line endings", "bare carriage return",
+                "replace carriage returns that are not followed by a line feed",
+            ))
         if not added_lines:
             continue
         ext = Path(rel).suffix.lower()
         added_line_nums = {ln for ln, _ in added_lines}
-        src = sources.get(rel)
-        if src is None:
-            src = _synthesize_source(added_lines)
         ordinals: dict[str, int] = {}
         for hit in _lex_file_skips(ext, src):
             if hit.exempt:
                 continue
-            overlap = sorted(hit.lines & added_line_nums)
+            overlap = added_line_nums if hit.lines is None else hit.lines & added_line_nums
             if not overlap:
                 continue
             ord_idx = ordinals.get(hit.label, 0)
@@ -850,13 +872,41 @@ def scan_diff_test_skips(
                     "HARD FAIL",
                     "goodfence-test-skip-added",
                     rel,
-                    overlap[0],
+                    min(overlap),
                     hit.label,
                     "active test (or explicit `reproducer:` reason in the skip directive)"
                     if hit.supports_reproducer else "active test",
                     hit.snippet,
-                    "diff adds test skip/weakening directive",
+                    "cannot verify added lines for test skips" if hit.lines is None else "diff adds test skip/weakening directive",
                     anchor=f"{rel}\x00{hit.label}\x00{ord_idx}",
                 )
             )
+    return findings
+
+
+def evaluate_scan_warnings(snap: ScanSnapshot) -> list[Finding]:
+    """Reports parse omissions and cross-shard cycles from supporting frontends."""
+    findings: list[Finding] = []
+    for package, paths in sorted(snap.parse_skipped.items()):
+        for rel in sorted(set(paths)):
+            findings.append(Finding(
+                "WARN", "goodfence-parse-skipped", rel, 1, package, "parseable source", "parsing skipped",
+                "clone and cycle analysis may be incomplete for this package",
+            ))
+    by_lang: dict[str, list[tuple[str, str]]] = {}
+    for pkg, edges in snap.cross_shard_edges.items():
+        by_lang.setdefault(pkg.partition(":")[0], []).extend(edges)
+    for lang, edges in sorted(by_lang.items()):
+        builder = GraphBuilder(lang)
+        for source, destination in sorted(set(edges)):
+            builder.add_node(lang, source)
+            builder.add_node(lang, destination)
+            builder.add_edge(lang, source, destination)
+        for graph in builder.build().values():
+            for component in compute_sccs(graph).sccs:
+                findings.append(Finding(
+                    "WARN", "goodfence-cycle-cross-shard", ".", 1, f"{lang}::{component[0]}",
+                    "acyclic across shards", format_scc(component),
+                    "circular dependency across scan shards",
+                ))
     return findings

@@ -5,6 +5,7 @@ from __future__ import annotations
 import posixpath
 import re
 from collections.abc import Iterator
+from itertools import takewhile
 
 from goodfence.langs._cfamily import scan_brace_corpus
 from goodfence.langs._cfamily_lex import Tok, lex_cfamily
@@ -45,7 +46,19 @@ def _resolve_include(rel: str, inc: str, known: set[str]) -> str | None:
             return cand
     suffix = "/" + inc_norm.lstrip("/")
     matches = [k for k in known if k == inc_norm or k.endswith(suffix)]
-    return sorted(matches)[0] if len(matches) == 1 else None
+    if len(matches) < 2:
+        return matches[0] if matches else None
+
+    directory = rel.split("/")[:-1]
+    best, best_depth = None, -1
+    for match in matches:
+        common = takewhile(lambda pair: pair[0] == pair[1], zip(directory, match.split("/")[:-1]))
+        depth = sum(1 for _ in common)
+        if depth > best_depth:
+            best, best_depth = match, depth
+        elif depth == best_depth:
+            best = None
+    return best
 
 
 def _nolint_hits(tok: Tok, rel: str, pkg: str) -> Iterator[SuppressionHit]:
@@ -100,7 +113,7 @@ def scan_cpp(
                 if m_inc:
                     tgt = _resolve_include(rel, m_inc.group(1), known)
                     if tgt is not None:
-                        gb.add_edge(pkg, rel, tgt)
+                        gb.add_edge(pkg, rel, tgt, dst_pkg=_pkg_of(tgt))
                     else:
                         gb.add_unresolved(pkg)
             elif keyword == "pragma" and (m_prag := _PRAGMA_SUPP_RE.match(tok.raw, directive.end())):

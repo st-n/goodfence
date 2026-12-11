@@ -203,7 +203,7 @@ def _write_temp_in_dir_fd(dir_fd: int, prefix: str, data: bytes, mode: int) -> s
                     raise OSError("short write: 0 bytes written")
                 written += n_bytes
             os.fsync(fd)
-        except Exception:
+        except BaseException:
             os.close(fd)
             try:
                 os.unlink(tmp_name, dir_fd=dir_fd)
@@ -255,7 +255,7 @@ def safe_write_repo_file(
                         pass
             else:
                 os.replace(tmp_name, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
-        except Exception:
+        except BaseException:
             try:
                 os.unlink(tmp_name, dir_fd=dir_fd)
             except OSError:
@@ -375,13 +375,14 @@ def _flock(lock: int, deadline: float | None):
             fcntl.flock(lock, fcntl.LOCK_EX)
         else:
             while True:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("timed out acquiring state lock")
                 try:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     break
                 except BlockingIOError:
-                    time.sleep(min(0.02, max(0, deadline - time.monotonic())))
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError("timed out acquiring state lock") from None
+                    time.sleep(min(0.02, remaining))
         yield
     finally:
         fcntl.flock(lock, fcntl.LOCK_UN)

@@ -10,8 +10,11 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pytest
+
+from goodfence.baseline import BASELINE_REL, VARIANTS_REL, format_baseline_toml, parse_baseline_toml
 from goodfence.cli import main as cli_main
-from goodfence.config import format_config, matches_any_glob, parse_config
+from goodfence.config import CONFIG_REL, format_config, matches_any_glob, parse_config
 from goodfence.policy import evaluate_policy_check
 from tests._kit import git_commit_all, git_init_and_commit, git_run, run_check_json
 
@@ -23,6 +26,107 @@ def _make_py_clone_body(fn_name: str, a: str, b: str, acc: str) -> str:
         lines.append(f"        {acc} = {acc} * {b}.wt_{k}() + {a}.off_{k}()")
     lines.append(f"    return {acc}.clamp({a}.lo(), {b}.hi())")
     return "\n".join(lines) + "\n"
+
+
+@pytest.mark.parametrize(("moved", "signed"), [
+    ("pkg/a.py", False),
+    ("pkg/a.py", True),
+    ("tests/test_parity.py", True),
+])
+def test_r100_keeps_clone_policy_verdict(tmp_path, capsys, moved, signed) -> None:
+    root = tmp_path / "repo"
+    git_init_and_commit(root, {
+        "pkg/a.py": _make_py_clone_body("fa", "a", "b", "acc"),
+        "pkg/b.py": _make_py_clone_body("fb", "c", "d", "res"),
+        "tests/test_parity.py": "def test_parity():\n    assert True\n",
+    })
+    assert cli_main(["init", "--root", str(root)]) == 0
+    capsys.readouterr()
+    baseline = root / BASELINE_REL
+    doc, families, err = parse_baseline_toml(baseline.read_text(encoding="utf-8"))
+    assert err is None and len(families) == 1
+    if signed:
+        family, = families
+        baseline.write_text(format_baseline_toml([], doc["cycles"], doc["suppressions"]), encoding="utf-8")
+        members = json.dumps(family.members)
+        (root / VARIANTS_REL).write_text(
+            f"schema = 1\n[[variant]]\ntokens = {3 * family.tokens}\nmembers = {members}\n"
+            'reason = "parallel implementations"\nparity = "tests/test_parity.py"\nsigned = "owner"\n',
+            encoding="utf-8",
+        )
+    git_commit_all(root, "protected clone policy")
+    target_rc, target_data = run_check_json(root, "--ci", "--target", "main", capsys=capsys)
+    assert target_rc == 0 and not target_data["findings"], target_data
+
+    git_run(root, "checkout", "-b", "move")
+    renamed = str(Path(moved).with_stem("moved"))
+    git_run(root, "mv", moved, renamed)
+    git_commit_all(root, "pure rename")
+    assert git_run(root, "diff", "--name-status", "-M", "main", "HEAD").stdout == f"R100\t{moved}\t{renamed}\n"
+    rc, data = run_check_json(root, "--ci", "--target", "main", capsys=capsys)
+    assert (rc, data["findings"]) == (target_rc, target_data["findings"]), data
+    if signed and moved == "pkg/a.py":
+        (root / "pkg/c.py").write_text(_make_py_clone_body("fc", "x", "y", "other"), encoding="utf-8")
+        git_commit_all(root, "add uncovered third clone member")
+        rc, data = run_check_json(root, "--ci", "--target", "main", capsys=capsys)
+        assert rc == 1
+        assert {f["rule"] for f in data["findings"]} == {"goodfence-clone-new"}
+
+
+def test_policy_only_repair_of_invalid_target(tmp_path, capsys) -> None:
+    root = tmp_path / "repo"
+    git_init_and_commit(root, {"pkg/app.py": "x = 1\n"})
+    assert cli_main(["init", "--root", str(root)]) == 0
+    capsys.readouterr()
+    config = root / CONFIG_REL
+    fixed = format_config(target="main", mode="team", cycles_gate=("mobile", "python"))
+    config.write_text(fixed.replace('"python"', '"pyhton"'), encoding="utf-8")
+    git_commit_all(root, "broken target config")
+    git_run(root, "checkout", "-b", "repair")
+    config.write_text(fixed, encoding="utf-8")
+    git_commit_all(root, "repair cycle gate")
+    rc, data = run_check_json(root, "--ci", "--target", "main", capsys=capsys)
+    assert rc == 0 and not data["findings"]
+    assert any(n.startswith("[OWNER REVIEW REQUIRED]") for n in data["notices"])
+
+    (root / "pkg/app.py").write_text("x = 2\n", encoding="utf-8")
+    git_commit_all(root, "mix code with repair")
+    rc, data = run_check_json(root, "--ci", "--target", "main", capsys=capsys)
+    assert rc == 1
+    assert {f["rule"] for f in data["findings"]} == {"goodfence-baseline-invalid"}
+
+
+def test_local_pin_checks_bytes_from_policy_descriptor(tmp_path, monkeypatch, capsys) -> None:
+    root = tmp_path / "repo"
+    git_init_and_commit(root, {"pkg/app.py": "x = 1\n"})
+    config = root / CONFIG_REL
+    config.parent.mkdir()
+    config.write_text(format_config(target="main", mode="local"), encoding="utf-8")
+    assert cli_main(["init", "--root", str(root)]) == 0
+    capsys.readouterr()
+    git_commit_all(root, "pinned policy")
+    baseline = root / BASELINE_REL
+    original = baseline.read_bytes()
+    restored = tmp_path / "restored.toml"
+    restored.write_bytes(original)
+    baseline.write_bytes(original + b"\n# modified after pinning\n")
+    real_open = os.open
+    opened = []
+
+    def replace_after_open(path, flags, *args, **kwargs):
+        fd = real_open(path, flags, *args, **kwargs)
+        if path == baseline.name:
+            opened.append(flags)
+            if restored.exists():
+                restored.replace(baseline)
+        return fd
+
+    monkeypatch.setattr(os, "open", replace_after_open)
+    rc, data = run_check_json(root, "--target", "main", capsys=capsys)
+    assert len(opened) == 1 and opened[0] & os.O_NOFOLLOW
+    assert baseline.read_bytes() == original
+    assert rc == 1
+    assert [(f["rule"], f["file"]) for f in data["findings"]] == [("goodfence-policy-drift", BASELINE_REL)]
 
 
 def test_v3_a1_and_a2_bootstrap_onboarding_and_inconsistency_rejection(capsys) -> None:

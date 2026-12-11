@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from codecs import utf_8_decode
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 import hashlib
@@ -43,6 +44,7 @@ _DENIED_NAMES = (
     b".npmrc", b".pypirc", b".netrc", b"_netrc", b".pgpass", b".git-credentials",
     b"id_rsa*", b"id_ed25519*", b"id_ecdsa*", b"id_dsa*",
 )
+_DENIED_TAILS = (b"/.aws/credentials", b"/.kube/config", b"/.docker/config.json", b"/.dockercfg")
 _ENV_TEMPLATES = frozenset({b".env.example", b".env.sample", b".env.template", b".env.schema"})
 _SENSITIVE_DATA_SUFFIXES = frozenset({
     b".yaml", b".yml", b".json", b".toml", b".ini", b".cfg", b".conf", b".properties", b".txt", b".env",
@@ -187,12 +189,34 @@ def _classify_blob(data: bytes, mode: str) -> str:
     return "binary" if not _is_strict_utf8_text(data) else ("symlink" if mode == "120000" else "text")
 
 
-def _peek_is_binary(repo: Path, oid: str, cache: dict[str, bool]) -> bool:
+def _has_asset_prefix(data: bytes) -> bool:
+    return b"\x00" in data[:_PEEK_BYTES] and not data.startswith((*_UTF16_32_BOMS, b"#!"))
+
+
+def _asset_mode_path(mode: str, path: bytes) -> bool:
+    return mode == "100644" and _raw_suffix(path) not in _LANG_BY_SUFFIX
+
+
+def _is_asset(data: bytes, mode: str, path: bytes) -> bool:
+    return _asset_mode_path(mode, path) and _has_asset_prefix(data)
+
+
+def _peek_blob_kind(repo: Path, oid: str, cache: dict[str, str]) -> str:
     if oid not in cache:
         prefix, err = peek_blob_prefix(repo, oid, _PEEK_BYTES)
         if err is not None:
             raise PackGitError("git blob prefix read failed")
-        cache[oid] = (not prefix.startswith(_UTF16_32_BOMS)) and (b"\x00" in prefix)
+        if _has_asset_prefix(prefix):
+            cache[oid] = "asset"
+        elif b"\x00" in prefix:
+            cache[oid] = "binary"
+        else:
+            try:
+                utf_8_decode(prefix, "strict", len(prefix) < _PEEK_BYTES)
+            except UnicodeDecodeError:
+                cache[oid] = "binary"
+            else:
+                cache[oid] = "text"
     return cache[oid]
 
 
@@ -256,21 +280,14 @@ def _sensitive_name(name: bytes) -> bool:
     return b"secret" in name or b"credential" in name
 
 
-def _denied_path(raw: bytes, deny_paths: Sequence[str]) -> bool:
-    name = raw.rsplit(b"/", 1)[-1].lower()
+def _denied_path(raw: bytes) -> bool:
+    path = raw.lower()
+    if (b"/" + path).endswith(_DENIED_TAILS):
+        return True
+    name = path.rsplit(b"/", 1)[-1]
     if name not in _ENV_TEMPLATES and any(fnmatchcase(name, pattern) for pattern in _DENIED_NAMES):
         return True
-    if _sensitive_name(name) and posixpath.splitext(name)[1] in _SENSITIVE_DATA_SUFFIXES:
-        return True
-    if not deny_paths:
-        return False
-    path = os.fsdecode(raw)
-    components = path.split("/")
-    return any(
-        matches_any_glob(path, (pattern,)) if "/" in pattern
-        else any(fnmatchcase(component, pattern) for component in components)
-        for pattern in deny_paths
-    )
+    return _sensitive_name(name) and posixpath.splitext(name)[1] in _SENSITIVE_DATA_SUFFIXES
 
 
 def _merge_base_config(repo: Path, base_oid: str) -> GoodfenceConfig:
@@ -302,10 +319,10 @@ def _merge_base_config(repo: Path, base_oid: str) -> GoodfenceConfig:
     return cfg
 
 
-def _context_excluded(raw: bytes, deny_paths: Sequence[str], dirs: set[str], globs: tuple[str, ...]) -> bool:
+def _context_excluded(raw: bytes, dirs: set[str], globs: tuple[str, ...]) -> bool:
     parts = raw.split(b"/")
     return (
-        _denied_path(raw, deny_paths)
+        _denied_path(raw)
         or any(_sensitive_name(part.lower()) for part in parts)
         or any(os.fsdecode(part) in dirs for part in parts[:-1])
         or matches_any_glob(os.fsdecode(raw), globs)
@@ -324,7 +341,7 @@ def _has_path_overlap(paths: set[bytes]) -> bool:
 
 def _fill_side_phase(
     repo: Path, entries: list[_Entry], side: str, sizes: dict[str, int],
-    blob_cache: dict[str, bytes], peek_bin: dict[str, bool], files: dict[str, Cleared],
+    blob_cache: dict[str, bytes], peek_kinds: dict[str, str], files: dict[str, Cleared],
     added_bodies: list[tuple[_Entry, str, str, int]], omitted: list[dict[str, Any]],
     allowlist: frozenset[str], budget: _Budget,
 ) -> None:
@@ -335,22 +352,26 @@ def _fill_side_phase(
         if e.kind[side] == "pending" and (side == "head" or not e.same_blob)
     )
 
-    def _mark_binary(ent: _Entry) -> None:
-        ent.kind[side] = "binary"
-        if side == "head" and ent.same_blob and ent.kind["base"] == "pending":
-            ent.kind["base"] = "binary"
-
     def _omit(ent: _Entry, size: int, reason: str) -> None:
         ent.kind[side] = "omitted"
         if side == "head" and ent.same_blob and ent.kind["base"] == "pending":
             ent.kind["base"] = "omitted"
         omitted.append({"id": ent.eid, "path": ent.enc_path, "side": side, "bytes": size, "reason": reason})
 
+    def _apply_binary(ent: _Entry, size: int, asset: bool) -> None:
+        blob_cache.pop(ent.oid[side], None)
+        shared = side == "head" and ent.same_blob
+        if not asset or (shared and not _asset_mode_path(ent.mode["base"], ent.raw_path)):
+            return _omit(ent, size, "non-utf8")
+        ent.kind[side] = "binary"
+        if shared:
+            ent.kind["base"] = "binary"
+
     def _apply(ent: _Entry, raw: bytes) -> None:
         kind = _classify_blob(raw, ent.mode[side])
-        if kind == "binary":
-            return _mark_binary(ent)
         size = len(raw)
+        if kind == "binary":
+            return _apply_binary(ent, size, _is_asset(raw, ent.mode[side], ent.raw_path))
         if size > budget.rem_bytes or budget.files_used >= budget.max_files:
             return _omit(ent, size, "budget-bytes" if size > budget.rem_bytes else "budget-files")
         key = f"b/{ent.num:04d}.{side}"
@@ -364,10 +385,11 @@ def _fill_side_phase(
             ent.kind["base"], ent.lines["base"] = _classify_blob(raw, ent.mode["base"]), n_lines
 
     def _oversize_or_omit(ent: _Entry, size: int, oid: str, reason: str) -> None:
-        if _peek_is_binary(repo, oid, peek_bin):
-            _mark_binary(ent)
-        else:
+        kind = _peek_blob_kind(repo, oid, peek_kinds)
+        if kind == "text":
             _omit(ent, size, reason)
+        else:
+            _apply_binary(ent, size, kind == "asset" and _asset_mode_path(ent.mode[side], ent.raw_path))
 
     while pending:
         batch: list[tuple[int, int, str]] = []
@@ -393,13 +415,14 @@ def _fill_side_phase(
             raise PackGitError("git blob read failed")
         blob_cache.update(blobs)
         for _sz, idx, oid in batch:
-            _apply(entries[idx], blob_cache[oid])
+            _apply(entries[idx], blobs[oid])
+        del blobs
         pending = next_pending
 
 
 def _filter_text_context_cands(
     repo: Path, cands: list[tuple[bytes, str, str]], size_cache: dict[str, int],
-    blob_cache: dict[str, bytes], text_ok: dict[str, bool], peek_bin: dict[str, bool],
+    blob_cache: dict[str, bytes], text_ok: dict[str, bool], peek_kinds: dict[str, str],
     ctx_max_bytes: int,
 ) -> tuple[list[tuple[bytes, str, str]], bool]:
     """Filters `cands` (bounded by `MAX_CONTEXT_INSPECT`) to NUL-free strict UTF-8 text hits, stopping past 25."""
@@ -445,7 +468,7 @@ def _filter_text_context_cands(
             elif oid in blob_cache:
                 is_txt = text_ok.setdefault(oid, _is_strict_utf8_text(blob_cache[oid]))
             else:
-                is_txt = not _peek_is_binary(repo, oid, peek_bin)
+                is_txt = _peek_blob_kind(repo, oid, peek_kinds) == "text"
                 text_ok[oid] = is_txt
             if is_txt:
                 text_cands.append(item)
@@ -455,8 +478,7 @@ def _filter_text_context_cands(
 
 def _collect_context(
     repo: Path, base_oid: str, head_oid: str, entries: list[_Entry], files: dict[str, Cleared],
-    blob_cache: dict[str, bytes], peek_bin: dict[str, bool], allowlist: frozenset[str], budget: _Budget,
-    deny_paths: Sequence[str],
+    blob_cache: dict[str, bytes], peek_kinds: dict[str, str], allowlist: frozenset[str], budget: _Budget,
 ) -> tuple[list[_Entry], list[str]]:
     """Selects bounded unchanged text context files matching base-side defined symbols."""
     if budget.ctx_max_files <= 0 or budget.ctx_max_bytes <= 0:
@@ -485,13 +507,13 @@ def _collect_context(
             (rp, ti[0], ti[2])
             for rp in raw_hits
             if rp not in changed_raw and _LANG_BY_SUFFIX.get(_raw_suffix(rp)) in languages
-            and not _context_excluded(rp, deny_paths, exclude_dirs, exclude_globs)
+            and not _context_excluded(rp, exclude_dirs, exclude_globs)
             and (ti := head_tree.get(rp)) is not None and ti[1] == "blob" and ti[0] in _REGULAR_MODES
         ]
         if not cands:
             continue
         text_cands, truncated = _filter_text_context_cands(
-            repo, cands, size_cache, blob_cache, text_ok, peek_bin, budget.ctx_max_bytes
+            repo, cands, size_cache, blob_cache, text_ok, peek_kinds, budget.ctx_max_bytes
         )
         if len(text_cands) > MAX_CONTEXT_SYMBOL_HITS or truncated:
             dropped.append(sym)
@@ -620,7 +642,6 @@ def build_evidence_pack(
     allowlist: frozenset[str] = frozenset(), max_bytes: int = MAX_PACK_BYTES,
     max_files: int = MAX_PACK_FILES, max_context_bytes: int = MAX_CONTEXT_BYTES,
     max_context_files: int = MAX_CONTEXT_FILES, include_context: bool = False,
-    deny_paths: Sequence[str] = (),
 ) -> EvidencePack:
     """Builds a deterministic, secret-cleared `goodfence-pack/2` between `merge-base(head, target)` and `head`."""
     root = repo.resolve()
@@ -629,7 +650,7 @@ def build_evidence_pack(
     if diff_err is not None:
         raise PackGitError("git diff metadata failed")
     changed_paths = {item[-1] for item in raw_entries}
-    if any(_denied_path(path, deny_paths) for path in changed_paths):
+    if any(_denied_path(path) for path in changed_paths):
         raise PackScopeRefusal("changed path matches the review denylist")
 
     entries: list[_Entry] = []
@@ -668,13 +689,20 @@ def build_evidence_pack(
     added_bodies: list[tuple[_Entry, str, str, int]] = []
     omitted: list[dict[str, Any]] = []
     blob_cache: dict[str, bytes] = {}
-    peek_bin: dict[str, bool] = {}
+    peek_kinds: dict[str, str] = {}
     budget = _Budget(max_bytes, max_files, max_bytes, files_used=1, ctx_max_bytes=max_context_bytes, ctx_max_files=max_context_files)
     _, floor_raw, _ = _serialize_manifest(base_oid, head_oid, budget, None, [], [], [], [], 0)
     budget.rem_bytes = max(0, max_bytes - len(floor_raw))
 
-    _fill_side_phase(root, entries, "head", sizes, blob_cache, peek_bin, files, added_bodies, omitted, allowlist, budget)
-    _fill_side_phase(root, entries, "base", sizes, blob_cache, peek_bin, files, added_bodies, omitted, allowlist, budget)
+    _fill_side_phase(root, entries, "head", sizes, blob_cache, peek_kinds, files, added_bodies, omitted, allowlist, budget)
+    _fill_side_phase(root, entries, "base", sizes, blob_cache, peek_kinds, files, added_bodies, omitted, allowlist, budget)
+    for ent in entries:
+        for side, other in (("head", "base"), ("base", "head")):
+            if ent.kind[side] == "binary" and ent.kind[other] in ("text", "symlink"):
+                ent.kind[side] = "omitted"
+                omitted.append({
+                    "id": ent.eid, "path": ent.enc_path, "side": side, "bytes": ent.nbytes[side], "reason": "text-binary",
+                })
 
     def _pop_required_body() -> int | None:
         if not added_bodies:
@@ -718,7 +746,7 @@ def build_evidence_pack(
     ctx_entries, dropped = [], []
     if include_context and not omitted:
         ctx_entries, dropped = _collect_context(
-            root, base_oid, head_oid, entries, files, blob_cache, peek_bin, allowlist, budget, deny_paths
+            root, base_oid, head_oid, entries, files, blob_cache, peek_kinds, allowlist, budget
         )
 
     def _pop_context_entry() -> int | None:

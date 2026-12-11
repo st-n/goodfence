@@ -8,7 +8,8 @@ import re
 from goodfence.langs._cfamily import Tok, match_delim, scan_brace_corpus
 from goodfence.model import FuncInfo, GraphBuilder, PackageGraph, SuppressionHit
 
-JSTS_EXTS: frozenset[str] = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"})
+JSTS_EXTS: frozenset[str] = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"})
+_NODE_NEXT_EXTS = {".js": (".ts", ".tsx"), ".mjs": (".mts",), ".cjs": (".cts",)}
 
 _DECL_KW = frozenset({"import", "export", "type", "interface", "enum", "class", "namespace", "declare"})
 _CTRL_KW = frozenset({"if", "else", "for", "while", "do", "switch", "try", "catch", "const", "let", "var"})
@@ -175,7 +176,11 @@ def _resolve_rel_import(rel: str, spec: str, known: set[str]) -> str | None:
     joined = posixpath.normpath(posixpath.join(base_dir, spec)) if base_dir else posixpath.normpath(spec)
     if joined in known:
         return joined
-    for ext in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"):
+    stem, suffix = posixpath.splitext(joined)
+    for ext in _NODE_NEXT_EXTS.get(suffix, ()):
+        if (cand := stem + ext) in known:
+            return cand
+    for ext in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"):
         if joined + ext in known:
             return joined + ext
     for idx_name in ("index.ts", "index.tsx", "index.js", "index.jsx"):
@@ -227,7 +232,7 @@ def scan_jsts(
             if spec.startswith("."):
                 tgt = _resolve_rel_import(rel, spec, known)
                 if tgt is not None:
-                    gb.add_edge(pkg, rel, tgt)
+                    gb.add_edge(pkg, rel, tgt, dst_pkg=_pkg_of(tgt))
                 else:
                     gb.add_unresolved(pkg)
             elif spec.startswith("@/"):

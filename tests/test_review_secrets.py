@@ -1,11 +1,14 @@
-"""Kill tests for `goodfence.review.secrets` (`secrets/3`)."""
+"""Kill tests for `goodfence.review.secrets` (`secrets/4`)."""
 
 from __future__ import annotations
 
+import base64
 import hashlib
 from itertools import islice, product
 import os
 from pathlib import Path
+import random
+import string
 import subprocess
 import threading
 import time
@@ -138,7 +141,7 @@ def _negatives() -> list[bytes]:
 
 def test_probe_a_all_20_positives_caught_and_redacted_and_11_negatives_pass() -> None:
     """All 20+ positives refuse with redacted rule/entry/line/sha256 (never secret bytes); 11 negatives pass."""
-    assert SCANNER_ID == SCANNER_VERSION == "secrets/3"
+    assert SCANNER_ID == SCANNER_VERSION == "secrets/4"
     positives = _positives()
     assert len(positives) >= 20
     for idx, (expected_rule, sample) in enumerate(positives):
@@ -166,6 +169,68 @@ def test_probe_a_all_20_positives_caught_and_redacted_and_11_negatives_pass() ->
         assert cleared.data == sample
         assert len(cleared) == len(sample)
         assert cleared.sha256 == hashlib.sha256(sample).hexdigest()
+
+
+def test_generated_assignment_credentials(tmp_path: Path) -> None:
+    rng = random.Random(452)
+    syntaxes = (
+        "%s=%s", "  %s = %s", "export %s=%s", "EXPORT %s = %s", "%s: %s", "  - %s: %s",
+        "%s='%s'", '%s = "%s"', '{"%s":"%s"}', "%s: '%s'",
+    )
+    hex_digits = "0123456789abcdef"
+    pem = b"-----BEGIN " + b"PRIVATE KEY-----\n" + b"synthetic\n" + b"-----END " + b"PRIVATE KEY-----\n"
+    encoded = base64.b64encode(pem).decode()
+    for stem, syntax in product(("password", "passwd", "secret", "apikey", "api_key", "api-key", "token"), syntaxes):
+        segments = ["".join(rng.choices(string.ascii_lowercase + string.digits, k=rng.randint(1, 8)))
+                    + rng.choice("_.-") for _ in range(rng.randrange(4))]
+        key = "".join(segments) + stem + rng.choice(("", "_key", "-key"))
+        key = rng.choice((str.upper, str.lower, str.title))(key)
+        for alphabet, random_size, distinct in ((hex_digits, rng.randint(8, 56), 8), (string.ascii_letters, 8, 24)):
+            chars = rng.sample(alphabet, distinct)
+            chars.extend(rng.choices(hex_digits if distinct == 8 else string.digits, k=random_size))
+            rng.shuffle(chars)
+            value = "".join(chars)
+            sample = (syntax % (key, value)).encode()
+            with pytest.raises(SecretRefusal, match="assignment"):
+                clear(sample, "generated")
+            assert f"assignment:{hashlib.sha256(value.encode()).hexdigest()}" in fixture_allowlist(sample)
+        assert any(item.startswith("b64-pem:") for item in fixture_allowlist((syntax % (key, encoded)).encode()))
+
+    sample = encoded.encode()
+    allowlist = tmp_path / "allowlist.txt"
+    allowlist.write_text(f"b64-pem:{hashlib.sha256(sample).hexdigest()}\n")
+    allowlist.chmod(0o600)
+    assert clear(sample, "fixture", allowlist=load_allowlist(allowlist)).data == sample
+
+
+def test_assignment_negative_corpus() -> None:
+    rng = random.Random(453)
+    for key, length in product((b"sha256", b"password_hash", b"token_sha256", b"content_id"), (32, 40, 64)):
+        for _ in range(8):
+            value = "".join(rng.choices("0123456789abcdef", k=length)).encode()
+            sample = key + b"=" + value
+            assert clear(sample, "hash").data == sample
+    lines = (
+        b"cache_token = current_token", b"getpass = fallback_getpass", b"_token=_CLEAR_TOKEN",
+        b'api_key = os.environ["APPLICATION_API_KEY"]', b"token = settings.SECRET_KEY",
+        b"password=${VAR}", b"token=123e4567-e89b-12d3-a456-426614174000",
+        b"https://" + b"0011223344556677" + b"@example.com/repo",
+    )
+    sample = b"\n".join(lines)
+    assert clear(sample, "references").data == sample
+
+
+@pytest.mark.parametrize("separator", [b"_", b".", b"-"])
+def test_assignment_prefix_scan_scales_to_eight_mib(separator: bytes) -> None:
+    durations = []
+    for size in (MAX_SCAN_BYTES // 4, MAX_SCAN_BYTES):
+        prefix = b"password\n"
+        sample = prefix + (b"a" + separator) * ((size - len(prefix)) // 2) + b"z"
+        started = time.perf_counter()
+        assert len(clear(sample, "long-key").data) == size
+        durations.append(time.perf_counter() - started)
+    small, large = durations
+    assert large < 3.0 and large <= 6 * small + 0.25
 
 
 def test_unchunked_2mib_boundary_over_8mib_refusal_and_cleared_opacity() -> None:

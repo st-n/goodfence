@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Collection
@@ -66,6 +67,8 @@ def _ops_by_first(multi_ops: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
 
 _DEFAULT_OPS_BY_FIRST = _ops_by_first(DEFAULT_MULTI_OPS)
 _JS_CONTROL_PARENS = ("if", "while", "for", "with")
+_LINE_COMMENT_BREAK = re.compile("[\n\u2028\u2029]")
+_CS_LINE_COMMENT_BREAK = re.compile("[\n\u0085\u2028\u2029]")
 
 _JS_REGEX_PREV_KW: frozenset[str] = frozenset(
     {
@@ -88,7 +91,7 @@ _JS_REGEX_PREV_KW: frozenset[str] = frozenset(
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Tok:
     """Single lexed token for C-family and brace-delimited languages."""
 
@@ -179,8 +182,7 @@ def _skip_ws_comments(src: str, j: int, fuel: list[int] | None = None) -> int:
         if src[j].isspace():
             j += 1
         elif src.startswith("//", j):
-            nl = src.find("\n", j + 2)
-            j = n if nl < 0 else nl + 1
+            j = _line_end(src, j + 2, splice=False, comment_break=_LINE_COMMENT_BREAK)
         elif src.startswith("/*", j):
             j = block_comment_end(src, j, nested=False)
         else:
@@ -452,12 +454,16 @@ def _scan_number(src: str, i: int, *, strict_dot: bool, cpp_sep: bool) -> int:
     return j
 
 
-def _line_end(src: str, j: int, *, splice: bool) -> int:
+def _line_end(src: str, j: int, *, splice: bool, comment_break: re.Pattern[str] | None = None) -> int:
     while True:
-        nl = src.find("\n", j)
+        if comment_break is None:
+            nl = src.find("\n", j)
+        else:
+            match = comment_break.search(src, j)
+            nl = match.start() if match else -1
         if nl == -1:
             return len(src)
-        if not splice or not (src.endswith("\\", j, nl) or src.endswith("\\\r", j, nl)):
+        if not splice or src[nl] != "\n" or not (src.endswith("\\", j, nl) or src.endswith("\\\r", j, nl)):
             return nl
         j = nl + 1
 
@@ -475,7 +481,7 @@ def _scan_preproc_line(src: str, i: int, line: int, *, splice: bool, cpp: bool) 
             j += 3 if src[j + 1] == "\r" else 2
             continue
         if src.startswith("//", j):
-            j = _line_end(src, j + 2, splice=splice)
+            j = _line_end(src, j + 2, splice=splice, comment_break=_LINE_COMMENT_BREAK)
             break
         if src.startswith("/*", j):
             end = src.find("*/", j + 2)
@@ -660,7 +666,7 @@ def lex_cfamily(
             at_line_start = False
             continue
 
-        if ch in " \t\r":
+        if ch in " \t\r\u2028\u2029" or (csharp_strings and ch == "\u0085"):
             i += 1
             continue
         start = i
@@ -680,7 +686,8 @@ def lex_cfamily(
 
         at_line_start = False
         if ch == "/" and src.startswith("//", i):
-            i = _line_end(src, i + 2, splice=cpp_raw_strings)
+            comment_break = _CS_LINE_COMMENT_BREAK if csharp_strings else _LINE_COMMENT_BREAK
+            i = _line_end(src, i + 2, splice=cpp_raw_strings, comment_break=comment_break)
             line += src.count("\n", start, i)
             _emit("COMMENT", start, i, start_line)
             continue

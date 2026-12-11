@@ -1,23 +1,7 @@
 #!/usr/bin/env python3
 """Independent clean-room export verifier (stdlib-only, safe under `python3 -I -S`)."""
 from __future__ import annotations
-
-import argparse
-import base64
-import bz2
-import codecs
-import csv
-import email
-import gzip
-import hashlib
-import io
-import json
-import lzma
-import re
-import stat
-import sys
-import tarfile
-import zipfile
+import argparse, base64, bz2, codecs, csv, email, gzip, hashlib, io, json, lzma, re, stat, sys, tarfile, tomllib, zipfile
 from pathlib import Path
 
 Patterns = list[tuple[str, re.Pattern[str]]]
@@ -192,7 +176,7 @@ def _scan_zip(data: bytes, loc: str, depth: int, pats: Patterns, b: _Budget, *,
                 with zf.open(info, "r") as fh:
                     raw = b.read_stream(fh, f"{loc}!{name}", comp_size=max(info.compress_size, 1), declared_size=info.file_size)
                 if raw is not None:
-                    if meta is not None and name.endswith((".dist-info/METADATA", ".dist-info/RECORD")):
+                    if meta is not None and name.endswith((".dist-info/METADATA", ".dist-info/RECORD", ".dist-info/entry_points.txt")):
                         meta[name] = raw
                     if digests is not None:
                         digests[name] = (hashlib.sha256(raw).digest(), len(raw))
@@ -220,7 +204,7 @@ def _scan_tar(data: bytes, loc: str, depth: int, pats: Patterns, b: _Budget, *,
                 elif (fh := tf.extractfile(ti)) is None:
                     b.add("undecodable-archive", f"{loc}!{name}", "missing tar regular member stream")
                 elif (raw := b.read_stream(fh, f"{loc}!{name}", declared_size=ti.size)) is not None:
-                    if meta is not None and name.count("/") == 1 and name.endswith("/PKG-INFO"):
+                    if meta is not None and name.count("/") == 1 and name.endswith(("/PKG-INFO", "/pyproject.toml")):
                         meta[name] = raw
                     if digests is not None:
                         digests[name] = (hashlib.sha256(raw).digest(), len(raw))
@@ -292,7 +276,9 @@ def verify_artifacts(
             dirs = _scan_zip(data, artifact.name, 0, pats, b, meta=meta, digests=digests)
             if dirs != {dist}:
                 b.add("invalid-metadata", artifact.name, f"wheel must have a single {dist!r}, found {sorted(dirs)}")
-            record = f"{dist}/RECORD"
+            record, entry = f"{dist}/RECORD", f"{dist}/entry_points.txt"
+            if meta.pop(entry, None) != b"[console_scripts]\ngoodfence = goodfence.cli:main\n":
+                b.add("invalid-entry-points", f"{artifact.name}!{entry}", "expected the exact goodfence console entry point")
             _check_record(meta.pop(record, b""), record, digests, artifact.name, b)
             _check_metadata(meta, f"{dist}/METADATA", version, artifact.name, b, wheel=True)
             prefix = f"{dist}/"
@@ -305,6 +291,24 @@ def verify_artifacts(
             roots = _scan_tar(tar_bytes, artifact.name, 0, pats, b, meta=meta, digests=digests)
             if roots != {root} or root in digests:
                 b.add("invalid-sdist-root", artifact.name, f"sdist must have a single root {root!r}")
+            project_file = f"{root}/pyproject.toml"
+            try:
+                doc = tomllib.loads(meta.pop(project_file, b"").decode("utf-8"))
+                proj, bsys, tool = doc.get("project"), doc.get("build-system"), doc.get("tool")
+                bad_keys = not isinstance(proj, dict) or any(
+                    k in proj for k in ("dynamic", "gui-scripts", "entry-points", "optional-dependencies")
+                )
+                exp_hatch = {"build": {"targets": {"wheel": {"packages": ["src/goodfence"]}, "sdist": {"include": [
+                    "/src", "/tests", "/scripts", "/export", "/docs", "/README.md",
+                    "/LICENSE", "/SECURITY.md", "/CONTRIBUTING.md", "/CHANGELOG.md", "/pyproject.toml",
+                ]}}}}
+                if (bad_keys or bsys != {"requires": ["hatchling>=1.25"], "build-backend": "hatchling.build"}
+                        or (proj.get("name"), proj.get("version"), proj.get("dependencies")) != ("goodfence", version, [])
+                        or proj.get("scripts") != {"goodfence": "goodfence.cli:main"}
+                        or not isinstance(tool, dict) or tool.get("hatch") != exp_hatch):
+                    raise ValueError
+            except (ValueError, RecursionError):
+                b.add("invalid-pyproject", f"{artifact.name}!{project_file}", "project or build-system metadata does not match")
             _check_metadata(meta, f"{root}/PKG-INFO", version, artifact.name, b, wheel=False)
             prefix = f"{root}/"
         normalized[kind] = {

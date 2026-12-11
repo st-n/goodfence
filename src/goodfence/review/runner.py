@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import copy_context
 import json
 import math
@@ -128,27 +128,31 @@ def _review_signals():
 def _publish(dir_fd: int, files: Sequence[tuple[str, bytes]], signals: _RunSignals) -> None:
     """Stage on the output filesystem, then link final names with the receipt last."""
     staged: dict[str, str] = {}
-    linked: list[str] = []
+    linked: list[tuple[str, int]] = []
     try:
         for name, data in files:
             signals.check()
             staged[name] = _write_temp_in_dir_fd(dir_fd, name, data, 0o600)
         for name, temp in staged.items():
             signals.check()
+            temp_ino = os.lstat(temp, dir_fd=dir_fd).st_ino
+            linked.append((name, temp_ino))
             os.link(temp, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd, follow_symlinks=False)
-            linked.append(name)
         for name, temp in list(staged.items()):
             os.unlink(temp, dir_fd=dir_fd)
             del staged[name]
         os.fsync(dir_fd)
         signals.check()
-    except (OSError, _Interrupted):
-        for name in reversed(linked):
-            os.unlink(name, dir_fd=dir_fd)
+    except BaseException:
+        for name, temp_ino in reversed(linked):
+            with suppress(FileNotFoundError):
+                if os.lstat(name, dir_fd=dir_fd).st_ino == temp_ino:
+                    os.unlink(name, dir_fd=dir_fd)
         raise
     finally:
         for temp in staged.values():
-            os.unlink(temp, dir_fd=dir_fd)
+            with suppress(FileNotFoundError):
+                os.unlink(temp, dir_fd=dir_fd)
 
 
 def _parse_provider_names(with_spec: str | None, *, dry_run: bool) -> list[str]:
@@ -314,7 +318,8 @@ def _dispatch(
         ]
 
     signals.check()
-    scratch_root = sweep_scratch(scratch_root, roots)
+    scratch_root = sweep_scratch(scratch_root, roots, signals.cancelled)
+    signals.check()
     for spec in specs:
         if spec.kind == "cli":
             print(
@@ -336,9 +341,9 @@ def _dispatch(
             return ProviderRunResult(spec, "error", None, ())
 
     with ThreadPoolExecutor(max_workers=len(specs)) as pool:
-        futures = [pool.submit(copy_context().run, invoke, spec) for spec in specs]
-        pending = set(futures)
         try:
+            futures = [pool.submit(copy_context().run, invoke, spec) for spec in specs]
+            pending = set(futures)
             while pending:
                 _, pending = wait(pending, timeout=0.05)
         except BaseException:
@@ -437,8 +442,9 @@ def run_review_cli(
             if dry_run:
                 _print_pack_inventory(pack)
             if pack.omitted:
+                reasons = ", ".join(sorted({item["reason"] for item in pack.omitted}))
                 print(
-                    f"REFUSED: {len(pack.omitted)} required pack body/bodies omitted by budget "
+                    f"REFUSED: {len(pack.omitted)} required pack body/bodies omitted ({reasons}) "
                     f"(pack={pack.digest}); nothing sent", file=sys.stderr,
                 )
                 return 3
@@ -474,7 +480,13 @@ def run_review_cli(
 
             summary = ", ".join(f"{p['name']}={p['status']}({len(p['findings'])})" for p in entries)
             display_path = safe_display_text(str(output))
-            print(f"goodfence review: exit={exit_code} pack={pack.digest[:16]} out={display_path} [{summary}]")
+            try:
+                print(f"goodfence review: exit={exit_code} pack={pack.digest[:16]} out={display_path} [{summary}]", flush=True)
+            except BrokenPipeError:
+                # Redirect the real stdout so shutdown can flush any buffered summary.
+                if sys.stdout is sys.__stdout__:
+                    with suppress(OSError), open(os.devnull, "wb") as sink:
+                        os.dup2(sink.fileno(), sys.stdout.fileno())
             return exit_code
         except _Interrupted as exc:
             return exc.exit_code

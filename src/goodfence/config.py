@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import fnmatch
-import json
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,6 +45,17 @@ DEFAULT_VENDOR_GLOBS: tuple[str, ...] = ()
 DEFAULT_WARN_LINES = 1200
 DEFAULT_FAIL_LINES = 2500
 DEFAULT_CYCLE_GATE: tuple[str, ...] = ("python", "rust", "jsts")
+
+LANG_KEYS: tuple[str, ...] = ("rust", "python", "cpp", "csharp", "jsts", "mobile")
+LANG_ALIASES: dict[str, str] = {
+    "ts": "jsts", "js": "jsts", "c++": "cpp", "c": "cpp", "cs": "csharp",
+    "swift": "mobile", "kotlin": "mobile", "py": "python", "rs": "rust",
+}
+GATE_KEYS: tuple[str, ...] = ("rust", "python", "cpp", "csharp", "jsts", "swift", "kotlin")
+GATE_ALIASES: dict[str, tuple[str, ...]] = {
+    "ts": ("jsts",), "js": ("jsts",), "c++": ("cpp",), "c": ("cpp",), "cs": ("csharp",),
+    "py": ("python",), "rs": ("rust",), "mobile": ("swift", "kotlin"),
+}
 
 VALID_MODES: frozenset[str] = frozenset({"local", "team"})
 
@@ -132,8 +142,9 @@ def parse_config(text: str) -> tuple[GoodfenceConfig | None, str | None]:
     if unknown_root:
         return None, _format_unknown_key_error("", unknown_root[0], _KEY_HINTS, ALLOWED_ROOT_KEYS)
 
-    if doc.get("schema", CONFIG_SCHEMA) != CONFIG_SCHEMA:
-        return None, f"{CONFIG_REL}: unsupported schema {doc.get('schema')!r} (expected {CONFIG_SCHEMA})"
+    schema = doc.get("schema", CONFIG_SCHEMA)
+    if isinstance(schema, bool) or schema != CONFIG_SCHEMA:
+        return None, f"{CONFIG_REL}: unsupported schema {schema!r} (expected {CONFIG_SCHEMA})"
 
     mode_raw = doc.get("mode", "team")
     if not isinstance(mode_raw, str) or mode_raw not in VALID_MODES:
@@ -150,6 +161,14 @@ def parse_config(text: str) -> tuple[GoodfenceConfig | None, str | None]:
         languages = tuple(langs_raw)
     else:
         return None, f"{CONFIG_REL}: `languages` must be 'auto' or a list of strings"
+    names = languages.split(",") if isinstance(languages, str) else languages
+    names = tuple(name.strip().lower() for name in names if name.strip())
+    if names == ("auto",):
+        languages = "auto"
+    else:
+        for name in names:
+            if name not in LANG_KEYS and name not in LANG_ALIASES:
+                return None, f"{CONFIG_REL}: unknown language `{name}` in `languages`"
 
     try:
         exclude_dirs = (
@@ -198,12 +217,19 @@ def parse_config(text: str) -> tuple[GoodfenceConfig | None, str | None]:
 
     gate_raw = cycles_tbl.get("gate", list(DEFAULT_CYCLE_GATE))
     if isinstance(gate_raw, str) and gate_raw.strip().lower() == "all":
-        cycles_gate: tuple[str, ...] = ("python", "rust", "jsts", "cpp", "csharp", "swift", "kotlin")
+        cycles_gate = GATE_KEYS
     else:
         try:
-            cycles_gate = tuple(g.strip().lower() for g in _str_tuple(gate_raw, "cycles.gate"))
+            gates = _str_tuple(gate_raw, "cycles.gate")
         except ValueError as exc:
             return None, str(exc)
+        expanded: list[str] = []
+        for name in gates:
+            key = name.strip().lower()
+            if key not in GATE_KEYS and key not in GATE_ALIASES:
+                return None, f"{CONFIG_REL}: unknown language `{name}` in `cycles.gate`"
+            expanded.extend(GATE_ALIASES.get(key, (key,)))
+        cycles_gate = tuple(dict.fromkeys(expanded))
 
     return (
         GoodfenceConfig(
@@ -235,6 +261,28 @@ def load_config(repo: Path) -> tuple[GoodfenceConfig | None, str | None]:
         return None, f"{CONFIG_REL}: cannot read policy file: {exc}"
 
 
+_TOML_ESCAPES = {'"': r'\"', "\\": r"\\", "\b": r"\b", "\t": r"\t", "\n": r"\n", "\f": r"\f", "\r": r"\r"}
+
+
+def toml_str(value: str) -> str:
+    """Quotes a Unicode scalar string as a TOML basic string."""
+    parts = ['"']
+    for char in value:
+        code = ord(char)
+        if char in _TOML_ESCAPES:
+            parts.append(_TOML_ESCAPES[char])
+        elif 0xD800 <= code <= 0xDFFF:
+            raise ValueError(f"TOML strings cannot contain surrogate U+{code:04X}")
+        elif code > 0xFFFF:
+            parts.append(f"\\U{code:08x}")
+        elif code < 0x20 or code >= 0x7F:
+            parts.append(f"\\u{code:04x}")
+        else:
+            parts.append(char)
+    parts.append('"')
+    return "".join(parts)
+
+
 def format_config(
     *,
     target: str = "origin/main",
@@ -248,15 +296,15 @@ def format_config(
     cycles_gate: tuple[str, ...] = DEFAULT_CYCLE_GATE,
 ) -> str:
     """Formats a deterministic `.goodfence/config.toml` with locked polyglot defaults."""
-    ex_s = ", ".join(json.dumps(d) for d in exclude_dirs)
-    gen_s = ", ".join(json.dumps(g) for g in generated_globs)
-    ven_s = ", ".join(json.dumps(g) for g in vendor_globs)
-    gate_s = ", ".join(json.dumps(g) for g in cycles_gate)
+    ex_s = ", ".join(toml_str(d) for d in exclude_dirs)
+    gen_s = ", ".join(toml_str(g) for g in generated_globs)
+    ven_s = ", ".join(toml_str(g) for g in vendor_globs)
+    gate_s = ", ".join(toml_str(g) for g in cycles_gate)
     lines = [
         f"schema = {CONFIG_SCHEMA}",
-        f"mode = {json.dumps(mode)}",
-        f"target = {json.dumps(target)}",
-        f"languages = {json.dumps(languages)}",
+        f"mode = {toml_str(mode)}",
+        f"target = {toml_str(target)}",
+        f"languages = {toml_str(languages)}",
         f"exclude_dirs = [{ex_s}]",
         f"generated_globs = [{gen_s}]",
         f"vendor_globs = [{ven_s}]",

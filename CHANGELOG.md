@@ -2,6 +2,22 @@
 
 All notable changes to `goodfence` are documented in this file.
 
+## [0.5.2] - 2026-12-10
+
+Enterprise AppSec clearance (`secrets/4`, fail-closed binary-script & bare-CR guards), POSIX concurrency & torn-read hardening, architectural seam fixes under `goodfence/1`, and polyglot parser accuracy upgrades.
+
+### Security & AppSec (`secrets/4`)
+- **Expanded secret scanner (`goodfence.review.secrets`, `secrets/4`):** Matches prefixed/qualified credential keys (`MY_DB_PASSWORD`, `SECRET_KEY`, `AUTH_TOKEN`, `passwd` prefilter seed), unquoted `export`/`-` assignments, 16+ char hex secrets (`>= 8` distinct hex digits) without flagging checksums, and base64-encoded PEM private keys (`b64-pem`).
+- **Fail-closed non-asset binary & `text↔binary` review packs (`goodfence.review.{pack,runner}`):** Genuine static assets (`mode 100644`, NUL in first 8 KiB, non-code suffix, no `#!`/UTF-16/32 BOM) remain `non_text` (`rc=0`), while non-UTF-8/binary scripts and `text↔binary` transitions refuse (`rc=3`) with explicit omission reasons; evicts binary blobs from `blob_cache`, adds `.aws/credentials`/`.kube/config`/`.docker/config.json`/`.dockercfg` to `_denied_path`, and reserves `OPENSSL_`/`NODE_TLS_`/`SSLKEYLOG` env prefixes.
+- **Parser-differential & worktree fail-closed fixes (`goodfence.{git_io,policy,ratchet,langs}`):** Rejects bare `\r` (`goodfence-bare-cr`) and catches Python `ast.parse`-valid / `tokenize`-failing files across both `--ci` and local checks, stops JS/TS/C# `//` comments at `U+2028`/`U+2029` (`U+0085` for C#), adds `@pytest.mark.xfail`/`@unittest.expectedFailure`, fails closed on `walk_repo_files` `EACCES`/budget overrun with before/after `fstat` torn-read retry, rejects world-writable non-sticky Git ancestors, and pins `entry_points.txt` + sdist `pyproject.toml` in `scripts/verify_export.py` (`<= 360` lines).
+
+### Concurrency & Reliability
+- **Bounded locks & `O(1)`-FD scratch cleanup (`goodfence.review.providers`, `goodfence.agent.{safeio,launch,hook}`):** Replaced blocking scratch-root `flock` with jittered `LOCK_NB` budgets (5s sweep, provider deadline alloc, 2s cleanup), replaced recursive scratch removal with an `O(1)`-FD `chmod`-before-`renameat` flattener (safe at `RLIMIT_NOFILE=32`), guarded `waitid(WEXITED|WNOHANG|WNOWAIT)` before `killpg` where supported, widened `_publish` / `safeio` cleanup to `BaseException` with inode-verified unlink rollback, guarded post-publish `BrokenPipeError`, drained child stderr past 64 KiB with truncation flag, fixed Stop-hook LRU session eviction & near-deadline lock attempts, reaped detached hook checkers on `SIGTERM`/`SIGHUP`, and surfaced `rc=1` non-JSON checker stderr details.
+
+### Architecture & Polyglot Accuracy (`goodfence/1`)
+- **Governance & TOML integrity (`goodfence.{config,baseline,policy,clones,cli,sarif}`):** Remaps untouched `baseline_families` and `variants` across `R100` `git mv`, validates `languages` & `cycles.gate` (expanding `mobile` → `swift` + `kotlin`) via one table in `config.py`, allows policy-only PRs to repair an invalid target tip with `[OWNER REVIEW REQUIRED]`, carries notices into SARIF and routes check `ValueError`s to `--format`, preserves `cyclic = []` and config limits in `migrate`, replaces `json.dumps` with surrogate-safe `\U` `toml_str` (including `config.py`), enforces subset containment on signed clone variants, checks pin-write failures, and verifies local pins against single-FD parsed bytes. **Upgrade notes:** repos with typos in `languages`/`cycles.gate` now fail `goodfence-baseline-invalid`; `[cycles] gate = ["mobile"]` now hard-fails Swift and Kotlin cycles; adding a 3rd copy to a signed 2-member variant now fails `goodfence-clone-new`.
+- **Polyglot frontends & memory (`goodfence.{model,langs/*}`):** Strips Python UTF-8 BOM + emits `goodfence-parse-skipped` WARN, adds `# ruff: noqa`/`# flake8: noqa`, restricts `.goodfence/` exclusion to repo root, adds TS `.mts`/`.cts` & NodeNext `.js`→`.ts`/`.tsx` resolution, emits `goodfence-cycle-cross-shard` WARN, breaks C++ include suffix ties by longest common prefix, parses Cargo `[lib]`/`[[bin]] path` + raw `#[path=r"..."]` + Rust 1.81 `#[expect]`, names `100,000` in `_MAX_ENTRIES` errors, adds `slots=True` to `Tok`/`RustToken`, removes dead Python alpha-norm walk, and adds a 7-language golden digest test.
+
 ## [0.5.1] - 2026-12-10
 
 ### Fixed

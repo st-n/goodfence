@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import errno
+import json
 import os
+import signal
 import stat
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from goodfence.agent import hook, safeio
 from goodfence.agent.attach import run_attach_cli
 from goodfence.agent.hook import run_hook_pre_push, run_hook_stop
 from goodfence.agent.launch import build_safe_python_env, run_goodfence_subprocess
@@ -896,3 +901,97 @@ def test_attach_works_in_submodule_and_separate_git_dir_layouts(tmp_path: Path, 
     assert run_attach_cli(repo=sym_gitfile_repo, target="main", mode="local", pre_push=True) == 2
     assert not (sym_gitfile_repo / ".goodfence").exists(), "symlinked gitdir attach must not create .goodfence"
     capsys.readouterr()
+
+
+@pytest.mark.parametrize("operation", ["fsync", "replace"])
+def test_safe_write_cleans_up_on_keyboard_interrupt(tmp_path, monkeypatch, operation):
+    target = tmp_path / "target"
+    target.write_text("old")
+    entries = set(tmp_path.iterdir())
+    interrupted_fds = []
+
+    def interrupt(first_arg, *args, **kwargs):
+        interrupted_fds.append(first_arg if operation == "fsync" else kwargs["src_dir_fd"])
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(os, operation, interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        safe_write_repo_file(tmp_path, "target", "new")
+    assert set(tmp_path.iterdir()) == entries and target.read_text() == "old"
+    with pytest.raises(OSError) as exc:
+        os.fstat(interrupted_fds[0])
+    assert exc.value.errno == errno.EBADF
+
+
+def test_flock_attempts_once_at_expired_deadline(tmp_path):
+    with (tmp_path / "lock").open("wb") as held, (tmp_path / "lock").open("rb") as rival:
+        with safeio._flock(held.fileno(), 0):
+            with pytest.raises(TimeoutError, match="timed out acquiring state lock"):
+                with safeio._flock(rival.fileno(), 0):
+                    pytest.fail("acquired a contended lock")
+        with safeio._flock(rival.fileno(), 0):
+            pass
+
+
+def test_hook_session_lru_keeps_active_block_count(tmp_path, monkeypatch, capsys):
+    repo = tmp_path / "repo"
+    git_init_and_commit(repo, {"ok.py": "x = 1\n"})
+    assert run_attach_cli(repo=repo, target="main", mode="local") == 0
+    state = repo / ".git" / hook.STOP_STATE_REL
+    active = "000-active"
+    old = {f"session-{i:02}": {"infra-error": 1} for i in range(64)}
+    state.write_text(json.dumps({"sessions": {active: {"legacy": True}, **old}}, sort_keys=True))
+    finding = {"severity": "HARD FAIL", "line": 1}
+    checker = subprocess.CompletedProcess([], 1, json.dumps({"ok": False, "findings": [finding]}), "")
+    monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **kw: checker)
+    for block in range(1, 5):
+        payload = {"session_id": active, "stop_hook_active": True}
+        assert run_hook_stop(repo=repo, payload=payload) == (2 if block <= 3 else 0)
+        err = capsys.readouterr().err
+        assert (f"block {block}/3" if block <= 3 else "reached loop cap") in err
+        sessions = json.loads(state.read_text())["sessions"]
+        assert len(sessions) == 64 and list(sessions)[-1] == active
+        assert f"session-{block - 1:02}" not in sessions
+        assert run_hook_stop(repo=repo, payload={"session_id": f"new-{block}"}) == 2
+        capsys.readouterr()
+
+
+@pytest.mark.parametrize(("remaining", "checker_budget"), [(0.4, 0.5), (5, 4.5), (20, 19)])
+def test_hook_reserves_state_time_and_reports_bounded_stderr(tmp_path, monkeypatch, capsys, remaining, checker_budget):
+    monkeypatch.setattr(hook, "discover_git_toplevel", lambda root: (root, None))
+    monkeypatch.setattr(hook, "_check_worktree_attachment", lambda _: (True, None, None))
+    now = time.monotonic()
+    monkeypatch.setattr(hook, "time", SimpleNamespace(monotonic=lambda: now))
+
+    def checker(*args, timeout_s):
+        assert timeout_s == pytest.approx(checker_budget)
+        return subprocess.CompletedProcess([], 1, "invalid output", "Traceback (most recent call last):\ndetail " + "x" * 5000 + " sentinel\n")
+
+    monkeypatch.setattr(hook, "run_goodfence_subprocess", checker)
+    assert hook._stop(tmp_path, now + remaining, 20, {"stop_hook_active": False}, None) == 2
+    error = capsys.readouterr().err
+    assert "checker emitted invalid JSON output: detail " in error
+    assert "sentinel" not in error and "Traceback" not in error and len(error) < 1200
+
+
+def test_hook_skips_ignored_signal_and_restores_custom_handler(tmp_path, monkeypatch):
+    def previous(_sig, _frame):
+        pass
+
+    def discover(_path):
+        assert signal.getsignal(signal.SIGTERM) is not previous
+        assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+        return None, None
+
+    monkeypatch.setattr(hook, "discover_git_toplevel", discover)
+    term = signal.signal(signal.SIGTERM, previous)
+    hup = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        assert run_hook_stop(repo=tmp_path) == 0
+        assert signal.getsignal(signal.SIGTERM) is previous
+        assert run_hook_pre_push(repo=tmp_path) == 0
+        assert signal.getsignal(signal.SIGTERM) is previous
+        assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGHUP, hup)
+        signal.signal(signal.SIGTERM, term)

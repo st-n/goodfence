@@ -81,6 +81,7 @@ def _level_of(severity: str) -> str:
 def build_sarif_log(
     findings: Sequence[Finding] = (),
     *,
+    notices: Sequence[str] = (),
     fatal_error: str | None = None,
     tool_version: str = __version__,
 ) -> dict[str, Any]:
@@ -166,6 +167,12 @@ def build_sarif_log(
         )
     )
 
+    invocation: dict[str, Any] = {"executionSuccessful": True}
+    if notices:
+        invocation["toolExecutionNotifications"] = [
+            {"level": "note", "message": {"text": safe_display_text(notice)}} for notice in notices
+        ]
+
     return {
         "$schema": SARIF_SCHEMA,
         "version": SARIF_VERSION,
@@ -178,7 +185,7 @@ def build_sarif_log(
                         "rules": [{"id": rid} for rid in sorted(rule_ids)],
                     }
                 },
-                "invocations": [{"executionSuccessful": True}],
+                "invocations": [invocation],
                 "results": results,
             }
         ],
@@ -188,8 +195,10 @@ def build_sarif_log(
 def format_sarif(
     findings: Sequence[Finding] = (),
     *,
+    notices: Sequence[str] = (),
     fatal_error: str | None = None,
     tool_version: str = __version__,
 ) -> str:
     """Serializes a deterministic SARIF 2.1.0 JSON string with trailing newline."""
-    return json.dumps(build_sarif_log(findings, fatal_error=fatal_error, tool_version=tool_version), indent=2) + "\n"
+    log = build_sarif_log(findings, notices=notices, fatal_error=fatal_error, tool_version=tool_version)
+    return json.dumps(log, indent=2) + "\n"

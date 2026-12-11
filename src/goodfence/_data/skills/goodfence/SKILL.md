@@ -23,7 +23,7 @@ Use the installed `goodfence` CLI (`goodfence doctor` to verify health) before j
 | Gate branch quality | `goodfence check --root .` | Enforces clones, Tarjan SCC cycles (`python`/`rust`/`jsts` gated by default), suppressions, file size, dated waivers, and diff test-skips. |
 | Enforce CI policy authority | `goodfence check --ci --target origin/main` | Evaluates the prospective merge tree against target-tip policy; rejects mixed code + policy loosening. |
 | Emit SARIF 2.1.0 | `goodfence check --ci --target origin/main --format sarif --output out.sarif` | Deterministic SARIF 2.1.0 with `goodfence/v1` fingerprints (atomic write, refuses symlinks/dirs). |
-| Dry-run evidence pack (sandbox-safe) | `goodfence review --root . --target origin/main --dry-run` | Seals `goodfence-pack/2`, runs `secrets/3`, checks budget/omitted, prints deterministic digest, sends nothing (works offline / `--unshare-net`). |
+| Dry-run evidence pack (sandbox-safe) | `goodfence review --root . --target origin/main --dry-run` | Seals `goodfence-pack/2`, runs `secrets/4`, checks budget/omitted, prints deterministic digest, sends nothing (works offline / `--unshare-net`). |
 | Run blind multi-provider review (host/CI) | `goodfence review --root . --target origin/main --with NAME[,NAME...]` | Dispatches providers from `~/.config/goodfence/providers.toml` (`0600`) in blind isolation and writes `review-receipt.json` outside git dirs. |
 | Inspect structural hotspots | `goodfence report --root .` | Ranked clones, SCC cycle paths, unresolved edges, suppressions, and largest files. |
 | Lock in structural wins | `goodfence accept --root .` | Monotonically tightens `.goodfence/baseline.toml` — never loosens any bound. |

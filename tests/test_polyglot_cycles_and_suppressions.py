@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import ast
 import tempfile
 from pathlib import Path
 
 import pytest
 
+from goodfence import config
 from goodfence.cli import main as cli_main
 from goodfence.config import matches_any_glob
 from goodfence.cycles import compute_all_cycles
-from goodfence.langs import scan_files
-from goodfence.model import PackageGraph
+from goodfence.git_io import walk_tree_files
+from goodfence.langs import LANG_REGISTRY, resolve_langs, scan_files, scan_repository
+from goodfence.langs.python import scan_python
+from goodfence.model import PackageGraph, ScanSnapshot
 from goodfence.policy_diff import _remap_suppression_caps
 from goodfence.ratchet import scan_diff_test_skips
 from tests._kit import git_commit_all, git_init_and_commit, git_run, run_check_json
@@ -557,3 +561,167 @@ def test_globs_preserve_literal_backslash_and_allow_trailing_separator():
     assert matches_any_glob("dir/x", ("dir/**/",))
     assert not matches_any_glob("dir/x.py", ("*.py",))
     assert matches_any_glob("dir/x.py", ("**/*.py",))
+
+
+def test_graph_diagnostics_have_independent_defaults() -> None:
+    graph = PackageGraph("python:pkg", "python", (), {}, 3)
+    assert graph.unresolved_edges == 3
+    assert graph.parse_skipped == graph.cross_shard_edges == ()
+    first = ScanSnapshot()
+    first.parse_skipped["python:pkg"] = ["pkg/broken.py"]
+    first.cross_shard_edges["python:pkg"] = [("python:pkg", "python:other")]
+    assert ScanSnapshot().parse_skipped == ScanSnapshot().cross_shard_edges == {}
+
+
+def test_language_aliases_use_config_single_source(monkeypatch) -> None:
+    assert resolve_langs("ts,c++,cs,swift,py,rs") == ["jsts", "cpp", "csharp", "mobile", "python", "rust"]
+    monkeypatch.setattr(config, "LANG_ALIASES", {"example": "python"})
+    assert resolve_langs("example") == ["python"]
+
+
+def test_python_bom_preserves_extraction_and_records_invalid_source() -> None:
+    rel = "pkg/a.py"
+    body = "from pkg import b\n\n\ndef calc(value):\n    return b.transform(value + 1)  # noqa: E501\n"
+    files = {"pkg/__init__.py": "", "pkg/b.py": "from pkg import a\n"}
+    clean = scan_files({**files, rel: body}, ["python"])
+    snap = scan_files({**files, rel: "\ufeff" + body, "pkg/bad.py": "def (\n"}, ["python"])
+    assert len(snap.functions) == 1 and snap.functions == clean.functions
+    assert snap.suppressions == clean.suppressions
+    assert snap.file_token_counts[rel] == clean.file_token_counts[rel]
+    assert compute_all_cycles(snap.graphs)["python:pkg"].cyclic == ("pkg.a", "pkg.b")
+    assert snap.parse_skipped == {"python:pkg": ["pkg/bad.py"]}
+    assert snap.graphs["python:pkg"].parse_skipped == ("pkg/bad.py",)
+
+
+def test_python_source_bytes_honor_encoding_cookie() -> None:
+    rel = "pkg/encoded.py"
+    src = "#!/usr/bin/env python\n# coding: latin-1\ndef café(x):\n    return x.compute(x + 1)\n"
+    funcs, _, _, graphs, _ = scan_python({rel: src.encode("latin-1")})
+    assert [fn.fn_id for fn in funcs] == [f"{rel}::café"]
+    assert graphs["python:pkg"].parse_skipped == ()
+
+
+def test_valid_python_with_bare_cr_tokenize_failure_counts_as_suppressed() -> None:
+    rel = "pkg/a.py"
+    src = "def f():\r    if True:\n        x = 0\n    x += 1\n    # noqa: F401\n    return x\n"
+    ast.parse(src)
+    snap = scan_files({rel: src}, ["python"])
+    assert snap.parse_skipped == {}
+    assert [(h.rel_path, h.line, h.kind) for h in snap.suppressions] == [(rel, 1, "tokenize-error")]
+    assert snap.suppression_counts == {"python:pkg": 1}
+    assert scan_files({rel: src.replace("\r", "\n")}, ["python"]).suppressions[0].line == 5
+
+
+@pytest.mark.parametrize(("comment", "lint"), [
+    ("# RuFf: NoQa", "# noqa"),
+    ("# ruff: noqa: F401", "F401"),
+    ("# FlAkE8: NoQa", "# noqa"),
+    ("# flake8: noqa: E501", "E501"),
+])
+def test_python_tool_prefixed_noqa(comment: str, lint: str) -> None:
+    snap = scan_files({"pkg/a.py": f"label = {comment!r}\n{comment}\n"}, ["python"])
+    assert [(h.line, h.kind, h.lint) for h in snap.suppressions] == [(2, "# noqa", lint)]
+
+
+@pytest.mark.parametrize(("output", "source"), [
+    (".js", ".ts"), (".js", ".tsx"), (".mjs", ".mts"), (".cjs", ".cts"),
+])
+def test_nodenext_specifier_resolves_to_typescript_source(output: str, source: str) -> None:
+    target = f"app/b{source}"
+    files = {"app/a.ts": f'import "./b{output}";\n', target: 'import "./a.js";\n'}
+    snap = scan_files(files, ["jsts"])
+    graph = snap.graphs["jsts:app"]
+    assert graph.edges == {"app/a.ts": (target,), target: ("app/a.ts",)}
+    assert graph.unresolved_edges == 0
+    exact = f"app/b{output}"
+    assert scan_files({**files, exact: ""}, ["jsts"]).graphs["jsts:app"].edges["app/a.ts"] == (exact,)
+
+
+@pytest.mark.parametrize(("lang", "left", "right", "files"), [
+    ("python", "app", "shared", {
+        "app/__init__.py": "", "shared/__init__.py": "",
+        "app/a.py": "from shared import b\nimport shared.b\nimport external\n",
+        "shared/b.py": "import app.a\n",
+    }),
+    ("jsts", "app", "shared", {
+        "app/a.ts": 'import "../shared/b.js";\nimport "../shared/b";\n', "shared/b.ts": 'import "../app/a";\n',
+    }),
+    ("cpp", "include", "src", {
+        "include/a.h": '#include "../src/b.h"\n', "src/b.h": '#include "a.h"\n',
+    }),
+])
+def test_cross_shard_edges_survive_scan_aggregation(lang: str, left: str, right: str, files: dict[str, str]) -> None:
+    src, dst = f"{lang}:{left}", f"{lang}:{right}"
+    snap = scan_files(files, [lang])
+    assert snap.cross_shard_edges == {src: [(src, dst)], dst: [(dst, src)]}
+    for pkg, edges in snap.cross_shard_edges.items():
+        graph = snap.graphs[pkg]
+        assert graph.cross_shard_edges == tuple(edges)
+        assert graph.unresolved_edges == 0
+        assert all(set(targets) <= set(graph.nodes) for targets in graph.edges.values())
+
+
+def test_cpp_suffix_tie_prefers_closest_directory_and_leaves_equal_matches_unresolved() -> None:
+    rel = "engine/core/a.h"
+    real = "engine/detail/b.h"
+    files = {
+        rel: '#include "detail/b.h"\n',
+        real: '#include "../core/a.h"\n',
+        "engine_other/detail/b.h": "",
+    }
+    snap = scan_files(files, ["cpp"])
+    assert snap.graphs["cpp:engine"].edges[rel] == (real,)
+    assert compute_all_cycles(snap.graphs)["cpp:engine"].cyclic == (rel, real)
+    graph = scan_files({**files, "engine/decoy/detail/b.h": ""}, ["cpp"]).graphs["cpp:engine"]
+    assert graph.edges[rel] == ()
+    assert graph.unresolved_edges == 1
+
+
+def test_rust_manifest_custom_lib_and_bin_roots_and_raw_paths(tmp_path: Path) -> None:
+    files = {
+        "crates/demo/Cargo.toml": '[package]\nname = "demo"\nversion = "0.1.0"\n'
+        '[lib]\npath = "core/entry.rs"\n[[bin]]\nname = "tool"\npath = "cmd/run.rs"\n',
+        "crates/demo/core/entry.rs": '#[path = r"defs/alpha.rs"]\nmod a;\nmod b;\n',
+        "crates/demo/core/defs/alpha.rs": "use crate::b;\n",
+        "crates/demo/core/b.rs": "use crate::a;\n",
+        "crates/demo/cmd/run.rs": '#[path = r#"other/beta.rs"#]\nmod b;\nmod a;\n',
+        "crates/demo/cmd/a.rs": "use crate::b;\n",
+        "crates/demo/cmd/other/beta.rs": "use crate::a;\n",
+        "crates/demo/src/lib.rs": "mod decoy;\n",
+        "crates/demo/settings.toml": 'setting = "value"\n',
+    }
+    commit = git_init_and_commit(tmp_path, files)
+    snap = scan_repository(tmp_path, ["rust"])
+    assert snap.graphs == scan_files(files, ["rust"]).graphs
+    tree_files, error = walk_tree_files(tmp_path, commit, LANG_REGISTRY["rust"][0])
+    assert error is None
+    assert scan_files(tree_files, ["rust"]).graphs == snap.graphs
+    assert set(snap.graphs) == {"rust:crates/demo", "rust:crates/demo::bin/tool"}
+    for graph in snap.graphs.values():
+        assert graph.edges == {"a": ("b",), "b": ("a",), "crate": ()}
+        assert graph.unresolved_edges == 0
+    assert set(snap.files_by_lang["rust"]) == {path for path in files if path.endswith(".rs")}
+
+
+def test_rust_malformed_manifest_falls_back_to_conventional_roots() -> None:
+    files = {"demo/src/lib.rs": "mod a;\n", "demo/src/a.rs": ""}
+    expected = scan_files(files, ["rust"]).graphs
+    assert expected["rust:demo"].nodes == ("a", "crate")
+    assert scan_files({**files, "demo/Cargo.toml": "[lib\n"}, ["rust"]).graphs == expected
+
+
+def test_rust_expect_and_conditional_lint_suppressions() -> None:
+    snap = scan_files({"src/lib.rs": '''#![expect(dead_code)]
+#[expect(clippy::needless_return, reason = "technical, debt")]
+#[cfg_attr(any(unix, windows), allow(unused_imports), expect(unused_variables))]
+#[cfg_attr(feature = "expect(unused)", doc = "allow(unused)")]
+#[allow(unused_mut)]
+pub fn f() {}
+'''}, ["rust"])
+    assert [(h.line, h.kind, h.lint) for h in snap.suppressions] == [
+        (1, "#![expect]", "dead_code"),
+        (2, "#[expect]", "clippy::needless_return"),
+        (3, "#[allow]", "unused_imports"),
+        (3, "#[expect]", "unused_variables"),
+        (5, "#[allow]", "unused_mut"),
+    ]

@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-import json
 import tomllib
 from pathlib import Path
 from typing import Any
 
 from goodfence.agent.safeio import safe_write_repo_file
+from goodfence.config import DEFAULT_FAIL_LINES, DEFAULT_WARN_LINES, toml_str
 from goodfence.model import CloneFamily, CycleSummary
-from goodfence.ratchet import DEFAULT_HARD_FAIL_LINES, DEFAULT_WARN_LINES
 
 SCHEMA_VERSION = 1
 DETECTOR_VERSION = "goodfence/1"
@@ -33,7 +32,12 @@ def parse_baseline_toml(txt: str) -> tuple[dict[str, Any] | None, list[CloneFami
         return None, None, f"malformed {BASELINE_REL}: {exc}"
     if not isinstance(doc, dict):
         return None, None, f"{BASELINE_REL}: root must be a table"
-    if doc.get("schema") != SCHEMA_VERSION or doc.get("detector") not in SUPPORTED_DETECTOR_VERSIONS:
+    schema = doc.get("schema")
+    detector = doc.get("detector")
+    if (
+        isinstance(schema, bool) or schema != SCHEMA_VERSION
+        or not isinstance(detector, str) or detector not in SUPPORTED_DETECTOR_VERSIONS
+    ):
         return None, None, f"{BASELINE_REL}: schema/detector mismatch"
 
     rows = doc.get("clone_family", [])
@@ -80,14 +84,16 @@ def parse_baseline_toml(txt: str) -> tuple[dict[str, Any] | None, list[CloneFami
     return doc, families, None
 
 
-def migrate_baseline_text(txt: str) -> tuple[str | None, bool, str | None]:
+def migrate_baseline_text(
+    txt: str, *, warn_lines: int, hard_fail_lines: int,
+) -> tuple[str | None, bool, str | None]:
     """Validates and canonicalizes a baseline to the current `goodfence/1` format (rejects unknown detector tags)."""
     doc, families, err = parse_baseline_toml(txt)
     if err or doc is None or families is None:
         return None, False, err or f"invalid {BASELINE_REL}"
     limits = doc.get("limits") or {}
-    warn_lines = int(limits.get("warn_lines", DEFAULT_WARN_LINES))
-    hard_fail_lines = int(limits.get("hard_fail_lines", DEFAULT_HARD_FAIL_LINES))
+    warn_lines = int(limits.get("warn_lines", warn_lines))
+    hard_fail_lines = int(limits.get("hard_fail_lines", hard_fail_lines))
     cycles: dict[str, dict[str, Any]] = {}
     for pkg, entry in sorted((doc.get("cycles") or {}).items()):
         ent: dict[str, Any] = {
@@ -95,7 +101,7 @@ def migrate_baseline_text(txt: str) -> tuple[str | None, bool, str | None]:
             "in_cycle": int(entry["in_cycle"]),
             "acyclic": list(entry["acyclic"]),
         }
-        if entry.get("cyclic"):
+        if "cyclic" in entry:
             ent["cyclic"] = list(entry["cyclic"])
         cycles[pkg] = ent
     supps = {pkg: int(v) for pkg, v in sorted((doc.get("suppressions") or {}).items())}
@@ -116,7 +122,8 @@ def parse_variants_toml(txt: str) -> tuple[list[dict[str, Any]] | None, str | No
         doc = tomllib.loads(txt)
     except Exception as exc:
         return None, f"malformed {VARIANTS_REL}: {exc}"
-    if not isinstance(doc, dict) or doc.get("schema") != SCHEMA_VERSION:
+    schema = doc.get("schema")
+    if isinstance(schema, bool) or schema != SCHEMA_VERSION:
         return None, f"{VARIANTS_REL}: schema mismatch"
     rows = doc.get("variant", [])
     if not isinstance(rows, list):
@@ -147,12 +154,12 @@ def format_baseline_toml(
     suppressions: dict[str, int],
     *,
     warn_lines: int = DEFAULT_WARN_LINES,
-    hard_fail_lines: int = DEFAULT_HARD_FAIL_LINES,
+    hard_fail_lines: int = DEFAULT_FAIL_LINES,
 ) -> str:
     """Formats deterministic `.goodfence/baseline.toml`."""
     lines = [
         f"schema = {SCHEMA_VERSION}",
-        f'detector = "{DETECTOR_VERSION}"',
+        f"detector = {toml_str(DETECTOR_VERSION)}",
         "",
         "[limits]",
         f"warn_lines = {warn_lines}",
@@ -160,11 +167,11 @@ def format_baseline_toml(
         "",
     ]
     for fam in families:
-        members_s = ", ".join(json.dumps(m) for m in fam.members)
+        members_s = ", ".join(toml_str(m) for m in fam.members)
         lines.extend(
             [
                 "[[clone_family]]",
-                f'id = "{fam.id}"',
+                f"id = {toml_str(fam.id)}",
                 f"tokens = {fam.tokens}",
                 f"members = [{members_s}]",
                 "",
@@ -172,22 +179,22 @@ def format_baseline_toml(
         )
     for pkg in sorted(cycles):
         entry = cycles[pkg]
-        ac_s = ", ".join(json.dumps(m) for m in entry["acyclic"])
+        ac_s = ", ".join(toml_str(m) for m in entry["acyclic"])
         lines.extend(
             [
-                f"[cycles.{json.dumps(pkg)}]",
+                f"[cycles.{toml_str(pkg)}]",
                 f"modules = {entry['modules']}",
                 f"in_cycle = {entry['in_cycle']}",
                 f"acyclic = [{ac_s}]",
             ]
         )
-        if entry.get("cyclic"):
-            cyc_s = ", ".join(json.dumps(m) for m in entry["cyclic"])
+        if "cyclic" in entry:
+            cyc_s = ", ".join(toml_str(m) for m in entry["cyclic"])
             lines.append(f"cyclic = [{cyc_s}]")
         lines.append("")
     lines.append("[suppressions]")
     for pkg in sorted(suppressions):
-        lines.append(f"{json.dumps(pkg)} = {suppressions[pkg]}")
+        lines.append(f"{toml_str(pkg)} = {suppressions[pkg]}")
     lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -288,7 +295,7 @@ def tighten_baseline(
                 "in_cycle": prev["in_cycle"],
                 "acyclic": sorted(prev["acyclic"]),
             }
-            if prev.get("cyclic"):
+            if "cyclic" in prev:
                 ent["cyclic"] = sorted(prev["cyclic"])
             cyc_out[pkg] = ent
             continue
@@ -343,7 +350,7 @@ def write_init_files(
     *,
     force: bool = False,
     warn_lines: int = DEFAULT_WARN_LINES,
-    hard_fail_lines: int = DEFAULT_HARD_FAIL_LINES,
+    hard_fail_lines: int = DEFAULT_FAIL_LINES,
 ) -> None:
     """Writes `.goodfence/baseline.toml`, `.goodfence/variants.toml`, and `.goodfence/waivers.toml` via symlink-safe I/O."""
     safe_write_repo_file(

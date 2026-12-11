@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import errno
 import json
+import os
+import random
 import subprocess
 import sys
 import tempfile
@@ -11,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from goodfence import git_io
 from goodfence.agent.hook import run_hook_pre_push, run_hook_stop
 from goodfence.cli import main as cli_main
 from goodfence.clones import detect_clones, evaluate_clones
@@ -879,3 +883,100 @@ def test_nested_directory_move_preserves_cycle_and_suppression_budget(tmp_path, 
     _replace_in_file(tmp_path / "src/newp/__init__.py", "oldp", "newp")
     git_commit_all(tmp_path, "relocate package under src")
     _check_rename(tmp_path, capsys)
+
+
+@pytest.mark.parametrize("tracked", [False, True])
+@pytest.mark.parametrize("failure", ["permission", "budget"])
+def test_worktree_source_failure_exits_two(tmp_path, monkeypatch, capsys, tracked, failure):
+    root = tmp_path.resolve() / "repo"
+    git_init_and_commit(root, {"a.py": "x = 1\n"})
+    assert cli_main(["attach", str(root), "--target", "main", "--mode", "local"]) == 0
+    denied = root / "z.py"
+    denied.write_text("y = 1\n" * 20)
+    if tracked:
+        git_run(root, "add", "z.py")
+    if failure == "permission":
+        real_open = os.open
+
+        def deny_source(path, *args, **kwargs):
+            if path == denied:
+                raise PermissionError(errno.EACCES, "Permission denied", path)
+            return real_open(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, "open", deny_source)
+        detail = "Permission denied"
+    else:
+        monkeypatch.setattr(git_io, "_MAX_SOURCE", 64)
+        detail = "worktree source exceeds read limit"
+
+    capsys.readouterr()
+    rc, result = run_check_json(root, "--target", "main", capsys=capsys)
+    assert rc == 2 and "z.py" in result["error"] and detail in result["error"], result
+    assert cli_main(["report", "--root", str(root)]) == 2
+    error = capsys.readouterr().err
+    assert "z.py" in error and detail in error
+
+
+@pytest.mark.parametrize("unstable_attempts", [1, 3])
+@pytest.mark.parametrize("replacement", [b"", b"x = 2\n"])
+def test_worktree_read_retries_torn_snapshots(tmp_path, monkeypatch, unstable_attempts, replacement):
+    path = tmp_path / "a.py"
+    body = b"x = 1\n"
+    path.write_bytes(body)
+    identity = path.stat()
+    fstat = os.fstat
+    calls = 0
+    before = identity
+
+    def rewrite_during_read(fd):
+        nonlocal calls, before
+        st = fstat(fd)
+        if (st.st_dev, st.st_ino) != (identity.st_dev, identity.st_ino):
+            return st
+        calls += 1
+        if calls > unstable_attempts * 2:
+            return st
+        if calls % 2:
+            before = st
+            path.write_bytes(replacement)
+            os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns - 2_000_000_000))
+            return st
+        path.write_bytes(body)
+        return st if replacement else before  # A short read must fail even with matching metadata.
+
+    monkeypatch.setattr(os, "fstat", rewrite_during_read)
+    monkeypatch.setattr(git_io, "discover_git_toplevel", lambda _: (None, None))
+    if unstable_attempts == 3:
+        with pytest.raises(ValueError, match=r"cannot read worktree source `a\.py`: file modified during read"):
+            git_io.walk_repo_files(tmp_path, frozenset({".py"}))
+        assert calls == 6
+    else:
+        assert git_io.walk_repo_files(tmp_path, frozenset({".py"})) == {"a.py": body.decode()}
+        assert calls == 4
+
+
+def test_worktree_budget_is_all_or_error(tmp_path, monkeypatch):
+    rng = random.Random(52)
+    monkeypatch.setattr(git_io, "discover_git_toplevel", lambda _: (None, None))
+    for sizes in [(0, 0, 0), (1, 0, 1), *(tuple(rng.randrange(65) for _ in range(3)) for _ in range(32))]:
+        bodies = {f"{idx}.py": "x" * size for idx, size in enumerate(sizes)}
+        for rel, body in bodies.items():
+            (tmp_path / rel).write_text(body)
+        monkeypatch.setattr(git_io, "_MAX_SOURCE", sum(sizes))
+        assert git_io.walk_repo_files(tmp_path, frozenset({".py"})) == bodies
+        if sum(sizes):
+            monkeypatch.setattr(git_io, "_MAX_SOURCE", sum(sizes) - 1)
+            with pytest.raises(ValueError, match="worktree source exceeds read limit"):
+                git_io.walk_repo_files(tmp_path, frozenset({".py"}))
+
+
+def test_worktree_skips_deleted_paths_and_nonregular_files(tmp_path):
+    git_init_and_commit(tmp_path, {"ok.py": "x = 1\n", "gone.py": "", "pkg/moved.py": "", "pipe.py": ""})
+    (tmp_path / "gone.py").unlink()
+    (tmp_path / "pkg/moved.py").unlink()
+    (tmp_path / "pkg").rmdir()
+    (tmp_path / "pkg").touch()
+    (tmp_path / "pipe.py").unlink()
+    os.mkfifo(tmp_path / "pipe.py")
+    (tmp_path / "alias.py").symlink_to("ok.py")
+    assert git_io.walk_repo_files(tmp_path, frozenset({".py"})) == {"ok.py": "x = 1\n"}

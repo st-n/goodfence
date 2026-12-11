@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -12,13 +13,14 @@ import json
 import math
 import os
 from pathlib import Path
+import random
 import re
 import selectors
-import shutil
 import signal
 import ssl
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import tomllib
@@ -54,7 +56,10 @@ _RESERVED_ENV = {
     "PATH", "HOME", "GEMINI_CLI_TRUST_WORKSPACE",
     "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "GCONV_PATH",
 }
-_RESERVED_ENV_PREFIXES = ("LD_", "DYLD_", "PYTHON", "AWS_ENDPOINT_URL", "CLAUDE_CODE_USE_", "GOOGLE_GENAI_USE_")
+_RESERVED_ENV_PREFIXES = (
+    "LD_", "DYLD_", "PYTHON", "AWS_ENDPOINT_URL", "CLAUDE_CODE_USE_", "GOOGLE_GENAI_USE_",
+    "OPENSSL_", "NODE_TLS_", "SSLKEYLOG",
+)
 _SECRET_ENV_NAME = re.compile(r"KEY|TOKEN|SECRET|PASS|CRED|AUTH")
 _PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
 _ALLOWED_PLACEHOLDERS = frozenset({"model", "pack_dir", "out_file"})
@@ -409,17 +414,11 @@ def render_http_user_message(pack: EvidencePack) -> str:
     return "\n".join(blocks)
 
 
-def _kill_and_reap(proc: subprocess.Popen[bytes]) -> None:
+def _kill_group(pid: int) -> None:
     try:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-    finally:
-        try:
-            proc.wait(timeout=2.0)
-        except subprocess.TimeoutExpired as exc:
-            raise OSError("could not reap provider process") from exc
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 def _run_bounded_subprocess(
@@ -430,6 +429,9 @@ def _run_bounded_subprocess(
     """Feed stdin and cap stdout, polling for cancellation through child exit."""
     if cancelled():
         return "cancelled", b"", -1
+    if time.monotonic() >= deadline:
+        return "timeout", b"", -9
+    group_signalled = False
     try:
         proc = subprocess.Popen(
             cmd, cwd=str(cwd), env=env, stdin=subprocess.PIPE,
@@ -446,6 +448,12 @@ def _run_bounded_subprocess(
             return "cancelled", b"", -1
         out = bytearray()
         view, written = memoryview(stdin_bytes), 0
+
+        def _read_output(fd: int) -> bool:
+            chunk = os.read(fd, min(16384, max_stdout_bytes - len(out)))
+            out.extend(chunk)
+            return not chunk or len(out) >= max_stdout_bytes
+
         with selectors.DefaultSelector() as selector:
             assert proc.stdin is not None
             if stdin_bytes:
@@ -457,10 +465,27 @@ def _run_bounded_subprocess(
                 os.set_blocking(proc.stdout.fileno(), False)
                 selector.register(proc.stdout, selectors.EVENT_READ)
 
-            while selector.get_map() and not cancelled():
+            while not cancelled():
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     return "timeout", b"", -9
+                if hasattr(os, "waitid"):
+                    if os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
+                        # The unreaped leader still pins the process group ID.
+                        _kill_group(proc.pid)
+                        group_signalled = True
+                        if proc.stdout is not None and not proc.stdout.closed:
+                            try:
+                                while not _read_output(proc.stdout.fileno()):
+                                    pass
+                            except BlockingIOError:
+                                pass
+                        return "ok", bytes(out), proc.wait()
+                elif not selector.get_map():
+                    try:
+                        return "ok", bytes(out), proc.wait(timeout=min(remaining, 0.05))
+                    except subprocess.TimeoutExpired:
+                        continue
                 for key, event in selector.select(timeout=min(remaining, 0.05)):
                     pipe = key.fileobj
                     try:
@@ -468,9 +493,7 @@ def _run_bounded_subprocess(
                             written += os.write(pipe.fileno(), view[written : written + 16384])
                             done = written == len(view)
                         else:
-                            chunk = os.read(pipe.fileno(), min(16384, max_stdout_bytes - len(out)))
-                            out.extend(chunk)
-                            done = not chunk or len(out) >= max_stdout_bytes
+                            done = _read_output(pipe.fileno())
                     except (BlockingIOError, InterruptedError):
                         continue
                     except BrokenPipeError:
@@ -479,18 +502,17 @@ def _run_bounded_subprocess(
                         selector.unregister(pipe)
                         pipe.close()
 
-        while not cancelled():
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return "timeout", b"", -9
-            try:
-                return "ok", bytes(out), proc.wait(timeout=min(remaining, 0.05))
-            except subprocess.TimeoutExpired:
-                continue
         return "cancelled", b"", -1
     finally:
         try:
-            _kill_and_reap(proc)
+            try:
+                if not group_signalled:
+                    _kill_group(proc.pid)
+            finally:
+                try:
+                    proc.wait(timeout=2.0)
+                except subprocess.TimeoutExpired as exc:
+                    raise OSError("could not reap provider process") from exc
         finally:
             for pipe in (proc.stdin, proc.stdout):
                 if pipe is not None:
@@ -532,53 +554,91 @@ def _scratch_root(path: Path, roots: Sequence[Path] = ()):
         yield fd, real
 
 
-def _make_tree_removable(fd: int) -> None:
-    os.fchmod(fd, 0o700)
-    for name in os.listdir(fd):
-        st = os.stat(name, dir_fd=fd, follow_symlinks=False)
-        if stat.S_ISDIR(st.st_mode):
-            os.chmod(name, 0o700, dir_fd=fd, follow_symlinks=False)
-            child = os.open(name, _SCRATCH_DIR_FLAGS, dir_fd=fd)
-            try:
-                _make_tree_removable(child)
-            finally:
-                os.close(child)
+def _lock_ex(fd: int, deadline: float, cancelled: Callable[[], bool]) -> str | None:
+    while not cancelled():
+        if time.monotonic() >= deadline:
+            return "timeout"
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return None
+        except BlockingIOError:
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                time.sleep(min(remaining, random.uniform(0.002, 0.010)))
+    return "cancelled"
 
 
 def _remove_scratch(parent: int, name: str, worker_fd: int) -> None:
-    _make_tree_removable(worker_fd)
-    shutil.rmtree(name, dir_fd=parent)
+    os.fchmod(worker_fd, 0o700)
+    pending = deque(os.listdir(worker_fd))
+    serial = 0
+    while pending:
+        leaf = pending.popleft()
+        if not stat.S_ISDIR(os.stat(leaf, dir_fd=worker_fd, follow_symlinks=False).st_mode):
+            os.unlink(leaf, dir_fd=worker_fd)
+            continue
+        os.chmod(leaf, 0o700, dir_fd=worker_fd, follow_symlinks=False)
+        child = os.open(leaf, _SCRATCH_DIR_FLAGS, dir_fd=worker_fd)
+        try:
+            for entry in os.listdir(child):
+                if not stat.S_ISDIR(os.stat(entry, dir_fd=child, follow_symlinks=False).st_mode):
+                    os.unlink(entry, dir_fd=child)
+                    continue
+                os.chmod(entry, 0o700, dir_fd=child, follow_symlinks=False)
+                # Reserve an empty destination so rename cannot replace another entry.
+                while True:
+                    serial += 1
+                    flat = f".gf-flat-{serial}"
+                    try:
+                        os.mkdir(flat, 0o700, dir_fd=worker_fd)
+                        break
+                    except FileExistsError:
+                        continue
+                os.rename(entry, flat, src_dir_fd=child, dst_dir_fd=worker_fd)
+                pending.append(flat)
+        finally:
+            os.close(child)
+        os.rmdir(leaf, dir_fd=worker_fd)
+    os.rmdir(name, dir_fd=parent)
 
 
-def sweep_scratch(path: Path, roots: Sequence[Path]) -> Path:
+def sweep_scratch(path: Path, roots: Sequence[Path], cancelled: Callable[[], bool] = lambda: False) -> Path:
     """Remove orphaned worker directories while leaving locked workers alone."""
     with _scratch_root(path, roots) as (parent, real):
-        fcntl.flock(parent, fcntl.LOCK_EX)
+        if (status := _lock_ex(parent, time.monotonic() + 5.0, cancelled)) is not None:
+            print(f"WARNING: skipped review scratch sweep ({status})", file=sys.stderr)
+            return real
         for name in os.listdir(parent):
+            if cancelled():
+                print("WARNING: skipped remaining review scratch sweep (cancelled)", file=sys.stderr)
+                break
             if not name.startswith(_SCRATCH_PREFIXES):
                 continue
             try:
                 fd = os.open(name, _SCRATCH_DIR_FLAGS, dir_fd=parent)
-            except (FileNotFoundError, NotADirectoryError):
-                continue
-            try:
                 try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    continue
-                if os.fstat(fd).st_uid != os.geteuid():
-                    raise UserConfigError("review scratch directory contains a foreign worker directory")
-                _remove_scratch(parent, name, fd)
-            finally:
-                os.close(fd)
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        continue
+                    if os.fstat(fd).st_uid != os.geteuid():
+                        print(f"WARNING: skipping foreign-owned review scratch entry {name!r}", file=sys.stderr)
+                        continue
+                    _remove_scratch(parent, name, fd)
+                finally:
+                    os.close(fd)
+            except OSError as exc:
+                print(f"WARNING: could not sweep review scratch entry {name!r} (errno={exc.errno})", file=sys.stderr)
         return real
 
 
 @contextmanager
-def _provider_scratch(path: Path, prefix: str):
+def _provider_scratch(path: Path, prefix: str, deadline: float, cancelled: Callable[[], bool]):
     # Hold the root lock across allocation and the worker lock acquisition.
     with _scratch_root(path) as (parent, real):
-        fcntl.flock(parent, fcntl.LOCK_EX)
+        if (status := _lock_ex(parent, deadline, cancelled)) is not None:
+            yield status
+            return
         try:
             work = Path(tempfile.mkdtemp(prefix=prefix, dir=real))
             try:
@@ -598,8 +658,12 @@ def _provider_scratch(path: Path, prefix: str):
             yield work
         finally:
             try:
-                fcntl.flock(parent, fcntl.LOCK_EX)
-                _remove_scratch(parent, work.name, fd)
+                if (status := _lock_ex(parent, time.monotonic() + 2.0, lambda: False)) is None:
+                    _remove_scratch(parent, work.name, fd)
+                else:
+                    print(f"WARNING: deferred review scratch cleanup ({status})", file=sys.stderr)
+            except OSError as exc:
+                print(f"WARNING: could not clean review scratch entry (errno={exc.errno})", file=sys.stderr)
             finally:
                 os.close(fd)
 
@@ -668,7 +732,9 @@ def run_provider(
     deadline = time.monotonic() + timeout_s
     path = scratch_root if scratch_root is not None else state_dir_path("review-scratch")
     prefix = _SCRATCH_PREFIXES[0] if is_cli else _SCRATCH_PREFIXES[1]
-    with _provider_scratch(path, f"{prefix}{spec.name}-") as work:
+    with _provider_scratch(path, f"{prefix}{spec.name}-", deadline, cancelled) as work:
+        if isinstance(work, str):
+            return ProviderRunResult(spec, work, None, env_secrets)
         env.update({"TMPDIR": str(work), "TEMP": str(work), "TMP": str(work)})
         out_file = None
         if is_cli:

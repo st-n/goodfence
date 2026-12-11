@@ -5,12 +5,60 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from goodfence import __version__
+import pytest
+
+from goodfence import __version__, cli
 from goodfence.cli import main as cli_main
 from goodfence.config import format_config
 from goodfence.model import Finding
 from goodfence.sarif import FINGERPRINT_KEY, SARIF_SCHEMA, SARIF_VERSION, build_sarif_log, compute_fingerprint
 from tests._kit import git_commit_all, git_init_and_commit, git_run
+
+
+@pytest.mark.parametrize("fmt", ["json", "sarif"])
+def test_check_value_error_uses_requested_format(tmp_path, monkeypatch, capsys, fmt) -> None:
+    def budget_failure(*args, **kwargs):
+        raise ValueError("worktree source exceeds read limit")
+
+    repo = tmp_path / "repo"
+    git_init_and_commit(repo, {"pkg/a.py": "x = 1\n"})
+    monkeypatch.setattr(cli, "evaluate_policy_check", budget_failure)
+    assert cli_main(["check", "--root", str(repo), "--format", fmt]) == 2
+    captured = capsys.readouterr()
+    assert not captured.err
+    data = json.loads(captured.out)
+    if fmt == "sarif":
+        run, = data["runs"]
+        assert not run["results"]
+        invocation, = run["invocations"]
+        assert not invocation["executionSuccessful"]
+        note, = invocation["toolExecutionNotifications"]
+        assert note["message"]["text"] == "worktree source exceeds read limit"
+    else:
+        assert data["error"] == "worktree source exceeds read limit"
+        assert not data["findings"]
+
+
+def test_owner_review_notice_survives_sarif_cli(tmp_path, capsys) -> None:
+    repo = tmp_path / "repo"
+    good_config = format_config(target="main", mode="team")
+    git_init_and_commit(repo, {"pkg/a.py": "x = 1\n", ".goodfence/config.toml": good_config})
+    assert cli_main(["init", "--root", str(repo)]) == 0
+    capsys.readouterr()
+    config = repo / ".goodfence/config.toml"
+    config.write_text(good_config.replace("schema = 1", "schema = true"), encoding="utf-8")
+    git_commit_all(repo, "invalid target policy")
+    git_run(repo, "checkout", "-b", "repair")
+    config.write_text(good_config, encoding="utf-8")
+    git_commit_all(repo, "repair config")
+    assert cli_main(["check", "--ci", "--target", "main", "--root", str(repo), "--format", "sarif"]) == 0
+    run, = json.loads(capsys.readouterr().out)["runs"]
+    assert not run["results"]
+    invocation, = run["invocations"]
+    assert invocation["executionSuccessful"]
+    notice, = invocation["toolExecutionNotifications"]
+    assert notice["level"] == "note"
+    assert notice["message"]["text"].startswith("[OWNER REVIEW REQUIRED]")
 
 
 def _make_clone_body(prefix: str, idx: int) -> str:

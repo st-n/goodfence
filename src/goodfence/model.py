@@ -56,6 +56,8 @@ class PackageGraph:
     nodes: tuple[str, ...]
     edges: dict[str, tuple[str, ...]]
     unresolved_edges: int = 0
+    parse_skipped: tuple[str, ...] = ()
+    cross_shard_edges: tuple[tuple[str, str], ...] = ()
 
 
 class GraphBuilder:
@@ -66,13 +68,20 @@ class GraphBuilder:
         self._nodes: dict[str, set[str]] = defaultdict(set)
         self._edges: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
         self._unresolved: dict[str, int] = defaultdict(int)
+        self._parse_skipped: dict[str, set[str]] = defaultdict(set)
+        self._cross_shard_edges: dict[str, set[tuple[str, str]]] = defaultdict(set)
 
     def add_node(self, pkg: str, node: str) -> None:
         self._nodes[pkg].add(node)
 
-    def add_edge(self, pkg: str, src: str, dst: str) -> None:
-        if dst != src:
+    def add_edge(self, pkg: str, src: str, dst: str, *, dst_pkg: str | None = None) -> None:
+        if dst_pkg is not None and dst_pkg != pkg:
+            self._cross_shard_edges[pkg].add((pkg, dst_pkg))
+        elif dst != src:
             self._edges[pkg][src].add(dst)
+
+    def add_parse_skipped(self, pkg: str, rel: str) -> None:
+        self._parse_skipped[pkg].add(rel)
 
     def add_unresolved(self, pkg: str, count: int = 1) -> None:
         self._unresolved[pkg] += count
@@ -88,6 +97,8 @@ class GraphBuilder:
                 nodes=(sorted_nodes := tuple(sorted(nodes))),
                 edges={n: tuple(sorted(self._edges[pkg].get(n, set()))) for n in sorted_nodes},
                 unresolved_edges=self._unresolved.get(pkg, 0),
+                parse_skipped=tuple(sorted(self._parse_skipped.get(pkg, ()))),
+                cross_shard_edges=tuple(sorted(self._cross_shard_edges.get(pkg, ()))),
             )
             for pkg, nodes in sorted(self._nodes.items())
         }
@@ -150,3 +161,5 @@ class ScanSnapshot:
     graphs: dict[str, PackageGraph] = field(default_factory=dict)
     suppressions: list[SuppressionHit] = field(default_factory=list)
     suppression_counts: dict[str, int] = field(default_factory=dict)
+    parse_skipped: dict[str, list[str]] = field(default_factory=dict)
+    cross_shard_edges: dict[str, list[tuple[str, str]]] = field(default_factory=dict)

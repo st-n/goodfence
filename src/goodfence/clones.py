@@ -372,7 +372,7 @@ def evaluate_clones(
     non_var_head = [
         hf
         for hf in head_fams
-        if not any(_shares_two(hf.members, vr["members"]) for vr in signed_vars)
+        if not any(set(hf.members) <= set(vr["members"]) for vr in signed_vars)
     ]
     assigned_head, unmatched_head = _assign_head_to_rows(non_var_head, head_bl)
     assigned_base: dict[str, list[CloneFamily]] = {}

@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+import errno
 import hashlib
 import json
 import os
 import select
+import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -39,11 +43,19 @@ STOP_STATE_REL = "goodfence-hook-state.json"
 
 _MAX_PAYLOAD = 1024**2
 _MAX_STATE = 1024**2
+_MAX_ERROR_DETAIL = 1024
 
 
 def _read_stdin(deadline: float) -> bytes:
-    mode = os.fstat(0).st_mode
-    if sys.stdin is None or sys.stdin.isatty():
+    if sys.stdin is None:
+        return b""
+    try:
+        mode = os.fstat(0).st_mode
+    except OSError as exc:
+        if exc.errno == errno.EBADF:
+            return b""
+        raise
+    if sys.stdin.isatty():
         return b""
     direct = stat.S_ISREG(mode) or stat.S_ISCHR(mode)
     end = deadline if direct else min(deadline, time.monotonic() + 2)
@@ -172,13 +184,6 @@ def _load_state_doc(existing: str) -> tuple[dict[str, Any], dict[str, Any]]:
     return doc, sessions
 
 
-def _trim_sessions(sessions: dict[str, Any], keep_id: str) -> None:
-    if len(sessions) > 64:
-        for old_k in list(sessions.keys())[:-64]:
-            if old_k != keep_id:
-                sessions.pop(old_k, None)
-
-
 def _clear_cycle_keys(sess: dict[str, Any]) -> bool:
     """Clears per-turn block and infra-error counters from `sess`; returns True if any key was removed."""
     removed = False
@@ -211,14 +216,15 @@ def _mutate_session(
             if not create:
                 return existing
             sess = {}
-            sessions[session_id] = sess
-        if not fn(sess):
+        if not fn(sess) and not sess:
             return existing
-        if not sess:
-            sessions.pop(session_id, None)
-        else:
-            _trim_sessions(sessions, session_id)
-        return json.dumps(doc, indent=2, sort_keys=True) + "\n"
+        sessions.pop(session_id, None)
+        if sess:
+            sessions[session_id] = sess
+        if len(sessions) > 64:
+            for old_id in list(sessions)[:-64]:
+                del sessions[old_id]
+        return json.dumps(doc, indent=2, sort_keys=False) + "\n"
 
     try:
         safe_rmw_repo_file(state_root, state_rel, _update, deadline=deadline, max_bytes=_MAX_STATE,
@@ -289,24 +295,23 @@ def _reset_session_state(state_target: tuple[Path, str, tuple[int, int]] | None,
     _mutate_session(state_target, session_id, _clear_cycle_keys, create=False, deadline=deadline, repo=repo)
 
 
-def _extract_error_detail(proc: subprocess.CompletedProcess[str]) -> str:
+def _extract_error_detail(stderr: str, *, stdout: str = "") -> str:
     """Extracts the JSON `error` field from `goodfence check --json`, falling back to stderr or first non-brace line."""
-    stdout = (proc.stdout or "").strip()
+    stdout = stdout.strip()
     if stdout:
         try:
             parsed = json.loads(stdout)
             if isinstance(parsed, dict):
                 err_val = parsed.get("error")
                 if isinstance(err_val, str) and err_val.strip():
-                    return err_val.strip()
+                    return err_val.strip()[:_MAX_ERROR_DETAIL]
         except (ValueError, RecursionError):
             pass
-    for stream in (proc.stderr or "", stdout):
-        for line in stream.splitlines():
-            stripped = line.strip()
-            if stripped and stripped not in ("{", "}", "[", "]"):
-                return stripped
-    return f"exit code {proc.returncode}"
+    for stream in (stderr, stdout):
+        lines = [line.strip() for line in stream.splitlines() if line.strip() and line.strip() not in ("{", "}", "[", "]")]
+        if lines:
+            return lines[-1][:_MAX_ERROR_DETAIL]
+    return ""
 
 
 def _block_once_for_error(
@@ -333,6 +338,28 @@ def _block_once_for_error(
     return 2
 
 
+@contextmanager
+def _hook_signal_handlers() -> Iterator[None]:
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def exit_on_signal(sig: int, _frame: Any) -> None:
+        raise SystemExit(128 + sig)
+
+    handlers = {}
+    try:
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            previous = signal.getsignal(sig)
+            if previous != signal.SIG_IGN:
+                handlers[sig] = previous
+                signal.signal(sig, exit_on_signal)
+        yield
+    finally:
+        for sig, previous in handlers.items():
+            signal.signal(sig, previous)
+
+
 def run_hook_stop(
     *,
     repo: Path | None = None,
@@ -341,7 +368,7 @@ def run_hook_stop(
     raw_stdin: str | None = None,
 ) -> int:
     """Run attachment discovery, input, checker and state updates under one deadline."""
-    with subprocess_deadline(timeout_s) as deadline:
+    with _hook_signal_handlers(), subprocess_deadline(timeout_s) as deadline:
         return _stop((repo or Path.cwd()).absolute(), deadline, timeout_s, payload, raw_stdin)
 
 
@@ -375,20 +402,24 @@ def _stop(probe: Path, deadline: float, timeout_s: float, payload: dict[str, Any
     if malformed_input:
         return _err("malformed hook JSON payload on stdin", reset=False)
 
+    remaining = deadline - time.monotonic()
+    checker_timeout = max(0.5, remaining - min(1.0, remaining * 0.1))
     try:
-        proc = run_goodfence_subprocess(["check", "--root", str(toplevel), "--json"], timeout_s=max(0, deadline - time.monotonic()))
+        proc = run_goodfence_subprocess(["check", "--root", str(toplevel), "--json"], timeout_s=checker_timeout)
     except subprocess.TimeoutExpired:
         return _err(f"`goodfence check` timed out after {timeout_s}s")
     except OSError as exc:
         return _err(f"failed to launch checker: {exc}")
 
     if proc.returncode not in (0, 1):
-        return _err(f"checker configuration/git error: {_extract_error_detail(proc)}")
+        detail = _extract_error_detail(proc.stderr, stdout=proc.stdout) or f"exit code {proc.returncode}"
+        return _err(f"checker configuration/git error: {detail}")
 
     try:
         result = json.loads(proc.stdout)
     except (ValueError, RecursionError):
-        return _err("checker emitted invalid JSON output")
+        detail = _extract_error_detail(proc.stderr) if proc.returncode == 1 else ""
+        return _err(f"checker emitted invalid JSON output: {detail}" if detail else "checker emitted invalid JSON output")
 
     if not isinstance(result, dict) or not isinstance(result.get("ok"), bool) or not isinstance(result.get("findings"), list):
         return _err("checker emitted malformed JSON schema")
@@ -444,21 +475,22 @@ def _stop(probe: Path, deadline: float, timeout_s: float, payload: dict[str, Any
 @subprocess_deadline(120)
 def run_hook_pre_push(*, repo: Path | None = None) -> int:
     """Check only the current worktree. A failed attachment lookup blocks the push."""
-    toplevel, err = discover_git_toplevel((repo or Path.cwd()).absolute())
-    if toplevel is not None:
-        attached, _, err = _check_worktree_attachment(toplevel)
-    else:
-        attached = False
-    if err is not None:
-        print(f"goodfence pre-push hook: attachment lookup error: {safe_display_text(err)}", file=sys.stderr)
-        return 2
-    if not attached or toplevel is None:
-        return 0
-    try:
-        proc = run_goodfence_subprocess(["check", "--root", str(toplevel)], timeout_s=120)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        print(f"goodfence pre-push hook: {safe_display_text(str(exc))}", file=sys.stderr)
-        return 2
-    for stream, output in ((sys.stdout, proc.stdout), (sys.stderr, proc.stderr)):
-        stream.write("\n".join(map(safe_display_text, output.split("\n"))))
-    return proc.returncode
+    with _hook_signal_handlers():
+        toplevel, err = discover_git_toplevel((repo or Path.cwd()).absolute())
+        if toplevel is not None:
+            attached, _, err = _check_worktree_attachment(toplevel)
+        else:
+            attached = False
+        if err is not None:
+            print(f"goodfence pre-push hook: attachment lookup error: {safe_display_text(err)}", file=sys.stderr)
+            return 2
+        if not attached or toplevel is None:
+            return 0
+        try:
+            proc = run_goodfence_subprocess(["check", "--root", str(toplevel)], timeout_s=120)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"goodfence pre-push hook: {safe_display_text(str(exc))}", file=sys.stderr)
+            return 2
+        for stream, output in ((sys.stdout, proc.stdout), (sys.stderr, proc.stderr)):
+            stream.write("\n".join(map(safe_display_text, output.split("\n"))))
+        return proc.returncode

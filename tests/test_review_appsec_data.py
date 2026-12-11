@@ -7,10 +7,16 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 import hashlib
 import hmac
+from itertools import product
 import json
+import os
 from pathlib import Path
 import random
+import subprocess
 import sys
+import tempfile
+import threading
+import time
 from time import perf_counter
 from types import MappingProxyType
 import unicodedata
@@ -18,13 +24,16 @@ from urllib.parse import quote_from_bytes, quote_plus
 
 import pytest
 
+from goodfence.agent.safeio import state_dir_path
 from goodfence.cli import main
 from goodfence.config import CONFIG_REL
-from goodfence.review import pack as packs, secrets
-from goodfence.review.contract import CONTRACT_VERSION, verify_report
+from goodfence.review import pack as packs, providers, secrets
+from goodfence.review.contract import CONTRACT_VERSION, build_review_prompt, verify_report
 from goodfence.review.pack import EvidencePack, PackGitError, PackScopeRefusal, build_evidence_pack, pack_inventory
+from goodfence.review.providers import ProviderSettings, ProviderSpec, _read_regular_capped, run_provider
 from goodfence.review.secrets import SecretRefusal, UserConfigError, clear, fixture_allowlist
 from tests._kit import git_commit_all, git_init_and_commit, git_run
+from tests.test_review_providers import _dummy_pack
 
 FILL = b"q7Zx9KpL2mNv8RtY3wBc5DfG6hJk1MnP4sQrTuVw"
 PAT = b"ghp_" + FILL[:36]
@@ -153,10 +162,14 @@ def test_clean_source_and_snippets() -> None:
     source = [*sorted((root / "src/goodfence").rglob("*.py")), *sorted((root / "tests").glob("*.py"))]
     # Two explicit credential literals in the provider test intentionally trip these rules.
     provider_fixtures = (b"https://user:" + b"pass@api.example.com", b"api-" + b"secret-value-" + b"5678")
+    runner_fixtures = (b"valid-mock-key-123456", b"STAGING-CLI-SECRET-77665544", b"STAGING-HTTP-SECRET-33221100")
     for path in source:
         data = path.read_bytes()
         if path.name in ("test_review_providers.py", "test_review_appsec_egress.py"):
             for fixture in provider_fixtures:
+                data = data.replace(fixture, b"fixture")
+        if path.name == "test_review_runner.py":
+            for fixture in runner_fixtures:
                 data = data.replace(fixture, b"fixture")
         assert fixture_allowlist(data) == [], path.name
 
@@ -361,6 +374,8 @@ DENIED = (
     "id_RSA.pub", "id_ed25519", "id_ecdsa", "id_dsa.key",
     "secret-store.yaml", "mycredentials.yml", "credentials.json", "secret.toml", "credential.ini",
     "secret.cfg", "credentials.conf", "secret.properties", "credentials.txt", "secret.env",
+    ".aws/credentials", ".kube/config", ".docker/config.json", ".dockercfg",
+    "nested/.AWS/CREDENTIALS", "nested/.KUBE/CONFIG", "nested/.DOCKER/CONFIG.JSON",
 )
 
 
@@ -371,6 +386,7 @@ def test_changed_denial_precedes_body_reads(tmp_path: Path, monkeypatch: pytest.
     denied, safe = "cfg/" + name, "cfg/settings"
     old = denied if change in ("delete", "rename-from") else safe
     _review_repo(repo, {old: "data\n"})
+    (repo / denied).parent.mkdir(parents=True, exist_ok=True)
     if change == "add":
         (repo / denied).write_text("added\n")
     elif change == "delete":
@@ -388,11 +404,12 @@ def test_changed_denial_precedes_body_reads(tmp_path: Path, monkeypatch: pytest.
         build_evidence_pack(repo, target_ref="main", include_context=True)
 
 
-def test_safe_source_templates_and_user_denial(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_safe_source_templates_and_state_denial(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     repo = tmp_path / "repo"
     paths = (
         "src/goodfence/review/secrets.py", "auth/credentials.ts", "pkg/secrets/app.py", "docs/secrets.md",
         ".env.example", ".env.sample", ".env.template", ".env.schema", "vendor/dependency.py",
+        "other.kube/config", ".docker/config.json.example",
     )
     _review_repo(repo, {path: "x = 1\n" for path in paths})
     for path in paths:
@@ -401,9 +418,6 @@ def test_safe_source_templates_and_user_denial(tmp_path: Path, capsys: pytest.Ca
     export = build_evidence_pack(repo, target_ref="main")
     assert {entry["path"] for entry in export.manifest["entries"]} == set(paths)
 
-    for pattern in ("secr*", "pkg/**/app.py"):
-        with pytest.raises(PackScopeRefusal):
-            build_evidence_pack(repo, target_ref="main", deny_paths=[pattern])
     (repo / "terraform.tfstate").write_text("data\n")
     git_commit_all(repo, "add state")
     assert main(["review", "--root", str(repo), "--target", "main", "--dry-run"]) == 3
@@ -419,7 +433,7 @@ def test_merge_base_context_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     base_policy = 'exclude_dirs = ["ignored"]\ngenerated_globs = ["**/generated.py"]\nvendor_globs = ["third/**"]\n'
     call_paths = (
         "pkg/caller.py", "ignored/caller.py", "pkg/generated.py", "third/caller.py", "vendor/caller.py",
-        "pkg/schema_pb2.py", "SecretStuff/caller.py", "pkg/credential_helper.py", "private/caller.py",
+        "pkg/schema_pb2.py", "SecretStuff/caller.py", "pkg/credential_helper.py",
     )
     base = git_init_and_commit(repo, {
         "pkg/core.py": "def export_symbol():\n    return 0\n",
@@ -492,12 +506,18 @@ def test_merge_base_context_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert not config_calls and not greps
     assert {"pkg/core.py", CONFIG_REL} <= {entry["path"] for entry in basic.manifest["entries"]}
 
+    if base_config == "bad-utf8":
+        scoped = build_evidence_pack(repo, target_ref="main", include_context=True)
+        assert scoped.omitted[0]["reason"] == "non-utf8" and not config_calls and not greps
+        with pytest.raises(PackGitError, match="merge-base config is not valid UTF-8"):
+            packs._merge_base_config(repo, base)
+        return
     if base_config not in ("valid", "absent"):
         with pytest.raises(PackGitError, match="merge-base config"):
             build_evidence_pack(repo, target_ref="main", include_context=True)
         assert len(config_calls) == 1 and not greps
         return
-    scoped = build_evidence_pack(repo, target_ref="main", include_context=True, deny_paths=["private"])
+    scoped = build_evidence_pack(repo, target_ref="main", include_context=True)
     assert scoped.base == base
     assert len(config_calls) == 1 and base in config_calls[0]
     assert greps == ["export_symbol"]
@@ -511,6 +531,239 @@ def test_merge_base_context_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
         skipped.remove("third/caller.py")  # eligible during inspection, but past the per-symbol selection cap
     for path in skipped:
         assert git_run(repo, "rev-parse", f"HEAD:{path}").stdout.strip() not in reads
+
+
+@pytest.mark.parametrize(("path", "body", "base_text", "reason"), (
+    ("logo.png", b"\x89PNG\x00\xff", False, None),
+    ("deploy.sh", b"# caf\xe9\n", True, "non-utf8"),
+    ("tool.py", b"# caf\xe9\n", False, "non-utf8"),
+    ("notes.dat", b"\x00\xff", True, "text-binary"),
+    ("build.ps1", "Write-Host test".encode("utf-16"), False, "non-utf8"),
+    ("script", b"#!/bin/sh\n\x00", False, "non-utf8"),
+))
+def test_review_asset_and_uninspectable_controls(tmp_path, capsys, path, body, base_text, reason):
+    repo = tmp_path / "repo"
+    _review_repo(repo, {path if base_text else "README.md": "first version\n"})
+    (repo / path).write_bytes(body)
+    git_commit_all(repo, "change file")
+    assert main(["review", "--root", str(repo), "--target", "main", "--dry-run"]) == (3 if reason else 0)
+    if reason:
+        assert f"omitted ({reason})" in capsys.readouterr().err
+
+
+def test_gitlink_remains_reviewable(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    base = _review_repo(repo, {"README.md": "initial\n"})
+    git_run(repo, "update-index", "--add", "--cacheinfo", f"160000,{base},deps/submodule")
+    git_run(repo, "commit", "-m", "add gitlink")
+    assert main(["review", "--root", str(repo), "--target", "main", "--dry-run"]) == 0
+
+
+def test_seeded_pack_side_coverage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rng = random.Random(509)
+    text, link = b"source text\n", b"target"
+    asset = b"\x89\x00" + rng.randbytes(8192)
+    samples = (text, asset, b"\xff", b"\xff\xfeA\x00", b"#!\x00", b"x" * 8192 + b"\x00")
+    modes = ("100644", "100755", "120000")
+    bases = (None, ("100644", text), ("120000", link), ("100644", asset), ("100755", asset))
+    monkeypatch.setattr(packs, "_resolve_base_head", lambda *a: ("base", "head"))
+    monkeypatch.setattr(packs, "git_diff_literal_patch", lambda *a: (b"", None))
+    for path, mode, body, base in product((b"image.bin", b"code.py"), modes, samples, bases):
+        sides = {"head": (mode, body)}
+        if base is not None:
+            sides["base"] = base
+        by_oid = {hashlib.sha256(raw).hexdigest(): raw for _, raw in sides.values()}
+        base_mode, base_oid = ("000000", "0" * 64) if base is None else (base[0], hashlib.sha256(base[1]).hexdigest())
+        head_oid = hashlib.sha256(body).hexdigest()
+        monkeypatch.setattr(packs, "git_diff_raw_z", lambda *a: ([(base_mode, mode, base_oid, head_oid, "M", path)], None))
+        monkeypatch.setattr(packs, "cat_file_batch_check", lambda r, oids: ({o: ("blob", len(by_oid[o])) for o in oids}, None))
+        monkeypatch.setattr(packs, "read_blobs_batch", lambda r, oids: ({o: by_oid[o] for o in oids}, None))
+        monkeypatch.setattr(packs, "peek_blob_prefix", lambda r, oid, limit: (by_oid[oid][:limit], None))
+
+        pack = build_evidence_pack(tmp_path, max_bytes=rng.choice((2048, 32768)))
+        entry = pack.manifest["entries"][0]
+        valid_assets = {side for side, (m, raw) in sides.items() if raw == asset and m == "100644" and path == b"image.bin"}
+        inspectable = {side for side, (_, raw) in sides.items() if raw in (text, link)}
+        assert bool(pack.omitted) == (set(sides) != inspectable | valid_assets or bool(inspectable and valid_assets))
+        if not pack.omitted:
+            for side, (_, raw) in sides.items():
+                if side in inspectable:
+                    member = "head" if entry["same_blob"] else side
+                    assert pack.files[f"b/0001.{member}"].data == raw
+                else:
+                    assert side in valid_assets and entry[f"kind_{side}"] == "binary"
+
+
+def test_read_regular_capped_and_run_provider_reject_fifo_without_blocking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FIFOs at `_read_regular_capped`, custom `{out_file}`, and codex `-o` fail closed immediately and clean up TMPDIR."""
+    reg = tmp_path / "regular.txt"
+    reg.write_bytes(b"hello world")
+    assert _read_regular_capped(reg, 64) == b"hello world"
+    assert _read_regular_capped(reg, 5) == b"hello"
+    sym = tmp_path / "regular.sym"
+    sym.symlink_to(reg)
+    assert _read_regular_capped(sym, 64) is None
+    assert _read_regular_capped(tmp_path, 64) is None
+    fifo = tmp_path / "output.fifo"
+    os.mkfifo(fifo)
+    fifo_results = []
+    probe_thr = threading.Thread(target=lambda: fifo_results.append(_read_regular_capped(fifo, 1024)), daemon=True)
+    t0 = time.monotonic()
+    probe_thr.start()
+    probe_thr.join(timeout=2.0)
+    assert not probe_thr.is_alive(), "_read_regular_capped blocked on FIFO"
+    assert fifo_results == [None]
+    assert time.monotonic() - t0 < 1.0
+    isolated_tmp = tmp_path / "isolated_tmp"
+    isolated_tmp.mkdir()
+    monkeypatch.setenv("TMPDIR", str(isolated_tmp))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    assert tempfile.gettempdir() == str(isolated_tmp)
+    pack = _dummy_pack()
+    prompt = clear(build_review_prompt(pack.digest).encode("utf-8"), "prompt")
+    fake_bin = tmp_path / "fifo_bin"
+    fake_bin.mkdir()
+    recorded = tmp_path / "recorded_fifo_paths.txt"
+    fifo_stub = fake_bin / "codex"
+    fifo_stub.write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys\n"
+        "sys.stdin.buffer.read()\n"
+        "flag = '-o' if '-o' in sys.argv else '--out'\n"
+        "out_p = sys.argv[sys.argv.index(flag) + 1]\n"
+        "os.mkfifo(out_p)\n"
+        f"with open({str(recorded)!r}, 'a', encoding='utf-8') as fh:\n"
+        "    fh.write(out_p + '\\n')\n",
+        encoding="utf-8",
+    )
+    os.chmod(fifo_stub, 0o700)
+    env = {
+        "PATH": f"{fake_bin}:/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "TMPDIR": str(isolated_tmp),
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    specs = (
+        ProviderSpec(
+            "cf-fifo", "cli", "m-out", client="custom", isolation="none",
+            argv=(str(fifo_stub), "--out", "{out_file}", "--dir", "{pack_dir}"),
+            uses_out_file=True,
+        ),
+        ProviderSpec("cx-fifo", "cli", "gpt-5", client="codex", isolation="none"),
+    )
+    for spec in specs:
+        t_start = time.monotonic()
+        res = run_provider(spec, pack, prompt, settings=ProviderSettings(), timeout_s=5.0, base_env=env)
+        elapsed = time.monotonic() - t_start
+        assert res.status == "error" and res.raw_report is None
+        assert elapsed < 3.0, f"FIFO output blocked provider {spec.name} for {elapsed:.3f}s"
+    created_paths = [Path(line) for line in recorded.read_text(encoding="utf-8").splitlines() if line]
+    assert len(created_paths) == 2
+    for created in created_paths:
+        worker = created.parent
+        assert worker.parent == state_dir_path("review-scratch").resolve()
+        assert worker.name.startswith("goodfence-prov-") and not worker.exists()
+    assert not list(state_dir_path("review-scratch").iterdir())
+    assert not list(isolated_tmp.iterdir())
+
+
+def test_waitid_drains_stdout_before_reap(tmp_path, monkeypatch):
+    spawn, kill_group = subprocess.Popen, os.killpg
+    read_fd, write_fd = os.pipe()
+    children = []
+
+    def start(*args, **kwargs):
+        proc = spawn(*args, **(kwargs | {"stdout": write_fd}))
+        proc.stdout = os.fdopen(read_fd, "rb")
+        children.append(proc)
+        if not hasattr(os, "waitid"):
+            os.close(write_fd)
+        return proc
+
+    def kill(pid, sig):
+        if hasattr(os, "waitid"):
+            assert children[0].returncode is None
+            assert os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+        kill_group(pid, sig)
+
+    monkeypatch.setattr(providers.subprocess, "Popen", start)
+    monkeypatch.setattr(providers.os, "killpg", kill)
+    count = 3 << 20
+    try:
+        result = providers._run_bounded_subprocess(
+            [sys.executable, "-c", f"import sys; sys.stdout.buffer.write(b'X' * {count})"],
+            cwd=tmp_path, env={}, stdin_bytes=b"", max_stdout_bytes=count + 1,
+            deadline=time.monotonic() + 4, cancelled=lambda: False,
+        )
+    finally:
+        if hasattr(os, "waitid"):
+            os.close(write_fd)
+    assert result == ("ok", b"X" * count, 0)
+    assert children[0].returncode == 0
+
+
+@pytest.mark.parametrize("depth", (400, 1100))
+def test_sweep_deep_scratch_at_low_fd_limit(tmp_path: Path, depth: int) -> None:
+    script = """
+import os, resource, sys
+from pathlib import Path
+from goodfence.review import providers
+
+root, depth = Path(sys.argv[1]), int(sys.argv[2])
+root.mkdir(mode=0o700)
+sentinel = root.parent / "sentinel"
+sentinel.write_text("keep")
+worker = root / "goodfence-prov-stale"
+worker.mkdir(mode=0o700)
+(root / "goodfence-prov-regular").write_text("also keep")
+fd = os.open(worker, os.O_RDONLY)
+for i in range(depth):
+    os.mkdir("d", mode=0o700, dir_fd=fd)
+    child = os.open("d", os.O_RDONLY, dir_fd=fd)
+    if i:
+        os.fchmod(fd, 0o500 if depth == 400 else 0o700)
+    os.close(fd)
+    fd = child
+os.symlink(sentinel, "link", dir_fd=fd)
+os.close(fd)
+_, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+resource.setrlimit(resource.RLIMIT_NOFILE, (32, hard))
+opened, removed = os.open, providers._remove_scratch
+def fd_count():
+    count = 0
+    for fd in range(32):
+        try:
+            os.fstat(fd)
+        except OSError:
+            continue
+        count += 1
+    return count
+baseline, peak_extra = fd_count(), 0
+def measure(parent, name, worker_fd):
+    floor = fd_count() - 2  # Scratch root and worker are already open.
+    def track(*args, **kwargs):
+        global peak_extra
+        fd = opened(*args, **kwargs)
+        peak_extra = max(peak_extra, fd_count() - floor)
+        return fd
+    os.open = track
+    try:
+        removed(parent, name, worker_fd)
+    finally:
+        os.open = opened
+providers._remove_scratch = measure
+providers.sweep_scratch(root, ())
+assert 0 < peak_extra <= 3 and fd_count() == baseline
+assert not worker.exists() and sentinel.read_text() == "keep"
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path / "scratch"), str(depth)],
+        capture_output=True, timeout=10,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert b"could not sweep review scratch entry" in proc.stderr
 
 
 def test_context_language_families(tmp_path: Path) -> None:

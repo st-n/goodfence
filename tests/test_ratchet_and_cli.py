@@ -2,12 +2,27 @@
 
 from __future__ import annotations
 
+import datetime
+import hashlib
+import json
 import tempfile
+import tokenize
+import tomllib
 from pathlib import Path
 
-from goodfence.baseline import BASELINE_REL, DETECTOR_VERSION, parse_baseline_toml
+import pytest
+
+from goodfence import cli, policy
+from goodfence.baseline import (
+    BASELINE_REL, DETECTOR_VERSION, VARIANTS_REL, WAIVERS_REL,
+    format_baseline_toml, parse_baseline_toml, parse_variants_toml, toml_str,
+)
 from goodfence.cli import main as cli_main
-from tests._kit import git_commit_all, git_init_and_commit, run_check_json
+from goodfence.config import CONFIG_REL, format_config, parse_config
+from goodfence.langs import scan_files
+from goodfence.model import CloneFamily
+from goodfence.ratchet import scan_diff_test_skips
+from tests._kit import git_commit_all, git_init_and_commit, git_run, run_check_json
 
 
 def _make_py_clone_file() -> str:
@@ -187,7 +202,10 @@ def test_migrate_command_canonicalizes_baseline_is_idempotent_and_rejects_unknow
     """`goodfence migrate` canonicalizes valid `goodfence/1` baselines, is idempotent, and rejects `goodfence/9`."""
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
-        git_init_and_commit(root, {"pkg/a.py": "def f():\n    return 1\n"})
+        git_init_and_commit(root, {
+            "pkg/a.py": "def f():\n    return 1\n",
+            CONFIG_REL: format_config(warn_lines=500, fail_lines=800, mode="team"),
+        })
         assert cli_main(["init", "--root", str(root)]) == 0
         capsys.readouterr()
         bl_path = root / BASELINE_REL
@@ -203,8 +221,9 @@ def test_migrate_command_canonicalizes_baseline_is_idempotent_and_rejects_unknow
             'detector = "goodfence/1"\n\n'
             '[cycles."python:pkg"]\n'
             'modules = 1\n'
-            'in_cycle = 0\n'
-            'acyclic = ["pkg.a"]\n\n'
+            'in_cycle = 1\n'
+            'acyclic = ["pkg.a"]\n'
+            'cyclic = []\n\n'
             '[suppressions]\n'
             '"python:pkg" = 0\n'
         )
@@ -215,6 +234,9 @@ def test_migrate_command_canonicalizes_baseline_is_idempotent_and_rejects_unknow
         migrated_text = bl_path.read_text(encoding="utf-8")
         assert f'detector = "{DETECTOR_VERSION}"' in migrated_text
         assert "[limits]" in migrated_text
+        migrated = tomllib.loads(migrated_text)
+        assert migrated["cycles"]["python:pkg"]["cyclic"] == []
+        assert migrated["limits"] == {"warn_lines": 500, "hard_fail_lines": 800}
 
         # Second run is idempotent
         assert cli_main(["migrate", "--root", str(root)]) == 0
@@ -226,3 +248,218 @@ def test_migrate_command_canonicalizes_baseline_is_idempotent_and_rejects_unknow
         assert cli_main(["migrate", "--root", str(root)]) == 2
         err_out = capsys.readouterr().err
         assert "schema/detector mismatch" in err_out
+
+
+def test_policy_schemas_and_language_aliases() -> None:
+    for text, error in (
+        ("schema = true", "unsupported schema"),
+        ('languages = "golang"', "unknown language"),
+        ('languages = ["python", "golang"]', "unknown language"),
+        ('[cycles]\ngate = ["pyhton"]', "unknown language"),
+    ):
+        config, err = parse_config(text)
+        assert config is None and error in err
+    config, err = parse_config('languages = ["TS", "cs", "swift", "kotlin", "py", "rs", "c++"]\n'
+                               '[cycles]\ngate = ["mobile", "py", "swift", "js", "c"]')
+    assert err is None
+    assert config.cycles_gate == ("swift", "kotlin", "python", "jsts", "cpp")
+    assert parse_config('languages = "auto"')[1] is None
+    assert parse_config('languages = "rust,python"')[1] is None
+    assert parse_baseline_toml('schema = true\ndetector = "goodfence/1"')[2]
+    assert parse_variants_toml("schema = true")[1]
+
+
+def test_toml_policy_writes_round_trip_unicode(tmp_path, monkeypatch) -> None:
+    value = 'hello😀"\\\t\n\r\x00\x7f\U0010ffff'
+    quoted = toml_str(value)
+    assert r"\U0001f600" in quoted and r"\U0010ffff" in quoted
+    assert tomllib.loads(f"key = {quoted}")["key"] == value
+    with pytest.raises(ValueError, match="surrogate"):
+        toml_str("\ud800")
+
+    family = CloneFamily(value, 220, ("src/😀.py::f", "src/b.py::g"))
+    cycles = {value: {"modules": 1, "in_cycle": 0, "acyclic": [value], "cyclic": []}}
+    txt = format_baseline_toml([family], cycles, {value: 0})
+    doc, families, err = parse_baseline_toml(txt)
+    assert err is None and families == [family]
+    assert doc["cycles"] == cycles and doc["suppressions"] == {value: 0}
+
+    monkeypatch.setattr(cli, "_require_interactive_tty", lambda _: True)
+    reason = "compatible 😀 behavior"
+    assert cli.cmd_waive(tmp_path, waiver_id="W-😀", rule="goodfence-clone-new", symbol="😀",
+                         reason=reason, expires="2099-01-01") == 0
+    waiver, = tomllib.loads((tmp_path / WAIVERS_REL).read_text(encoding="utf-8"))["waiver"]
+    assert (waiver["id"], waiver["symbol"], waiver["reason"]) == ("W-😀", "😀", reason)
+    assert cli.cmd_variant_add(tmp_path, tokens=220, members=list(family.members), reason=reason,
+                               parity="tests/test_😀.py", signed="owner😀") == 0
+    variants, err = parse_variants_toml((tmp_path / VARIANTS_REL).read_text(encoding="utf-8"))
+    assert err is None and variants == [{
+        "tokens": 220, "members": list(family.members), "reason": reason,
+        "parity": "tests/test_😀.py", "signed": "owner😀",
+    }]
+
+
+@pytest.mark.parametrize("before, source, expected", [
+    ("x = 1\n", b"x = 1\ry = 2\n", 1),
+    ("x = 1\n", b"x = 1\r\ny = 2\r\n", 0),
+    ("x = 1\ry = 2\nz = 3\n", b"x = 1\ry = 2\n", 1),
+])
+def test_changed_file_newlines_match_ci_and_local(tmp_path, capsys, before, source, expected) -> None:
+    root = tmp_path / "repo"
+    git_init_and_commit(root, {
+        "pkg/a.py": before,
+        CONFIG_REL: format_config(target="main", mode="local"),
+    })
+    assert cli_main(["init", "--root", str(root)]) == 0
+    capsys.readouterr()
+    git_commit_all(root, "pinned baseline")
+    git_run(root, "checkout", "-b", "change")
+    (root / "pkg/a.py").write_bytes(source)
+    git_commit_all(root, "change newlines")
+    for args in ((), ("--ci",)):
+        rc, data = run_check_json(root, "--target", "main", *args, capsys=capsys)
+        assert rc == expected, data
+        assert [(f["rule"], f["line"]) for f in data["findings"]] == (
+            [("goodfence-bare-cr", 1)] if expected else []
+        )
+    findings = scan_diff_test_skips({}, head_sources={"pkg/a.py": source.decode()})
+    assert len(findings) == expected
+
+
+@pytest.mark.parametrize("directive, expected", [
+    ("@pytest.mark.xfail\n", True),
+    ('@pytest.mark.xfail(reason="reproducer: issue 42")\n', False),
+    ("@unittest.expectedFailure\n", True),
+    ('    pytest.xfail("known failure")\n', True),
+    ('    pytest.xfail("reproducer: issue 42")\n', False),
+])
+def test_python_expected_failures_are_test_skips(directive, expected) -> None:
+    declaration = "def test_example():\n"
+    lines = [directive, declaration] if directive.startswith("@") else [declaration, directive]
+    source = "".join(lines) + "    assert True\n"
+    line = lines.index(directive) + 1
+    findings = scan_diff_test_skips({"test_example.py": [(line, directive.rstrip())]},
+                                   head_sources={"test_example.py": source})
+    assert [(f.rule, f.line) for f in findings] == ([("goodfence-test-skip-added", line)] if expected else [])
+
+
+def test_python_tokenize_failure_only_blocks_valid_python(monkeypatch) -> None:
+    def fail_tokenization(_readline):
+        raise tokenize.TokenError("fixture", (1, 0))
+
+    monkeypatch.setattr(tokenize, "generate_tokens", fail_tokenization)
+    rel = "test_example.py"
+    added = {rel: [(2, "    assert True")]}
+    valid = scan_diff_test_skips(added, head_sources={rel: "def test_example():\n    assert True\n"})
+    assert [(f.rule, f.line) for f in valid] == [("goodfence-test-skip-added", 2)]
+    assert scan_diff_test_skips(added, head_sources={rel: "def ?\n    assert True\n"}) == []
+
+
+def test_optional_scan_warnings_are_advisory_end_to_end(tmp_path) -> None:
+    baseline = tmp_path / BASELINE_REL
+    baseline.parent.mkdir()
+    baseline.write_text(format_baseline_toml([], {}, {}), encoding="utf-8")
+    bundle = policy.load_policy_from_worktree(tmp_path)
+    as_of = datetime.date(2026, 12, 10)
+
+    py_snap = scan_files({
+        "pkg_a/__init__.py": "",
+        "pkg_a/a.py": "import pkg_b.b\n",
+        "pkg_b/__init__.py": "",
+        "pkg_b/b.py": "import pkg_a.a\n",
+        "pkg_c/broken.py": "def ?\n",
+    }, ("python",))
+    py_findings, _, _ = policy.evaluate_snapshot_against_policy(py_snap, [], {}, {}, bundle, as_of=as_of)
+    assert [(f.severity, f.rule) for f in py_findings] == [
+        ("WARN", "goodfence-parse-skipped"), ("WARN", "goodfence-cycle-cross-shard"),
+    ]
+    assert py_findings[0].file == "pkg_c/broken.py"
+    assert py_findings[1].actual == "{python:pkg_a, python:pkg_b} (2 modules)"
+
+    ts_snap = scan_files({
+        "app/a.ts": "import { b } from '../shared/b';\nexport const a = b;\n",
+        "shared/b.ts": "import { a } from '../app/a';\nexport const b = a;\n",
+    }, ("jsts",))
+    ts_findings, _, _ = policy.evaluate_snapshot_against_policy(ts_snap, [], {}, {}, bundle, as_of=as_of)
+    assert [(f.severity, f.rule) for f in ts_findings] == [("WARN", "goodfence-cycle-cross-shard")]
+
+    cpp_snap = scan_files({
+        "include/a.h": '#include "../src/b.h"\n',
+        "src/b.h": '#include "../include/a.h"\n',
+    }, ("cpp",))
+    cpp_findings, _, _ = policy.evaluate_snapshot_against_policy(cpp_snap, [], {}, {}, bundle, as_of=as_of)
+    assert [(f.severity, f.rule) for f in cpp_findings] == [("WARN", "goodfence-cycle-cross-shard")]
+
+    acyclic = scan_files({
+        "pkg_a/__init__.py": "", "pkg_a/a.py": "import pkg_b.b\n",
+        "pkg_b/__init__.py": "", "pkg_b/b.py": "x = 1\n",
+        "app/a.ts": "import { b } from '../shared/b';\nexport const a = b;\n",
+        "shared/b.ts": "export const b = 1;\n",
+        "include/a.h": '#include "../src/b.h"\n', "src/b.h": "int b = 1;\n",
+    }, ("python", "jsts", "cpp"))
+    acyclic_findings, _, _ = policy.evaluate_snapshot_against_policy(acyclic, [], {}, {}, bundle, as_of=as_of)
+    assert [f for f in acyclic_findings if f.rule == "goodfence-cycle-cross-shard"] == []
+
+
+def test_attach_non_bmp_target_writes_valid_toml(tmp_path) -> None:
+    root = tmp_path / "repo"
+    git_init_and_commit(root, {"pkg/a.py": "x = 1\n"})
+    git_run(root, "branch", "rel-😀")
+    assert cli_main(["attach", str(root), "--target", "rel-😀", "--mode", "local"]) == 0
+    raw = (root / CONFIG_REL).read_text(encoding="utf-8")
+    assert r"\U0001f600" in raw
+    assert tomllib.loads(raw)["target"] == "rel-😀"
+
+
+def test_single_file_pin_snapshot_is_inside_rmw(tmp_path, monkeypatch, capsys) -> None:
+    root = tmp_path / "repo"
+    git_init_and_commit(root, {CONFIG_REL: format_config(mode="local")})
+    assert cli_main(["init", "--root", str(root)]) == 0
+    capsys.readouterr()
+    baseline = root / BASELINE_REL
+    updated = baseline.read_bytes() + b"\n# changed while waiting for the RMW\n"
+    real_rmw = policy.safe_rmw_repo_file
+
+    def change_before_transform(pin_root, pin_rel, transform, **kwargs):
+        def transform_after_change(existing):
+            baseline.write_bytes(updated)
+            return transform(existing)
+        return real_rmw(pin_root, pin_rel, transform_after_change, **kwargs)
+
+    monkeypatch.setattr(policy, "safe_rmw_repo_file", change_before_transform)
+    pin = policy.update_local_policy_pin_file(root, BASELINE_REL)
+    assert pin is not None
+    assert json.loads(pin.read_bytes())["files"][BASELINE_REL]["sha256"] == hashlib.sha256(updated).hexdigest()
+    pin.write_text("{malformed json", encoding="utf-8")
+    assert policy.update_local_policy_pin_file(root, BASELINE_REL) is None
+    assert pin.read_text(encoding="utf-8") == "{malformed json"
+
+
+@pytest.mark.parametrize("args", [
+    ["accept"],
+    ["migrate"],
+    ["waive", "--id", "W-1", "--rule", "goodfence-clone-new", "--reason", "fixture", "--expires", "2099-01-01"],
+    ["variant", "add", "--tokens", "220", "--members", "a.py::f,b.py::g", "--reason", "fixture",
+     "--parity", "test_parity.py", "--signed", "owner"],
+])
+def test_single_file_edit_exits_two_when_pin_update_fails(tmp_path, monkeypatch, capsys, args) -> None:
+    root = tmp_path / "repo"
+    git_init_and_commit(root, {CONFIG_REL: format_config(mode="local")})
+    assert cli_main(["init", "--root", str(root)]) == 0
+    capsys.readouterr()
+    if args == ["migrate"]:
+        baseline = root / BASELINE_REL
+        baseline.write_bytes(baseline.read_bytes() + b"\n# noncanonical\n")
+        assert policy.write_local_policy_pin(root)
+    monkeypatch.setattr(cli, "_require_interactive_tty", lambda _: True)
+    monkeypatch.setattr(cli, "update_local_policy_pin_file", lambda *_: None)
+    assert cli_main([*args, "--root", str(root)]) == 2
+    assert "failed to update local policy pin" in capsys.readouterr().err
+
+
+def test_init_exits_two_when_pin_write_fails(tmp_path, monkeypatch, capsys) -> None:
+    root = tmp_path / "repo"
+    git_init_and_commit(root, {CONFIG_REL: format_config(mode="local")})
+    monkeypatch.setattr(cli, "write_local_policy_pin", lambda _: None)
+    assert cli_main(["init", "--root", str(root)]) == 2
+    assert "failed to write local policy pin" in capsys.readouterr().err

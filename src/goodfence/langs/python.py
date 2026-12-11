@@ -8,7 +8,7 @@ import posixpath
 import re
 import tokenize
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from hashlib import blake2s
 from pathlib import Path
 
@@ -17,7 +17,7 @@ from goodfence.model import FuncInfo, GraphBuilder, NormStmt, PackageGraph, Supp
 PYTHON_EXTS: frozenset[str] = frozenset({".py"})
 
 _SUPP_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("# noqa", re.compile(r"#\s*noqa\b([^\r\n]*)", re.IGNORECASE)),
+    ("# noqa", re.compile(r"#\s*(?:(?:ruff|flake8)\s*:\s*)?noqa\b([^\r\n]*)", re.IGNORECASE)),
     ("# type: ignore", re.compile(r"#\s*type:\s*ignore\b([^\r\n]*)", re.IGNORECASE)),
     ("# pylint: disable", re.compile(r"#\s*pylint:\s*disable\s*=\s*([^\s#]+)", re.IGNORECASE)),
 )
@@ -35,31 +35,13 @@ def _is_test_py(rel: str) -> bool:
     )
 
 
-def _collect_local_names(fn_node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
-    """Collects parameter and local variable names inside `fn_node` for alpha-renaming."""
-    locals_set: set[str] = set()
-    args = fn_node.args
-    for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs):
-        locals_set.add(arg.arg)
-    if args.vararg:
-        locals_set.add(args.vararg.arg)
-    if args.kwarg:
-        locals_set.add(args.kwarg.arg)
-    for node in ast.walk(fn_node):
-        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-            locals_set.add(node.id)
-        elif isinstance(node, ast.ExceptHandler) and node.name:
-            locals_set.add(node.name)
-    return locals_set
-
-
-def _emit_ast_tokens(node: ast.AST, locals_set: set[str], out: list[str], members: list[str]) -> None:
+def _emit_ast_tokens(node: ast.AST, out: list[str], members: list[str]) -> None:
     """Recursively emits normalized tokens for one AST expression/statement node."""
     if isinstance(node, ast.Name):
-        out.append("I" if node.id in locals_set else "I")
+        out.append("I")
         return
     if isinstance(node, ast.Attribute):
-        _emit_ast_tokens(node.value, locals_set, out, members)
+        _emit_ast_tokens(node.value, out, members)
         members.append(node.attr)
         out.append("." + node.attr)
         return
@@ -74,76 +56,76 @@ def _emit_ast_tokens(node: ast.AST, locals_set: set[str], out: list[str], member
             out.append("S")
         return
     if isinstance(node, ast.Call):
-        _emit_ast_tokens(node.func, locals_set, out, members)
+        _emit_ast_tokens(node.func, out, members)
         out.append("(")
         for arg in node.args:
-            _emit_ast_tokens(arg, locals_set, out, members)
+            _emit_ast_tokens(arg, out, members)
             out.append(",")
         for kw in node.keywords:
             if kw.arg:
                 members.append(kw.arg)
                 out.append(kw.arg + "=")
-            _emit_ast_tokens(kw.value, locals_set, out, members)
+            _emit_ast_tokens(kw.value, out, members)
             out.append(",")
         out.append(")")
         return
     if isinstance(node, ast.BinOp):
-        _emit_ast_tokens(node.left, locals_set, out, members)
+        _emit_ast_tokens(node.left, out, members)
         out.append(type(node.op).__name__)
-        _emit_ast_tokens(node.right, locals_set, out, members)
+        _emit_ast_tokens(node.right, out, members)
         return
     if isinstance(node, ast.UnaryOp):
         out.append(type(node.op).__name__)
-        _emit_ast_tokens(node.operand, locals_set, out, members)
+        _emit_ast_tokens(node.operand, out, members)
         return
     if isinstance(node, ast.BoolOp):
         op_name = type(node.op).__name__
         for idx, val in enumerate(node.values):
             if idx:
                 out.append(op_name)
-            _emit_ast_tokens(val, locals_set, out, members)
+            _emit_ast_tokens(val, out, members)
         return
     if isinstance(node, ast.Compare):
-        _emit_ast_tokens(node.left, locals_set, out, members)
+        _emit_ast_tokens(node.left, out, members)
         for op, comp in zip(node.ops, node.comparators):
             out.append(type(op).__name__)
-            _emit_ast_tokens(comp, locals_set, out, members)
+            _emit_ast_tokens(comp, out, members)
         return
     if isinstance(node, ast.Subscript):
-        _emit_ast_tokens(node.value, locals_set, out, members)
+        _emit_ast_tokens(node.value, out, members)
         out.append("[")
-        _emit_ast_tokens(node.slice, locals_set, out, members)
+        _emit_ast_tokens(node.slice, out, members)
         out.append("]")
         return
     if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
         out.append(type(node).__name__)
         for elt in node.elts:
-            _emit_ast_tokens(elt, locals_set, out, members)
+            _emit_ast_tokens(elt, out, members)
             out.append(",")
         return
     if isinstance(node, ast.Dict):
         out.append("Dict")
         for k, v in zip(node.keys, node.values):
             if k is not None:
-                _emit_ast_tokens(k, locals_set, out, members)
+                _emit_ast_tokens(k, out, members)
             out.append(":")
-            _emit_ast_tokens(v, locals_set, out, members)
+            _emit_ast_tokens(v, out, members)
         return
     if isinstance(node, ast.IfExp):
         out.append("ifexp")
-        _emit_ast_tokens(node.test, locals_set, out, members)
-        _emit_ast_tokens(node.body, locals_set, out, members)
-        _emit_ast_tokens(node.orelse, locals_set, out, members)
+        _emit_ast_tokens(node.test, out, members)
+        _emit_ast_tokens(node.body, out, members)
+        _emit_ast_tokens(node.orelse, out, members)
         return
 
     out.append(type(node).__name__)
     for child in ast.iter_child_nodes(node):
         if isinstance(child, (ast.Load, ast.Store, ast.Del)):
             continue
-        _emit_ast_tokens(child, locals_set, out, members)
+        _emit_ast_tokens(child, out, members)
 
 
-def _flatten_py_stmts(body: list[ast.stmt], locals_set: set[str]) -> list[NormStmt]:
+def _flatten_py_stmts(body: list[ast.stmt]) -> list[NormStmt]:
     """Extracts normalized statement fingerprints recursively from a Python function body."""
     out: list[NormStmt] = []
 
@@ -157,27 +139,27 @@ def _flatten_py_stmts(body: list[ast.stmt], locals_set: set[str]) -> list[NormSt
             members: list[str] = []
             if isinstance(stmt, ast.If):
                 toks.append("if")
-                _emit_ast_tokens(stmt.test, locals_set, toks, members)
+                _emit_ast_tokens(stmt.test, toks, members)
                 _append_if_big(toks, members)
                 visit_block(stmt.body)
                 if stmt.orelse:
                     visit_block(stmt.orelse)
             elif isinstance(stmt, (ast.For, ast.AsyncFor)):
                 toks.append("for")
-                _emit_ast_tokens(stmt.target, locals_set, toks, members)
+                _emit_ast_tokens(stmt.target, toks, members)
                 toks.append("in")
-                _emit_ast_tokens(stmt.iter, locals_set, toks, members)
+                _emit_ast_tokens(stmt.iter, toks, members)
                 _append_if_big(toks, members)
                 visit_block(stmt.body)
             elif isinstance(stmt, ast.While):
                 toks.append("while")
-                _emit_ast_tokens(stmt.test, locals_set, toks, members)
+                _emit_ast_tokens(stmt.test, toks, members)
                 _append_if_big(toks, members)
                 visit_block(stmt.body)
             elif isinstance(stmt, ast.With):
                 toks.append("with")
                 for item in stmt.items:
-                    _emit_ast_tokens(item.context_expr, locals_set, toks, members)
+                    _emit_ast_tokens(item.context_expr, toks, members)
                 _append_if_big(toks, members)
                 visit_block(stmt.body)
             elif isinstance(stmt, ast.Try):
@@ -187,7 +169,7 @@ def _flatten_py_stmts(body: list[ast.stmt], locals_set: set[str]) -> list[NormSt
                 visit_block(stmt.orelse)
                 visit_block(stmt.finalbody)
             else:
-                _emit_ast_tokens(stmt, locals_set, toks, members)
+                _emit_ast_tokens(stmt, toks, members)
                 _append_if_big(toks, members)
 
     def _append_if_big(toks: list[str], members: list[str]) -> None:
@@ -202,7 +184,7 @@ def _flatten_py_stmts(body: list[ast.stmt], locals_set: set[str]) -> list[NormSt
 
 
 def _count_py_code_tokens_and_suppressions(
-    rel: str, pkg: str, src: str
+    rel: str, pkg: str, src: str, *, parsed: bool,
 ) -> tuple[int, list[SuppressionHit]]:
     """Counts non-comment/non-whitespace Python tokens and `# noqa`/`# type: ignore`/`# pylint: disable`."""
     tok_count = 0
@@ -226,12 +208,13 @@ def _count_py_code_tokens_and_suppressions(
                 tokenize.ENDMARKER,
             ):
                 tok_count += 1
-    except (tokenize.TokenError, IndentationError):
-        pass
+    except (tokenize.TokenError, SyntaxError):
+        if parsed:
+            hits.append(SuppressionHit(rel, pkg, "python", 1, "tokenize-error", "whole file"))
     return tok_count, hits
 
 
-def _python_module_info(files: dict[str, str]) -> dict[str, tuple[str, str]]:
+def _python_module_info(files: Mapping[str, str | bytes]) -> dict[str, tuple[str, str]]:
     """Maps each non-test `.py` file to `(package_key, dotted_module_name)`."""
     dirs_with_init: set[str] = set()
     for rel in files:
@@ -285,7 +268,7 @@ def _runtime_blocks(stmt: ast.stmt) -> Iterator[list[ast.stmt]]:
 
 
 def scan_python(
-    files: dict[str, str],
+    files: Mapping[str, str | bytes],
 ) -> tuple[list[FuncInfo], dict[str, int], dict[str, int], dict[str, PackageGraph], list[SuppressionHit]]:
     """Scans Python files via stdlib `ast` + `tokenize`."""
     mod_info = _python_module_info(files)
@@ -295,18 +278,34 @@ def scan_python(
     suppressions: list[SuppressionHit] = []
 
     gb = GraphBuilder("python")
-    for _rel, (pkg, mod) in mod_info.items():
+    module_owners: dict[str, str | None] = {}
+    for pkg, mod in mod_info.values():
         gb.add_node(pkg, mod)
+        if module_owners.setdefault(mod, pkg) != pkg:
+            module_owners[mod] = None
 
     for rel, (pkg, mod) in sorted(mod_info.items()):
         src = files[rel]
-        tc, supps = _count_py_code_tokens_and_suppressions(rel, pkg, src)
-        tok_counts[rel] = tc
         macro_counts[rel] = 0
-        suppressions.extend(supps)
+        if isinstance(src, bytes):
+            try:
+                encoding, _ = tokenize.detect_encoding(io.BytesIO(src).readline)
+                src = src.decode(encoding)
+            except (SyntaxError, UnicodeError, LookupError):
+                gb.add_parse_skipped(pkg, rel)
+                tok_counts[rel] = 0
+                continue
+        else:
+            src = src.removeprefix("\ufeff")
         try:
             tree = ast.parse(src, filename=rel)
         except SyntaxError:
+            gb.add_parse_skipped(pkg, rel)
+            tree = None
+        tc, supps = _count_py_code_tokens_and_suppressions(rel, pkg, src, parsed=tree is not None)
+        tok_counts[rel] = tc
+        suppressions.extend(supps)
+        if tree is None:
             continue
 
         seen: Counter[str] = Counter()
@@ -317,8 +316,7 @@ def scan_python(
                     next_scope = f"{scope}::{node.name}" if scope else node.name
                     walk_defs(node.body, next_scope)
                 elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    locals_set = _collect_local_names(node)
-                    stmts = tuple(_flatten_py_stmts(node.body, locals_set))
+                    stmts = tuple(_flatten_py_stmts(node.body))
                     body_toks = sum(s.token_count for s in stmts)
                     base = f"{rel}::{scope}::{node.name}" if scope else f"{rel}::{node.name}"
                     seen[base] += 1
@@ -339,8 +337,9 @@ def scan_python(
             parts = cand.split(".")
             for k in range(len(parts), 0, -1):
                 prefix = ".".join(parts[:k])
-                if prefix in known:
-                    gb.add_edge(pkg, mod, prefix)
+                owner = pkg if prefix in known else module_owners.get(prefix)
+                if owner is not None:
+                    gb.add_edge(pkg, mod, prefix, dst_pkg=owner)
                     return True
             return False
 
