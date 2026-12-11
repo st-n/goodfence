@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 import datetime
 import hashlib
+import json
 import os
 import posixpath
+import re
 import stat
 import tomllib
 from pathlib import Path
 from typing import Any
 
-from goodfence.agent.safeio import open_dir_nofollow
+from goodfence.agent.safeio import open_dir_nofollow, validate_git_admin_paths
 from goodfence.baseline import (
     BASELINE_REL,
     VARIANTS_REL,
@@ -24,10 +27,11 @@ from goodfence.baseline import (
     parse_variants_toml,
 )
 from goodfence.clones import _variant_row_key, detect_clones, evaluate_detector_migration
-from goodfence.config import CONFIG_REL, GoodfenceConfig, parse_config
-from goodfence.git_io import list_tree_entries, read_blobs_batch, run_git, run_git_bytes
+from goodfence.config import CONFIG_REL, GATE_ALIASES, GATE_KEYS, GoodfenceConfig, parse_config
+from goodfence.git_io import list_tree_entries, read_blobs_batch, resolve_commit, resolve_git_toplevel, run_git, run_git_bytes
 from goodfence.langs import resolve_langs
-from goodfence.model import DETECTOR_VERSION, CloneFamily, CycleSummary, Finding, FuncInfo
+from goodfence.layer_config import LAYER_ALL_RULE_IDS, LAYER_RULE_STALE, parse_layer_edges, selectors_subset, validate_layer_bundle
+from goodfence.model import DETECTOR_VERSION, CloneFamily, CycleSummary, Finding, FuncInfo, LayerKey, ScanSnapshot
 
 POLICY_FILES: tuple[str, ...] = (CONFIG_REL, BASELINE_REL, VARIANTS_REL, WAIVERS_REL)
 POLICY_FILE_SET: frozenset[str] = frozenset(POLICY_FILES)
@@ -53,6 +57,7 @@ class PolicyBundle:
     errors: tuple[Finding, ...]
     digest: str
     waiver_indices: tuple[int, ...] = ()
+    layer_edges: frozenset[LayerKey] = frozenset()
 
     @property
     def detector(self) -> str:
@@ -155,6 +160,15 @@ def _build_policy_bundle(blobs: dict[str, str | None], read_errors: tuple[Findin
 
     waivers_raw, wav_indices, wav_errs = _parse_waivers_raw(wav_txt)
     errors.extend(wav_errs)
+    rows = (bl_doc or {}).get("layer_edge")
+    layer_edges = parse_layer_edges(rows) if rows else frozenset()
+    if layer_edges or any(is_layer_waiver(row) for row in waivers_raw):
+        for error in validate_layer_bundle(cfg.layer_rules, layer_edges, waivers_raw):
+            rel = error.split(":", 1)[0]
+            errors.append(Finding(
+                "HARD FAIL", "goodfence-baseline-invalid", rel, 1, rel,
+                "valid layer policy", error, anchor=error,
+            ))
 
     return PolicyBundle(
         present=present,
@@ -171,7 +185,103 @@ def _build_policy_bundle(blobs: dict[str, str | None], read_errors: tuple[Findin
         errors=tuple(errors),
         digest=_compute_policy_digest(blobs),
         waiver_indices=wav_indices,
+        layer_edges=layer_edges,
     )
+
+
+def is_layer_waiver(row: dict[str, Any]) -> bool:
+    return str(row.get("rule", "")).strip() in LAYER_ALL_RULE_IDS
+
+
+# Consume strings and comments before matching a header, including inside multiline values.
+_BASELINE_TOKENS = re.compile(
+    r"""(?P<header>^[ \t]*\[\[[ \t]*(?:layer_edge|"(?:\\.|[^"\n\\])*"|'[^'\n]*')[ \t]*\]\])"""
+    r'|"""(?:\\[\s\S]|"{1,2}(?!")|[^"\\])*"{3,5}'
+    r"|'''(?:'{1,2}(?!')|[^'])*'{3,5}"
+    r'|"(?:\\.|[^"\\])*"|\x27[^\x27]*\x27|#[^\n]*|\n',
+    re.MULTILINE,
+)
+
+
+def layer_baseline_lines(bundle: PolicyBundle) -> dict[LayerKey, int]:
+    """Locate layer array-of-table headers in source order."""
+    if not bundle.layer_edges or bundle.baseline_text is None or bundle.baseline_doc is None:
+        return {}
+    line, lines = 1, []
+    for token in _BASELINE_TOKENS.finditer(bundle.baseline_text):
+        line += token[0].count("\n")
+        if token.lastgroup == "header" and "layer_edge" in tomllib.loads(token[0]):
+            lines.append(line)
+    return {
+        next(iter(parse_layer_edges([row]))): number
+        for row, number in zip(bundle.baseline_doc["layer_edge"], lines)
+    }
+
+
+def resolve_policy_langs(cfg: GoodfenceConfig, cli_langs: str | None) -> list[str]:
+    requested = (
+        cli_langs if cli_langs and cli_langs != "auto"
+        else cfg.languages if isinstance(cfg.languages, str) else list(cfg.languages)
+    )
+    if not cfg.layer_rules:
+        return resolve_langs(requested)
+    selected = set(GATE_KEYS)
+    if requested not in ("auto", ["auto"]):
+        values = requested.split(",") if isinstance(requested, str) else requested
+        selected = {
+            gate for value in values if (name := value.strip().lower())
+            for gate in GATE_ALIASES.get(name, (name,))
+        } or selected
+    langs = resolve_langs(requested)
+    if omitted := [
+        f"{rule.id}: {', '.join(gaps)}" for rule in cfg.layer_rules
+        if (gaps := sorted(set(rule.langs) - selected))
+    ]:
+        raise ValueError("--langs omits required layer language coverage (" + ", ".join(omitted) + ")")
+    return langs
+
+
+def policy_scan_matches(old: GoodfenceConfig, new: GoodfenceConfig, cli_langs: str | None) -> bool:
+    if not (old.layer_rules or new.layer_rules):
+        return old == new
+
+    def inputs(cfg: GoodfenceConfig) -> tuple:
+        return (
+            frozenset(resolve_policy_langs(cfg, cli_langs)), frozenset(cfg.exclude_dirs),
+            frozenset(cfg.generated_globs + cfg.vendor_globs),
+            tuple(replace(rule, reason="", waivable=False) for rule in cfg.layer_rules),
+        )
+
+    return inputs(old) == inputs(new)
+
+
+def policy_layer_findings(
+    snap: ScanSnapshot, bundle: PolicyBundle, include_state: bool,
+    rekeys: Mapping[LayerKey, LayerKey] | None = None,
+) -> list[Finding]:
+    if snap.layers is None:
+        return []
+    from goodfence.layers import evaluate_layers
+
+    measurement = snap.layers
+    if measurement.active_rules != bundle.config.layer_rules:
+        measurement = replace(measurement, active_rules=bundle.config.layer_rules)
+    lines = (
+        layer_baseline_lines(bundle)
+        if include_state and measurement.status == "complete" and bundle.layer_edges - measurement.edges else None
+    )
+    findings = evaluate_layers(
+        measurement, bundle.layer_edges, include_policy_state=include_state,
+        baseline_line_map=lines,
+    )
+    if rekeys:
+        symbols = {old.canonical_json(): new.canonical_json() for old, new in rekeys.items()}
+        findings = [
+            replace(f, detail=f"{f.detail} Renamed key: {symbols[f.symbol]}.")
+            if f.rule == LAYER_RULE_STALE and f.symbol in symbols else f
+            for f in findings
+        ]
+    return findings
 
 
 def check_tree_policy_aliases(repo: Path, tree_or_rev: str) -> tuple[list[Finding], str | None]:
@@ -338,26 +448,75 @@ def load_policy_from_tree(repo: Path, tree_or_rev: str) -> tuple[PolicyBundle | 
 
     bundle = _build_policy_bundle(blobs)
     if extra_errors:
-        return (
-            PolicyBundle(
-                present=True,
-                has_baseline=bundle.has_baseline,
-                config_text=bundle.config_text,
-                baseline_text=bundle.baseline_text,
-                variants_text=bundle.variants_text,
-                waivers_text=bundle.waivers_text,
-                config=bundle.config,
-                baseline_doc=bundle.baseline_doc,
-                baseline_families=bundle.baseline_families,
-                variants=bundle.variants,
-                waivers_raw=bundle.waivers_raw,
-                errors=tuple(extra_errors) + bundle.errors,
-                digest=bundle.digest,
-                waiver_indices=bundle.waiver_indices,
-            ),
-            None,
-        )
+        bundle = replace(bundle, present=True, errors=tuple(extra_errors) + bundle.errors)
     return bundle, None
+
+
+def _team_policy_at(repo: Path, ref: str) -> PolicyBundle | None:
+    commit, _ = resolve_commit(repo, ref)
+    if commit:
+        policy, _ = load_policy_from_tree(repo, commit)
+        if policy and policy.present and not policy.errors and policy.config.mode == "team":
+            return policy
+    return None
+
+
+def _attached_team_target(repo: Path) -> str | None:
+    toplevel = resolve_git_toplevel(repo)
+    if toplevel is None:
+        return None
+    try:
+        admin = validate_git_admin_paths(toplevel)
+        directory = os.open(admin.worktree_git_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            def open_marker(name: str, flags: int) -> int:
+                return os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+
+            with open("goodfence-attached.json", encoding="utf-8", opener=open_marker) as marker:
+                if not stat.S_ISREG(os.fstat(marker.fileno()).st_mode):
+                    return None
+                data = json.load(marker)
+        finally:
+            os.close(directory)
+        target = data.get("target") if isinstance(data, dict) else None
+        if isinstance(target, str) and target.strip() and _team_policy_at(repo, target.strip()):
+            return target.strip()
+    except (OSError, ValueError, RecursionError):
+        # Unusable attachment metadata leaves the remote and HEAD fallbacks available.
+        pass
+    return None
+
+
+def _origin_target(repo: Path) -> str | None:
+    rc, ref, _ = run_git(repo, ["symbolic-ref", "refs/remotes/origin/HEAD"])
+    ref = ref.strip()
+    if rc == 0 and ref.startswith("refs/remotes/origin/") and resolve_commit(repo, ref)[0]:
+        return ref
+    fallback = "refs/remotes/origin/main"
+    return fallback if resolve_commit(repo, fallback)[0] else None
+
+
+def _anchored_non_ci_target(repo: Path) -> str | None:
+    attached = _attached_team_target(repo)
+    if attached:
+        return attached
+    remote = _origin_target(repo)
+    if remote:
+        origin_policy = _team_policy_at(repo, remote)
+        if origin_policy:
+            target = origin_policy.config.target
+            if target:
+                rc, ref, _ = run_git(repo, ["rev-parse", "--symbolic-full-name", "--verify", "--end-of-options", target])
+                ref = ref.strip()
+                if rc == 0 and ref.startswith("refs/remotes/"):
+                    commit, _ = resolve_commit(repo, ref)
+                    if commit and commit != resolve_commit(repo, "HEAD")[0]:
+                        return ref
+            return remote
+    head_policy = _team_policy_at(repo, "HEAD")
+    if head_policy and head_policy.config.target and resolve_commit(repo, head_policy.config.target)[0]:
+        return head_policy.config.target
+    return None
 
 
 def read_worktree_policy_file(repo: Path, rel: str) -> tuple[bytes | None, str | None]:
@@ -426,6 +585,53 @@ def effective_fail_lines(bundle: PolicyBundle) -> int:
     return min(bundle.config.fail_lines, _baseline_fail_limit(bundle))
 
 
+def _diff_layer_rules(
+    old: GoodfenceConfig, new: GoodfenceConfig, loosened: list[str], tightened: list[str],
+) -> None:
+    before, after = ({rule.id: rule for rule in cfg.layer_rules} for cfg in (old, new))
+    for rid in sorted(before.keys() | after.keys()):
+        label = f"layers.forbid `{rid}`"
+        if rid not in before:
+            tightened.append(f"{label} added")
+            continue
+        if rid not in after:
+            loosened.append(f"{label} removed")
+            continue
+        b, a = before[rid], after[rid]
+        for field, old_values, new_values, subset, reverse in (
+            ("langs", b.langs, a.langs, None, False),
+            ("from", b.from_globs, a.from_globs, selectors_subset, False),
+            ("except_from", b.except_from, a.except_from, selectors_subset, True),
+            ("to", b.to_globs, a.to_globs, selectors_subset, False),
+            ("to_external", b.to_external, a.to_external, None, False),
+        ):
+            if old_values == new_values:
+                continue
+            if field in ("to", "to_external") and bool(b.to_globs) != bool(a.to_globs):
+                if field == "to":
+                    loosened.append(f"{label} destination kind changed (to vs to_external)")
+                continue
+            old_in_new = subset(old_values, new_values) if subset else set(old_values) <= set(new_values)
+            new_in_old = subset(new_values, old_values) if subset else set(new_values) <= set(old_values)
+            field_label = f"{label}.{field}"
+            if old_in_new and not new_in_old:
+                (loosened if reverse else tightened).append(f"{field_label} widened")
+            elif new_in_old and not old_in_new:
+                (tightened if reverse else loosened).append(f"{field_label} narrowed")
+            elif not old_in_new and not new_in_old:
+                loosened.append(f"{field_label} changed (inclusion unproved)" if subset else f"{field_label} narrowed")
+                added_side, prior_side = (old_values, new_values) if reverse else (new_values, old_values)
+                if not subset or any(
+                    "*" not in value and "?" not in value and not subset((value,), prior_side)
+                    for value in added_side
+                ):
+                    tightened.append(f"{field_label} {'narrowed' if reverse else 'widened'}")
+        if b.dev != a.dev:
+            (tightened if a.dev else loosened).append(f"{label}.dev changed to {str(a.dev).lower()}")
+        if b.waivable != a.waivable:
+            (loosened if a.waivable else tightened).append(f"{label}.waivable changed to {str(a.waivable).lower()}")
+
+
 def diff_policies(
     old: PolicyBundle,
     new: PolicyBundle,
@@ -484,6 +690,13 @@ def diff_policies(
         loosened.append(f"config.cycles.gate removed `{lang}`")
     for lang in sorted(set(nc.cycles_gate) - set(oc.cycles_gate)):
         tightened.append(f"config.cycles.gate added `{lang}`")
+
+    if oc.layer_rules or nc.layer_rules:
+        _diff_layer_rules(oc, nc, loosened, tightened)
+    for key in sorted(new.layer_edges - old.layer_edges):
+        loosened.append(f"layer_edge {key.canonical_json()} added")
+    for key in sorted(old.layer_edges - new.layer_edges):
+        tightened.append(f"layer_edge {key.canonical_json()} retired")
 
     if old.has_baseline and not new.has_baseline:
         loosened.append("baseline.toml deleted")

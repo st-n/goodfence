@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import posixpath
 import re
-import tomllib
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -12,7 +11,8 @@ from hashlib import blake2s
 from pathlib import Path
 
 from goodfence.langs._cfamily_expr import delim_ends
-from goodfence.model import FuncInfo, NormStmt, PackageGraph, SuppressionHit
+from goodfence.langs._manifests import _cargo_layouts, _cargo_targets, guarded, source_rules
+from goodfence.model import FuncInfo, LayerSink, ManifestIndex, NormStmt, PackageGraph, SuppressionHit
 
 # Repository readers select files by suffix. The registry passes through only Cargo.toml.
 RUST_EXTS: frozenset[str] = frozenset({".rs", ".toml"})
@@ -483,95 +483,71 @@ def _extract_allows(rel: str, pkg: str, toks: list[RustToken]) -> list[Suppressi
     return hits
 
 
-def _expand_use(toks: list[RustToken], lo: int, hi: int, pfx: list[str]) -> list[list[str]]:
+def _expand_use(
+    toks: list[RustToken], lo: int, hi: int, pfx: list[str], *, layer: bool = False,
+    aliases: list[str | None] | None = None,
+) -> list[list[str]]:
     out: list[list[str]] = []
     path = list(pfx)
     lengths = [len(path)]
     alias = has_segment = False
+    alias_name = None
     for i in range(lo, hi + 1):
         raw = toks[i].raw if i < hi else ","
         if raw == "{":
             lengths.append(len(path))
             alias = has_segment = False
+            alias_name = None
         elif raw in (",", "}"):
             if has_segment:
                 end = len(path) - int(len(path) > lengths[-1] and path[-1] == "self")
-                full = path[:end]
-                if full:
+                full = path[:path.index("$") if layer and "$" in path else end]
+                if full and full != ["::"]:
                     out.append(full)
+                    if aliases is not None:
+                        aliases.append(alias_name or ("$" if "$" in path else None))
             if raw == "}" and len(lengths) > 1:
                 lengths.pop()
             del path[lengths[-1]:]
             alias = has_segment = False
+            alias_name = None
         else:
             has_segment = True
             if raw == "as":
                 alias = True
+            elif alias and toks[i].kind in ("IDENT", "RAW_IDENT"):
+                alias_name = "$" if (layer and i > lo and toks[i - 1].raw == "$") else _ident(toks[i])
+            elif not alias and layer and raw == "$" and i + 1 < hi and _ident(toks[i + 1]) != "crate":
+                path.append(raw)
             elif not alias and toks[i].kind in ("IDENT", "RAW_IDENT"):
                 path.append(_ident(toks[i]))
+            elif layer and raw == "::" and not path:
+                path.append("::")
+            elif layer and raw == "*":
+                path.append(raw)
     return out
 
 
-def _parse_path_attr(inner: list[RustToken]) -> str | None:
-    """Extracts string path from `#[path = "..."]` inner tokens."""
-    if len(inner) >= 3 and inner[0].raw == "path" and inner[1].raw == "=" and inner[2].kind == "STR":
-        raw = inner[2].raw
-        if raw.startswith('"') and raw.endswith('"'):
-            return raw[1:-1]
-        if raw.startswith("r"):
-            prefix, quote, body = raw.partition('"')
-            closing = quote + prefix[1:]
-            if quote and body.endswith(closing):
-                return body[:-len(closing)]
-    return None
+def _rust_string(tok: RustToken, *, decode: bool = True) -> str | None:
+    if tok.kind != "STR":
+        return None
+    raw = tok.raw
+    if raw.startswith("r"):
+        prefix, quote, body = raw.partition('"')
+        suffix = quote + prefix[1:]
+        return body[:-len(suffix)] if quote and body.endswith(suffix) else None
+    if not (raw.startswith('"') and raw.endswith('"')):
+        return None
+    if not decode:
+        return raw[1:-1]
+    escapes = {"n": "\n", "r": "\r", "t": "\t", "0": "\0", '"': '"', "'": "'", "\\": "\\"}
+    try:
+        return re.sub(r"\\(?:u\{([0-9A-Fa-f_]+)\}|x([0-9A-Fa-f]{2})|\n[ \t\n]*|(.))",
+                      lambda m: chr(int((m[1] or m[2]).replace("_", ""), 16))
+                      if m[1] or m[2] else escapes[m[3]] if m[3] else "", raw[1:-1])
+    except (KeyError, ValueError):
+        return None
 
-
-def _cargo_layouts(files: dict[str, str]) -> dict[str, dict[str, str]]:
-    """Map manifest directories to their explicit target paths."""
-    layouts: dict[str, dict[str, str]] = {}
-    for rel, src in files.items():
-        if posixpath.basename(rel) != "Cargo.toml":
-            continue
-        targets: dict[str, str] = {}
-        layouts[posixpath.dirname(rel)] = targets
-        try:
-            manifest = tomllib.loads(src)
-        except (tomllib.TOMLDecodeError, RecursionError):
-            continue
-        lib = manifest.get("lib")
-        if isinstance(lib, dict) and isinstance(path := lib.get("path"), str) and path:
-            targets["lib"] = posixpath.normpath(path)
-        bins = manifest.get("bin")
-        if isinstance(bins, list):
-            for bin_target in bins:
-                if not isinstance(bin_target, dict) or not isinstance(path := bin_target.get("path"), str) or not path:
-                    continue
-                name = bin_target.get("name")
-                tag = name if isinstance(name, str) and name else Path(path).stem
-                targets[f"bin/{tag}"] = posixpath.normpath(path)
-    return layouts
-
-
-def _cargo_roots(file_toks: dict[str, list[RustToken]], targets: dict[str, str]) -> list[tuple[str, str]]:
-    """Discovers every independent Cargo target root (`lib.rs`, `main.rs`, `bin/*.rs`, `bin/*/main.rs`)."""
-    prefix = "src/" if targets else ""
-    explicit_paths = set(targets.values())
-    inferred = [("lib", prefix + "lib.rs"), ("main", prefix + "main.rs")]
-    for path in sorted(file_toks):
-        if not path.startswith(prefix):
-            continue
-        rel = path.removeprefix(prefix)
-        parts = rel.split("/")
-        if len(parts) == 2 and parts[0] == "bin" and parts[1].endswith(".rs"):
-            inferred.append((f"bin/{parts[1][:-3]}", path))
-        elif len(parts) == 3 and parts[0] == "bin" and parts[2] == "main.rs":
-            inferred.append((f"bin/{parts[1]}", path))
-    roots = [(tag, path) for tag, path in targets.items() if path in file_toks]
-    roots.extend(
-        (tag, path) for tag, path in inferred
-        if path in file_toks and tag not in targets and path not in explicit_paths
-    )
-    return roots
 
 
 def _walk_root_modules(
@@ -597,9 +573,9 @@ def _walk_root_modules(
         while i < n:
             if toks[i].raw == "#" and i + 1 < n and toks[i + 1].raw == "[":
                 cb = min(ends[i + 1], n - 1) if ends[i + 1] >= 0 else n - 1
-                parsed_p = _parse_path_attr(toks[i + 2 : cb])
-                if parsed_p is not None:
-                    pending_path = parsed_p
+                if i + 4 < cb and toks[i + 2].raw == "path" and toks[i + 3].raw == "=":
+                    if (parsed := _rust_string(toks[i + 4], decode=False)) is not None:
+                        pending_path = parsed
                 own.extend(toks[i : cb + 1])
                 i = cb + 1
                 continue
@@ -728,27 +704,15 @@ def _build_single_root_graph(
     )
 
 
-def _cargo_targets(
-    crate: str, file_toks: dict[str, list[RustToken]], targets: dict[str, str],
-) -> Iterator[tuple[str, str]]:
-    """Walks every Cargo root independently (`lib.rs`, `main.rs`, `src/bin/**`) so `lib.rs` never shadows binary cycles."""
-    roots = _cargo_roots(file_toks, targets)
-    multi = len(roots) > 1
-    for rtag, rfile in roots:
-        if not multi or rtag == "lib":
-            pkg_key = f"rust:{crate}"
-        else:
-            pkg_key = f"rust:{crate}::{rtag}"
-        yield pkg_key, rfile
-
-
 def _production_sources(
-    files: dict[str, str], layouts: dict[str, dict[str, str]],
+    files: dict[str, str], layouts: dict[str, dict[str, str]], raw_tokens: dict[str, list[RustToken]] | None = None,
 ) -> Iterator[tuple[str, str, str, list[RustToken]]]:
     for rel, src in sorted(files.items()):
         if not rel.lower().endswith(".rs") or _is_test_rs(rel):
             continue
         code = [t for t in lex_rust(src) if t.kind != "COMMENT"]
+        if raw_tokens is not None and "\r" not in src and not src.startswith("\ufeff"):
+            raw_tokens[rel] = code
         spans = _cfg_test_spans(code, len(src))
         prod = [t for t in code if not any(s0 <= t.start < e0 for s0, e0 in spans)]
         directory = posixpath.dirname(rel)
@@ -781,7 +745,7 @@ def _rust_module_info(files: dict[str, str]) -> dict[str, list[tuple[str, str]]]
 
 
 def scan_rust(
-    files: dict[str, str],
+    files: dict[str, str], *, layer_sink: LayerSink | None = None, manifest_index: ManifestIndex | None = None,
 ) -> tuple[list[FuncInfo], dict[str, int], dict[str, int], dict[str, PackageGraph], list[SuppressionHit]]:
     """Scans Rust files for normalized functions, module graphs, and #[allow] suppressions."""
     funcs: list[FuncInfo] = []
@@ -792,7 +756,10 @@ def scan_rust(
     crate_paths: dict[str, dict[str, str]] = defaultdict(dict)
 
     layouts = _cargo_layouts(files)
-    for rel, crate, inner_rel, prod in _production_sources(files, layouts):
+    layer_rules = source_rules(manifest_index, "rust") if layer_sink is not None else ()
+    capture = layer_sink is not None and any(p.lower().endswith(".rs") and guarded(p, layer_rules) for p in files)
+    raw_tokens = {} if capture else None
+    for rel, crate, inner_rel, prod in _production_sources(files, layouts, raw_tokens):
         crate_paths[crate][inner_rel] = rel
         tok_counts[rel] = len(prod)
         macro_counts[rel] = sum(1 for a, b in zip(prod, prod[1:]) if a.raw in ("include", "macro_rules") and b.raw == "!")
@@ -805,4 +772,8 @@ def scan_rust(
     for crate, cfiles in sorted(crate_files.items()):
         for pkg_key, root in _cargo_targets(crate or "root", cfiles, layouts.get(crate, {})):
             graphs[pkg_key] = _build_single_root_graph(pkg_key, root, cfiles, crate_paths[crate])
+    if layer_sink is not None:
+        from goodfence.langs._rust_layers import _scan_rust_layers
+
+        _scan_rust_layers(files, layer_sink, manifest_index, raw_tokens)
     return funcs, tok_counts, macro_counts, graphs, suppressions

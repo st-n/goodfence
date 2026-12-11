@@ -1,5 +1,7 @@
 """Offset-based scanners for C-family literals and block comments."""
 
+import re
+import unicodedata
 from functools import partial
 from typing import Callable
 
@@ -255,6 +257,49 @@ def csharp_body(src: str, i: int) -> tuple[Body | None, int]:
     width = q - j if q - j >= 3 and not verbatim else 1
     body = partial(_scan_csharp_body, width=width, hole="}" * arity, verbatim=verbatim)
     return body, j + width
+
+
+_JS_UNICODE_ESCAPE = re.compile(r"\\u(?:([a-fA-F0-9]{4})|\{([a-fA-F0-9]+)\})")
+
+
+def _js_escape_character(match: re.Match[str]) -> str:
+    code = int(match[1] or match[2], 16)
+    return chr(code) if code <= 0x10FFFF else ""
+
+
+def js_identifier(raw: str) -> str:
+    """Normalize Unicode escapes in a lexed JavaScript identifier."""
+    return _JS_UNICODE_ESCAPE.sub(_js_escape_character, raw) if "\\" in raw else raw
+
+
+def js_ident_start(ch: str) -> bool:
+    return ch in ("_", "$", "\u309b", "\u309c") or ch.isalpha() or ch.isidentifier()
+
+
+def js_ident_continue_end(src: str, i: int) -> int:
+    while i < len(src):
+        ch = src[i]
+        end = i + 1
+        if ch == "\\" and (escape := _JS_UNICODE_ESCAPE.match(src, i)):
+            ch, end = _js_escape_character(escape), escape.end()
+        if ch.isascii():
+            valid = ch.isalnum() or ch in ("_", "$")
+        else:
+            valid = (
+                js_ident_start(ch) or unicodedata.category(ch) in ("Mn", "Mc", "Nd", "Pc")
+                or ch in "\u00b7\u0387\u19da\u200c\u200d\u30fb\uff65" or "\u1369" <= ch <= "\u1371"
+            )
+        if not valid:
+            break
+        i = end
+    return i
+
+
+def js_escaped_ident_end(src: str, i: int) -> int:
+    escape = _JS_UNICODE_ESCAPE.match(src, i)
+    if escape is not None and js_ident_start(_js_escape_character(escape)):
+        return js_ident_continue_end(src, escape.end())
+    return i
 
 
 def kotlin_ident_end(src: str, i: int) -> int:

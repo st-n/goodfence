@@ -9,7 +9,6 @@ import hashlib
 import json
 import os
 import re
-import stat
 from pathlib import Path
 from typing import Any
 
@@ -39,18 +38,22 @@ from goodfence.git_io import (
     resolve_git_toplevel,
     resolve_merge_base,
     resolve_target_ref,
-    run_git,
     track_worktree_reads,
     verify_worktree_reads,
     walk_tree_files,
 )
-from goodfence.langs import LANG_REGISTRY, resolve_langs, scan_files, scan_repository
-from goodfence.model import CloneFamily, CycleSummary, Finding, SITED_RULES, ScanSnapshot
+from goodfence.langs import LANG_REGISTRY, scan_files, scan_repository
+from goodfence.layer_config import LAYER_ALL_RULE_IDS, LAYER_RULE_STALE, derived_protected_globs
+from goodfence.model import CloneFamily, CycleSummary, Finding, LayerKey, ScanSnapshot, _dedupe_findings as _dedupe_findings
 from goodfence.policy_diff import (
     POLICY_FILES,
     POLICY_FILE_SET,
     PolicyBundle,
     PolicyDiff,
+    _anchored_non_ci_target as _anchored_non_ci_target,
+    _attached_team_target as _attached_team_target,
+    _origin_target as _origin_target,
+    _team_policy_at as _team_policy_at,
     check_tree_policy_aliases,
     check_worktree_policy_aliases,
     detector_migration_findings,
@@ -59,11 +62,17 @@ from goodfence.policy_diff import (
     effective_warn_lines,
     load_policy_from_tree,
     load_policy_from_worktree,
+    policy_layer_findings,
     policy_pin_entry,
+    policy_scan_matches,
     read_worktree_policy_file,
+    resolve_policy_langs,
     verify_bootstrap_consistency,
 )
-from goodfence.policy_rename import remap_policy_for_renames
+from goodfence.policy_rename import (
+    collect_layer_rename_pairs, has_legacy_rename_policy, remap_policy_for_renames,
+    transport_layer_policy, use_legacy_proposed_renames,
+)
 from goodfence.ratchet import (
     Waiver,
     apply_waivers_tracked,
@@ -74,7 +83,7 @@ from goodfence.ratchet import (
 )
 from goodfence.suppressions import evaluate_suppressions
 
-POLICY_STATE_RULES: frozenset[str] = frozenset({"goodfence-waiver-expired", "goodfence-variant-stale"})
+POLICY_STATE_RULES: frozenset[str] = frozenset({"goodfence-waiver-expired", "goodfence-variant-stale", LAYER_RULE_STALE})
 PIN_REL = "goodfence-policy-pin.json"
 
 __all__ = [
@@ -142,6 +151,7 @@ def evaluate_snapshot_against_policy(
     enforce_variant_authority: bool = True,
     include_policy_state_findings: bool = True,
     head_sources: Mapping[str, str | bytes] | None = None,
+    layer_rekeys: Mapping[LayerKey, LayerKey] | None = None,
 ) -> tuple[list[Finding], list[str], list[Waiver]]:
     """Evaluates a scanned codebase snapshot against one PolicyBundle."""
     findings: list[Finding] = list(policy.errors)
@@ -156,6 +166,7 @@ def evaluate_snapshot_against_policy(
         as_of=as_of,
         waivers_raw=None if wav_has_err else policy.waivers_raw,
         waiver_indices=None if wav_has_err else policy.waiver_indices,
+        layer_rules=policy.config.layer_rules, layer_edges=policy.layer_edges,
     )
     findings.extend(
         waiver_findings if include_policy_state_findings else [f for f in waiver_findings if f.rule not in POLICY_STATE_RULES]
@@ -207,12 +218,18 @@ def evaluate_snapshot_against_policy(
     )
     raw_findings.extend(scan_diff_test_skips(added_lines, head_sources=head_sources))
     raw_findings.extend(evaluate_scan_warnings(snap))
+    raw_findings.extend(policy_layer_findings(snap, policy, include_policy_state_findings, layer_rekeys))
 
-    kept, notes, used_ids = apply_waivers_tracked(raw_findings, active_waivers)
+    kept, notes, used_ids = apply_waivers_tracked(
+        raw_findings, active_waivers,
+        layer_rules=policy.config.layer_rules, layer_edges=policy.layer_edges, as_of=as_of,
+    )
     findings.extend(kept)
     if include_policy_state_findings:
         for w in active_waivers:
-            if w.id not in used_ids:
+            if w.id not in used_ids and (
+                w.rule not in LAYER_ALL_RULE_IDS or (snap.layers is not None and snap.layers.status == "complete")
+            ):
                 findings.append(
                     Finding(
                         "WARN", "goodfence-waiver-unused", WAIVERS_REL, 1, w.id,
@@ -358,13 +375,9 @@ def _scan_for_policy(
     *,
     tree_oid: str | None = None,
 ) -> tuple[ScanSnapshot | None, dict[str, str], str | None]:
-    langs = (
-        resolve_langs(cli_langs)
-        if (cli_langs and cli_langs != "auto")
-        else resolve_langs(cfg.languages if isinstance(cfg.languages, str) else list(cfg.languages))
-    )
-    if tree_oid is None:
-        snap = scan_repository(repo, langs, config=cfg)
+    langs = resolve_policy_langs(cfg, cli_langs)
+    if tree_oid is None or cfg.layer_rules:
+        snap = scan_repository(repo, langs, config=cfg, tree_oid=tree_oid)
         all_files = {rel: src for lfiles in snap.files_by_lang.values() for rel, src in lfiles.items()}
         return snap, all_files, None
 
@@ -376,19 +389,6 @@ def _scan_for_policy(
     if err is not None:
         return None, {}, err
     return scan_files(tree_files, langs, config=cfg), tree_files, None
-
-
-def _dedupe_findings(findings: list[Finding]) -> list[Finding]:
-    # Policy evaluations of the same violation can pick different sites. Prefer the lowest source site.
-    best: dict[tuple[object, ...], tuple[tuple[bool, str, int], Finding]] = {}
-    for f in findings:
-        site = () if f.rule in SITED_RULES else (f.file, f.line)
-        key = (f.severity, f.rule, *site, f.symbol, f.expected, f.actual, f.anchor)
-        rank = (f.file in (BASELINE_REL, ".") and f.line == 1, f.file, f.line)
-        cur = best.get(key)
-        if cur is None or rank < cur[0]:
-            best[key] = (rank, f)
-    return sorted((f for _, f in best.values()), key=lambda f: f.sort_key())
 
 
 def _meta_of(snap: ScanSnapshot, cycles: dict[str, CycleSummary]) -> dict[str, Any]:
@@ -498,84 +498,31 @@ def _evaluate_bootstrap(
     if hs_err:
         return _fatal(hs_err, pP.config.mode, pP.digest)
     boot_findings = verify_bootstrap_consistency(pP, cur_fams, cur_cycles, snap_P.suppression_counts)
+    protected_notices: list[str] = []
+    if pP.config.layer_rules:
+        entries, err = git_diff_name_status_z(repo, target_commit, tree_P)
+        if err:
+            return _fatal(err, pP.config.mode, pP.digest)
+        touched = _changed_paths(entries) - POLICY_FILE_SET
+        protected, protected_notices = _protected_changes(touched, (), derived_protected_globs(pP.config.layer_rules))
+        boot_findings.extend(protected)
+        if pP.layer_edges and touched:
+            boot_findings.append(Finding(
+                "HARD FAIL", "goodfence-policy-mixed", BASELINE_REL, 1, "layer_edge",
+                "policy-only bootstrap for layer debt", "bootstrap also changes non-policy files",
+                "Adopt existing layer debt in a separate policy-only change.", anchor="bootstrap\x00layer_edge",
+            ))
     eval_findings, waived_notes, _ = evaluate_snapshot_against_policy(
         snap_P, cur_fams, cur_cycles, added_lines, pP,
         as_of=today, base_policy=None, enforce_variant_authority=False, head_sources=head_sources,
     )
     all_findings = _dedupe_findings(boot_findings + eval_findings)
     notices = (
-        ["[BOOTSTRAP] target has no `.goodfence/`; initial policy is consistent and requires owner review"]
+        ["[BOOTSTRAP] target has no `.goodfence/`; initial policy is consistent and requires owner review"] + protected_notices
         if not any(f.severity == "HARD FAIL" for f in all_findings)
         else []
     )
     return PolicyCheckOutcome(all_findings, waived_notes, notices, [], pP.config.mode, pP.digest, _meta_of(snap_P, cur_cycles))
-
-
-def _team_policy_at(repo: Path, ref: str) -> PolicyBundle | None:
-    commit, _ = resolve_commit(repo, ref)
-    if commit:
-        policy, _ = load_policy_from_tree(repo, commit)
-        if policy and policy.present and not policy.errors and policy.config.mode == "team":
-            return policy
-    return None
-
-
-def _attached_team_target(repo: Path) -> str | None:
-    toplevel = resolve_git_toplevel(repo)
-    if toplevel is None:
-        return None
-    try:
-        admin = validate_git_admin_paths(toplevel)
-        directory = os.open(admin.worktree_git_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            def open_marker(name: str, flags: int) -> int:
-                return os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
-
-            with open("goodfence-attached.json", encoding="utf-8", opener=open_marker) as marker:
-                if not stat.S_ISREG(os.fstat(marker.fileno()).st_mode):
-                    return None
-                data = json.load(marker)
-        finally:
-            os.close(directory)
-        target = data.get("target") if isinstance(data, dict) else None
-        if isinstance(target, str) and target.strip() and _team_policy_at(repo, target.strip()):
-            return target.strip()
-    except (OSError, ValueError, RecursionError):
-        # Unusable attachment metadata leaves the remote and HEAD fallbacks available.
-        pass
-    return None
-
-
-def _origin_target(repo: Path) -> str | None:
-    rc, ref, _ = run_git(repo, ["symbolic-ref", "refs/remotes/origin/HEAD"])
-    ref = ref.strip()
-    if rc == 0 and ref.startswith("refs/remotes/origin/") and resolve_commit(repo, ref)[0]:
-        return ref
-    fallback = "refs/remotes/origin/main"
-    return fallback if resolve_commit(repo, fallback)[0] else None
-
-
-def _anchored_non_ci_target(repo: Path) -> str | None:
-    attached = _attached_team_target(repo)
-    if attached:
-        return attached
-    remote = _origin_target(repo)
-    if remote:
-        origin_policy = _team_policy_at(repo, remote)
-        if origin_policy:
-            target = origin_policy.config.target
-            if target:
-                rc, ref, _ = run_git(repo, ["rev-parse", "--symbolic-full-name", "--verify", "--end-of-options", target])
-                ref = ref.strip()
-                if rc == 0 and ref.startswith("refs/remotes/"):
-                    commit, _ = resolve_commit(repo, ref)
-                    if commit and commit != resolve_commit(repo, "HEAD")[0]:
-                        return ref
-            return remote
-    head_policy = _team_policy_at(repo, "HEAD")
-    if head_policy and head_policy.config.target and resolve_commit(repo, head_policy.config.target)[0]:
-        return head_policy.config.target
-    return None
 
 
 def evaluate_policy_check(
@@ -776,6 +723,36 @@ def _evaluate_worktree_check(
     )
 
 
+def _changed_paths(entries: list[tuple[str, str, str]]) -> set[str]:
+    return {p for st, old, new in entries for p in ((old, new) if st.startswith("R") else (new,))}
+
+
+def _protected_changes(
+    touched: set[str], target_guard: tuple[str, ...], proposed_exceptions: tuple[str, ...],
+) -> tuple[list[Finding], list[str]]:
+    partitions = [target_guard] if target_guard else []
+    if set(proposed_exceptions) - set(target_guard):
+        partitions.append(tuple(dict.fromkeys((*target_guard, *proposed_exceptions))))
+    mixed: list[Finding] = []
+    notices: set[str] = set()
+    for guard in partitions:
+        protected = sorted(p for p in touched if matches_any_glob(p, guard))
+        if len(protected) < len(touched):
+            mixed.extend(
+                Finding(
+                    "HARD FAIL", "goodfence-policy-mixed", path, 1, "protected-path",
+                    "separate change containing only protected paths",
+                    f"changed with {len(touched) - len(protected)} unprotected path(s)",
+                    "paths matching `protected_globs` cannot be combined with other changes",
+                    anchor=f"protected\x00{path}",
+                )
+                for path in protected
+            )
+        else:
+            notices.update(f"[OWNER REVIEW REQUIRED] protected path changed: {path}" for path in protected)
+    return mixed, sorted(notices)
+
+
 def _evaluate_against_target(
     *,
     repo: Path,
@@ -792,7 +769,7 @@ def _evaluate_against_target(
     if diff_err is not None:
         return _fatal(diff_err, pT.config.mode, pT.digest)
 
-    all_changed = {p for st, old_p, new_p in diff_entries for p in ((old_p, new_p) if st.startswith("R") else (new_p,))}
+    all_changed = _changed_paths(diff_entries)
     policy_changed = sorted(all_changed & POLICY_FILE_SET)
     touched = all_changed - POLICY_FILE_SET
     non_policy_changed = bool(touched)
@@ -801,23 +778,10 @@ def _evaluate_against_target(
         if st.startswith("R") and old_p != new_p and not ({old_p, new_p} <= POLICY_FILE_SET)
     }
 
-    protected_mixed: list[Finding] = []
-    protected_notices: list[str] = []
-    if guard := pT.config.protected_globs:
-        protected = sorted(p for p in touched if matches_any_glob(p, guard))
-        if len(protected) < len(touched):
-            protected_mixed = [
-                Finding(
-                    "HARD FAIL", "goodfence-policy-mixed", path, 1, "protected-path",
-                    "separate change containing only protected paths",
-                    f"changed with {len(touched) - len(protected)} unprotected path(s)",
-                    "paths matching `protected_globs` cannot be combined with other changes",
-                    anchor=f"protected\x00{path}",
-                )
-                for path in protected
-            ]
-        else:
-            protected_notices = [f"[OWNER REVIEW REQUIRED] protected path changed: {path}" for path in protected]
+    protected_mixed, protected_notices = _protected_changes(
+        touched, pT.config.protected_globs + derived_protected_globs(pT.config.layer_rules),
+        derived_protected_globs(pP.config.layer_rules),
+    )
 
     repairing_target = bool(pT.errors)
     if repairing_target and (pP.errors or non_policy_changed):
@@ -834,7 +798,8 @@ def _evaluate_against_target(
     cur_cycles_pP = compute_all_cycles(snap_P_pP.graphs)
 
     pT_eff = pT
-    if apply_rename_map and rename_map:
+    layers_active = bool(pT.config.layer_rules or pP.config.layer_rules)
+    if apply_rename_map and rename_map and (not layers_active or has_legacy_rename_policy(pT)):
         all_exts = frozenset(ext for exts, _ in LANG_REGISTRY.values() for ext in exts)
         files_T, t_walk_err = walk_tree_files(
             repo, target_commit, all_exts,
@@ -843,17 +808,16 @@ def _evaluate_against_target(
         if t_walk_err is not None:
             return _fatal(t_walk_err, pT.config.mode, pT.digest)
         pT_eff = remap_policy_for_renames(pT, rename_map, files_T, files_P_pP)
-        # Unchanged policy files describe the target tree and share its rename mapping.
-        if pP.baseline_text == pT.baseline_text and pP.baseline_doc and pT_eff.baseline_doc:
-            pP = replace(pP, baseline_doc={
-                **pP.baseline_doc,
-                "cycles": pT_eff.baseline_doc["cycles"],
-                "suppressions": pT_eff.baseline_doc["suppressions"],
-            }, baseline_families=pT_eff.baseline_families)
-        if pP.variants_text == pT.variants_text:
-            pP = replace(pP, variants=pT_eff.variants)
-        if pP.waivers_text == pT.waivers_text:
-            pP = replace(pP, waivers_raw=pT_eff.waivers_raw)
+        del files_T
+        pP = use_legacy_proposed_renames(pT, pP, pT_eff)
+    del files_P_pP
+
+    layer_rekeys: dict[LayerKey, LayerKey] = {}
+    if apply_rename_map and rename_map and pT.config.layer_rules:
+        pairs, rename_error = collect_layer_rename_pairs(repo, target_commit, tree_P, include_staged=tree_P is None)
+        if rename_error:
+            return _fatal(rename_error, pT.config.mode, pT.digest)
+        pT_eff, layer_rekeys = transport_layer_policy(pT_eff, pairs)
 
     existing_pkgs = set(cur_cycles_pP.keys()) | set(snap_P_pP.suppression_counts.keys())
     existing_mods = {pkg: set(c.acyclic) | set(c.cyclic) for pkg, c in cur_cycles_pP.items()}
@@ -883,13 +847,20 @@ def _evaluate_against_target(
             for reason in pdiff.loosened
         ] + protected_mixed
         wav_has_err = any(f.file == WAIVERS_REL for f in pP.errors)
-        _, wav_errs = load_and_check_waivers(
+        active_waivers, wav_errs = load_and_check_waivers(
             pP.waivers_text,
             as_of=today,
             waivers_raw=None if wav_has_err else pP.waivers_raw,
             waiver_indices=None if wav_has_err else pP.waiver_indices,
+            layer_rules=pP.config.layer_rules, layer_edges=pP.layer_edges,
         )
         findings.extend(f for f in wav_errs if f.rule == "goodfence-baseline-invalid")
+        if layer_rekeys:
+            layer_findings, _, _ = apply_waivers_tracked(
+                policy_layer_findings(snap_P_pP, pP, True, layer_rekeys), active_waivers,
+                layer_rules=pP.config.layer_rules, layer_edges=pP.layer_edges, as_of=today,
+            )
+            findings.extend(layer_findings)
         if pP.variants != pT_eff.variants:
             # Here only signed row authority matters. Clone ceilings may be in different units.
             var_findings, _ = evaluate_clones(
@@ -912,8 +883,9 @@ def _evaluate_against_target(
         if pT_eff.baseline_doc and pP.baseline_doc and pT_eff.detector != pP.detector:
             # Checked on the tags themselves, after waivers were applied: neither a "repair" nor a waiver skips it.
             old_snap = snap_P_pP
-            if pT_eff.config != pP.config:
-                old_snap, _, err_pT = _scan_for_policy(repo, pT_eff.config, cli_langs, tree_oid=tree_P)
+            old_cfg = replace(pT_eff.config, layer_rules=()) if repairing_target else pT_eff.config
+            if old_cfg != pP.config:
+                old_snap, _, err_pT = _scan_for_policy(repo, old_cfg, cli_langs, tree_oid=tree_P)
                 if err_pT or old_snap is None:
                     return _fatal(err_pT or "scan failed", pT.config.mode, pT.digest)
             findings_pP += detector_migration_findings(pT_eff, pP, old_snap.functions, cur_fams_pP)
@@ -922,17 +894,32 @@ def _evaluate_against_target(
         return PolicyCheckOutcome(_dedupe_findings(findings_pP), waived_notes, notices, [], pP.config.mode, pP.digest, meta)
 
     # Case C: Non-loosening -> check(P, pT_eff) when code changed (excluding policy-state) + always check(P, pP)
+    findings_pP, notes_pP, _ = evaluate_snapshot_against_policy(
+        snap_P_pP, cur_fams_pP, cur_cycles_pP, added_lines, pP,
+        as_of=today, base_policy=pT_eff, enforce_variant_authority=True,
+        include_policy_state_findings=True, head_sources=head_sources, layer_rekeys=layer_rekeys,
+    )
     all_findings: list[Finding] = list(protected_mixed)
     waived_notes: list[str] = []
     if non_policy_changed:
-        if (pT_eff.config, pT_eff.detector) == (pP.config, pP.detector):
-            snap_P_pT, cur_fams_pT, cur_cycles_pT = snap_P_pP, cur_fams_pP, cur_cycles_pP
+        try:
+            same_inputs = policy_scan_matches(pT_eff.config, pP.config, cli_langs)
+        except ValueError as exc:
+            return _fatal(str(exc), pT.config.mode, pT.digest)
+        if same_inputs:
+            snap_P_pT, cur_cycles_pT = snap_P_pP, cur_cycles_pP
         else:
-            snap_P_pT, _, err_pT = _scan_for_policy(repo, pT_eff.config, cli_langs, tree_oid=tree_P)
+            del snap_P_pP, cur_fams_pP, cur_cycles_pP
+            try:
+                snap_P_pT, _, err_pT = _scan_for_policy(repo, pT_eff.config, cli_langs, tree_oid=tree_P)
+            except ValueError as exc:
+                return _fatal(str(exc), pT.config.mode, pT.digest)
             if err_pT or snap_P_pT is None:
                 return _fatal(err_pT or "scan failed", pT.config.mode, pT.digest)
-            cur_fams_pT = detect_clones(snap_P_pT.functions, detector=pT_eff.detector)
             cur_cycles_pT = compute_all_cycles(snap_P_pT.graphs)
+        cur_fams_pT = cur_fams_pP if same_inputs and pT_eff.detector == pP.detector else detect_clones(
+            snap_P_pT.functions, detector=pT_eff.detector,
+        )
         findings_pT, notes_pT, _ = evaluate_snapshot_against_policy(
             snap_P_pT, cur_fams_pT, cur_cycles_pT, added_lines, pT_eff,
             as_of=today, base_policy=pT_eff, enforce_variant_authority=True,
@@ -941,11 +928,6 @@ def _evaluate_against_target(
         all_findings.extend(findings_pT)
         waived_notes.extend(notes_pT)
 
-    findings_pP, notes_pP, _ = evaluate_snapshot_against_policy(
-        snap_P_pP, cur_fams_pP, cur_cycles_pP, added_lines, pP,
-        as_of=today, base_policy=pT_eff, enforce_variant_authority=True,
-        include_policy_state_findings=True, head_sources=head_sources,
-    )
     all_findings.extend(findings_pP)
     for n in notes_pP:
         if n not in waived_notes:

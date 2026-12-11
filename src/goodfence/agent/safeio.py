@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 import errno
 import fcntl
@@ -17,6 +18,17 @@ from pathlib import Path
 
 class UnsafePathError(PermissionError):
     """Raised when a target path violates symlink, ownership, or gitdir back-pointer invariants."""
+
+
+class LayerInputReadError(OSError):
+    """A stable input error, or a fatal failure of the entire snapshot."""
+
+    def __init__(self, path: str, cause: str, detail: str = "", *, fatal: bool = False) -> None:
+        self.path = path
+        self.cause = cause
+        self.detail = detail
+        self.fatal = fatal
+        super().__init__(f"{path!r}: {cause}" + (f" ({detail})" if detail else ""))
 
 
 @dataclass(frozen=True)
@@ -183,6 +195,179 @@ def safe_read_repo_file(
         return _read_at(fd, parts[-1], limit)[0]
     finally:
         os.close(fd)
+
+
+_FileId = tuple[int, int, int, int]
+_ReadMap = dict[Path, tuple[str, _FileId]]
+_worktree_reads: ContextVar[_ReadMap | None] = ContextVar("goodfence_worktree_reads", default=None)
+_worktree_checks: ContextVar[list[Callable[[], None]] | None] = ContextVar("goodfence_worktree_checks", default=None)
+
+
+def _source_identity(st: os.stat_result) -> _FileId:
+    return st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+def _record_worktree_identity(seen: _ReadMap, path: Path, rel: str, ident: _FileId) -> None:
+    prev = seen.get(path)
+    if prev is not None and prev[1] != ident:
+        raise ValueError(f"cannot read worktree source `{rel}`: file modified during check")
+    seen[path] = (rel, ident)
+
+
+def _record_worktree_path(seen: _ReadMap, path: Path, rel: str) -> None:
+    try:
+        st = path.lstat()
+    except OSError:
+        return
+    if stat.S_ISREG(st.st_mode):
+        _record_worktree_identity(seen, path, rel, _source_identity(st))
+
+
+def verify_worktree_reads(seen: _ReadMap) -> None:
+    for path, (rel, ident) in seen.items():
+        try:
+            st = path.lstat()
+        except OSError as exc:
+            raise ValueError(f"cannot read worktree source `{rel}`: file modified during check ({exc})") from exc
+        if not stat.S_ISREG(st.st_mode) or _source_identity(st) != ident:
+            raise ValueError(f"cannot read worktree source `{rel}`: file modified during check")
+    if seen is _worktree_reads.get():
+        for verify in _worktree_checks.get() or ():
+            verify()
+
+
+@contextmanager
+def track_worktree_reads():
+    reads: _ReadMap = {}
+    token = _worktree_reads.set(reads)
+    checks_token = _worktree_checks.set([])
+    try:
+        yield reads
+    finally:
+        _worktree_checks.reset(checks_token)
+        _worktree_reads.reset(token)
+
+
+def track_layer_listing(verify: Callable[[], None]) -> None:
+    if (checks := _worktree_checks.get()) is not None:
+        checks.append(verify)
+
+
+def layer_worktree_stat(root: Path, rel: str) -> os.stat_result | None:
+    """Inspect a path relative to directory descriptors, including symlink leaves."""
+    parts = rel.split("/")
+    try:
+        parent = open_dir_nofollow(root, parts[:-1])
+        try:
+            return os.stat(parts[-1], dir_fd=parent, follow_symlinks=False)
+        finally:
+            os.close(parent)
+    except FileNotFoundError:
+        return None
+
+
+def list_nongit_layer_paths(root: Path, max_entries: int) -> dict[bytes, str]:
+    """Enumerate regular and non-regular leaves without descending symlinks."""
+    def onerror(exc: OSError) -> None:
+        raise exc
+
+    paths: dict[bytes, str] = {}
+    for directory, dirs, files, fd in os.fwalk(root, follow_symlinks=False, onerror=onerror):
+        parent = Path(directory).relative_to(root)
+        for name in list(dirs):
+            if name == ".git" or (parent == Path(".") and name == ".goodfence"):
+                dirs.remove(name)
+            elif not stat.S_ISDIR(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
+                dirs.remove(name)
+                files.append(name)
+        for name in files:
+            paths[os.fsencode(parent / name)] = ""
+            if len(paths) > max_entries:
+                raise LayerInputReadError(".", "entry-limit", f"maximum {max_entries} worktree paths", fatal=True)
+    return paths
+
+
+def read_layer_worktree_bytes(
+    root: Path, rel: str, limit: int, *, listed: tuple[int, int, int], seen: _ReadMap,
+    limit_cause: str,
+) -> bytes:
+    """Read a listed file with no-follow custody and compare both descriptor and path identities."""
+    parts = rel.split("/")
+    try:
+        parent = open_dir_nofollow(root, parts[:-1])
+        try:
+            fd = os.open(parts[-1], _READ_FLAGS, dir_fd=parent)
+            try:
+                before = os.fstat(fd)
+                if (before.st_dev, before.st_ino, before.st_mode) != listed:
+                    raise LayerInputReadError(rel, "changed-during-read", fatal=True)
+                if not stat.S_ISREG(before.st_mode):
+                    raise LayerInputReadError(rel, "unsafe-path")
+                if before.st_size > limit:
+                    raise LayerInputReadError(rel, limit_cause, f"maximum {limit} bytes", fatal=True)
+                with os.fdopen(fd, "rb", closefd=False) as stream:
+                    data = stream.read(before.st_size + 1)
+                after = os.fstat(fd)
+            finally:
+                os.close(fd)
+        finally:
+            os.close(parent)
+        ident = _source_identity(before)
+        if len(data) != before.st_size or _source_identity(after) != ident:
+            raise LayerInputReadError(rel, "changed-during-read", fatal=True)
+        current = layer_worktree_stat(root, rel)
+        if current is None or (current.st_dev, current.st_ino, current.st_mode) != listed or _source_identity(current) != ident:
+            raise LayerInputReadError(rel, "changed-during-read", fatal=True)
+        _record_worktree_identity(seen, root / rel, rel, ident)
+        if (active := _worktree_reads.get()) is not None:
+            _record_worktree_identity(active, root / rel, rel, ident)
+        return data
+    except LayerInputReadError:
+        raise
+    except (UnsafePathError, FileNotFoundError, NotADirectoryError, ValueError) as exc:
+        raise LayerInputReadError(rel, "changed-during-read", fatal=True) from exc
+    except OSError as exc:
+        cause = "changed-during-read" if exc.errno == errno.ELOOP else "worktree-read"
+        raise LayerInputReadError(rel, cause, fatal=True) from exc
+
+
+def read_worktree_source_bytes(
+    repo: Path, rel: str, remaining: int, *, max_source: int, seen: _ReadMap | None = None,
+) -> bytes | None:
+    """Read legacy worktree source bytes under the live per-file and remaining scan limits."""
+    parent = repo
+    for part in rel.split("/")[:-1]:
+        parent = parent / part
+        if parent.is_symlink():
+            return None
+    path = repo / rel
+    limit = min(remaining, max_source)
+    limit_error = f"cannot read worktree source `{rel}`: worktree source exceeds read limit"
+    for _ in range(3):
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return None
+        fd = os.open(path, _READ_FLAGS)
+        try:
+            before = os.fstat(fd)
+            if not stat.S_ISREG(before.st_mode):
+                return None
+            if before.st_size > limit:
+                raise ValueError(limit_error)
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                data = stream.read(before.st_size + 1)
+            after = os.fstat(fd)
+            if max(len(data), after.st_size) > limit:
+                raise ValueError(limit_error)
+        finally:
+            os.close(fd)
+        ident = _source_identity(before)
+        if ident == _source_identity(after) and len(data) == before.st_size:
+            if seen is not None:
+                _record_worktree_identity(seen, path, rel, ident)
+            if (active := _worktree_reads.get()) is not None:
+                _record_worktree_identity(active, path, rel, ident)
+            return data
+    raise ValueError(f"cannot read worktree source `{rel}`: file modified during read")
 
 
 def _write_temp_in_dir_fd(dir_fd: int, prefix: str, data: bytes, mode: int) -> str:

@@ -231,3 +231,200 @@ def cs_rhs_end(
     # Skipped groups can have their own semicolons and sibling declarations.
     no_semi_starts.update(rhs_starts)
     return -1, start
+
+
+_JS_EXPRESSION_PREFIX = frozenset({
+    "as", "await", "delete", "extends", "in", "instanceof", "new", "satisfies", "typeof", "void", "yield",
+})
+_JS_AS_TYPE_STOP = frozenset({
+    ",", "=", ";", "&&", "||", "??", "?", ":", "+", "-", "*", "/", "%", "**",
+    "==", "!=", "===", "!==", "<", "<=", ">", ">=", "in", "instanceof",
+})
+_JS_AS_PREV_STOP = frozenset({
+    "+", "-", "*", "/", "%", "**", "&&", "||", "??", "==", "!=", "===", "!==",
+    "?", ":", "in", "instanceof",
+})
+
+
+def js_angle_ends(toks: list[Tok], ends: list[int]) -> dict[int, int]:
+    """Pair TS angle lists while keeping nested delimiter groups independent."""
+    groups: list[tuple[int, list[int]]] = [(len(toks), [])]
+    angles: dict[int, int] = {}
+    for i, tok in enumerate(toks):
+        if i == groups[-1][0]:
+            groups.pop()
+            continue
+        openings = groups[-1][1]
+        if ends[i] >= 0:
+            groups.append((ends[i], []))
+        elif tok.raw == "<":
+            openings.append(i)
+        elif tok.raw in (">", ">>", ">>>") and len(openings) >= len(tok.raw):
+            for _ in tok.raw:
+                angles[openings.pop()] = i + 1
+        elif tok.raw in (";", "&&", "||", "==", "!=", "===", "!=="):
+            openings.clear()
+    return angles
+
+
+def js_in_case_label(toks: list[Tok], idx: int, close_to_open: dict[int, int]) -> bool:
+    """Return True when toks[idx] sits inside a `switch` `case ...:` label."""
+    k = close_to_open.get(idx, idx) - 1
+    while k >= 0 and toks[k].raw not in (";", "{", "}", ":"):
+        if toks[k].raw == "case" and not (k and toks[k - 1].raw in (".", "?.", "#")):
+            return True
+        k = close_to_open[k] - 1 if k in close_to_open else k - 1
+    return False
+
+
+def js_value_end(toks: list[Tok], scope: int, idx: int) -> bool:
+    """Return True when toks[idx] unambiguously terminates a JS/TS expression."""
+    if idx < scope:
+        return False
+    tok = toks[idx]
+    if tok.raw in (")", "]", "}") or tok.kind in ("STR", "NUM", "REGEX") or tok.js_role in ("type-close", "jsx-close", "non-null"):
+        return True
+    if tok.kind == "IDENT":
+        return tok.raw not in _JS_EXPRESSION_PREFIX or (idx > scope and toks[idx - 1].raw in (".", "?.", "#"))
+    return False
+
+
+def js_field_ended(toks: list[Tok], scope: int, first: int) -> bool:
+    """Return True when a semicolon-free field initializer can end before toks[first]."""
+    before = toks[first - 1]
+    # Multiplication (`\n * expr`) continues the initializer rather than starting a generator method.
+    if before.line == toks[first].line or toks[first].raw == "*":
+        return False
+    if js_value_end(toks, scope, first - 1):
+        return True
+    if before.raw == "!":
+        k = first - 1
+        while k >= scope and toks[k].raw == "!" and toks[k].line == before.line:
+            k -= 1
+        return k >= scope and toks[k].line == before.line and js_value_end(toks, scope, k)
+    if before.raw in ("++", "--"):
+        prev = toks[first - 2] if first - 2 >= scope else None
+        return (
+            prev is not None and prev.line == before.line
+            and (prev.raw in (")", "]") or prev.kind == "IDENT" and js_value_end(toks, scope, first - 2))
+        )
+    return False
+
+
+_JS_PREV_CONT = frozenset({
+    ",", "=", ":", "|", "&", "as", "satisfies", "extends", "?", "+", "-", "*", "/", "%", "**",
+    "&&", "||", "??", "=>", ".", "?.",
+})
+_JS_CURR_CONT = frozenset({"|", "&", "as", "satisfies", "extends", "?", ":", ".", "?."})
+
+
+def js_prev_stmt_ended(toks: list[Tok], angles: dict[int, int], opening: int, typescript: bool) -> bool:
+    """Return True when a semicolon-free previous statement ends non-callably before `(`."""
+    before = toks[opening - 1]
+    if before.line == toks[opening].line:
+        return False
+    prev_member = opening >= 2 and toks[opening - 2].raw in (".", "?.", "#")
+    if before.raw in ("break", "continue", "debugger") and not prev_member:
+        return True
+    if (
+        opening >= 2
+        and before.kind == "STR"
+        and toks[opening - 2].raw in ("import", "from")
+        and not (opening >= 3 and toks[opening - 3].raw in (".", "?.", "#"))
+    ):
+        return True
+    if (
+        opening >= 2
+        and toks[opening - 2].line == before.line
+        and toks[opening - 2].raw in ("break", "continue")
+        and not (opening >= 3 and toks[opening - 3].raw in (".", "?.", "#"))
+    ):
+        return True
+    angle_open: dict[int, int] = {}
+    if typescript and angles:
+        for open_a, after_a in angles.items():
+            if after_a - 1 < opening:
+                prev_a = angle_open.get(after_a - 1)
+                if prev_a is None or open_a < prev_a:
+                    angle_open[after_a - 1] = open_a
+    k, depth, saw_comma, has_eq, can_as, head, head_idx = opening - 1, 0, False, False, True, None, -1
+    while k >= 0:
+        if k < opening - 1 and not depth and toks[k].line < toks[k + 1].line:
+            if toks[k].raw not in _JS_PREV_CONT and toks[k + 1].raw not in _JS_CURR_CONT:
+                break
+        if not depth and k in angle_open:
+            k = angle_open[k] - 1
+            continue
+        raw = toks[k].raw
+        if raw in (")", "]", "}"):
+            depth += 1
+        elif raw in ("(", "[", "{"):
+            if not depth:
+                break
+            depth -= 1
+        elif not depth:
+            if raw == ";" or (raw == ":" and head in ("let", "var", "const", "import", "type", "declare")):
+                break
+            if raw == ",":
+                saw_comma = True
+                can_as = False
+            elif raw == "=" and not saw_comma:
+                has_eq = True
+                can_as = False
+            elif raw in _JS_AS_PREV_STOP:
+                can_as = False
+            elif typescript and can_as and raw in ("as", "satisfies") and not (k and toks[k - 1].raw in (".", "?.", "#")):
+                return True
+            if raw != "export":
+                head, head_idx = raw, k
+        k -= 1
+    if head == "import" and head_idx + 1 < opening and toks[head_idx + 1].raw not in ("(", "."):
+        return True
+    if typescript and head in ("type", "declare") and head_idx + 1 < opening and toks[head_idx + 1].kind == "IDENT":
+        return True
+    return head in ("let", "var", "const") and not has_eq
+
+
+def js_callee_span(
+    toks: list[Tok], ends: list[int], angles: dict[int, int], start: int, after: int, typescript: bool,
+) -> tuple[int, int]:
+    """Extend a callee over postfix assertions and grouping parentheses."""
+    while after < len(toks):
+        if typescript and toks[after].js_role == "non-null":
+            after += 1
+            continue
+        opening = start - 1
+        if opening >= 2 and toks[opening].raw == "," and toks[opening - 1].raw == "0":
+            opening -= 2
+        if opening < 0 or toks[opening].raw != "(" or ends[opening] < after:
+            break
+        close = ends[opening]
+        if typescript and toks[after].raw == "as":
+            after, saw_extends, cond = after + 1, False, 0
+            while after < close:
+                raw = toks[after].raw
+                if raw == "extends":
+                    saw_extends = True
+                elif raw == "?" and saw_extends:
+                    saw_extends, cond = False, cond + 1
+                elif raw == ":" and cond:
+                    cond -= 1
+                elif after not in angles and raw in _JS_AS_TYPE_STOP:
+                    break
+                after = angles.get(after, max(after, ends[after]) + 1)
+            if cond:
+                break
+        if after != close:
+            break
+        if opening:
+            before = toks[opening - 1]
+            if before.raw == "?." or (
+                before.raw not in ("else", "do", "return", "throw", "case")
+                and before.js_role != "control-close"
+                and (before.raw != "}" or before.js_role == "expr-close")
+                and not js_prev_stmt_ended(toks, angles, opening, typescript)
+                and js_value_end(toks, 0, opening - 1)
+            ):
+                break  # An argument to an enclosing call.
+        start, after = opening, close + 1
+    return start, after

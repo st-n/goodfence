@@ -765,7 +765,7 @@ def test_jsts_division_and_comparison_preserve_directives_and_eof_function():
         "const compare = x > /[\x60]/.test(text);\n"
         "function eof() { return 1; }"
     )
-    tokens = _cfamily.lex_cfamily(src, js_regex_literals=True, template_strings=True)
+    tokens = _cfamily.lex_cfamily(src, js_regex_literals=True, template_strings=True, typescript=True)
     assert [t.raw for t in tokens if t.kind == "REGEX"] == ["/[`]/"]
     funcs, *_, hits = scan_jsts({"main.ts": src})
     assert [f.fn_id for f in funcs] == ["main.ts::divide", "main.ts::eof"]

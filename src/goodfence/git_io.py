@@ -15,6 +15,17 @@ import subprocess
 from pathlib import Path
 
 from goodfence.agent.launch import run_bounded, subprocess_deadline
+from goodfence.agent.safeio import (
+    _FileId as _FileId,
+    _ReadMap as _ReadMap,
+    _record_worktree_identity as _record_worktree_identity,
+    _record_worktree_path as _record_worktree_path,
+    _source_identity as _source_identity,
+    _worktree_reads as _worktree_reads,
+    read_worktree_source_bytes,
+    track_worktree_reads as track_worktree_reads,
+    verify_worktree_reads as verify_worktree_reads,
+)
 from goodfence.config import DEFAULT_EXCLUDE_DIRS, matches_any_glob
 
 IGNORED_DIRS: frozenset[str] = frozenset(DEFAULT_EXCLUDE_DIRS)
@@ -850,11 +861,6 @@ def walk_tree_files(
     return sources, None
 
 
-_FileId = tuple[int, int, int, int]
-_ReadMap = dict[Path, tuple[str, _FileId]]
-_worktree_reads: ContextVar[_ReadMap | None] = ContextVar("goodfence_worktree_reads", default=None)
-
-
 def _ls_files_dir_error(err: bytes) -> str | None:
     if b"could not open directory" not in err:
         return None
@@ -862,80 +868,48 @@ def _ls_files_dir_error(err: bytes) -> str | None:
     return next((ln.strip() for ln in lines if "could not open directory" in ln), "git ls-files could not open directory")
 
 
-def _source_identity(st: os.stat_result) -> _FileId:
-    return st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
-
-
-def _record_worktree_identity(seen: _ReadMap, path: Path, rel: str, ident: _FileId) -> None:
-    prev = seen.get(path)
-    if prev is not None and prev[1] != ident:
-        raise ValueError(f"cannot read worktree source `{rel}`: file modified during check")
-    seen[path] = (rel, ident)
-
-
-def _record_worktree_path(seen: _ReadMap, path: Path, rel: str) -> None:
-    try:
-        st = path.lstat()
-    except OSError:
-        return
-    if stat.S_ISREG(st.st_mode):
-        _record_worktree_identity(seen, path, rel, _source_identity(st))
-
-
-def verify_worktree_reads(seen: _ReadMap) -> None:
-    for path, (rel, ident) in seen.items():
-        try:
-            st = path.lstat()
-        except OSError as exc:
-            raise ValueError(f"cannot read worktree source `{rel}`: file modified during check ({exc})") from exc
-        if not stat.S_ISREG(st.st_mode) or _source_identity(st) != ident:
-            raise ValueError(f"cannot read worktree source `{rel}`: file modified during check")
-
-
-@contextmanager
-def track_worktree_reads():
-    reads: _ReadMap = {}
-    token = _worktree_reads.set(reads)
-    try:
-        yield reads
-    finally:
-        _worktree_reads.reset(token)
+def list_worktree_paths_raw(repo: Path) -> tuple[dict[bytes, str] | None, str | None]:
+    """List Git worktree spellings losslessly, retaining the index's Git-link markers."""
+    toplevel, err = discover_git_toplevel(repo)
+    if err or toplevel is None:
+        return None, err
+    paths: dict[bytes, str] = {}
+    for staged, options in (
+        (True, ["--cached", "--stage"]), (False, ["--others", "--exclude-standard"]),
+    ):
+        rc, output, stderr = run_git_bytes(repo, ["ls-files", "-z", *options])
+        if rc:
+            return None, stderr.decode(errors="replace").strip() or "git ls-files failed"
+        if dir_error := _ls_files_dir_error(stderr):
+            return None, dir_error
+        if output and not output.endswith(b"\0"):
+            return None, "incomplete git ls-files output"
+        if output.count(b"\0") > _MAX_ENTRIES:
+            return None, f"git ls-files exceeds {_MAX_ENTRIES} entries"
+        for record in output[:-1].split(b"\0") if output else ():
+            if staged:
+                meta, sep, path = record.partition(b"\t")
+                if not sep or not path:
+                    return None, "invalid git ls-files stage record"
+                mode = meta.partition(b" ")[0]
+                if mode not in (b"100644", b"100755", b"120000", b"160000"):
+                    return None, "invalid git ls-files mode"
+                if mode == b"160000":
+                    paths[path] = "gitlink"
+                    continue
+            else:
+                path = record
+            paths.setdefault(path, "")
+        if len(paths) > _MAX_ENTRIES:
+            return None, f"git ls-files exceeds {_MAX_ENTRIES} entries"
+    return paths, None
 
 
 def _read_source(repo: Path, rel: str, remaining: int, seen: _ReadMap | None = None) -> tuple[str, int] | None:
-    parent = repo
-    for part in rel.split("/")[:-1]:
-        parent = parent / part
-        if parent.is_symlink():
-            return None
-    path = repo / rel
-    limit = min(remaining, _MAX_SOURCE)
-    limit_error = f"cannot read worktree source `{rel}`: worktree source exceeds read limit"
-    for _ in range(3):
-        if not stat.S_ISREG(path.lstat().st_mode):
-            return None
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
-        try:
-            before = os.fstat(fd)
-            if not stat.S_ISREG(before.st_mode):
-                return None
-            if before.st_size > limit:
-                raise ValueError(limit_error)
-            with os.fdopen(fd, "rb", closefd=False) as stream:
-                data = stream.read(before.st_size + 1)
-            after = os.fstat(fd)
-            if max(len(data), after.st_size) > limit:
-                raise ValueError(limit_error)
-        finally:
-            os.close(fd)
-        ident = _source_identity(before)
-        if ident == _source_identity(after) and len(data) == before.st_size:
-            if seen is not None:
-                _record_worktree_identity(seen, path, rel, ident)
-            if (active := _worktree_reads.get()) is not None:
-                _record_worktree_identity(active, path, rel, ident)
-            return data.decode(errors="replace").replace("\r\n", "\n").replace("\r", "\n"), len(data)
-    raise ValueError(f"cannot read worktree source `{rel}`: file modified during read")
+    data = read_worktree_source_bytes(repo, rel, remaining, max_source=_MAX_SOURCE, seen=seen)
+    if data is None:
+        return None
+    return data.decode(errors="replace").replace("\r\n", "\n").replace("\r", "\n"), len(data)
 
 
 def walk_repo_files(

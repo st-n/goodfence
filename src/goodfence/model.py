@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+import json
+from types import MappingProxyType
+from typing import Protocol
 
 
 @dataclass(frozen=True)
@@ -142,7 +146,10 @@ DETECTOR_VERSION = "goodfence/2"
 LEGACY_DETECTOR = "goodfence/1"
 
 SITED_RULES: frozenset[str] = frozenset(
-    {"goodfence-cycle-new", "goodfence-cycle-report", "goodfence-cycle-cross-shard", "goodfence-suppression-grown"}
+    {
+        "goodfence-cycle-new", "goodfence-cycle-report", "goodfence-cycle-cross-shard", "goodfence-suppression-grown",
+        "goodfence-layer-forbidden", "goodfence-layer-unresolved",
+    }
 )
 
 
@@ -177,6 +184,165 @@ class Finding:
         }
 
 
+def _dedupe_findings(findings: list[Finding]) -> list[Finding]:
+    # Policy evaluations of the same violation can pick different sites. Prefer the lowest source site.
+    best: dict[tuple[object, ...], tuple[tuple[bool, str, int], Finding]] = {}
+    for f in findings:
+        site = () if f.rule in SITED_RULES else (f.file, f.line)
+        key = (f.severity, f.rule, *site, f.symbol, f.expected, f.actual, f.anchor)
+        rank = (f.file in (".goodfence/baseline.toml", ".") and f.line == 1, f.file, f.line)
+        cur = best.get(key)
+        if cur is None or rank < cur[0]:
+            best[key] = (rank, f)
+    return sorted((f for _, f in best.values()), key=lambda f: f.sort_key())
+
+
+@dataclass(frozen=True, slots=True)
+class LayerRule:
+    """A directed dependency boundary scoped by language and importer path."""
+
+    id: str
+    langs: tuple[str, ...]
+    from_globs: tuple[str, ...]
+    to_globs: tuple[str, ...]
+    to_external: tuple[str, ...]
+    except_from: tuple[str, ...]
+    dev: bool
+    reason: str
+    waivable: bool = False
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class LayerKey:
+    """Durable identity of one measured dependency edge."""
+
+    rule: str
+    lang: str
+    source: str
+    kind: str  # "path" | "external" | "unresolved"
+    target: str
+
+    def as_tuple(self) -> tuple[str, str, str, str, str]:
+        return self.rule, self.lang, self.source, self.kind, self.target
+
+    def canonical_json(self) -> str:
+        return json.dumps(self.as_tuple(), ensure_ascii=True, separators=(",", ":"))
+
+
+@dataclass(frozen=True, slots=True)
+class LayerSite:
+    """Physical site with a one-based line and a zero-based normalized code-point offset."""
+
+    file: str
+    line: int
+    offset: int
+    form: str
+    provenance: str
+
+    @property
+    def site_key(self) -> tuple[str, int, str]:
+        return self.file, self.offset, self.form
+
+
+@dataclass(frozen=True, slots=True)
+class LayerCandidate:
+    """One possible dependency endpoint and its resolved owner."""
+
+    kind: str  # "path" | "external" | "unresolved"
+    target: str
+    owner_kind: str  # e.g. "path", "external", "excluded_path", "unresolved"
+    owner: str
+
+
+@dataclass(frozen=True, slots=True)
+class LayerRef:
+    """One physical dependency reference and its candidate endpoints."""
+
+    lang: str
+    source: str
+    site: LayerSite
+    raw_operand: str
+    candidates: tuple[LayerCandidate, ...]
+    is_dev: bool = False
+    is_build: bool = False
+    target_scope: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class LayerInputError:
+    """A required input that could not be measured reliably."""
+
+    rule_id: str
+    lang: str
+    input_path: str
+    cause: str
+    line: int | None = None
+    detail: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class LayerEdgeRecord:
+    key: LayerKey
+    sites: tuple[LayerSite, ...]
+    evidence: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class LayerRuleReport:
+    id: str
+    source_count: int
+    reference_count: int
+    unresolved_reference_count: int
+    owners_seen: tuple[tuple[str, str], ...]
+    unmatched_selectors: tuple[str, ...]
+    excluded_owners: tuple[str, ...]
+    uncovered_files: tuple[str, ...]
+    edges: tuple[LayerEdgeRecord, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class LayerMeasurement:
+    status: str  # "complete" | "partial" | "invalid"
+    omitted_rules: tuple[str, ...]
+    edges: frozenset[LayerKey]
+    edge_records: dict[LayerKey, LayerEdgeRecord]
+    input_errors: tuple[LayerInputError, ...]
+    rule_reports: tuple[LayerRuleReport, ...]
+    active_rules: tuple[LayerRule, ...]
+
+
+class LayerSink(Protocol):
+    """Collect dependency facts while the registry scans a snapshot."""
+
+    def record(self, ref: LayerRef) -> None: ...
+    def record_error(self, err: LayerInputError) -> None: ...
+    def note_source(self, lang: str, path: str) -> None: ...
+    def note_owner(self, lang: str, owner_kind: str, owner: str) -> None: ...
+    def finish(self) -> LayerMeasurement: ...
+
+
+@dataclass(frozen=True, slots=True)
+class ManifestIndex:
+    """Resolution metadata and read accounting for a single snapshot."""
+
+    rust_packages: Mapping[str, Mapping[str, object]]  # Cargo.toml path -> package metadata
+    python_roots: tuple[str, ...]  # Repository-relative import roots
+    jsts_workspaces: Mapping[str, tuple[str, ...]]  # Package name -> candidate directories
+    jsts_tsconfigs: Mapping[str, Mapping[str, object]]  # tsconfig/jsconfig path -> effective settings
+    input_errors: tuple[LayerInputError, ...]
+    file_reads: Mapping[str, int]  # Repository-relative input path -> bytes read
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "rust_packages", MappingProxyType({
+            path: MappingProxyType(dict(package)) for path, package in self.rust_packages.items()
+        }))
+        object.__setattr__(self, "jsts_workspaces", MappingProxyType(dict(self.jsts_workspaces)))
+        object.__setattr__(self, "jsts_tsconfigs", MappingProxyType({
+            path: MappingProxyType(dict(settings)) for path, settings in self.jsts_tsconfigs.items()
+        }))
+        object.__setattr__(self, "file_reads", MappingProxyType(dict(self.file_reads)))
+
+
 @dataclass
 class ScanSnapshot:
     """Aggregated polyglot scan output across a repository snapshot."""
@@ -191,3 +357,4 @@ class ScanSnapshot:
     suppression_counts: dict[str, int] = field(default_factory=dict)
     parse_skipped: dict[str, list[str]] = field(default_factory=dict)
     cross_shard_edges: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
+    layers: LayerMeasurement | None = None

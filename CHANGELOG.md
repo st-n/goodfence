@@ -2,6 +2,19 @@
 
 All notable changes to `goodfence` are documented in this file.
 
+## [0.7.0]
+
+- Directed Layer Boundaries check direct dependencies in Rust, Python, and JavaScript/TypeScript. Configure `[[layers.forbid]]` with `to` or `to_external`. Findings point to imports, physical Rust source references, or the consuming Cargo dependency row. `except_from` selectors automatically protect matching paths under Policy Authority.
+- `report --json` inventories measured edges, all physical sites, and encountered owners. `report --layer-baseline` exports exact `[[layer_edge]]` rows for a policy-only adoption PR. `accept` retires stale debt and can persist a verified `-M90%` rename with `--target REF`. Both migration paths preserve layer rows. CI measures layer inputs only on the prospective merge tree.
+- Baseline parsing now rejects unknown fields. Reserved layer finding IDs require valid exact waivers under the applicable rule. Existing conforming policies without layer rules keep their detector and output behavior apart from the release version.
+- Cargo selectors that omit a required manifest fail validation with exit 2. Layer rules support underscore dependency tables and legacy `[project]` metadata. Qualified `std::include!` and `core::include!` count as physical inclusions at the `include` token.
+
+### Upgrade from v0.6.0
+
+1. Check the baseline for unknown fields and remove any inert wildcard or omitted-symbol waiver using a reserved layer ID in a policy-only PR. If the checker has already been upgraded, land a policy-only repair. An invalid protected target blocks ordinary code PRs until repaired.
+2. Upgrade every trusted checker **and** policy writer to v0.7.0. The v0.6.0 CLI rejects layer config and its standalone baseline canonicalizer can discard layer rows.
+3. Submit `[[layers.forbid]]` and any adoption rows together in a policy-only PR. Generate the candidate rows with `goodfence report --layer-baseline` after configuring the rules.
+
 ## [0.6.0] - 2026-12-10
 
 - `goodfence/2` counts Python clone weights in source lexemes, matching the units used by Swift, Kotlin, and the other brace-language frontends. Clone results are deterministic across CPython 3.11–3.14. On Python 3.11, `file_token_counts` for identifiers split by the older tokenizer now match Python 3.12+ counts.

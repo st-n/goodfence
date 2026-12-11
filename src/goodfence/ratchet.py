@@ -13,15 +13,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from goodfence.cycles import compute_sccs, format_scc
+from goodfence.cycles import evaluate_scan_warnings as evaluate_scan_warnings
 from goodfence.langs._cfamily import Tok, lex_cfamily, match_delim
+from goodfence.langs._cfamily_lex import TYPESCRIPT_EXTS
 from goodfence.langs.cpp import CPP_EXTS
 from goodfence.langs.csharp import CSHARP_EXTS, _qualified_name, attribute_name_start
 from goodfence.langs.jsts import JSTS_EXTS, JSX_EXTS
 from goodfence.langs.mobile import MOBILE_EXTS
 from goodfence.langs.python import PYTHON_EXTS
 from goodfence.langs.rust import RustToken, lex_rust
-from goodfence.model import Finding, GraphBuilder, ScanSnapshot
+from goodfence.layer_config import LAYER_ALL_RULE_IDS, LAYER_RULE_INTEGRITY, LAYER_RULE_STALE, parse_layer_waivers
+from goodfence.model import Finding, LayerKey, LayerRule
 
 WAIVERS_REL = ".goodfence/waivers.toml"
 
@@ -39,6 +41,8 @@ NON_WAIVABLE_RULES: frozenset[str] = frozenset(
         "goodfence-policy-drift",
         "goodfence-bootstrap-inconsistent",
         "goodfence-detector-migration",
+        LAYER_RULE_INTEGRITY,
+        LAYER_RULE_STALE,
     }
 )
 
@@ -65,6 +69,8 @@ def load_and_check_waivers(
     as_of: datetime.date,
     waivers_raw: list[dict[str, Any]] | None = None,
     waiver_indices: Sequence[int] | None = None,
+    layer_rules: Sequence[LayerRule] = (),
+    layer_edges: frozenset[LayerKey] = frozenset(),
 ) -> tuple[list[Waiver], list[Finding]]:
     """Parses `.goodfence/waivers.toml` (or validates pre-parsed `waivers_raw`), enforces `expires`, and hard-fails expired entries."""
     findings: list[Finding] = []
@@ -94,6 +100,17 @@ def load_and_check_waivers(
             )
             return [], findings
 
+    layer_rows = {}
+    if any(isinstance(row, dict) and str(row.get("rule", "")).strip() in LAYER_ALL_RULE_IDS for row in entries):
+        coverage, errors = parse_layer_waivers(layer_rules, layer_edges, entries)
+        for error in errors:
+            findings.append(Finding(
+                "HARD FAIL", "goodfence-baseline-invalid", WAIVERS_REL, 1, "layer waiver",
+                "valid exact layer waiver", error, anchor=error,
+            ))
+        if not errors:
+            layer_rows = {pos: expiry for _, expiry, pos in coverage.values()}
+
     active: list[Waiver] = []
     for pos, row in enumerate(entries):
         idx = (
@@ -121,13 +138,18 @@ def load_and_check_waivers(
                 )
             )
             continue
-        try:
-            exp_date = datetime.date.fromisoformat(exp_raw.strip())
-        except ValueError:
-            findings.append(
-                Finding("HARD FAIL", "goodfence-baseline-invalid", WAIVERS_REL, 1, wid, "YYYY-MM-DD", exp_raw, anchor=f"{idx}\x00{wid_s}")
-            )
-            continue
+        if rule.strip() in LAYER_ALL_RULE_IDS:
+            if pos not in layer_rows:
+                continue
+            exp_date = layer_rows[pos]
+        else:
+            try:
+                exp_date = datetime.date.fromisoformat(exp_raw.strip())
+            except ValueError:
+                findings.append(
+                    Finding("HARD FAIL", "goodfence-baseline-invalid", WAIVERS_REL, 1, wid, "YYYY-MM-DD", exp_raw, anchor=f"{idx}\x00{wid_s}")
+                )
+                continue
 
         if rule.strip() in NON_WAIVABLE_RULES:
             findings.append(
@@ -156,20 +178,35 @@ def load_and_check_waivers(
 
 
 def apply_waivers_tracked(
-    raw_findings: list[Finding], active_waivers: list[Waiver]
+    raw_findings: list[Finding], active_waivers: list[Waiver], *,
+    layer_rules: Sequence[LayerRule] = (),
+    layer_edges: frozenset[LayerKey] = frozenset(),
+    as_of: datetime.date | None = None,
 ) -> tuple[list[Finding], list[str], set[str]]:
     """Filters waivable findings covered by an active, non-expired waiver and returns used waiver IDs."""
     remaining: list[Finding] = []
     notes: list[str] = []
     used_ids: set[str] = set()
+    exact = {}
+    if layer_rules and any(w.rule in LAYER_ALL_RULE_IDS for w in active_waivers):
+        coverage, errors = parse_layer_waivers(layer_rules, layer_edges, active_waivers)
+        today = as_of or datetime.date.today()
+        if not errors:
+            exact = {
+                (active_waivers[pos].rule, key.canonical_json()): active_waivers[pos]
+                for key, (_, expiry, pos) in coverage.items() if expiry >= today
+            }
     for f in raw_findings:
         if f.rule in NON_WAIVABLE_RULES or f.severity != "HARD FAIL":
             remaining.append(f)
             continue
-        matched = next(
-            (w for w in active_waivers if w.rule == f.rule and (w.symbol == "*" or w.symbol == f.symbol)),
-            None,
-        )
+        if f.rule in LAYER_ALL_RULE_IDS:
+            matched = exact.get((f.rule, f.symbol))
+        else:
+            matched = next(
+                (w for w in active_waivers if w.rule == f.rule and (w.symbol == "*" or w.symbol == f.symbol)),
+                None,
+            )
         if matched is not None:
             used_ids.add(matched.id)
             notes.append(f"[WAIVED] {f.rule} ({f.symbol}) by waiver `{matched.id}` (expires {matched.expires.isoformat()})")
@@ -554,13 +591,13 @@ def _jsts_header_toks(toks: list[Tok]) -> list[Tok]:
     return out
 
 
-def _scan_jsts_skips(src: str, *, jsx: bool = False) -> list[_SkipHit]:
+def _scan_jsts_skips(src: str, *, jsx: bool = False, typescript: bool = False) -> list[_SkipHit]:
     expressions: list[list[Tok]] = []
     code = [
         t
         for t in lex_cfamily(
             src, template_strings=True, single_quote_string=True, js_regex_literals=True, jsx=jsx,
-            template_expressions=expressions,
+            typescript=typescript, template_expressions=expressions,
         )
         if t.kind != "COMMENT"
     ]
@@ -830,7 +867,7 @@ def _lex_file_skips(ext: str, src: str) -> list[_SkipHit]:
     if ext == ".rs":
         return _scan_rust_skips(src)
     if ext in JSTS_EXTS:
-        return _scan_jsts_skips(src, jsx=ext in JSX_EXTS)
+        return _scan_jsts_skips(src, jsx=ext in JSX_EXTS, typescript=ext in TYPESCRIPT_EXTS)
     if ext in CSHARP_EXTS:
         return _scan_csharp_skips(src)
     if ext in CPP_EXTS:
@@ -894,36 +931,4 @@ def scan_diff_test_skips(
                     anchor=f"{rel}\x00{hit.label}\x00{ord_idx}",
                 )
             )
-    return findings
-
-
-def evaluate_scan_warnings(snap: ScanSnapshot) -> list[Finding]:
-    """Reports parse omissions and cross-shard cycles from supporting frontends."""
-    findings: list[Finding] = []
-    for package, paths in sorted(snap.parse_skipped.items()):
-        for rel in sorted(set(paths)):
-            findings.append(Finding(
-                "WARN", "goodfence-parse-skipped", rel, 1, package, "parseable source", "parsing skipped",
-                "clone and cycle analysis may be incomplete for this package",
-            ))
-    builders: dict[str, GraphBuilder] = {}
-    for pkg, edges in sorted(snap.cross_shard_edges.items()):
-        lang = pkg.partition(":")[0]
-        builder = builders.setdefault(lang, GraphBuilder(lang))
-        sites = snap.graphs[pkg].cross_shard_sites if pkg in snap.graphs else {}
-        for source, destination in sorted(set(edges)):
-            builder.add_node(lang, source)
-            builder.add_node(lang, destination)
-            builder.add_edge(lang, source, destination, at=sites.get((source, destination)))
-    for lang, builder in sorted(builders.items()):
-        for graph in builder.build().values():
-            summary = compute_sccs(graph)
-            for component in summary.sccs:
-                symbol = f"{lang}::{component[0]}"
-                findings.append(Finding(
-                    "WARN", "goodfence-cycle-cross-shard", *summary.sites.get(component[0], (".", 1)), symbol,
-                    "acyclic across shards", format_scc(component),
-                    "circular dependency across scan shards",
-                    anchor=f".\x00{symbol}\x00acyclic across shards",  # the pre-location fallback anchor, frozen
-                ))
     return findings

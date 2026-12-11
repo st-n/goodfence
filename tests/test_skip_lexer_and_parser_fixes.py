@@ -591,7 +591,7 @@ def test_preprocessor_crlf_continuation_counts_physical_lines() -> None:
     assert [(t.kind, t.raw, t.line) for t in tokens] == [("PREPROC", directive, 1), ("IDENT", "next", 4)]
 
 
-_J = dict(template_strings=True, single_quote_string=True, js_regex_literals=True)
+_J = dict(template_strings=True, single_quote_string=True, js_regex_literals=True, typescript=True)
 _LEX = {
     "cpp": dict(cpp_raw_strings=True, preproc_lines=True), "cs": dict(csharp_strings=True, preproc_lines=True),
     "ts": _J, "tsx": dict(_J, jsx=True), "swift": dict(nested_block_comments=True, swift_strings=True),
@@ -771,7 +771,8 @@ def test_js_hashbang_is_ignored_without_a_comment_token() -> None:
     ('a.default / 2; y = "/"', []),
     ("a?.in / 2 / 3", []),
     ('a. /* member */ default / 2; y = "/"', []),
-    ("x ! /x/.test(y)", ["/x/"]),
+    ("x ! / x / y", []),
+    ("x\n! /x/.test(y)", ["/x/"]),
 ])
 def test_js_regex_uses_previous_code_tokens(src: str, regexes: list[str]) -> None:
     tokens = lex_cfamily(src, **_LEX["ts"])

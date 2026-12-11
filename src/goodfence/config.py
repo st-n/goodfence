@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import fnmatch
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+
+from goodfence.model import LayerRule
 
 CONFIG_REL = ".goodfence/config.toml"
 CONFIG_SCHEMA = 1
@@ -74,6 +76,7 @@ ALLOWED_ROOT_KEYS: frozenset[str] = frozenset(
         "protected_globs",
         "size",
         "cycles",
+        "layers",
     }
 )
 ALLOWED_SIZE_KEYS: frozenset[str] = frozenset({"warn_lines", "fail_lines"})
@@ -117,6 +120,7 @@ class GoodfenceConfig:
     warn_lines: int = DEFAULT_WARN_LINES
     fail_lines: int = DEFAULT_FAIL_LINES
     cycles_gate: tuple[str, ...] = DEFAULT_CYCLE_GATE
+    layer_rules: tuple[LayerRule, ...] = field(default=(), kw_only=True)
     protected_globs: tuple[str, ...] = ()
 
 
@@ -250,6 +254,16 @@ def parse_config(text: str) -> tuple[GoodfenceConfig | None, str | None]:
             expanded.extend(GATE_ALIASES.get(key, (key,)))
         cycles_gate = tuple(dict.fromkeys(expanded))
 
+    layer_rules: tuple[LayerRule, ...] = ()
+    if "layers" in doc:
+        from goodfence.layer_config import parse_layer_rules
+
+        enabled = {LANG_ALIASES.get(name, name) for name in names} if names and languages != "auto" else set(LANG_KEYS)
+        try:
+            layer_rules = parse_layer_rules(doc["layers"], enabled)
+        except ValueError as exc:
+            return None, str(exc)
+
     return (
         GoodfenceConfig(
             schema=CONFIG_SCHEMA,
@@ -263,6 +277,7 @@ def parse_config(text: str) -> tuple[GoodfenceConfig | None, str | None]:
             fail_lines=fail_lines,
             cycles_gate=cycles_gate,
             protected_globs=protected_globs,
+            layer_rules=layer_rules,
         ),
         None,
     )
@@ -307,7 +322,7 @@ def format_config(
     *,
     target: str = "origin/main",
     mode: str = "local",
-    languages: str = "auto",
+    languages: str | tuple[str, ...] = "auto",
     exclude_dirs: tuple[str, ...] = DEFAULT_EXCLUDE_DIRS,
     generated_globs: tuple[str, ...] = DEFAULT_GENERATED_GLOBS,
     vendor_globs: tuple[str, ...] = DEFAULT_VENDOR_GLOBS,
@@ -315,17 +330,19 @@ def format_config(
     fail_lines: int = DEFAULT_FAIL_LINES,
     cycles_gate: tuple[str, ...] = DEFAULT_CYCLE_GATE,
     protected_globs: tuple[str, ...] = (),
+    layer_rules: tuple[LayerRule, ...] = (),
 ) -> str:
     """Formats a deterministic `.goodfence/config.toml` with locked polyglot defaults."""
     ex_s = ", ".join(toml_str(d) for d in exclude_dirs)
     gen_s = ", ".join(toml_str(g) for g in generated_globs)
     ven_s = ", ".join(toml_str(g) for g in vendor_globs)
     gate_s = ", ".join(toml_str(g) for g in cycles_gate)
+    langs_s = toml_str(languages) if isinstance(languages, str) else "[" + ", ".join(map(toml_str, languages)) + "]"
     lines = [
         f"schema = {CONFIG_SCHEMA}",
         f"mode = {toml_str(mode)}",
         f"target = {toml_str(target)}",
-        f"languages = {toml_str(languages)}",
+        f"languages = {langs_s}",
         f"exclude_dirs = [{ex_s}]",
         f"generated_globs = [{gen_s}]",
         f"vendor_globs = [{ven_s}]",
@@ -339,6 +356,10 @@ def format_config(
         f"gate = [{gate_s}]",
         "",
     ]
+    if layer_rules:
+        from goodfence.layer_config import format_layer_rules
+
+        lines.extend(("", format_layer_rules(layer_rules)))
     return "\n".join(lines)
 
 

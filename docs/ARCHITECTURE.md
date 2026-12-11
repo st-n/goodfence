@@ -176,6 +176,20 @@ flowchart LR
 
 ---
 
+### Directed Layer Boundaries
+
+`[[layers.forbid]]` governs direct declarations in Rust, Python, and JavaScript/TypeScript. Each rule selects physical importers with `from` and destinations with either path selectors in `to` or exact names in `to_external`. Resolution uses the paths, source, and metadata in the measured snapshot. The importer set respects configured exclusions. The destination listing includes excluded paths, so an alias into a vendored directory can still resolve to an owner. Reports distinguish matched selectors from owners that resolution actually encountered.
+
+The zero-dependency Python lexer for JavaScript and TypeScript uses token context to distinguish division from regex literals. It can misclassify a slash after a brace or a semicolon-free statement or type declaration (such as `type T = { a: 1 }` or `import z from "z"` followed on the next line by a regex literal) where the distinction requires a full grammar. Such a misclassification can hide or expose apparent dependency tokens on that line or subsequent lines.
+
+Rust package edges belong to the consuming `Cargo.toml` dependency row, including inherited workspace dependencies, aliases, optional declarations, and target-specific tables. A package-directed selector that fails to cover a required manifest causes a fatal `cargo-selector-granularity` error (exit 2). Cargo's underscore dependency tables and `[project]` package metadata are supported. `dev = false` excludes dev-dependency rows while retaining build dependencies. Same-package module references and literal source inclusions use physical file paths. Qualified `std` and `core` inclusions, including their prelude forms, record physical inclusions at the `include` token. A crate declaring `wgpu` is visible at its manifest before any call site exists. Keep a separate `cargo tree` gate for transitive package dependencies.
+
+The durable identity is `(rule, lang, source, kind, target)`, with one `[[layer_edge]]` row or exact dated waiver per edge. Repeated imports share the key. Findings use the earliest physical site and reports retain every distinct site. An uncertain owner can produce exact unresolved debt. An unsafe, unreadable, or unparseable required input produces a non-waivable integrity finding and blocks debt export. Replacing an old edge with a different destination produces both stale debt and a new finding.
+
+CI loads protected policy from target `T` and measures layer inputs in prospective merge tree `P`. Policy-only adoption attests new debt with the measured edge set on `P`. A non-loosening code change can evaluate both policies on `P`. Layer processing performs zero source or manifest scans on `T`. An unambiguous regular-file `-M90%` rename transports both concrete endpoints for comparison. The PR persists the rekey with `goodfence accept --target REF`, or explicitly edits the waiver symbol. Subsequent PRs use the persisted key.
+
+Every `except_from` selector joins the effective protected path set. Moving a file from ordinary code into a protected exception crosses both partitions. Policy Authority also checks the proposed partition when a PR first introduces an exception. Protected-only changes emit an owner-review notice for the repository’s review system.
+
 ### Git execution and local publication
 
 Goodfence selects an executable from trusted absolute PATH entries outside the worktree and admin directories, then checks standard install directories. Isolated calls disable inherited Git overrides, hooks, fsmonitor, object replacement, lazy fetching and transport. Read-only lookups of protected `safe.directory` rules, ignore configuration and the effective hooks directory use the real system and user configuration. Only the exact matching worktree path is forwarded as a trust override.

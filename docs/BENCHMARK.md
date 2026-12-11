@@ -5,7 +5,7 @@
 This document summarizes three empirical evaluations:
 
 1. **Multi-Architecture Cloud Comparative Benchmark (3,652 canonical rows across 4 releases):** built `goodfence` wheels (`v0.5.1` → `v0.5.2` → `v0.5.3` → `v0.6.0`) compared against an assembled 10-tool DIY stack (standard and hardened variants) plus standalone specialist oracles across 4 cloud VM profiles (`x86_64` and `aarch64` ARM64, including a 512 MiB zero-swap memory cgroup).
-2. **Real-World Open-Source Corpus (`v0.5.0` source-checkout receipts, 1.66M LOC across 8 public repositories, 7 languages) & `v0.6.0` Live `secrets/4` Timings:** throughput, peak RSS, parser sync-loss (EOF canary) checks, glob parity, and `secrets/4` ReDoS stress tests.
+2. **Real-World Open-Source Corpus (verified `v0.6.0` source-checkout receipts, 1.66M LOC across 8 public repositories, 7 languages) & `v0.6.0` Live `secrets/4` Timings:** throughput, peak RSS, parser sync-loss (EOF canary) checks, glob parity, and `secrets/4` ReDoS stress tests.
 3. **7-Model Kernel-Isolated (`bwrap`) Paired A/B Agent Study (98 runs):** paired Arm A (tests/linters only) vs Arm B (`.goodfence/` + `goodfence v0.6.0` + one-line check instruction) across 7 models spanning 3 vendors (`Claude Haiku 5.5`, `Gemini 4 Hydrogen`, `GPT-6.2 Sol`, `Gemini 4 Neon`, `Claude Opus 5.5`, `GPT-6.2 Astra`, `Claude Fable 5.2`).
 
 ---
@@ -19,7 +19,7 @@ This document summarizes three empirical evaluations:
 | **Per-PR check latency (`c3-standard-8`, 40-case pool: 37 checks + 3 dry-runs)** | **`0.342 s` p50 / `0.352 s` p95** (zero runtime deps) | **`~10–25×` lower wall time** than `diy-standard` (`3.399 s / 6.195 s`, `10.0× / 17.6×`) and `diy-hardened` (`6.138 s / 8.878 s`, `18.0× / 25.2×`; both stacks also run linters you would keep) |
 | **Cross-ISA & cross-Python determinism** | **`1,280 / 1,280` (`100%`)** identical outputs (incl. stdout hashes) | `x86_64` + `aarch64` ARM64 × CPython `3.11 / 3.12 / 3.13 / 3.14` × 40 cases × 4 releases (`160` 8-cell matrices) |
 | **Throughput, scaling & fail-closed caps** | **`1M LOC` in `6.52 s`** inside 512 MiB zero-swap cgroup; `3.5M LOC` in `17.77 s` (`c3-standard-8`); **`10M LOC` fails closed (`rc=2`)** | Server elapsed time grew `1.90–1.98×` per doubling over `1K–16K` partners on dedicated `c3-standard-8` (burstable `e2-medium` took `3.72×` at `8K→16K`); `0` leaked process groups across `2,120` signal interruptions |
-| **8 public repos (`v0.5.0` receipts, 1.66M LOC, 7 languages)** | **`3.9–11.5 ms/KLOC`**, **`0 / 1,854`** EOF canary misses | `cline`, `okhttp`, `googletest`, `fmt`, `AutoMapper`, `ripgrep`, `aider`, `swift-argument-parser` |
+| **8 public repos (verified `v0.6.0` receipts, 1.66M LOC, 7 languages)** | **`2.9–7.9 ms/KLOC`**, **`0 / 1,854`** EOF canary misses | `cline`, `okhttp`, `googletest`, `fmt`, `AutoMapper`, `ripgrep`, `aider`, `swift-argument-parser` |
 | **7-Model `bwrap` A/B agent study (98 runs)** | **Post-run gate passed: `49 / 49` Arm B vs `46 / 49` Arm A** | `0` vs `3` structural escapes (Fisher one-sided `p = 0.12`; all 3 differences came from 2 models on 1 DAG repo; all 3 Arm A escapes passed `pytest` + `ruff`) |
 
 ---
@@ -87,30 +87,83 @@ The frozen corpus ships `detector = "goodfence/1"` baselines (`cases.sha256` is 
 | **Non-atomic editor saves (`30` live races)** | `server` + `arm` | **`0` unexpected exits** (`5.06 s` x86_64, `12.80 s` ARM64) |
 | **Signal cancellation (`1,060` interruptions per arch)** | `server` + `arm` | **`0` leaked process groups** across all `2,120` interruptions on `x86_64` and `aarch64`¹ |
 
-*¹Harness caveats: on `arm`, `C-1000-signals` and `C-60-signals` recorded `torn_baselines=0` (`rc=0`); on `server` `C-1000-signals`, the benchmark harness counted `571` baseline discrepancies in a single counter combining raw byte changes with parse failures, so that counter alone does not establish zero corrupt TOML. `C-8-hook-runs` exited early in headless VM shells lacking a user D-Bus session for `systemd-run --user`.*
+¹The cloud signal row measures process-group cleanup. The original server harness put legitimate canonical rewrites and parse failures into the same discrepancy counter.
+
+#### Verified v0.6.0 signal-interruption rerun
+
+`signals_split_v060.json` records the local rerun against `goodfence-0.6.0-py3-none-any.whl` (SHA-256 `5ae8fe63d89ed36e7ab83759fc25b3477b721036cb3ec9da2cf6137dd2b07510`).
+
+| Signal case | Exit | Completed | Interrupted | Torn baselines | Rewrites | Leaked groups | Wall time (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `C-60-signals` | 0 | 14 | 46 | 0 | 55 | 0 | 5.003 |
+| `C-1000-signals` | 0 | 250 | 750 | 0 | 995 | 0 | 86.662 |
+
+The fixed harness uses the byte-set oracle `{initial, accepted}`, where `accepted` is the TOML-validated output of an uninterrupted `goodfence accept`. A match to the distinct accepted bytes counts as a rewrite. An unreadable baseline or bytes outside the set count as torn. The cloud `C-8-hook-runs` case exited early in headless VM shells that lacked the user D-Bus session needed by `systemd-run --user`.
 
 ---
 
-## Part 2: Real-World Open-Source Corpus (`v0.5.0` Receipts) & `v0.6.0` Scanner Checks
+## Part 2: Real-World Repository Corpus and Scanner Checks (Verified v0.6.0)
 
-Historical corpus throughput measured on `v0.5.0` source checkouts with `goodfence report` (full clone + Tarjan SCC cycle + suppression + file-size scan; single-process CPython 3.14 on Linux `x86_64`, zero third-party extensions; production probes used production-path aliases for 736 test files):
+The nine `out_v060_final/` JSON and Markdown corpus receipts record full configured-root `goodfence report` scans on Linux `x86_64` with CPython 3.14. The scan includes clones, Tarjan SCC cycles, suppressions, and file sizes. The eight public repositories account for 736 test files with production-path canary aliases. The `voxel-engine` run is listed separately from the public-repository totals.
 
-| Repository (commit) | Language | Files | Physical LOC | Full Scan (`ms/KLOC`) | Peak RSS | EOF Canary Misses |
-|---|---|---:|---:|---:|---:|---:|
-| `cline/cline` (`271201e`) | JS / TS / TSX | 3,606 | 1,160,176 | 4.77 s (`4.11`) | 637 MiB | `0 / 400` |
-| `square/okhttp` (`86886b5`) | Kotlin | 622 | 144,159 | 0.57 s (`3.93`) | 89 MiB | `0 / 400` |
-| `google/googletest` (`fcf5529`) | C++ | 157 | 88,188 | 0.57 s (`6.41`) | 67 MiB | `0 / 157` |
-| `fmtlib/fmt` (`2c2c2b2`) | C++ | 75 | 72,511 | 0.46 s (`6.41`) | 59 MiB | `0 / 74` |
-| `AutoMapper/AutoMapper` (`6fb123e`) | C# | 520 | 66,602 | 0.77 s (`11.53`) | 100 MiB | `0 / 400` |
-| `BurntSushi/ripgrep` (`3e85c6c`) | Rust | 105 | 58,530 | 0.46 s (`7.93`) | 62 MiB | `0 / 105` |
-| `Aider-AI/aider` (`5dc9490`) | Python | 147 | 38,281 | 0.37 s (`9.54`) | 38 MiB | `0 / 147` |
-| `apple/swift-argument-parser` (`56a2bc5`) | Swift | 171 | 34,656 | 0.27 s (`7.66`) | 45 MiB | `0 / 171` |
-| **Total (8 public repos)** | **7 languages** | **5,403** | **1,663,103** | **`3.9–11.5 ms/KLOC`** | — | **`0 / 1,854`** |
+| Repository | HEAD commit | Language | Files | Physical LOC | Wall time (ms) | ms/KLOC | Peak RSS (KiB) | EOF misses | Glob mismatches |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `cline/cline` | `271201e0432e841a32e04ed4b00ee95d75cf7624` | JS / TS / TSX | 3,614 | 1,160,770 | 3969.31 | 3.42 | 568888 | 0 / 400 | 0 / 80,000 |
+| `square/okhttp` | `86886b5856552ad9f2a1276521b39ca8d767da8a` | Kotlin | 622 | 144,159 | 414.27 | 2.87 | 80480 | 0 / 400 | 0 / 33,960 |
+| `google/googletest` | `fcf5529f043a9f445af921815a8013577a69ed75` | C++ | 157 | 88,188 | 314.17 | 3.56 | 63860 | 0 / 157 | 0 / 10,440 |
+| `fmtlib/fmt` | `2c2c2b25ee0aff39bcc0f3ff063aa867cb7879aa` | C++ | 75 | 72,511 | 264.16 | 3.64 | 55696 | 0 / 74 | 0 / 5,920 |
+| `AutoMapper/AutoMapper` | `6fb123e235695267d63355a5871773c206db200b` | C# | 520 | 66,602 | 514.5 | 7.72 | 92704 | 0 / 400 | 0 / 23,960 |
+| `BurntSushi/ripgrep` | `3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f` | Rust | 105 | 58,530 | 464.36 | 7.93 | 59568 | 0 / 105 | 0 / 9,240 |
+| `Aider-AI/aider` | `5dc9490bb35f9729ef2c95d00a19ccd30c26339c` | Python | 147 | 38,281 | 264.15 | 6.9 | 40848 | 0 / 147 | 0 / 27,640 |
+| `apple/swift-argument-parser` | `56a2bc5f22e05cce8d3dfddda6112bd7aca01141` | Swift | 171 | 34,656 | 163.94 | 4.73 | 43504 | 0 / 171 | 0 / 11,400 |
+| `voxel-engine` | `8546e032c05df35c6aaab4d6cdaf2bb079bda9a9` | Rust | 806 | 515,134 | 2617.81 | 5.08 | 339712 | 0 / 400 | 0 / 55,840 |
+| **Total (8 public repos)** | | | **5,411** | **1,663,697** | | | | **0 / 1,854** | **0 / 202,560** |
 
-- **Parser sync-loss & complexity (`v0.5.0` receipts):** `0 / 1,854` EOF canary misses across sampled source/test files; 18 input-doubling stress probes (nested templates, unclosed directives, malformed headers) scaled at `<= 2.19×` per doubling.
-- **Glob matcher parity (`v0.5.0` suite):** `202,560 / 202,560` path-vs-pattern comparisons matched Python 3.14 `PurePosixPath.full_match` with `0` mismatches.
+The glob oracle compares against Python 3.14 `PurePosixPath.full_match` across the recorded 40-pattern suite.
+
 - **`secrets/4` ReDoS resistance (live `v0.6.0` measurement on CPython 3.14 `x86_64`):** 8 MiB near-miss buffers scanned in **`0.110–0.331 s`** (clean alpha `0.110 s`, dense `eyJ` JWT prefixes `0.162 s`, URLs `0.265 s`, mixed credential seeds `0.331 s`), **`1.195 s`** on an 8 MiB synthetic dense `api_key='<shuffled16>'` stress buffer (**`0.300 s`** at the 2 MiB review-pack cap), and **`0.035 s`** fail-closed on a 2 MiB hit-dense buffer.
 - **Self-dogfooding (`v0.6.0`):** `goodfence` enforces zero clones, zero cycles, zero suppressions, and `fail_lines = 2500` in `.goodfence/config.toml` (with a `< 1,000`-line pytest assertion on `src/goodfence/` Python modules), backed by **1,224 tests** passing across built wheels on CPython `3.11`, `3.12`, `3.13`, and `3.14` (`4,896 / 4,896`).
+
+### Local v0.7.0 release measurements
+
+Measured on a local Linux workstation (`7.0.0-44-generic`, `x86_64`, AMD Ryzen 9 9950X3D) with CPython `3.14.10` and the pre-release v0.7.0 wheel (SHA-256 `8f3d3a996a66a367f34583904372f4098b81ca1cffa241a2e9c32e2a898da76a`). The final release wheel (SHA-256 `82b7679837531c7c9305466ef75c59faab5135c39bd2070d2e45053a27065692`) adds JS/TS, Python, and Rust layer-scanner hardening. The throughput and cgroup runs used CPU affinity `8-15,24-31`. The determinism runs also used CPython `3.11.18`. Full v0.7.0 `aarch64` runs, CPython `3.12`/`3.13` cross-version determinism, and permuted enumeration checks are pending.
+
+The eight pinned public commits above completed the full feature-off `report --json` in **7.36743 s** at **4.4283 ms/KLOC** weighted across 1,663,697 measured physical lines.
+
+The two `voxel-engine` reports used commit `55a37984b014cec548d0bc1e1b30fb8b4661b3bc`. The active run enabled four Rust boundary rules (config SHA-256 `1b470720f7ee3cbf787f71d9af18000e1ec4a7fef8a06d67c0104f875726dbfc`) and completed with zero layer edges and zero integrity errors. Every corpus report exited 0.
+
+| Repository | Layer rules | Physical LOC | Wall (ms) | ms/KLOC | Peak RSS (KiB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `cline/cline` | off | 1,160,770 | 4819.36 | 4.15 | 568,136 |
+| `square/okhttp` | off | 144,159 | 464.14 | 3.22 | 79,024 |
+| `google/googletest` | off | 88,188 | 314.03 | 3.56 | 62,892 |
+| `fmtlib/fmt` | off | 72,511 | 263.91 | 3.64 | 55,388 |
+| `AutoMapper/AutoMapper` | off | 66,602 | 564.31 | 8.47 | 92,172 |
+| `BurntSushi/ripgrep` | off | 58,530 | 514.08 | 8.78 | 57,648 |
+| `Aider-AI/aider` | off | 38,281 | 263.87 | 6.89 | 39,656 |
+| `apple/swift-argument-parser` | off | 34,656 | 163.73 | 4.72 | 42,100 |
+| `voxel-engine` | off | 515,134 | 3067.33 | 5.95 | 339,020 |
+| `voxel-engine` | active | 515,134 | 5520.87 | 10.72 | 651,784 |
+
+Both million-line Python fixtures ran `check` in prospective-tree CI and worktree mode, each in a fresh `systemd-run --user --scope --quiet -p MemoryMax=512M -p MemorySwapMax=0` cgroup. Both enabled an external-name rule on `app/**`. The registered synthetic fixture used 1,000 paths sharing one 1,000-line comment blob (tree `bcf178b9e29ee9081f57c8be58fd6e0ff4a067c2`). The dense fixture used 1,000 distinct blobs with 250 imports per file (tree `dbcd0d8ed019317a99fbee927f69554307027408`).
+
+| Fixture | Mode | Wall (s) | Peak RSS (KiB) | Cgroup peak (bytes) | Exit | OOM / OOM kills |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Synthetic | tree | 2.9296 | 267,220 | 271,847,424 | 0 | 0 / 0 |
+| Synthetic | worktree | 3.1254 | 270,044 | 275,472,384 | 0 | 0 / 0 |
+| Dense | tree | 6.8272 | 335,412 | 341,336,064 | 0 | 0 / 0 |
+| Dense | worktree | 7.0209 | 328,692 | 335,101,952 | 0 | 0 / 0 |
+
+All four check outputs had SHA-256 `d8ccfa370da4cee617c52bd27bd6cea5553de5ec4c62e94d9e8817ba63c6874b`. A dense worktree `report --json` in the same cgroup configuration counted 250,000 references over 1,000 guarded sources and zero layer edges (SHA-256 `5d3d86ec938c4f41a828f266f6186d6c6e80fcf4f75f613d817709c7190ae4a7`).
+
+The polyglot fixture (tree `d9ad20d8275ca454df933383d53df8a5b5df09dc`) produced byte-identical output on CPython `3.11.18` and `3.14.10` with `PYTHONHASHSEED` values `1`, `42`, and `999` and a fixed check date of `2026-12-11`. Both interpreters emitted the same exact layer key for `__import__(a\u03011e+2)`. The baseline written on 3.11 (SHA-256 `86fbd194569ad4347fac9a577b2a44ecf109ee9a33bde17e8189ebd43965e977`) replayed on 3.14 with exit 0, zero stale edges, and zero new edges.
+
+| Output | Bytes | SHA-256 |
+| --- | ---: | --- |
+| TEXT | 1051 | `3561fd091ed3be43f37bdf989f698931b61305ca5ad7c64abc9b157c13ace6c8` |
+| JSON | 1631 | `77656a88516233184377d7ca94b3aee75a103d4a8e36ce9703415412c0b826ef` |
+| SARIF | 3145 | `33028ae525367be775da3cb69f830afb2d7be0bf09102d540d15c04653d3514a` |
+| TOML | 643 | `83ca88bed06d0e741a68ca4f8f97dafdcfe032febf72bb161a7508646a6e9b92` |
 
 ---
 

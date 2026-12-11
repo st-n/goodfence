@@ -15,6 +15,52 @@ Coding agents write code fast. Left to grade their own work, they also cut corne
 - **Target-anchored Policy Authority (`goodfence check --ci`):** reads `.goodfence/*.toml` from the target branch tip and tests the prospective merge tree, so a pull request cannot rewrite the rules that judge it.
 - **Blind cross-vendor review (`goodfence review`):** seals the git diff and changed blobs into a read-only evidence pack, screens every path and payload through `secrets/4`, optionally enforces a root-owned admin egress policy (`/etc/goodfence/review-policy.toml`), and dispatches to configured providers without your chat history.
 
+## Enforcing Public API Boundaries
+
+Application or client modules can compile inside a monorepo while bypassing a package's public surface. For example, `apps/web/dashboard.ts` can import `../../core/internal/session` while every test stays green. Set `from = ["apps/**"]` and `to = ["core/internal/**"]` for `jsts`. CI points directly to the import in `apps/web/dashboard.ts`. Switch it to the public entry point and the finding clears. If an existing adapter needs a transition period, waive that exact file-to-file edge through a stated date; any second bypass still fails immediately.
+
+Enable `jsts` in `.goodfence/config.toml` and add this rule.
+
+```toml
+[[layers.forbid]]
+id = "no-internal-imports"
+langs = ["jsts"]
+from = ["apps/**"]
+to = ["core/internal/**"]
+waivable = true
+reason = "Application code must import through the public package entry point."
+```
+
+An owner can add this exact waiver for a transitional adapter in a policy-only PR.
+
+```bash
+goodfence waive --id W-legacy-adapter --rule goodfence-layer-forbidden \
+  --symbol '["no-internal-imports","jsts","apps/web/dashboard.ts","path","core/internal/session.ts"]' \
+  --reason "Remove the adapter when the public API ships." --expires 2027-01-15
+```
+
+## Directed Package Boundaries Across Polyglot Monorepos
+
+An offline worker starts importing `fastapi`, a shared TypeScript package starts importing `react/jsx-runtime`, or a Rust core crate declares `wgpu` before its first caller lands. Give each boundary a reason and a `to_external` name: `fastapi`, `react`, or `wgpu`. The Python and TypeScript findings point to the import. The Rust finding points to the Cargo dependency row. Run `goodfence report --layer-baseline` to inventory existing edges for a policy-only adoption PR. After adoption, a new destination fails immediately and removing an old dependency retires its exact permission with `goodfence accept`.
+
+Configure one rule per boundary and enable `python`, `jsts`, and `rust` in the root `languages` list.
+
+| Boundary | `langs` | `from` | `to_external` |
+|---|---|---|---|
+| Offline worker | `["python"]` | `["services/offline/**"]` | `["fastapi"]` |
+| Shared package | `["jsts"]` | `["packages/shared/**"]` | `["react"]` |
+| Core crate | `["rust"]` | `["crates/core/Cargo.toml"]` | `["wgpu"]` |
+
+For the Rust boundary, keep a separate `cargo tree` gate for transitive dependencies. Goodfence measures the core crate’s direct declarations, including unused, optional, and target-specific dependencies.
+
+## New in v0.7.0
+
+- **Directed Layer Boundaries.** Define direct dependency rules with `[[layers.forbid]]` for Rust, Python, and JavaScript/TypeScript. Track existing debt by exact `[[layer_edge]]` keys. Use `goodfence report --json` to inspect owners and sites and `goodfence report --layer-baseline` to export the candidate layer section.
+- **Protected exceptions and durable renames.** Every `except_from` selector automatically protects matching paths under Policy Authority. Use `goodfence accept --target REF` to persist an equivalent rekey in the move PR when Git establishes an unambiguous `-M90%` rename.
+- **Prospective merge evaluation.** CI takes policy from the protected target `T` and measures layer edges in the prospective merge tree `P`. Layer source and manifest scans run zero times on `T`.
+
+Upgrade trusted checkers and policy writers before enabling rules. [v0.7.0 upgrade sequence](CHANGELOG.md#070)
+
 ## Why `goodfence`? (TL;DR)
 
 Compilers, linters, and tests verify *local correctness*; `goodfence` stops *repository-level structural and governance drift* that still passes green tests (for example, an agent introducing a 3-module circular import or growing a test module past the repo ceiling while `pytest` and `ruff` stay green).
@@ -22,6 +68,7 @@ Compilers, linters, and tests verify *local correctness*; `goodfence` stops *rep
 | Failure mode | Fence | Rule / behavior |
 |---|---|---|
 | Duplicated code, import cycles, `# noqa`/`#[allow]` creep, oversized files, diff test skips | `goodfence check` | `goodfence-clone-new`, `goodfence-cycle-new`, `goodfence-suppression-growth`, `goodfence-file-size-limit`, `goodfence-test-skip-added` |
+| Private imports or unwanted direct package dependencies | `goodfence check` with `[[layers.forbid]]` | Exact findings at import sites or Cargo dependency rows |
 | A PR relaxing `.ruff.toml`, widening caps, or adding a waiver alongside code | `goodfence check --ci` (Policy Authority + `protected_globs`) | `goodfence-policy-mixed` — a PR cannot rewrite the rules that judge it |
 | Author self-review or outbound secret leakage | `goodfence review` (`goodfence-pack/2` + `secrets/4` + `/etc/goodfence/review-policy.toml`) | Fail-closed exit `3` refusal; verified `goodfence-review/1` citations |
 
@@ -210,23 +257,22 @@ Full comparative methodology, multi-VM cloud tables (`3,652` canonical rows acro
 - **Scale, memory & cross-ISA determinism:** **`1,280 / 1,280` (`100%`)** identical outputs across `x86_64` + `aarch64` ARM64 × CPython `3.11–3.14`; server elapsed time grew `1.90–1.98×` per doubling over `1K → 16K` partners on dedicated `c3-standard-8` (burstable `e2-medium` took `3.72×` on the final `8K → 16K` step); `1M LOC` in **`6.52 s`** inside a 512 MiB zero-swap cgroup (`3.5M LOC` in `17.77 s` on `c3-standard-8`; `10M LOC` fails closed with `rc=2` named cap); `0` errors across `112` concurrent processes; `0` leaked process groups across `2,120` signal interruptions.
 - **7-Model `bwrap` A/B agent study (`Claude Haiku 5.5`, `Gemini 4 Hydrogen`, `GPT-6.2 Sol`, `Gemini 4 Neon`, `Claude Opus 5.5`, `GPT-6.2 Astra`, `Claude Fable 5.2`, 98 runs):** The post-run structural gate failed in **`3 / 49`** control runs (`46/49`) and **`0 / 49`** gated runs (`49/49`; Fisher one-sided `p = 0.12`, all three differences from two models on one DAG codebase) — catching a silent 3-module circular import even *with* explicit `AGENTS.md` rules (`Gemini 4 Neon`, `T5`) and two file-size ceiling breaches on `tests/test_savepoints_and_optimizer.py` (`420L` / `470L > 400L`, `Gemini 4 Neon` & `Claude Fable 5.2`, `R2`, where the ceiling was undocumented in Arm A) while `pytest` + `ruff` passed green.
 
-Historical real-world public repository scan throughput (`v0.5.0` source-checkout receipts; `goodfence report` full clone + Tarjan SCC cycle + suppression + file-size scan; single-process CPython 3.14 on Linux `x86_64`, zero third-party extensions; production probes used production-path aliases for 736 test files):
+Verified v0.6.0 full `goodfence report` measurements include clones, cycles, suppressions, and file sizes. The eight public repos ran at 2.9–7.9 ms/KLOC with **0 / 1,854** EOF canary misses and **0 / 202,560** glob mismatches. The separate `voxel-engine` run is included below. [Pinned commits and methodology](docs/BENCHMARK.md#part-2-real-world-repository-corpus-and-scanner-checks-verified-v060)
 
-| Repository (commit) | Language | Files | Physical LOC | Full Scan (ms/KLOC) | Peak RSS | EOF Canary Misses |
-|---|---|---:|---:|---:|---:|---:|
-| `cline/cline` (`271201e`) | JS / TS / TSX | 3,606 | 1,160,176 | 4.77s (4.11) | 637 MiB | 0 / 400 |
-| `square/okhttp` (`86886b5`) | Kotlin | 622 | 144,159 | 0.57s (3.93) | 89 MiB | 0 / 400 |
-| `google/googletest` (`fcf5529`) | C++ | 157 | 88,188 | 0.57s (6.41) | 67 MiB | 0 / 157 |
-| `fmtlib/fmt` (`2c2c2b2`) | C++ | 75 | 72,511 | 0.46s (6.41) | 59 MiB | 0 / 74 |
-| `AutoMapper/AutoMapper` (`6fb123e`) | C# | 520 | 66,602 | 0.77s (11.53) | 100 MiB | 0 / 400 |
-| `BurntSushi/ripgrep` (`3e85c6c`) | Rust | 105 | 58,530 | 0.46s (7.93) | 62 MiB | 0 / 105 |
-| `Aider-AI/aider` (`5dc9490`) | Python | 147 | 38,281 | 0.37s (9.54) | 38 MiB | 0 / 147 |
-| `apple/swift-argument-parser` (`56a2bc5`) | Swift | 171 | 34,656 | 0.27s (7.66) | 45 MiB | 0 / 171 |
-| **Total (8 public repos)** | **7 languages** | **5,403** | **1,663,103** | **3.9–11.5 ms/KLOC** | — | **0 / 1,854** |
+| Repository | Files | Physical LOC | Wall time (ms) | ms/KLOC | Peak RSS (KiB) |
+|---|---:|---:|---:|---:|---:|
+| `cline/cline` | 3,614 | 1,160,770 | 3969.31 | 3.42 | 568888 |
+| `square/okhttp` | 622 | 144,159 | 414.27 | 2.87 | 80480 |
+| `google/googletest` | 157 | 88,188 | 314.17 | 3.56 | 63860 |
+| `fmtlib/fmt` | 75 | 72,511 | 264.16 | 3.64 | 55696 |
+| `AutoMapper/AutoMapper` | 520 | 66,602 | 514.5 | 7.72 | 92704 |
+| `BurntSushi/ripgrep` | 105 | 58,530 | 464.36 | 7.93 | 59568 |
+| `Aider-AI/aider` | 147 | 38,281 | 264.15 | 6.9 | 40848 |
+| `apple/swift-argument-parser` | 171 | 34,656 | 163.94 | 4.73 | 43504 |
+| `voxel-engine` | 806 | 515,134 | 2617.81 | 5.08 | 339712 |
 
-Additional verification gates:
-- **Parser sync-loss resistance (`v0.5.0` corpus receipts):** EOF canaries were recovered in all **1,854 sampled source and test files** (up to 400 per repository). A separate set of 18 input-doubling probes measured up to **2.19×** per doubling on inputs including nested templates, unclosed directives, and malformed headers.
-- **Glob matcher parity (`v0.5.0` suite):** `202,560 / 202,560` path-vs-pattern comparisons matched Python 3.14 `PurePosixPath.full_match` with **0 mismatches** on the 40-pattern benchmark suite, including mid-path `/**/` and anchored `dir/**`.
+Additional v0.6.0 measurements:
+
 - **Secret scanner (`secrets/4`, `v0.6.0` live measurement on CPython 3.14 `x86_64`):** scanning 8 MiB near-miss buffers took **`0.110 s–0.331 s`** across clean alpha (`0.110 s`), dense `eyJ` JWT prefixes (`0.162 s`), URLs (`0.265 s`), and mixed credential seeds (`0.331 s`), **`1.195 s`** on a worst-case synthetic `api_key='<shuffled16>'` 8 MiB stress buffer (**`0.300 s`** at the 2 MiB review-pack cap), and **`0.035 s`** fail-closed on a 2 MiB hit-dense buffer.
 - **Self-dogfooding & test suite (`v0.6.0`):** `goodfence` enforces zero clones, zero cycles, zero suppressions, and `fail_lines = 2500` in `.goodfence/config.toml` (plus a `< 1,000`-line pytest assertion on `src/goodfence/` Python modules), backed by **1,224 tests** passing across built wheels on Python 3.11–3.14 (`4,896 / 4,896`).
 
@@ -241,15 +287,15 @@ Spawning `python -m goodfence` with `cwd` inside an untrusted repo prepends `""`
 ### 3. Quiet parser and release-scanner blind spots
 Three false negatives originally hid behind green tests: calling `.lower()` before `endswith(("Test.cs", "Test.kt", "Tests.swift"))` made the mixed-case suffix check always `False`; regex-stripping JS/TS block comments let `"api/*"` in a string literal swallow later `import` statements and hide real cycles; and checking `b"\x00" not in data[:4096]` while masking long hex runs before denylist matching missed UTF-32 BOM files, `.tar.xz` archives, shebang `.pyz` zipapps, and 40-char hex secrets. Fixing those led to token-based JS/TS import lexing, full head-blob skip lexing, and the standalone `<= 360`-line `python3 -I -S scripts/verify_export.py` artifact verifier.
 
-## CLI Reference (`v0.6.0`)
+## CLI Reference (`v0.7.0`)
 
 | Command | Purpose |
 |---|---|
 | `goodfence attach [repo]` | Attach locally (`--mode local`, default) or initialize/join team config (`--mode team`, `--target`, `--pre-push`). |
 | `goodfence init` | Scan `--root` and write `.goodfence/{baseline,variants,waivers}.toml` (`--langs`, `--force` on TTY). |
-| `goodfence report` | Print ranked clones, Tarjan SCC cycles, unresolved edges, suppressions, and largest files (`--json`). |
+| `goodfence report` | Print structural and layer inventory (`--json` for machine output, `--layer-baseline` for canonical candidate layer rows). |
 | `goodfence check` | Evaluate ratchets (`--root`, `--target`, `--ci`, `--langs`, `--as-of`, `--format {text,json,sarif}`, `--json`, `--output`). |
-| `goodfence accept` | Monotonically tighten `.goodfence/baseline.toml` under `flock` (`--root`, `--langs`). |
+| `goodfence accept` | Tighten `.goodfence/baseline.toml` under `flock` (use `--target REF` for layer rename comparison). |
 | `goodfence review` | Build `goodfence-pack/2`, run `secrets/4`, and execute `--dry-run` or concurrent `--with` reviews (`--target`, `--include-context`, `--out`, `--timeout`). |
 | `goodfence waive` / `goodfence variant add` | Append a dated waiver or signed clone variant on an interactive TTY. |
 | `goodfence policy accept\|status` | Pin or check local-mode `.goodfence/*.toml` SHA-256 and file-mode pins (`accept` requires TTY). |

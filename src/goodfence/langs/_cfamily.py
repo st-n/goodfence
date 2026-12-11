@@ -5,6 +5,7 @@ from __future__ import annotations
 import posixpath
 import re
 from collections import Counter
+from collections.abc import Callable
 from hashlib import blake2s
 
 from goodfence.langs._cfamily_expr import (
@@ -16,7 +17,7 @@ from goodfence.langs._cfamily_expr import (
     kotlin_fun_header,
     kotlin_header_end,
 )
-from goodfence.langs._cfamily_lex import Tok, lex_cfamily
+from goodfence.langs._cfamily_lex import TYPESCRIPT_EXTS, Tok, lex_cfamily
 from goodfence.model import FuncInfo, NormStmt
 
 NON_FN_HEADER_KW: frozenset[str] = frozenset(
@@ -757,6 +758,8 @@ def scan_brace_corpus(
     extract_kwargs: dict[str, object],
     skip_kinds: frozenset[str] = frozenset({"COMMENT"}),
     jsx_exts: frozenset[str] = frozenset(),
+    layer_scan: Callable[[str, list[Tok], list[list[Tok]]], None] | None = None,
+    layer_guard: Callable[[str], bool] | None = None,
 ) -> tuple[dict[str, str], dict[str, list[Tok]], list[FuncInfo], dict[str, int]]:
     """Shared corpus scanner for brace-delimited languages (filters tests, lexes, extracts functions)."""
     prod_files = {rel: src for rel, src in sorted(files.items()) if not is_test_path(rel)}
@@ -764,12 +767,30 @@ def scan_brace_corpus(
     funcs: list[FuncInfo] = []
     tok_counts: dict[str, int] = {}
     for rel, src in prod_files.items():
-        if jsx_exts and posixpath.splitext(rel)[1].lower() in jsx_exts:
-            toks = lex_cfamily(src, **lex_kwargs, jsx=True)
+        ext = posixpath.splitext(rel)[1].lower()
+        options = dict(lex_kwargs, jsx=ext in jsx_exts, typescript=ext in TYPESCRIPT_EXTS)
+        if layer_scan is not None and layer_guard is not None and layer_guard(rel):
+            holes: list[list[Tok]] = []
+            normalized = src.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+            toks = lex_cfamily(normalized, **options, template_expressions=holes)
+            code = _filter_code_tokens(toks, skip_kinds)
+            layer_scan(rel, code, holes)
+            if normalized != src:
+                toks = lex_cfamily(src, **options)
+                code = _filter_code_tokens(toks, skip_kinds)
         else:
-            toks = lex_cfamily(src, **lex_kwargs)
-        code = _filter_code_tokens(toks, skip_kinds)
+            toks = lex_cfamily(src, **options)
+            code = _filter_code_tokens(toks, skip_kinds)
         toks_by_file[rel] = toks
         tok_counts[rel] = len(code)
         funcs.extend(extract_brace_functions(rel, lang, code, **extract_kwargs))
+    if layer_scan is not None and layer_guard is not None:
+        for rel in sorted(files.keys() - prod_files.keys()):
+            if layer_guard(rel):
+                holes = []
+                src = files[rel].removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+                ext = posixpath.splitext(rel)[1].lower()
+                toks = lex_cfamily(src, **lex_kwargs, jsx=ext in jsx_exts, typescript=ext in TYPESCRIPT_EXTS,
+                                  template_expressions=holes)
+                layer_scan(rel, _filter_code_tokens(toks, skip_kinds), holes)
     return prod_files, toks_by_file, funcs, tok_counts

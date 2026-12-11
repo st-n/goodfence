@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 import tomllib
 from pathlib import Path
 from typing import Any
 
 from goodfence.agent.safeio import safe_write_repo_file
 from goodfence.config import DEFAULT_FAIL_LINES, DEFAULT_WARN_LINES, toml_str
-from goodfence.model import DETECTOR_VERSION, LEGACY_DETECTOR, CloneFamily, CycleSummary
+from goodfence.layer_config import format_layer_edges, parse_layer_edges
+from goodfence.model import DETECTOR_VERSION, LEGACY_DETECTOR, CloneFamily, CycleSummary, LayerKey
 
 SCHEMA_VERSION = 1
 SUPPORTED_DETECTOR_VERSIONS: frozenset[str] = frozenset({LEGACY_DETECTOR, DETECTOR_VERSION})
@@ -31,6 +32,8 @@ def parse_baseline_toml(txt: str) -> tuple[dict[str, Any] | None, list[CloneFami
         return None, None, f"malformed {BASELINE_REL}: {exc}"
     if not isinstance(doc, dict):
         return None, None, f"{BASELINE_REL}: root must be a table"
+    if unknown := set(doc) - {"schema", "detector", "limits", "clone_family", "cycles", "suppressions", "layer_edge"}:
+        return None, None, f"{BASELINE_REL}: unknown root field {min(unknown)!r}"
     schema = doc.get("schema")
     detector = doc.get("detector")
     if (
@@ -39,6 +42,12 @@ def parse_baseline_toml(txt: str) -> tuple[dict[str, Any] | None, list[CloneFami
     ):
         return None, None, f"{BASELINE_REL}: schema/detector mismatch"
 
+    limits = doc.get("limits", {})
+    if not isinstance(limits, dict):
+        return None, None, f"{BASELINE_REL}: [limits] must be a table"
+    if unknown := set(limits) - {"warn_lines", "hard_fail_lines"}:
+        return None, None, f"{BASELINE_REL}: unknown limits field {min(unknown)!r}"
+
     rows = doc.get("clone_family", [])
     if not isinstance(rows, list):
         return None, None, f"{BASELINE_REL}: clone_family must be a list"
@@ -46,6 +55,8 @@ def parse_baseline_toml(txt: str) -> tuple[dict[str, Any] | None, list[CloneFami
     for idx, row in enumerate(rows):
         if not isinstance(row, dict):
             return None, None, f"{BASELINE_REL}: clone_family[{idx}] must be a table"
+        if unknown := set(row) - {"id", "tokens", "members"}:
+            return None, None, f"{BASELINE_REL}: unknown clone_family[{idx}] field {min(unknown)!r}"
         fid = row.get("id")
         toks = row.get("tokens")
         members = row.get("members")
@@ -68,6 +79,8 @@ def parse_baseline_toml(txt: str) -> tuple[dict[str, Any] | None, list[CloneFami
     for pkg, entry in cycles.items():
         if not isinstance(entry, dict) or not _is_non_neg_int(entry.get("modules")) or not _is_non_neg_int(entry.get("in_cycle")):
             return None, None, f"{BASELINE_REL}: invalid cycles.{pkg}"
+        if unknown := set(entry) - {"modules", "in_cycle", "acyclic", "cyclic"}:
+            return None, None, f"{BASELINE_REL}: unknown cycles.{pkg} field {min(unknown)!r}"
         ac = entry.get("acyclic")
         if not isinstance(ac, list) or not all(isinstance(m, str) and m.strip() for m in ac):
             return None, None, f"{BASELINE_REL}: invalid cycles.{pkg}.acyclic"
@@ -79,6 +92,12 @@ def parse_baseline_toml(txt: str) -> tuple[dict[str, Any] | None, list[CloneFami
     supps = doc.get("suppressions", {})
     if not isinstance(supps, dict) or not all(_is_non_neg_int(v) for v in supps.values()):
         return None, None, f"{BASELINE_REL}: [suppressions] values must be non-negative integers"
+
+    if "layer_edge" in doc:
+        try:
+            parse_layer_edges(doc["layer_edge"])
+        except ValueError as exc:
+            return None, None, str(exc)
 
     return doc, families, None
 
@@ -110,7 +129,10 @@ def migrate_baseline_text(
     detector, families = remeasured or (doc["detector"], families)
     out = format_baseline_toml(
         families, cycles, supps, warn_lines=warn_lines, hard_fail_lines=hard_fail_lines, detector=detector,
+        layer_edges=parse_layer_edges(doc["layer_edge"]) if "layer_edge" in doc else (),
     )
+    if doc.get("layer_edge") and "\r\n" in txt and "\n" not in txt.replace("\r\n", ""):
+        out = out.replace("\n", "\r\n")
     return out, out != txt, None
 
 
@@ -172,6 +194,7 @@ def format_baseline_toml(
     warn_lines: int = DEFAULT_WARN_LINES,
     hard_fail_lines: int = DEFAULT_FAIL_LINES,
     detector: str = DETECTOR_VERSION,
+    layer_edges: Iterable[LayerKey] = (),
 ) -> str:
     """Formats deterministic `.goodfence/baseline.toml`; `detector` is the unit `families` were measured in."""
     lines = [
@@ -213,7 +236,8 @@ def format_baseline_toml(
     for pkg in sorted(suppressions):
         lines.append(f"{toml_str(pkg)} = {suppressions[pkg]}")
     lines.append("")
-    return "\n".join(lines).rstrip() + "\n"
+    layer_rows = format_layer_edges(layer_edges)
+    return "\n".join(lines).rstrip() + "\n" + ("\n" + layer_rows if layer_rows else "")
 
 
 def format_variants_toml(rows: Sequence[dict[str, Any]], detector: str) -> str:
@@ -378,6 +402,7 @@ def write_init_files(
     warn_lines: int = DEFAULT_WARN_LINES,
     hard_fail_lines: int = DEFAULT_FAIL_LINES,
     detector: str = DETECTOR_VERSION,
+    layer_edges: Iterable[LayerKey] = (),
 ) -> None:
     """Writes `.goodfence/baseline.toml`, `.goodfence/variants.toml`, and `.goodfence/waivers.toml` via symlink-safe I/O."""
     safe_write_repo_file(
@@ -390,6 +415,7 @@ def write_init_files(
             warn_lines=warn_lines,
             hard_fail_lines=hard_fail_lines,
             detector=detector,
+            layer_edges=layer_edges,
         ),
         mode=0o644,
         exclusive=not force,

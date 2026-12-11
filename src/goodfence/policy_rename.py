@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
+from dataclasses import replace
 import hashlib
+import os
 import posixpath
+from pathlib import Path
+import re
+import stat
 from typing import Any
 
+from goodfence.agent.safeio import UnsafePathError, layer_worktree_stat
+from goodfence.git_io import run_git_bytes
+from goodfence.layer_config import is_layer_path, parse_layer_waivers
 from goodfence.langs import scan_files
 from goodfence.langs._cfamily import is_test_path
 from goodfence.langs.cpp import _pkg_of as _cpp_pkg_of
@@ -15,8 +23,224 @@ from goodfence.langs.jsts import _pkg_of as _jsts_pkg_of
 from goodfence.langs.mobile import _kotlin_pkg_mod, _swift_module_of
 from goodfence.langs.python import _python_module_info
 from goodfence.langs.rust import _crate_of, _is_test_rs, _rust_module_info
-from goodfence.model import CloneFamily
-from goodfence.policy_diff import PolicyBundle
+from goodfence.model import CloneFamily, LayerKey
+from goodfence.policy_diff import REGULAR_MODES, PolicyBundle, is_layer_waiver
+
+
+_RENAME_SCORE = re.compile(rb"R(?:09[0-9]|100)")
+_JS_EXTS = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"})
+
+
+def _layer_path_role(path: str) -> str:
+    name = posixpath.basename(path)
+    ext = posixpath.splitext(name)[1].lower()
+    if name == "Cargo.toml":
+        return "cargo"
+    if name == "__init__.py":
+        return "python-package"
+    return "jsts" if ext in _JS_EXTS else ext or name
+
+
+def _layer_diff_records(
+    repo: Path, refs: list[str], *, renames: bool, paths: tuple[str, ...] = (),
+) -> tuple[list[tuple[bytes, str, str, str, str]], str | None]:
+    options = ["--raw", "-z", "--no-ext-diff", "--no-textconv", "--no-abbrev"]
+    options.append("-M90%" if renames else "--no-renames")
+    if renames and paths:
+        options.append("-l0")  # A restricted probe must include inexact matches.
+    rc, out, err = run_git_bytes(
+        repo, ["--literal-pathspecs", "diff", *options, *refs, "--", *paths],
+    )
+    if rc:
+        return [], err.decode(errors="replace").strip() or "cannot compare layer rename endpoints"
+    if out and (not out.endswith(b"\0") or out.count(b"\0") > 300_000):
+        return [], "invalid or excessive layer rename diff records"
+    tokens = iter(out[:-1].split(b"\0") if out else ())
+    records = []
+    for meta in tokens:
+        parts = meta.split()
+        old = next(tokens, b"")
+        if not meta.startswith(b":") or len(parts) != 5 or not old:
+            return [], "malformed layer rename diff record"
+        status = parts[-1]
+        new = next(tokens, b"") if status.startswith((b"R", b"C")) else old
+        if not new:
+            return [], "truncated layer rename diff record"
+        records.append((status, os.fsdecode(old), os.fsdecode(new), parts[0][1:].decode(), parts[1].decode()))
+    return records, None
+
+
+def _can_skip_rename_probes(repo, refs, pairs, deletions, additions):
+    """Use empty Git rename diffs to rule out alternatives for a group of pairs."""
+    if (len(pairs) < 2 or len(deletions) + len(additions) > 1024
+            or sum(len(os.fsencode(p)) + 1 for p in deletions | additions) > 96 * 1024):
+        return False
+    old_paths, new_paths = map(set, zip(*pairs))
+    if not old_paths <= deletions or not new_paths <= additions:
+        return False
+
+    def competing(left, right):
+        if not left or not right:
+            return False
+        rows, error = _layer_diff_records(repo, refs, renames=True, paths=tuple(sorted(left | right)))
+        return error is not None or any(_RENAME_SCORE.fullmatch(status) for status, *_ in rows)
+
+    if competing(deletions - old_paths, new_paths) or competing(old_paths, additions - new_paths):
+        return False
+
+    # Distinct indices differ in at least one bit. Each probe compares the old
+    # endpoints on one side of that bit with new endpoints on the other;
+    # no chosen pair can mask a competing rename within those endpoints.
+    for bit in range((len(pairs) - 1).bit_length()):
+        zero, one = [], []
+        for index, pair in enumerate(pairs):
+            (one if index & (1 << bit) else zero).append(pair)
+        if (competing({old for old, _ in zero}, {new for _, new in one})
+                or competing({old for old, _ in one}, {new for _, new in zero})):
+            # Git returns a matching, so a nonempty batch cannot identify all
+            # ambiguous endpoints. Check each pair with its peer removed.
+            return False
+    return True
+
+
+def collect_layer_rename_pairs(
+    repo: Path, base_ref: str, head_ref: str | None = None, *, include_staged: bool = False,
+) -> tuple[dict[str, str], str | None]:
+    """Collect unambiguous Git R090–R100 pairs, comparing with the live worktree if no head is given."""
+    refs = []
+    for ref in (base_ref,) if head_ref is None else (base_ref, head_ref):
+        rc, out, err = run_git_bytes(repo, ["rev-parse", "--verify", "--end-of-options", f"{ref}^{{tree}}"])
+        if rc or not re.fullmatch(rb"(?:[0-9a-f]{40}|[0-9a-f]{64})\n", out):
+            return {}, err.decode(errors="replace").strip() or f"cannot resolve tree for {ref!r}"
+        refs.append(out.decode().strip())
+    if head_ref is None:
+        # Comparing a tree to the worktree sees both staged and unstaged changes.
+        refs.insert(0, "--ita-visible-in-index" if include_staged else "--ita-invisible-in-index")
+    rows, error = _layer_diff_records(repo, refs, renames=True)
+    if error:
+        return {}, error
+    candidates = [
+        (old, new) for status, old, new, old_mode, new_mode in rows
+        if _RENAME_SCORE.fullmatch(status) and old_mode in REGULAR_MODES and new_mode in REGULAR_MODES
+        and old != new and is_layer_path(old) and is_layer_path(new)
+        and not any(p.split("/", 1)[0].lower() in (".goodfence", ".git") for p in (old, new))
+        and _layer_path_role(old) == _layer_path_role(new)
+    ]
+    if not candidates:
+        return {}, None
+    old_counts = Counter(old for st, old, _, _, _ in rows if st.startswith((b"R", b"C")))
+    new_counts = Counter(new for st, _, new, _, _ in rows if st.startswith((b"R", b"C")))
+    raw, error = _layer_diff_records(repo, refs, renames=False)
+    if error:
+        return {}, error
+    pools: dict[tuple[bytes, str], set[str]] = defaultdict(set)
+    for status, path, _, old_mode, new_mode in raw:
+        if (status == b"D" and old_mode in REGULAR_MODES) or (status == b"A" and new_mode in REGULAR_MODES):
+            pools[status, _layer_path_role(path)].add(path)
+
+    by_role = defaultdict(list)
+    for old, new in candidates:
+        if old_counts[old] != 1 or new_counts[new] != 1:
+            continue
+        if head_ref is None:
+            try:
+                old_stat, new_stat = (layer_worktree_stat(repo, path) for path in (old, new))
+            except UnsafePathError:
+                continue
+            except OSError as exc:
+                return {}, f"cannot validate layer rename paths: {exc}"
+            if ((old_stat is not None and not stat.S_ISDIR(old_stat.st_mode))
+                    or new_stat is None or not stat.S_ISREG(new_stat.st_mode)):
+                continue
+        by_role[_layer_path_role(old)].append((old, new))
+
+    pairs = {}
+    for role, members in by_role.items():
+        deletions, additions = pools[b"D", role], pools[b"A", role]
+        if head_ref is not None and _can_skip_rename_probes(repo, refs, members, deletions, additions):
+            pairs.update(members)
+            continue
+        # Git chooses one pair even when several qualify. Remove the chosen peer
+        # and ask the same diff engine whether another compatible peer qualifies.
+        for old, new in members:
+            for anchor, alternatives in ((old, additions - {new}), (new, deletions - {old})):
+                if alternatives:
+                    probe, error = _layer_diff_records(repo, refs, renames=True, paths=(anchor, *sorted(alternatives)))
+                    if error:
+                        return {}, error
+                    if any(_RENAME_SCORE.fullmatch(status) and anchor in (a, b) for status, a, b, _, _ in probe):
+                        break
+            else:
+                pairs[old] = new
+    return pairs, None
+
+
+def transport_layer_policy(
+    bundle: PolicyBundle, pairs: dict[str, str],
+) -> tuple[PolicyBundle, dict[LayerKey, LayerKey]]:
+    """Transport target permissions, retaining original keys when transport would collide."""
+    if not pairs:
+        return bundle, {}
+    from goodfence.layers import transport_layer_key
+
+    coverage, _ = parse_layer_waivers(bundle.config.layer_rules, bundle.layer_edges, bundle.waivers_raw)
+    keys = bundle.layer_edges | coverage.keys()
+    moved = {key: new for key in keys if (new := transport_layer_key(key, pairs)) != key}
+    if not moved:
+        return bundle, {}
+    incoming: dict[LayerKey, set[LayerKey]] = defaultdict(set)
+    for key in keys:
+        incoming[moved.get(key, key)].add(key)
+    collisions = deque(k for sources in incoming.values() if len(sources) > 1 for k in sources)
+    while collisions:
+        key = collisions.popleft()
+        if key in moved:
+            del moved[key]
+            collisions.extend(incoming[key] - {key})
+    by_id = {wid: moved[key].canonical_json() for key, (wid, _, _) in coverage.items() if key in moved}
+    return replace(
+        bundle,
+        layer_edges=frozenset(moved.get(key, key) for key in bundle.layer_edges),
+        waivers_raw=[
+            {**row, "symbol": by_id[row["id"].strip()]}
+            if is_layer_waiver(row) and row["id"].strip() in by_id else row
+            for row in bundle.waivers_raw
+        ],
+    ), moved
+
+
+def has_legacy_rename_policy(bundle: PolicyBundle) -> bool:
+    doc = bundle.baseline_doc or {}
+    return bool(
+        bundle.baseline_families or bundle.variants or doc.get("cycles") or doc.get("suppressions")
+        or any(not is_layer_waiver(row) for row in bundle.waivers_raw)
+    )
+
+
+def use_legacy_proposed_renames(old: PolicyBundle, new: PolicyBundle, remapped: PolicyBundle) -> PolicyBundle:
+    """Keep unchanged legacy projections aligned with the renamed target."""
+    if new.baseline_doc and remapped.baseline_doc and (
+        new.baseline_text == old.baseline_text or (
+            (new.layer_edges or old.layer_edges) and old.baseline_doc is not None
+            and {k: v for k, v in new.baseline_doc.items() if k != "layer_edge"}
+            == {k: v for k, v in old.baseline_doc.items() if k != "layer_edge"}
+        )
+    ):
+        new = replace(new, baseline_doc={
+            **new.baseline_doc,
+            "cycles": remapped.baseline_doc["cycles"],
+            "suppressions": remapped.baseline_doc["suppressions"],
+        }, baseline_families=remapped.baseline_families)
+    if new.variants_text == old.variants_text:
+        new = replace(new, variants=remapped.variants)
+    if new.waivers_text == old.waivers_text:
+        new = replace(new, waivers_raw=remapped.waivers_raw)
+    elif any(is_layer_waiver(r) for r in (*old.waivers_raw, *new.waivers_raw)) and (
+        [r for r in new.waivers_raw if not is_layer_waiver(r)] == [r for r in old.waivers_raw if not is_layer_waiver(r)]
+    ):
+        legacy = iter(r for r in remapped.waivers_raw if not is_layer_waiver(r))
+        new = replace(new, waivers_raw=[r if is_layer_waiver(r) else next(legacy) for r in new.waivers_raw])
+    return new
 
 
 def _file_pkg_mod(rel: str, src: str, modules: dict[str, tuple[str, str]]) -> tuple[str | None, str | None]:
@@ -291,6 +515,9 @@ def remap_policy_for_renames(
     cycle_symbols = {f"{op}::{om}": f"{np}::{nm}" for (op, om), (np, nm) in mod_rename.items()}
     new_waivers = []
     for w in bundle.waivers_raw:
+        if is_layer_waiver(w):
+            new_waivers.append(w)
+            continue
         nw = dict(w)
         sym = nw.get("symbol")
         if isinstance(sym, str):
@@ -306,19 +533,10 @@ def remap_policy_for_renames(
                 nw["symbol"] = cycle_symbols.get(sym, sym)
         new_waivers.append(nw)
 
-    return PolicyBundle(
-        present=bundle.present,
-        has_baseline=bundle.has_baseline,
-        config_text=bundle.config_text,
-        baseline_text=bundle.baseline_text,
-        variants_text=bundle.variants_text,
-        waivers_text=bundle.waivers_text,
-        config=bundle.config,
+    return replace(
+        bundle,
         baseline_doc=new_bl_doc,
         baseline_families=new_fams,
         variants=new_vars,
         waivers_raw=new_waivers,
-        errors=bundle.errors,
-        digest=bundle.digest,
-        waiver_indices=bundle.waiver_indices,
     )

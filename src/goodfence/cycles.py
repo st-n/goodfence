@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
-from goodfence.model import CycleSummary, Finding, PackageGraph
+from goodfence.model import CycleSummary, Finding, GraphBuilder, PackageGraph, ScanSnapshot
 
 BASELINE_REL = ".goodfence/baseline.toml"
 
@@ -85,6 +85,38 @@ def compute_all_cycles(graphs: dict[str, PackageGraph]) -> dict[str, CycleSummar
 def format_scc(comp: tuple[str, ...]) -> str:
     """Formats a Tarjan SCC as an honest sorted module set without fabricating directed edges."""
     return f"{{{', '.join(comp)}}} ({len(comp)} modules)"
+
+
+def evaluate_scan_warnings(snap: ScanSnapshot) -> list[Finding]:
+    """Reports parse omissions and cross-shard cycles from supporting frontends."""
+    findings: list[Finding] = []
+    for package, paths in sorted(snap.parse_skipped.items()):
+        for rel in sorted(set(paths)):
+            findings.append(Finding(
+                "WARN", "goodfence-parse-skipped", rel, 1, package, "parseable source", "parsing skipped",
+                "clone and cycle analysis may be incomplete for this package",
+            ))
+    builders: dict[str, GraphBuilder] = {}
+    for pkg, edges in sorted(snap.cross_shard_edges.items()):
+        lang = pkg.partition(":")[0]
+        builder = builders.setdefault(lang, GraphBuilder(lang))
+        sites = snap.graphs[pkg].cross_shard_sites if pkg in snap.graphs else {}
+        for source, destination in sorted(set(edges)):
+            builder.add_node(lang, source)
+            builder.add_node(lang, destination)
+            builder.add_edge(lang, source, destination, at=sites.get((source, destination)))
+    for lang, builder in sorted(builders.items()):
+        for graph in builder.build().values():
+            summary = compute_sccs(graph)
+            for component in summary.sccs:
+                symbol = f"{lang}::{component[0]}"
+                findings.append(Finding(
+                    "WARN", "goodfence-cycle-cross-shard", *summary.sites.get(component[0], (".", 1)), symbol,
+                    "acyclic across shards", format_scc(component),
+                    "circular dependency across scan shards",
+                    anchor=f".\x00{symbol}\x00acyclic across shards",  # the pre-location fallback anchor, frozen
+                ))
+    return findings
 
 
 def _cycle_label_for_mod(summary: CycleSummary, mod: str) -> str:

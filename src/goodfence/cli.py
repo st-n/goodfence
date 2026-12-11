@@ -5,22 +5,22 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 import datetime
-import json
 import sys
+import tomllib
 from pathlib import Path
-from typing import Any
 
 from goodfence import __version__
 from goodfence.agent.attach import run_attach_cli
 from goodfence.agent.doctor import run_doctor_cli
 from goodfence.agent.hook import DEFAULT_STOP_TIMEOUT_S, run_hook_pre_push, run_hook_stop
-from goodfence.agent.safeio import UnsafePathError, safe_rmw_repo_file, safe_write_output_file
+from goodfence.agent.safeio import UnsafePathError, safe_rmw_repo_file, safe_write_repo_file
 from goodfence.agent.skills import run_skills_install_cli
 from goodfence.baseline import (
     BASELINE_REL,
     DETECTOR_VERSION,
     VARIANTS_REL,
     WAIVERS_REL,
+    cycle_summaries_to_dict,
     format_baseline_toml,
     format_empty_variants_toml,
     format_empty_waivers_toml,
@@ -34,17 +34,26 @@ from goodfence.baseline import (
     write_init_files,
 )
 from goodfence.clones import detect_clones, evaluate_clones, evaluate_detector_migration, migration_rows
-from goodfence.config import CONFIG_REL, GoodfenceConfig, load_config
-from goodfence.cycles import compute_all_cycles, format_scc
+from goodfence.config import CONFIG_REL, GATE_ALIASES, GoodfenceConfig, load_config
+from goodfence.cycles import compute_all_cycles
 from goodfence.git_io import (
     discover_git_toplevel,
     git_revision_snapshot,
     is_git_repo,
+    resolve_commit,
+    resolve_merge_base,
+    resolve_target_ref,
+    run_git_bytes,
     track_worktree_reads,
     verify_worktree_reads,
 )
 from goodfence.langs import resolve_langs, scan_repository
-from goodfence.model import Finding, ScanSnapshot
+from goodfence.layer_config import (
+    LAYER_ALL_RULE_IDS, format_layer_edges, parse_layer_edges, parse_layer_waivers,
+    validate_layer_bundle,
+)
+from goodfence.layers import evaluate_layers
+from goodfence.model import LayerKey, LayerMeasurement, ScanSnapshot
 from goodfence.policy import (
     check_worktree_policy_aliases,
     evaluate_policy_check,
@@ -54,11 +63,18 @@ from goodfence.policy import (
     verify_local_policy_pin,
     write_local_policy_pin,
 )
-from goodfence.policy_diff import diff_policies
+from goodfence.policy_diff import PolicyBundle, _anchored_non_ci_target, _origin_target, diff_policies
 from goodfence.ratchet import NON_WAIVABLE_RULES
 from goodfence.review.runner import run_review_cli
 from goodfence.review.secrets import fixture_allowlist
-from goodfence.sarif import format_sarif, safe_display_text
+from goodfence.sarif import (
+    _emit_check_result as _emit_check_result,
+    _emit_error as _emit_error,
+    _emit_report,
+    _layer_report,
+    _publish_output as _publish_output,
+    safe_display_text,
+)
 
 
 def _resolve_active_langs(cli_langs: str | None, cfg: GoodfenceConfig) -> list[str]:
@@ -98,13 +114,102 @@ class _RmwAbort(Exception):
         self.exit_code = exit_code
 
 
+def _scan_worktree(repo: Path, langs: list[str], cfg: GoodfenceConfig) -> ScanSnapshot:
+    snap = scan_repository(repo, langs, config=cfg)
+    if cfg.layer_rules and snap.layers is None:
+        raise ValueError("layer measurement is missing")
+    return snap
+
+
 def _scan_and_analyze(repo: Path, langs: list[str], cfg: GoodfenceConfig, detector: str):
-    with track_worktree_reads() as wt_reads:
-        snap = scan_repository(repo, langs, config=cfg)
-        families = detect_clones(snap.functions, detector=detector)
-        cycles = compute_all_cycles(snap.graphs)
-        verify_worktree_reads(wt_reads)
-    return snap, families, cycles
+    snap = _scan_worktree(repo, langs, cfg)
+    return snap, detect_clones(snap.functions, detector=detector), compute_all_cycles(snap.graphs)
+
+
+def _layer_edges(bundle: PolicyBundle) -> frozenset[LayerKey]:
+    return parse_layer_edges((bundle.baseline_doc or {}).get("layer_edge", []))
+
+
+def _validate_layer_policy(bundle: PolicyBundle, edges: frozenset[LayerKey] | None = None) -> None:
+    problems = validate_layer_bundle(bundle.config.layer_rules, _layer_edges(bundle) if edges is None else edges,
+                                     bundle.waivers_raw)
+    if problems:
+        raise ValueError(problems[0])
+
+
+def _policy_snapshot(repo: Path, pins: dict | None = None, *, init: bool = False) -> PolicyBundle:
+    aliases = check_worktree_policy_aliases(repo)
+    if aliases:
+        raise ValueError(f"{aliases[0].file}: {aliases[0].actual}")
+    bundle = load_policy_from_worktree(repo, pin_snapshot=pins)
+    errors = list(bundle.errors)
+    if init and not bundle.config.layer_rules and bundle.variants_text is not None:
+        # Legacy init can reuse a detector-tagged empty variants file while retaining the baseline's unit.
+        if parse_variants_toml(bundle.variants_text) == ([], None):
+            errors = [error for error in errors if error.file != VARIANTS_REL]
+    if errors:
+        raise ValueError(f"{errors[0].file}: {errors[0].actual}")
+    _validate_layer_policy(bundle)
+    return bundle
+
+
+def _verify_policy_snapshot(repo: Path, pins: dict, *, check_pin: bool = False) -> None:
+    current: dict = {}
+    bundle = _policy_snapshot(repo, current)
+    if current != pins:
+        raise ValueError("policy changed during measurement; retry the command")
+    if check_pin and bundle.config.mode == "local" and is_git_repo(repo):
+        if drift := verify_local_policy_pin(repo, current=current):
+            raise ValueError(f"{drift[0].file}: goodfence-policy-drift; run goodfence policy accept")
+
+
+def _require_complete_layers(measurement: LayerMeasurement | None, *, exit_code: int = 1) -> int:
+    if measurement is None or measurement.status == "complete":
+        return 0
+    if measurement.input_errors:
+        for finding in evaluate_layers(measurement, frozenset(), include_policy_state=False):
+            print(f"ERROR: {finding.rule}: {safe_display_text(finding.file)}:{finding.line}: "
+                  f"{safe_display_text(finding.detail)}", file=sys.stderr)
+    if measurement.omitted_rules:
+        return _emit_error("layer language coverage required for: " + ", ".join(measurement.omitted_rules), exit_code=2)
+    return exit_code
+
+
+def _keep_newlines(updated: str, existing: str) -> str:
+    if "\r\n" in existing and "\n" not in existing.replace("\r\n", ""):
+        return updated.replace("\r\n", "\n").replace("\n", "\r\n")
+    return updated
+
+
+def _layer_rename_pairs(repo: Path, cfg: GoodfenceConfig, target: str | None) -> dict[str, str]:
+    if not is_git_repo(repo):
+        if target:
+            raise ValueError(f"`--target {target}` specified on a non-git directory")
+        return {}
+    anchored = _anchored_non_ci_target(repo) if not target else None
+    head, _ = resolve_commit(repo, "HEAD")
+    if head is None and not target and not anchored and cfg.mode == "local":
+        rc, ref, _ = run_git_bytes(repo, ["symbolic-ref", "-q", "HEAD"])
+        if rc == 0 and run_git_bytes(repo, ["show-ref", "--verify", "--quiet", ref.decode().strip()])[0] == 1:
+            return {}
+    ref, err = resolve_target_ref(repo, cli_target=target, config_target=anchored or cfg.target)
+    commit, err = resolve_commit(repo, ref) if ref else (None, err)
+    if commit is None:
+        raise ValueError(err or "cannot resolve layer rename target")
+    if not target and (anchored or cfg.mode == "team") and commit == head:
+        remote = _origin_target(repo)
+        protected = resolve_commit(repo, remote)[0] if remote else None
+        if (protected and protected != commit) or (not protected and ref in {"HEAD", "@", "HEAD~0", "HEAD^0"}):
+            raise ValueError(f"self-referential team target `{ref}`: configure a protected branch")
+    base, err = resolve_merge_base(repo, commit)
+    if base is None:
+        raise ValueError(err or "cannot resolve layer rename merge base")
+    from goodfence.policy_rename import collect_layer_rename_pairs
+
+    pairs, err = collect_layer_rename_pairs(repo, base, include_staged=True)
+    if err:
+        raise ValueError(err)
+    return pairs
 
 
 def _partial_measurement(verb: str, snap: ScanSnapshot) -> bool:
@@ -156,22 +261,46 @@ def cmd_init(repo: Path, cli_langs: str | None, *, force: bool = False, pin_poli
             return 2
         if not _require_interactive_tty("init --force"):
             return 2
-    langs = _resolve_active_langs(cli_langs, cfg)
-    # `init` never changes the unit of numbers it keeps: an existing baseline's (else variants.toml's) tag is preserved.
-    kept = load_policy_from_worktree(repo)
-    detector = kept.detector
-    snap, families, cycles = _scan_and_analyze(repo, langs, cfg, detector)
     try:
-        write_init_files(
-            repo,
-            families,
-            cycles,
-            snap.suppression_counts,
-            warn_lines=cfg.warn_lines,
-            hard_fail_lines=cfg.fail_lines,
-            force=overwrite,
-            detector=detector,
-        )
+        with track_worktree_reads() as reads:
+            pins: dict = {}
+            kept = _policy_snapshot(repo, pins, init=True)
+            cfg, detector = kept.config, kept.detector
+            if kept.has_baseline != overwrite:
+                raise ValueError(f"{BASELINE_REL} changed before initialization")
+            snap, families, cycles = _scan_and_analyze(repo, _resolve_active_langs(cli_langs, cfg), cfg, detector)
+            if rc := _require_complete_layers(snap.layers):
+                return rc
+            if snap.layers is None:
+                verify_worktree_reads(reads)
+                write_init_files(repo, families, cycles, snap.suppression_counts, warn_lines=cfg.warn_lines,
+                                 hard_fail_lines=cfg.fail_lines, force=overwrite, detector=detector)
+            else:
+                if not overwrite and kept.waivers_raw:
+                    raise ValueError("fresh layer bootstrap requires an empty waiver list")
+                _validate_layer_policy(kept, snap.layers.edges)
+
+                def _seed(existing: str) -> str:
+                    if existing != (kept.baseline_text or ""):
+                        raise ValueError(f"{BASELINE_REL} changed during initialization")
+                    _verify_policy_snapshot(repo, pins)
+                    verify_worktree_reads(reads)
+                    return _keep_newlines(format_baseline_toml(
+                        families, cycle_summaries_to_dict(cycles), snap.suppression_counts,
+                        warn_lines=cfg.warn_lines, hard_fail_lines=cfg.fail_lines, detector=detector,
+                        layer_edges=snap.layers.edges,
+                    ), existing)
+
+                safe_rmw_repo_file(repo, BASELINE_REL, _seed)
+                for rel, content, kept_text in (
+                    (VARIANTS_REL, format_empty_variants_toml(detector), kept.variants_text),
+                    (WAIVERS_REL, format_empty_waivers_toml(), kept.waivers_text),
+                ):
+                    if kept_text is None:
+                        try:
+                            safe_write_repo_file(repo, rel, content, exclusive=True)
+                        except FileExistsError:
+                            pass
     except (UnsafePathError, OSError) as exc:
         print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
         return 2
@@ -202,56 +331,77 @@ def cmd_migrate(repo: Path, cli_langs: str | None = None, *, detector: str | Non
         return err_rc
     if not _check_local_pin_before_single_file_edit(repo, cfg.mode):
         return 1
-    old = load_policy_from_worktree(repo)
-    old_tag, remeasured, new_vars = old.detector, None, old.variants
-    if detector not in (None, old_tag):
-        # In local mode nothing but the pin reviews a policy edit, so changing the unit is an owner act like `init --force`.
-        if cfg.mode == "local" and not _require_interactive_tty("migrate --detector"):
-            return 2
-        if old.errors:
-            print(f"ERROR: {safe_display_text(old.errors[0].file)}: {safe_display_text(old.errors[0].actual)}", file=sys.stderr)
-            return 2
-        snap, new_fams, _ = _scan_and_analyze(repo, _resolve_active_langs(cli_langs, cfg), cfg, detector)
-        if _partial_measurement("migrate --detector", snap):
-            return 2
-        new_bl, new_vars = migration_rows(new_fams, old.baseline_families, old.variants)
-        problems = evaluate_detector_migration(  # the check CI runs on the resulting PR
-            detect_clones(snap.functions, detector=old_tag), new_fams, old.baseline_families, old.variants,
-            new_bl, new_vars, old_tag=old_tag, new_tag=detector,
-        )
-        for f in problems:
-            print(f"ERROR: {f.rule}: {safe_display_text(f.file)}: {safe_display_text(f.symbol)}: expected {f.expected}, actual {f.actual} ({f.detail})", file=sys.stderr)
-        if problems:
-            return 1
-        remeasured = (detector, new_bl)
+    with track_worktree_reads() as reads:
+        pins: dict = {}
+        old = _policy_snapshot(repo, pins) if cfg.layer_rules else load_policy_from_worktree(repo)
+        _validate_layer_policy(old)
+        if (cfg.layer_rules or old.config.layer_rules) and old.config != cfg:
+            return _emit_error("layer config changed before migration", exit_code=2)
+        old_tag, remeasured, new_vars = old.detector, None, old.variants
+        if detector not in (None, old_tag):
+            # In local mode nothing but the pin reviews a policy edit, so changing the unit is an owner act like `init --force`.
+            if cfg.mode == "local" and not _require_interactive_tty("migrate --detector"):
+                return 2
+            if old.errors:
+                print(f"ERROR: {safe_display_text(old.errors[0].file)}: {safe_display_text(old.errors[0].actual)}", file=sys.stderr)
+                return 2
+            snap, new_fams, _ = _scan_and_analyze(repo, _resolve_active_langs(cli_langs, cfg), cfg, detector)
+            if rc := _require_complete_layers(snap.layers, exit_code=2):
+                return rc
+            if _partial_measurement("migrate --detector", snap):
+                return 2
+            verify_worktree_reads(reads)
+            new_bl, new_vars = migration_rows(new_fams, old.baseline_families, old.variants)
+            problems = evaluate_detector_migration(  # the check CI runs on the resulting PR
+                detect_clones(snap.functions, detector=old_tag), new_fams, old.baseline_families, old.variants,
+                new_bl, new_vars, old_tag=old_tag, new_tag=detector,
+            )
+            for f in problems:
+                print(f"ERROR: {f.rule}: {safe_display_text(f.file)}: {safe_display_text(f.symbol)}: expected {f.expected}, actual {f.actual} ({f.detail})", file=sys.stderr)
+            if problems:
+                return 1
+            remeasured = (detector, new_bl)
 
-    def _transform(existing: str) -> str:
-        if not existing:
-            raise _RmwAbort(f"{BASELINE_REL} not found (nothing to migrate)", 2)
-        if remeasured and existing != old.baseline_text:
-            raise _RmwAbort(f"{BASELINE_REL} changed during migration", 2)
-        new_txt, changed, err = migrate_baseline_text(
-            existing, warn_lines=cfg.warn_lines, hard_fail_lines=cfg.fail_lines, remeasured=remeasured,
-        )
-        if err or new_txt is None:
-            raise _RmwAbort(err or f"invalid {BASELINE_REL}", 2)
-        return existing if (not changed and new_txt == existing) else new_txt
+        def _transform(existing: str) -> str:
+            if not existing:
+                raise _RmwAbort(f"{BASELINE_REL} not found (nothing to migrate)", 2)
+            if (remeasured or cfg.layer_rules) and existing != old.baseline_text:
+                raise _RmwAbort(f"{BASELINE_REL} changed during migration", 2)
+            if existing != old.baseline_text and _policy_snapshot(repo).config.layer_rules:
+                raise _RmwAbort("layer policy changed during migration", 2)
+            new_txt, changed, err = migrate_baseline_text(
+                existing, warn_lines=cfg.warn_lines, hard_fail_lines=cfg.fail_lines, remeasured=remeasured,
+            )
+            if err or new_txt is None:
+                raise _RmwAbort(err or f"invalid {BASELINE_REL}", 2)
+            if cfg.layer_rules:
+                _verify_policy_snapshot(repo, pins, check_pin=True)
+                verify_worktree_reads(reads)
+                if remeasured and old.variants_text is not None:
+                    safe_rmw_repo_file(repo, VARIANTS_REL, _variants, default_mode=0o644)
+                return _keep_newlines(new_txt, existing)
+            return existing if (not changed and new_txt == existing) else new_txt
 
-    def _variants(existing: str) -> str:
-        if existing != old.variants_text:
-            raise _RmwAbort(f"{VARIANTS_REL} changed during migration (nothing migrated)", 2)
-        return format_variants_toml(new_vars, str(detector))
+        def _variants(existing: str) -> str:
+            if existing != old.variants_text:
+                raise _RmwAbort(f"{VARIANTS_REL} changed during migration (nothing migrated)", 2)
+            updated = format_variants_toml(new_vars, str(detector))
+            if cfg.layer_rules:
+                _verify_policy_snapshot(repo, pins, check_pin=True)
+                verify_worktree_reads(reads)
+                return _keep_newlines(updated, existing)
+            return updated
 
-    try:
-        if remeasured and old.variants_text is not None:
-            safe_rmw_repo_file(repo, VARIANTS_REL, _variants, default_mode=0o644)
-        _, wrote = safe_rmw_repo_file(repo, BASELINE_REL, _transform, default_mode=0o644)
-    except _RmwAbort as abort:
-        print(f"ERROR: {safe_display_text(str(abort.message))}", file=sys.stderr)
-        return abort.exit_code
-    except (OSError, ValueError) as exc:
-        print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
-        return 2
+        try:
+            if not cfg.layer_rules and remeasured and old.variants_text is not None:
+                safe_rmw_repo_file(repo, VARIANTS_REL, _variants, default_mode=0o644)
+            _, wrote = safe_rmw_repo_file(repo, BASELINE_REL, _transform, default_mode=0o644)
+        except _RmwAbort as abort:
+            print(f"ERROR: {safe_display_text(str(abort.message))}", file=sys.stderr)
+            return abort.exit_code
+        except (OSError, ValueError) as exc:
+            print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
+            return 2
     if not wrote:
         print(f"goodfence migrate: {BASELINE_REL} is already at `{old_tag}`")
     elif not _update_single_local_pin(repo, cfg.mode, BASELINE_REL, *((VARIANTS_REL,) if remeasured else ())):
@@ -267,45 +417,6 @@ def cmd_migrate(repo: Path, cli_langs: str | None = None, *, detector: str | Non
     if old_tag != DETECTOR_VERSION and not remeasured:
         print(f"  re-measure in the current unit with `goodfence migrate --detector {DETECTOR_VERSION}`")
     return 0
-
-
-def _publish_output(text: str, output_path: Path | None) -> bool:
-    """Writes `text` to stdout or atomically to `output_path` (refusing symlinks/dirs/special files)."""
-    if output_path is None:
-        sys.stdout.write(text)
-        return True
-    try:
-        safe_write_output_file(output_path, text)
-    except (UnsafePathError, OSError) as exc:
-        print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
-        return False
-    return True
-
-
-def _emit_error(
-    message: str,
-    *,
-    exit_code: int,
-    as_json: bool = False,
-    fmt: str | None = None,
-    output_path: Path | None = None,
-) -> int:
-    eff_fmt = fmt or ("json" if as_json else "text")
-    if eff_fmt == "sarif":
-        if not _publish_output(format_sarif(fatal_error=message), output_path):
-            return 2
-        return exit_code
-    if eff_fmt == "json":
-        text = json.dumps({"ok": False, "error": message, "hard_fail": 0, "warn": 0, "findings": []}, indent=2) + "\n"
-        if not _publish_output(text, output_path):
-            return 2
-    else:
-        text = f"ERROR: {safe_display_text(message)}\n"
-        if output_path is None:
-            sys.stderr.write(text)
-        elif not _publish_output(text, output_path):
-            return 2
-    return exit_code
 
 
 @git_revision_snapshot()
@@ -331,6 +442,10 @@ def cmd_check(
     _, discovery_error = discover_git_toplevel(repo)
     if discovery_error is not None:
         return _emit_error(discovery_error, exit_code=2, fmt=eff_fmt, output_path=output_path)
+    if cli_langs and cli_langs != "auto":
+        cli_langs = ",".join(
+            gate for item in cli_langs.split(",") for gate in GATE_ALIASES.get(item.strip().lower(), (item,))
+        )
     try:
         outcome = evaluate_policy_check(repo, cli_langs, target_ref=target_ref, ci_mode=ci_mode, as_of=as_of)
     except ValueError as exc:
@@ -350,107 +465,83 @@ def cmd_check(
     )
 
 
-def _emit_check_result(
-    findings: list[Finding],
-    waived_notes: list[str],
-    advisory_banner: list[str],
-    *,
-    notices: list[str] | None = None,
-    mode: str,
-    policy_digest: str = "",
-    meta: dict[str, Any] | None = None,
-    as_json: bool = False,
-    fmt: str | None = None,
-    output_path: Path | None = None,
-) -> int:
-    eff_fmt = fmt or ("json" if as_json else "text")
-    hard_fails = [f for f in findings if f.severity == "HARD FAIL"]
-    warns = [f for f in findings if f.severity == "WARN"]
-    notice_list = notices or []
-    if eff_fmt == "sarif":
-        if not _publish_output(format_sarif(findings, notices=notice_list), output_path):
-            return 2
-        return 1 if hard_fails else 0
-    if eff_fmt == "json":
-        payload: dict[str, Any] = {
-            "ok": len(hard_fails) == 0,
-            "mode": mode,
-            "policy_digest": policy_digest,
-            "hard_fail": len(hard_fails),
-            "warn": len(warns),
-            "waived": waived_notes,
-            "notices": notice_list,
-            "advisory": advisory_banner,
-            "findings": [f.to_dict() for f in findings],
-        }
-        if meta:
-            payload.update(meta)
-        if not _publish_output(json.dumps(payload, indent=2) + "\n", output_path):
-            return 2
-        return 1 if hard_fails else 0
-
-    lines = [safe_display_text(line) for line in (*advisory_banner, *notice_list)]
-    status = "FAIL" if hard_fails else "OK"
-    lines.append(f"goodfence check: {status} (hard_fail={len(hard_fails)}, warn={len(warns)}, waived={len(waived_notes)})")
-    for note in waived_notes:
-        lines.append(f"  {safe_display_text(note)}")
-    if findings:
-        lines.append(f"  {'SEVERITY':<10} {'RULE':<28} {'LOCATION':<34} {'SYMBOL':<24} {'EXPECTED -> ACTUAL'}")
-        for f in findings:
-            loc = f"{safe_display_text(f.file)}:{f.line}"
-            extra = f" [{safe_display_text(f.detail)}]" if f.detail else ""
-            lines.append(
-                f"  {safe_display_text(f.severity):<10} {safe_display_text(f.rule):<28} {loc:<34} {safe_display_text(f.symbol):<24} "
-                f"{safe_display_text(f.expected)} -> {safe_display_text(f.actual)}{extra}"
-            )
-    if not _publish_output("\n".join(lines) + "\n", output_path):
-        return 2
-    return 1 if hard_fails else 0
-
-
-def cmd_accept(repo: Path, cli_langs: str | None) -> int:
+def cmd_accept(repo: Path, cli_langs: str | None, *, target_ref: str | None = None) -> int:
     cfg, err_rc = _prepare_baseline_cmd(repo, missing=("run `goodfence init` first", 1), check_pin=True)
     if cfg is None:
         return err_rc
-    langs = _resolve_active_langs(cli_langs, cfg)
+    with track_worktree_reads() as reads:
+        pins: dict = {}
+        old = _policy_snapshot(repo, pins) if cfg.layer_rules else load_policy_from_worktree(repo)
+        _validate_layer_policy(old)
+        if (cfg.layer_rules or old.config.layer_rules) and old.config != cfg:
+            return _emit_error("layer config changed before accept", exit_code=2)
+        langs = _resolve_active_langs(cli_langs, cfg)
+        detector = old.detector
+        snap, cur_fams, cur_cycles = _scan_and_analyze(repo, langs, cfg, detector)
+        if rc := _require_complete_layers(snap.layers):
+            return rc
+        if _partial_measurement("accept", snap):
+            return 1
+        if snap.layers is None:
+            verify_worktree_reads(reads)
+        summary_holder: list[tuple[int, int, int, int]] = []
 
-    detector = load_policy_from_worktree(repo).detector
-    snap, cur_fams, cur_cycles = _scan_and_analyze(repo, langs, cfg, detector)
-    if _partial_measurement("accept", snap):
-        return 1
-    summary_holder: list[tuple[int, int, int, int]] = []
+        def _transform(existing: str) -> str:
+            if not existing:
+                raise _RmwAbort(f"{BASELINE_REL} not found (run `goodfence init` first)", 1)
+            old_doc, old_fams, err = parse_baseline_toml(existing)
+            if err or old_doc is None or old_fams is None:
+                raise _RmwAbort(err or f"invalid {BASELINE_REL}", 1)
+            fams = cur_fams if old_doc["detector"] == detector else detect_clones(snap.functions, detector=old_doc["detector"])
+            _, shrinks = evaluate_clones(fams, old_fams, [])
+            new_fams, new_cyc, new_supps = tighten_baseline(
+                old_doc, old_fams, fams, shrinks, cur_cycles, snap.suppression_counts, scanned_langs=langs
+            )
+            summary_holder[:] = [(len(new_fams), sum(f.tokens for f in new_fams), len(new_cyc), sum(new_supps.values()))]
+            limits = old_doc.get("limits") or {}
+            options = dict(warn_lines=int(limits.get("warn_lines", cfg.warn_lines)),
+                           hard_fail_lines=int(limits.get("hard_fail_lines", cfg.fail_lines)))
+            edges: frozenset[LayerKey] = frozenset()
+            if snap.layers is not None:
+                if existing != old.baseline_text:
+                    raise ValueError(f"{BASELINE_REL} changed during measurement")
+                pairs = _layer_rename_pairs(repo, cfg, target_ref)
+                edges = _layer_edges(old)
+                if pairs:
+                    from goodfence.policy_rename import transport_layer_policy
 
-    def _transform(existing: str) -> str:
-        if not existing:
-            raise _RmwAbort(f"{BASELINE_REL} not found (run `goodfence init` first)", 1)
-        old_doc, old_fams, err = parse_baseline_toml(existing)
-        if err or old_doc is None or old_fams is None:
-            raise _RmwAbort(err or f"invalid {BASELINE_REL}", 1)
-        fams = cur_fams if old_doc["detector"] == detector else detect_clones(snap.functions, detector=old_doc["detector"])
-        _, shrinks = evaluate_clones(fams, old_fams, [])
-        new_fams, new_cyc, new_supps = tighten_baseline(
-            old_doc, old_fams, fams, shrinks, cur_cycles, snap.suppression_counts, scanned_langs=langs
-        )
-        summary_holder[:] = [(len(new_fams), sum(f.tokens for f in new_fams), len(new_cyc), sum(new_supps.values()))]
-        limits = old_doc.get("limits") or {}
-        return format_baseline_toml(
-            new_fams,
-            new_cyc,
-            new_supps,
-            warn_lines=int(limits.get("warn_lines", cfg.warn_lines)),
-            hard_fail_lines=int(limits.get("hard_fail_lines", cfg.fail_lines)),
-            detector=old_doc["detector"],
-        )
+                    transported, _ = transport_layer_policy(old, pairs)
+                    edges = transported.layer_edges
+                edges &= snap.layers.edges
+                _validate_layer_policy(old, edges)
+            updated = format_baseline_toml(
+                new_fams,
+                new_cyc,
+                new_supps,
+                detector=old_doc["detector"],
+                layer_edges=edges,
+                **options,
+            )
+            if snap.layers is None:
+                if old_doc.get("layer_edge"):
+                    raise ValueError("layer baseline changed during measurement")
+                return updated
+            comparable, _, _ = migrate_baseline_text(existing, **options)
+            _verify_policy_snapshot(repo, pins, check_pin=True)
+            verify_worktree_reads(reads)
+            if comparable is not None and comparable.replace("\r\n", "\n") == updated:
+                return existing
+            return _keep_newlines(updated, existing)
 
-    try:
-        safe_rmw_repo_file(repo, BASELINE_REL, _transform, default_mode=0o644)
-    except _RmwAbort as abort:
-        print(f"ERROR: {safe_display_text(str(abort.message))}", file=sys.stderr)
-        return abort.exit_code
-    except (UnsafePathError, OSError) as exc:
-        print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
-        return 2
-    if not _update_single_local_pin(repo, cfg.mode, BASELINE_REL):
+        try:
+            _, wrote = safe_rmw_repo_file(repo, BASELINE_REL, _transform, default_mode=0o644)
+        except _RmwAbort as abort:
+            print(f"ERROR: {safe_display_text(str(abort.message))}", file=sys.stderr)
+            return abort.exit_code
+        except (ValueError, OSError) as exc:
+            print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
+            return 2
+    if (wrote or snap.layers is None) and not _update_single_local_pin(repo, cfg.mode, BASELINE_REL):
         return 2
     n_fams, n_toks, n_cyc, n_supps = summary_holder[0]
     print(
@@ -468,14 +559,10 @@ def cmd_policy_accept(repo: Path) -> int:
     if not is_git_repo(repo):
         print(f"ERROR: not a git repository: {repo}", file=sys.stderr)
         return 2
-    aliases = check_worktree_policy_aliases(repo)
-    if aliases:
-        print(f"ERROR: {safe_display_text(aliases[0].file)}: {safe_display_text(aliases[0].actual)}", file=sys.stderr)
-        return 2
-    bundle = load_policy_from_worktree(repo)
-    if bundle.errors:
-        print(f"ERROR: {safe_display_text(bundle.errors[0].file)}: {safe_display_text(bundle.errors[0].actual)}", file=sys.stderr)
-        return 2
+    try:
+        bundle = _policy_snapshot(repo)
+    except ValueError as exc:
+        return _emit_error(str(exc), exit_code=2)
     ppath = write_local_policy_pin(repo)
     if ppath is None:
         print("ERROR: failed to write local policy pin (unsafe git admin or state path)", file=sys.stderr)
@@ -504,75 +591,40 @@ def cmd_policy_status(repo: Path) -> int:
     return 1
 
 
-def cmd_report(repo: Path, cli_langs: str | None, *, as_json: bool = False) -> int:
+def cmd_report(repo: Path, cli_langs: str | None, *, as_json: bool = False, layer_baseline: bool = False) -> int:
     cfg, cfg_err = load_config(repo)
     if cfg_err or cfg is None:
         return _emit_error(cfg_err or f"invalid {CONFIG_REL}", exit_code=2, as_json=as_json)
+    pins: dict = {}
+    if cfg.layer_rules or layer_baseline:
+        bundle = _policy_snapshot(repo, pins)
+        cfg = bundle.config
+    else:
+        bundle = load_policy_from_worktree(repo)
     langs = _resolve_active_langs(cli_langs, cfg)
-    detector = load_policy_from_worktree(repo).detector  # report in the unit the baseline is written in
-    snap, families, cycles = _scan_and_analyze(repo, langs, cfg, detector)
-    largest = sorted(snap.file_line_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:15]
-    supp_hotspots = sorted(((k, v) for k, v in snap.suppression_counts.items() if v > 0), key=lambda kv: (-kv[1], kv[0]))
-    file_counts = {lang: len(files) for lang, files in sorted(snap.files_by_lang.items())}
-    unresolved_edges = {pkg: c.unresolved_edges for pkg, c in sorted(cycles.items()) if c.unresolved_edges > 0}
-
-    if as_json:
-        payload = {
-            "files_by_lang": file_counts,
-            "total_files": sum(file_counts.values()),
-            "unresolved_edges": unresolved_edges,
-            "detector": detector,
-            "clone_families": [{"id": f.id, "tokens": f.tokens, "members": list(f.members)} for f in families],
-            "cycles": {
-                pkg: {
-                    "lang": c.lang,
-                    "modules": c.modules,
-                    "in_cycle": c.in_cycle,
-                    "unresolved_edges": c.unresolved_edges,
-                    "sccs": [list(s) for s in c.sccs],
-                }
-                for pkg, c in cycles.items()
-            },
-            "suppressions": dict(supp_hotspots),
-            "largest_files": [{"file": f, "lines": n} for f, n in largest],
-        }
-        print(json.dumps(payload, indent=2))
-        return 0
-
-    print("goodfence report")
-    fc_s = ", ".join(f"{lang}={cnt}" for lang, cnt in file_counts.items()) or "none"
-    print(f"  Files scanned ({sum(file_counts.values())}): {fc_s}")
-    print(f"  Clone families ({len(families)}, {sum(f.tokens for f in families)} redundant `{detector}` tokens):")
-    for fam in families[:10]:
-        print(f"    - {fam.id}: {fam.tokens} tok | {', '.join(map(safe_display_text, fam.members))}")
-    if not families:
-        print("    (none)")
-
-    print("  SCC cycles:")
-    any_cyc = False
-    for pkg, c in sorted(cycles.items()):
-        for comp in c.sccs:
-            any_cyc = True
-            print(f"    - {safe_display_text(pkg)}: {safe_display_text(format_scc(comp))}")
-    if not any_cyc:
-        print("    (none)")
-
-    print(f"  Unresolved edges ({sum(unresolved_edges.values())} total):")
-    for pkg, cnt in sorted(unresolved_edges.items()):
-        print(f"    - {safe_display_text(pkg)}: {cnt}")
-    if not unresolved_edges:
-        print("    (none)")
-
-    print("  Suppression hotspots:")
-    for pkg, cnt in supp_hotspots[:10]:
-        print(f"    - {safe_display_text(pkg)}: {cnt}")
-    if not supp_hotspots:
-        print("    (none)")
-
-    print("  Largest source files:")
-    for rel, ln in largest[:10]:
-        print(f"    - {safe_display_text(rel)}: {ln} lines")
-    return 0
+    with track_worktree_reads() as reads:
+        if layer_baseline:
+            if not cfg.layer_rules:
+                return 0
+            measurement = _scan_worktree(repo, langs, cfg).layers
+            if rc := _require_complete_layers(measurement):
+                return rc
+            verify_worktree_reads(reads)
+            _verify_policy_snapshot(repo, pins)
+            if measurement is not None:
+                waived, _ = parse_layer_waivers(cfg.layer_rules, _layer_edges(bundle), bundle.waivers_raw)
+                sys.stdout.write(format_layer_edges(measurement.edges - waived.keys()))
+            return 0
+        snap, families, cycles = _scan_and_analyze(repo, langs, cfg, bundle.detector)
+        verify_worktree_reads(reads)
+        layers = None
+        if snap.layers is not None:
+            _verify_policy_snapshot(repo, pins)
+            edges = _layer_edges(bundle)
+            waived, _ = parse_layer_waivers(cfg.layer_rules, edges, bundle.waivers_raw)
+            active = {key for key, (_, expiry, _) in waived.items() if expiry >= datetime.date.today()}
+            layers = _layer_report(snap.layers, edges, active)
+    return _emit_report(snap, families, cycles, bundle.detector, as_json=as_json, layers=layers)
 
 
 def _require_interactive_tty(verb: str) -> bool:
@@ -612,20 +664,34 @@ def cmd_waive(
     if not _check_local_pin_before_single_file_edit(repo, cfg.mode):
         return 1
     try:
+        layer_waiver = rule.strip() in LAYER_ALL_RULE_IDS
         entry = (
             "\n[[waiver]]\n"
             f"id = {toml_str(waiver_id.strip())}\n"
             f"rule = {toml_str(rule.strip())}\n"
-            f"symbol = {toml_str(symbol.strip())}\n"
+            f"symbol = {toml_str(symbol if layer_waiver else symbol.strip())}\n"
             f"reason = {toml_str(reason.strip())}\n"
             f"expires = {toml_str(expires.strip())}\n"
         )
-        safe_rmw_repo_file(
-            repo,
-            WAIVERS_REL,
-            lambda existing: (existing if existing.strip() else format_empty_waivers_toml())
-            + (entry.replace("\n", "\r\n") if "\r\n" in existing else entry),
-        )
+        def _append(existing: str) -> str:
+            updated = (existing if existing.strip() else format_empty_waivers_toml()) + (
+                entry.replace("\n", "\r\n") if "\r\n" in existing else entry
+            )
+            # Check all rows so a legacy waiver ID cannot collide with an exact layer waiver.
+            rows = tomllib.loads(updated).get("waiver", [])
+            if cfg.layer_rules or layer_waiver or any(
+                isinstance(row, dict) and str(row.get("rule", "")).strip() in LAYER_ALL_RULE_IDS for row in rows
+            ):
+                pins: dict = {}
+                bundle = _policy_snapshot(repo, pins)
+                if existing != (bundle.waivers_text or "") or cfg != bundle.config:
+                    raise ValueError("layer policy changed while adding waiver")
+                if errors := validate_layer_bundle(bundle.config.layer_rules, _layer_edges(bundle), rows):
+                    raise ValueError(errors[0])
+                _verify_policy_snapshot(repo, pins, check_pin=True)
+            return updated
+
+        safe_rmw_repo_file(repo, WAIVERS_REL, _append)
     except (OSError, ValueError) as exc:
         print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
         return 2
@@ -712,11 +778,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_accept = sub.add_parser("accept", help="Monotonically tighten .goodfence/baseline.toml")
     p_accept.add_argument("--root", type=Path, default=Path("."))
     p_accept.add_argument("--langs", default="auto")
+    p_accept.add_argument("--target", default=None, help="Protected git target ref for layer debt rekeys")
 
     p_rep = sub.add_parser("report", help="Print ranked clones, cycles, unresolved edges, suppressions, and largest files")
     p_rep.add_argument("--root", type=Path, default=Path("."))
     p_rep.add_argument("--langs", default="auto")
-    p_rep.add_argument("--json", action="store_true", dest="as_json")
+    p_rep_format = p_rep.add_mutually_exclusive_group()
+    p_rep_format.add_argument("--json", action="store_true", dest="as_json")
+    p_rep_format.add_argument("--layer-baseline", action="store_true", help="Export candidate layer baseline rows")
 
     p_rev = sub.add_parser("review", help="Build sealed Evidence Pack v2 and run blind multi-provider code review")
     p_rev.add_argument("--with", dest="with_providers", default=None, help="Comma-separated provider names from ~/.config/goodfence/providers.toml")
@@ -855,13 +924,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if args.command == "accept":
         try:
-            return cmd_accept(repo, args.langs)
+            return cmd_accept(repo, args.langs, target_ref=args.target)
         except ValueError as exc:
             print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
             return 2
     if args.command == "report":
         try:
-            return cmd_report(repo, args.langs, as_json=args.as_json)
+            return cmd_report(repo, args.langs, as_json=args.as_json, layer_baseline=args.layer_baseline)
         except ValueError as exc:
             return _emit_error(str(exc), exit_code=2, as_json=args.as_json)
     if args.command == "review":

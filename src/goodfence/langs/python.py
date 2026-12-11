@@ -14,7 +14,9 @@ from collections.abc import Iterator, Mapping
 from hashlib import blake2s
 from pathlib import Path
 
-from goodfence.model import FuncInfo, GraphBuilder, NormStmt, PackageGraph, SuppressionHit
+from goodfence.langs._manifests import guarded
+from goodfence.langs._python_layers import _FSTR_CLOSE, _FSTR_OPEN, _PythonLayers, _decode_python
+from goodfence.model import FuncInfo, GraphBuilder, LayerSink, ManifestIndex, NormStmt, PackageGraph, SuppressionHit
 
 PYTHON_EXTS: frozenset[str] = frozenset({".py"})
 
@@ -200,8 +202,6 @@ def _flatten_py_stmts(body: list[ast.stmt], index: tuple[list[tuple[int, int]], 
     return out
 
 
-_FSTR_OPEN = frozenset(getattr(tokenize, n) for n in ("FSTRING_START", "TSTRING_START") if hasattr(tokenize, n))
-_FSTR_CLOSE = frozenset(getattr(tokenize, n) for n in ("FSTRING_END", "TSTRING_END") if hasattr(tokenize, n))
 _PY311_SPLIT_IDENT = None if sys.version_info >= (3, 12) else re.compile(r"[^\x00-\x7f\w]")
 _BARE_CR_RE = re.compile(r"\r(?!\n)")
 _LAYOUT = (tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING, tokenize.ENDMARKER)
@@ -331,9 +331,10 @@ def _runtime_blocks(stmt: ast.stmt) -> Iterator[list[ast.stmt]]:
 
 
 def scan_python(
-    files: Mapping[str, str | bytes],
+    files: dict[str, str], *, layer_sink: LayerSink | None = None, manifest_index: ManifestIndex | None = None,
 ) -> tuple[list[FuncInfo], dict[str, int], dict[str, int], dict[str, PackageGraph], list[SuppressionHit]]:
     """Scans Python files via stdlib `ast` + `tokenize`."""
+    layers = _PythonLayers(files, layer_sink, manifest_index) if layer_sink is not None else None
     mod_info = _python_module_info(files)
     funcs: list[FuncInfo] = []
     tok_counts: dict[str, int] = {}
@@ -355,16 +356,25 @@ def scan_python(
                 encoding, _ = tokenize.detect_encoding(io.BytesIO(src).readline)
                 src = src.decode(encoding)
             except (SyntaxError, UnicodeError, LookupError):
+                if layers is not None:
+                    layers.decode_error(rel)
                 gb.add_parse_skipped(pkg, rel)
                 tok_counts[rel] = 0
                 continue
         else:
             src = src.removeprefix("\ufeff")
         try:
-            tree = ast.parse(src, filename=rel)
+            tree = layers.scan(rel, src) if layers is not None else None
+            if tree is None:
+                tree = ast.parse(src, filename=rel)
         except SyntaxError:
             gb.add_parse_skipped(pkg, rel)
             tree = None
+        except RecursionError:
+            if layers is None:
+                raise
+            gb.add_parse_skipped(pkg, rel)
+            tree = None  # The guarded parse reports its own limit.
         tc, supps, starts = _count_py_code_tokens_and_suppressions(rel, pkg, src, parsed=tree is not None)
         tok_counts[rel] = tc
         suppressions.extend(supps)
@@ -448,4 +458,12 @@ def scan_python(
 
         walk_module_imports(tree.body)
 
+    if layers is not None:
+        for rel in sorted(files.keys() - mod_info.keys()):
+            if not guarded(rel, layers.rules):
+                continue
+            try:
+                layers.scan(rel, _decode_python(files[rel]))
+            except (SyntaxError, UnicodeError, LookupError):
+                layers.decode_error(rel)
     return funcs, tok_counts, macro_counts, gb.build(), suppressions
