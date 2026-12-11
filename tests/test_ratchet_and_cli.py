@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from dataclasses import fields
 import datetime
 import hashlib
 import json
@@ -23,6 +24,7 @@ from goodfence.config import CONFIG_REL, format_config, parse_config
 from goodfence.langs import scan_files
 from goodfence.model import CloneFamily
 from goodfence.ratchet import scan_diff_test_skips
+from goodfence.sarif import safe_display_text
 from tests._kit import git_commit_all, git_init_and_commit, git_run, run_check_json
 
 
@@ -77,13 +79,20 @@ def _binary_assets() -> dict[str, bytes]:
     ("app/main.js", b"/*\x00*/\rconst value = 1;\n", "goodfence-bare-cr", 1),
     ("app/main.ts", b"/*\xff*/\rconst value = 1;\n", "goodfence-bare-cr", 1),
     ("app/main.py", b"value = 1\rvalue += 2\n", "goodfence-bare-cr", 1),
+    ("app/latin1.py", b"# coding: latin-1\n# caf\xe9\rvalue = 1\n", "goodfence-bare-cr", 1),
     ("README.md", "Café\rHeading\n".encode(), "goodfence-bare-cr", 1),
+    ("docs/enc.md", "replacement char \ufffd shown\rhidden\n".encode(), "goodfence-bare-cr", 1),
     ("ci/deploy.sh", b"#!/bin/sh\rexit 0\n", "goodfence-bare-cr", 1),
     ("app/check.mts", b"const id = <T>(x: T): T => x;\ntest.skip('case', () => id(1));\n",
      "goodfence-test-skip-added", 2),
     ("app/check.cts", b"const id = <T>(x: T): T => x;\nit.skip('case', () => id(1));\n",
      "goodfence-test-skip-added", 2),
-], ids=["png", "jpeg", "pdf", "js-nul", "ts-invalid-utf8", "python", "markdown", "shell", "mts", "cts"])
+    ("app/cast.mts", b"const n = <any>value;\n/* x */\ntest.skip('b', () => n);\n", "goodfence-test-skip-added", 3),
+    ("app/cast.cts", b"const n = <any>value;\n/* x */\ntest.skip('b', () => n);\n", "goodfence-test-skip-added", 3),
+], ids=[
+    "png", "jpeg", "pdf", "js-nul", "ts-invalid-utf8", "python", "python-invalid-utf8", "markdown",
+    "literal-replacement-character", "shell", "mts", "cts", "mts-assertion", "cts-assertion",
+])
 def test_bare_cr_and_typescript_skip_matrix(tmp_path, capsys, rel, source, rule, line) -> None:
     target = git_init_and_commit(tmp_path, {BASELINE_REL: format_baseline_toml([], {}, {})})
     path = tmp_path / rel
@@ -109,7 +118,7 @@ def test_diff_added_signed_variant_hard_fails_and_is_non_waivable(capsys) -> Non
 
         (root / "pkg/dup.py").write_text(_make_py_clone_file(), encoding="utf-8")
         (root / ".goodfence/variants.toml").write_text(
-            'schema = 1\n\n[[variant]]\ntokens = 500\n'
+            'schema = 1\ndetector = "goodfence/2"\n\n[[variant]]\ntokens = 500\n'
             'members = ["pkg/dup.py::fn_a", "pkg/dup.py::fn_b"]\n'
             'reason = "self-signed bypass attempt"\nparity = "tests/test_p.py"\n'
             'signed = "agent 2026-12-09"\n',
@@ -289,9 +298,9 @@ def test_migrate_command_canonicalizes_baseline_is_idempotent_and_rejects_unknow
         bl_path.write_text(minimal_bl, encoding="utf-8")
         assert cli_main(["migrate", "--root", str(root)]) == 0
         out1 = capsys.readouterr().out
-        assert "upgraded" in out1
+        assert "canonicalized" in out1
         migrated_text = bl_path.read_text(encoding="utf-8")
-        assert f'detector = "{DETECTOR_VERSION}"' in migrated_text
+        assert 'detector = "goodfence/1"' in migrated_text  # canonicalizing keeps the unit; `--detector` re-measures
         assert "[limits]" in migrated_text
         migrated = tomllib.loads(migrated_text)
         assert migrated["cycles"]["python:pkg"]["cyclic"] == []
@@ -303,7 +312,7 @@ def test_migrate_command_canonicalizes_baseline_is_idempotent_and_rejects_unknow
         assert "already at" in out2
 
         # Unknown detector tag `goodfence/9` is rejected with exit 2
-        bl_path.write_text(migrated_text.replace(DETECTOR_VERSION, "goodfence/9"), encoding="utf-8")
+        bl_path.write_text(migrated_text.replace("goodfence/1", "goodfence/9"), encoding="utf-8")
         assert cli_main(["migrate", "--root", str(root)]) == 2
         err_out = capsys.readouterr().err
         assert "schema/detector mismatch" in err_out
@@ -522,3 +531,382 @@ def test_init_exits_two_when_pin_write_fails(tmp_path, monkeypatch, capsys) -> N
     monkeypatch.setattr(cli, "write_local_policy_pin", lambda _: None)
     assert cli_main(["init", "--root", str(root)]) == 2
     assert "failed to write local policy pin" in capsys.readouterr().err
+
+
+@pytest.fixture
+def guard_root(tmp_path):
+    return tmp_path / "repo"
+
+
+def _guard_repo(root, capsys, globs=(), *, files=None, mode="team"):
+    git_init_and_commit(root, {
+        CONFIG_REL: format_config(target="main", mode=mode, protected_globs=globs),
+        **(files or {}),
+    })
+    assert cli_main(["init", "--root", str(root)]) == 0
+    capsys.readouterr()
+    git_commit_all(root, "baseline")
+    git_run(root, "checkout", "-b", "change")
+
+
+def _check_guard_ci(root, capsys):
+    git_commit_all(root, "proposed changes")
+    return run_check_json(root, "--ci", "--target", "main", capsys=capsys)
+
+
+def _protected_notice(path):
+    return f"[OWNER REVIEW REQUIRED] protected path changed: {path}"
+
+
+def _finding_sites(data):
+    return [(f["rule"], f["symbol"], f["file"]) for f in data["findings"]]
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_ruff_config_isolation(guard_root, capsys, mixed) -> None:
+    ruff = ".ruff.toml"
+    settings = '[lint]\nselect = ["F"]\n'
+    _guard_repo(guard_root, capsys, (ruff,), files={ruff: settings, "app.py": "x = 1\n"})
+    (guard_root / ruff).write_text("[lint]\nselect = []\n" if mixed else settings + "# explanation\n", encoding="utf-8")
+    if mixed:
+        (guard_root / "app.py").write_text("x = 2\n", encoding="utf-8")
+    rc, data = _check_guard_ci(guard_root, capsys)
+    assert rc == int(mixed)
+    assert _finding_sites(data) == ([("goodfence-policy-mixed", "protected-path", ruff)] if mixed else [])
+    assert data["notices"] == ([] if mixed else [_protected_notice(ruff)])
+    if mixed:
+        finding, = data["findings"]
+        assert finding["severity"] == "HARD FAIL" and finding["line"] == 1
+        assert finding["expected"] == "separate change containing only protected paths"
+        assert finding["actual"] == "changed with 1 unprotected path(s)"
+
+
+def test_accept_tightening_with_code(guard_root, capsys) -> None:
+    _guard_repo(guard_root, capsys, (".ruff.toml",), files={"app.py": "x = 1  # noqa: E501\n"})
+    (guard_root / "app.py").write_text("x = 2\n", encoding="utf-8")
+    assert cli_main(["accept", "--root", str(guard_root)]) == 0
+    capsys.readouterr()
+    rc, data = _check_guard_ci(guard_root, capsys)
+    assert rc == 0 and data["findings"] == []
+    notice, = data["notices"]
+    assert notice.startswith("[TIGHTENED] ") and "suppression" in notice
+
+
+@pytest.mark.parametrize("before, after, reasons", [
+    (("doc-a",), ("doc-a", "doc-b"), ("added `doc-b`",)),
+    (("doc-a", "doc-b"), ("doc-a",), ("removed `doc-b`",)),
+    (("doc-a",), ("**",), ("added `**`", "removed `doc-a`")),
+    (("a", "b"), ("b", "a"), ()),
+    (("a",), ("a", "a"), ()),
+    ((), ("a",), ("added `a`",)),
+])
+def test_protected_globs_symmetric_boundary(guard_root, capsys, before, after, reasons) -> None:
+    files = None if before else {CONFIG_REL: 'target = "main"\nprotected_globs = []\n'}
+    _guard_repo(guard_root, capsys, before, files=files)
+    (guard_root / CONFIG_REL).write_text(format_config(target="main", mode="team", protected_globs=after), encoding="utf-8")
+    rc, data = _check_guard_ci(guard_root, capsys)
+    assert rc == 0 and data["findings"] == []
+    assert data["notices"] == (
+        [f"[OWNER REVIEW REQUIRED] policy-only loosening: config.protected_globs {reason}" for reason in reasons]
+        if reasons else [f"[POLICY EDITED] Changed policy files: {CONFIG_REL}"]
+    )
+
+
+@pytest.mark.parametrize("before, after, path, reason", [
+    ((), ("doc-a",), "app.py", "added `doc-a`"),
+    (("doc-a",), (), "doc-a", "removed `doc-a`"),
+    (("doc-a",), ("doc-a", "doc-b"), "app.py", "added `doc-b`"),
+])
+def test_boundary_edit_requires_policy_only_change(guard_root, capsys, before, after, path, reason) -> None:
+    _guard_repo(guard_root, capsys, before)
+    (guard_root / path).write_text("x = 1\n", encoding="utf-8")
+    (guard_root / CONFIG_REL).write_text(format_config(target="main", mode="team", protected_globs=after), encoding="utf-8")
+    rc, data = _check_guard_ci(guard_root, capsys)
+    assert rc == 1 and data["notices"] == []
+    assert _finding_sites(data) == [("goodfence-policy-mixed", "policy-diff", CONFIG_REL)]
+    assert data["findings"][0]["actual"] == f"config.protected_globs {reason}"
+
+
+@pytest.mark.parametrize("globs, expected", [(("doc-a",), 1), (("doc-a", "doc-b"), 0)])
+def test_protected_globs_partition(guard_root, capsys, globs, expected) -> None:
+    _guard_repo(guard_root, capsys, globs)
+    for name in ("doc-b", "doc-a"):
+        (guard_root / name).write_text("edited\n", encoding="utf-8")
+    rc, data = _check_guard_ci(guard_root, capsys)
+    assert rc == expected
+    assert _finding_sites(data) == ([("goodfence-policy-mixed", "protected-path", "doc-a")] if expected else [])
+    assert data["notices"] == ([] if expected else [_protected_notice("doc-a"), _protected_notice("doc-b")])
+
+
+@pytest.mark.parametrize("old, new, protected_only, policy_files", [
+    (CONFIG_REL, ".ruff.toml", True, (CONFIG_REL,)),
+    (".ruff.toml", CONFIG_REL, True, (CONFIG_REL,)),
+    (WAIVERS_REL, ".ruff.toml", True, (WAIVERS_REL,)),
+    (WAIVERS_REL, "docs/old.toml", False, (WAIVERS_REL,)),
+    (WAIVERS_REL, VARIANTS_REL, False, (VARIANTS_REL, WAIVERS_REL)),
+    (".ruff.toml", "docs/x", False, ()),
+])
+def test_policy_path_renames_match_delete_add(guard_root, capsys, monkeypatch, old, new, protected_only, policy_files) -> None:
+    _guard_repo(guard_root, capsys, (".ruff.toml",))
+    # Hold the parsed policies fixed while varying Git's representation of the paths.
+    entries = [("R100", old, new)]
+    monkeypatch.setattr(policy, "git_diff_name_status_z", lambda *args, **kwargs: (entries, None))
+    rc, renamed = run_check_json(guard_root, "--ci", "--target", "main", capsys=capsys)
+    entries[:] = [("D", old, old), ("A", new, new)]
+    split_rc, split = run_check_json(guard_root, "--ci", "--target", "main", capsys=capsys)
+    assert (rc, renamed["findings"], renamed["notices"]) == (split_rc, split["findings"], split["notices"])
+    mixed = not policy_files
+    assert rc == int(mixed)
+    assert _finding_sites(renamed) == ([("goodfence-policy-mixed", "protected-path", ".ruff.toml")] if mixed else [])
+    expected = [_protected_notice(".ruff.toml")] if protected_only else []
+    if policy_files:
+        expected.append(f"[POLICY EDITED] Changed policy files: {', '.join(policy_files)}")
+    assert renamed["notices"] == expected
+
+
+@pytest.mark.parametrize("with_code", [False, True])
+def test_real_protected_rename_to_unprotected_path(guard_root, capsys, with_code) -> None:
+    _guard_repo(guard_root, capsys, (".ruff.toml",), files={".ruff.toml": "[lint]\n"})
+    git_run(guard_root, "mv", ".ruff.toml", "ruff-settings.toml")
+    if with_code:
+        (guard_root / "app.py").write_text("x = 1\n", encoding="utf-8")
+    rc, data = _check_guard_ci(guard_root, capsys)
+    assert "R100\t.ruff.toml\truff-settings.toml" in git_run(guard_root, "diff", "--name-status", "-M90%", "main").stdout
+    assert rc == 1 and data["notices"] == []
+    assert _finding_sites(data) == [("goodfence-policy-mixed", "protected-path", ".ruff.toml")]
+
+
+@pytest.mark.parametrize("old, new", [(".ruff.toml", "docs/x"), ("docs/x", ".ruff.toml")])
+def test_protected_copy_counts_destination_only(guard_root, capsys, monkeypatch, old, new) -> None:
+    _guard_repo(guard_root, capsys, (".ruff.toml",))
+    monkeypatch.setattr(policy, "git_diff_name_status_z", lambda *args, **kwargs: ([("C100", old, new)], None))
+    rc, data = run_check_json(guard_root, "--ci", "--target", "main", capsys=capsys)
+    assert rc == 0 and data["findings"] == []
+    assert data["notices"] == ([_protected_notice(new)] if new == ".ruff.toml" else [])
+
+
+@pytest.mark.parametrize("change", ["delete", "symlink", "symlink-with-target"])
+def test_protected_removal_and_type_change(guard_root, capsys, change) -> None:
+    ruff = ".ruff.toml"
+    _guard_repo(guard_root, capsys, (ruff,), files={ruff: "[lint]\n"})
+    (guard_root / ruff).unlink()
+    if change.startswith("symlink"):
+        (guard_root / ruff).symlink_to("settings.toml")
+    if change == "symlink-with-target":
+        (guard_root / "settings.toml").write_text("[lint]\n", encoding="utf-8")
+    rc, data = _check_guard_ci(guard_root, capsys)
+    status = "D" if change == "delete" else "T"
+    assert f"{status}\t{ruff}" in git_run(guard_root, "diff", "--name-status", "main").stdout
+    mixed = change == "symlink-with-target"
+    assert rc == int(mixed)
+    assert _finding_sites(data) == ([("goodfence-policy-mixed", "protected-path", ruff)] if mixed else [])
+    assert data["notices"] == ([] if mixed else [_protected_notice(ruff)])
+
+
+@pytest.mark.parametrize("path, glob, exists", [
+    ("app/ruff.toml", "**/ruff.toml", True),
+    (".github/workflows/ci.yml", ".github/workflows/**", True),
+    (".github/workflows/ci.yml", ".github/workflows/**", False),
+])
+def test_nested_and_workflow_paths_mix_with_code(guard_root, capsys, path, glob, exists) -> None:
+    _guard_repo(guard_root, capsys, (glob,), files={path: "# initial\n"} if exists else None)
+    (guard_root / path).parent.mkdir(parents=True, exist_ok=True)
+    (guard_root / path).write_text("# edited\n", encoding="utf-8")
+    (guard_root / "app.py").write_text("x = 1\n", encoding="utf-8")
+    rc, data = _check_guard_ci(guard_root, capsys)
+    assert rc == 1 and _finding_sites(data) == [("goodfence-policy-mixed", "protected-path", path)]
+
+
+@pytest.mark.parametrize("with_lowercase", [False, True])
+def test_protected_paths_use_git_case(guard_root, capsys, with_lowercase) -> None:
+    _guard_repo(guard_root, capsys, (".ruff.toml",))
+    (guard_root / ".RUFF.toml").write_text("[lint]\n", encoding="utf-8")
+    git_run(guard_root, "add", ".RUFF.toml")
+    if with_lowercase:
+        # Stage the second name directly so the tree is portable to case-insensitive filesystems.
+        blob = git_run(guard_root, "hash-object", ".RUFF.toml").stdout.strip()
+        git_run(guard_root, "update-index", "--add", "--cacheinfo", f"100644,{blob},.ruff.toml")
+    git_run(guard_root, "commit", "-m", "add settings files")
+    rc, data = run_check_json(guard_root, "--ci", "--target", "main", capsys=capsys)
+    assert rc == int(with_lowercase) and data["notices"] == []
+    assert _finding_sites(data) == ([("goodfence-policy-mixed", "protected-path", ".ruff.toml")] if with_lowercase else [])
+
+
+@pytest.mark.parametrize("extra", ["", "tests", "policy", "both"])
+def test_protecting_code_paths(guard_root, capsys, extra) -> None:
+    _guard_repo(guard_root, capsys, ("app/**",))
+    (guard_root / "app").mkdir()
+    (guard_root / "app/main.py").write_text("x = 1\n", encoding="utf-8")
+    expected = set()
+    if extra in ("tests", "both"):
+        (guard_root / "tests").mkdir()
+        (guard_root / "tests/test_main.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+        expected.add(("goodfence-policy-mixed", "protected-path", "app/main.py"))
+    if extra in ("policy", "both"):
+        config = format_config(target="main", mode="team", warn_lines=1201, protected_globs=("app/**",))
+        (guard_root / CONFIG_REL).write_text(config, encoding="utf-8")
+        expected.add(("goodfence-policy-mixed", "policy-diff", CONFIG_REL))
+    rc, data = _check_guard_ci(guard_root, capsys)
+    assert rc == bool(expected) and set(_finding_sites(data)) == expected
+    assert data["notices"] == ([] if expected else [_protected_notice("app/main.py")])
+
+
+def _waiver_config(rule, symbol):
+    return (
+        'schema = 1\n\n[[waiver]]\nid = "W-1"\nreason = "fixture"\nexpires = "2099-01-01"\n'
+        f"rule = {toml_str(rule)}\nsymbol = {toml_str(symbol)}\n"
+    )
+
+
+@pytest.mark.parametrize("symbol", ["protected-path", "*"])
+@pytest.mark.parametrize("loosen", [False, True])
+def test_protected_path_findings_cannot_be_waived(guard_root, capsys, symbol, loosen) -> None:
+    globs = (".ruff.toml",)
+    _guard_repo(guard_root, capsys, globs, files={WAIVERS_REL: _waiver_config("goodfence-policy-mixed", symbol)})
+    (guard_root / ".ruff.toml").write_text("[lint]\n", encoding="utf-8")
+    (guard_root / "app.py").write_text("x = 1\n", encoding="utf-8")
+    if loosen:
+        config = format_config(target="main", mode="team", protected_globs=(*globs, "doc-a"))
+        (guard_root / CONFIG_REL).write_text(config, encoding="utf-8")
+    rc, data = _check_guard_ci(guard_root, capsys)
+    assert rc == 1 and data["waived"] == [] and data["notices"] == []
+    sites = _finding_sites(data)
+    assert ("goodfence-policy-mixed", "protected-path", ".ruff.toml") in sites
+    assert any(rule == "goodfence-baseline-invalid" and file == WAIVERS_REL for rule, _, file in sites)
+    assert (("goodfence-policy-mixed", "policy-diff", CONFIG_REL) in sites) == loosen
+
+
+def test_policy_edited_in_json_sarif_and_text(guard_root, capsys) -> None:
+    _guard_repo(guard_root, capsys)
+    config = guard_root / CONFIG_REL
+    config.write_text(config.read_text(encoding="utf-8") + "# editorial change\n", encoding="utf-8")
+    rc, data = _check_guard_ci(guard_root, capsys)
+    notice = f"[POLICY EDITED] Changed policy files: {CONFIG_REL}"
+    assert rc == 0 and data["findings"] == [] and data["notices"] == [notice]
+    argv = ["check", "--root", str(guard_root), "--ci", "--target", "main"]
+    assert cli_main([*argv, "--format", "sarif"]) == 0
+    invocation, = json.loads(capsys.readouterr().out)["runs"][0]["invocations"]
+    assert invocation["toolExecutionNotifications"] == [{"level": "note", "message": {"text": notice}}]
+    assert cli_main(argv) == 0
+    assert capsys.readouterr().out.splitlines()[0] == notice
+
+
+def test_policy_edited_accompanies_invalid_waiver_reason(guard_root, capsys) -> None:
+    waiver = _waiver_config("goodfence-clone-new", "*")
+    _guard_repo(guard_root, capsys, files={WAIVERS_REL: waiver})
+    (guard_root / WAIVERS_REL).write_text(waiver.replace('reason = "fixture"', 'reason = ""'), encoding="utf-8")
+    rc, data = _check_guard_ci(guard_root, capsys)
+    assert rc == 1
+    assert _finding_sites(data) == [("goodfence-baseline-invalid", "waiver[0]", WAIVERS_REL)]
+    assert data["notices"] == [f"[POLICY EDITED] Changed policy files: {WAIVERS_REL}"]
+
+
+def test_tightening_with_baseline_comment_emits_only_tightened(guard_root, capsys) -> None:
+    _guard_repo(guard_root, capsys)
+    (guard_root / CONFIG_REL).write_text(format_config(target="main", mode="team", warn_lines=1199), encoding="utf-8")
+    baseline = guard_root / BASELINE_REL
+    baseline.write_text(baseline.read_text(encoding="utf-8") + "# editorial change\n", encoding="utf-8")
+    rc, data = _check_guard_ci(guard_root, capsys)
+    assert rc == 0 and data["findings"] == []
+    assert data["notices"] == ["[TIGHTENED] config.size.warn_lines lowered (1200 -> 1199)"]
+
+
+@pytest.mark.parametrize("glob", [
+    "", "/", "/x", "dir/", "a//b", "./x", ".", "../x", "a/../b", "a/./b", "**/",
+    "**.toml", "docs/**.md", ".ruff.toml ", " .ruff.toml", "a/ /b", "docs /a",
+    ".ruff.toml\u200b", "a\u00a0b", "a\x00b", "a\nb", "a\rb", "a\tb", "a\x7fb", "a\u0085b",
+    ".github\\CODEOWNERS", CONFIG_REL, BASELINE_REL, WAIVERS_REL, VARIANTS_REL,
+])
+def test_protected_globs_reject_invalid_patterns(glob) -> None:
+    config, error = parse_config(f"protected_globs = [{toml_str(glob)}]")
+    assert config is None and error.startswith(f"{CONFIG_REL}: `protected_globs` entries")
+
+
+@pytest.mark.parametrize("value", ['"a"', '[1]', '["a", true]'])
+def test_protected_globs_requires_list_of_strings(value) -> None:
+    assert parse_config(f"protected_globs = {value}") == (None, f"{CONFIG_REL}: `protected_globs` must be a list of strings")
+
+
+def test_protected_globs_formatter_compatibility_and_round_trip() -> None:
+    default = format_config()
+    # The exact default bytes from the release before protected_globs.
+    assert hashlib.sha256(default.encode()).hexdigest() == "8a798f659520e31a0affba08e6df8dd281e798072cc2cd637cb890e3373acf04"
+    assert format_config(protected_globs=()) == default
+    assert parse_config(default)[0].protected_globs == parse_config("protected_globs = []")[0].protected_globs == ()
+    globs = (
+        "émoji🦊/**", "[!a-z]*", "a b", '**', '*', "dir/**", ".ruff.toml", "[", "eslint.config.*",
+        "**/ruff.toml", 'we"ird', ".ruff.toml",
+    )
+    text = format_config(protected_globs=globs)
+    assert list(tomllib.loads(text).items())[6:8] == [("vendor_globs", []), ("protected_globs", list(globs))]
+    config, error = parse_config(text)
+    assert error is None and config.protected_globs == tuple(sorted(set(globs)))
+    assert fields(config)[-1].name == "protected_globs"
+
+
+def test_display_escapes_unicode_format_characters() -> None:
+    assert safe_display_text("émoji🦊\u200b\u2060\U000e0001") == r"émoji🦊\u200b\u2060\U000e0001"
+
+
+def test_guard_ci_target_tip_vs_worktree_merge_base(guard_root, capsys) -> None:
+    _guard_repo(guard_root, capsys, files={".ruff.toml": "[lint]\n", "app.py": "x = 1\n"})
+    (guard_root / ".ruff.toml").write_text("[lint]\nselect = []\n", encoding="utf-8")
+    (guard_root / "app.py").write_text("x = 2\n", encoding="utf-8")
+    git_commit_all(guard_root, "edit settings and code")
+    git_run(guard_root, "checkout", "main")
+    config = format_config(target="main", mode="team", protected_globs=(".ruff.toml",))
+    (guard_root / CONFIG_REL).write_text(config, encoding="utf-8")
+    git_commit_all(guard_root, "enable isolation on target")
+    git_run(guard_root, "checkout", "change")
+    rc, preview = run_check_json(guard_root, "--target", "main", capsys=capsys)
+    assert rc == 0 and preview["notices"] == [] and preview["findings"] == []
+    rc, ci = run_check_json(guard_root, "--ci", "--target", "main", capsys=capsys)
+    assert rc == 1 and _finding_sites(ci) == [("goodfence-policy-mixed", "protected-path", ".ruff.toml")]
+
+
+def test_ci_applies_guard_with_local_config(guard_root, capsys) -> None:
+    _guard_repo(guard_root, capsys, (".ruff.toml",), mode="local")
+    (guard_root / ".ruff.toml").write_text("[lint]\n", encoding="utf-8")
+    rc, data = _check_guard_ci(guard_root, capsys)
+    assert rc == 0 and data["notices"] == [_protected_notice(".ruff.toml")]
+
+
+@pytest.mark.parametrize("globs", [(), ("doc-a", "doc-b")])
+def test_protected_globs_scan_and_match_cost(guard_root, capsys, monkeypatch, globs) -> None:
+    _guard_repo(guard_root, capsys, globs, files={"app.py": "x = 1\n"})
+    if globs:
+        config = format_config(target="main", mode="team", protected_globs=(globs[1], *globs))
+        (guard_root / CONFIG_REL).write_text(config, encoding="utf-8")
+    (guard_root / "app.py").write_text("x = 2\n", encoding="utf-8")
+    real_scan = policy._scan_for_policy
+    real_match = policy.matches_any_glob
+    scans = []
+    matches = []
+
+    def count_scan(repo, cfg, langs, *, tree_oid):
+        scans.append(cfg)
+        return real_scan(repo, cfg, langs, tree_oid=tree_oid)
+
+    def count_match(path, patterns):
+        matches.append(path)
+        return real_match(path, patterns)
+
+    monkeypatch.setattr(policy, "_scan_for_policy", count_scan)
+    monkeypatch.setattr(policy, "matches_any_glob", count_match)
+    rc, data = _check_guard_ci(guard_root, capsys)
+    assert rc == 0 and data["findings"] == []
+    assert len(scans) == 1 and matches == (["app.py"] if globs else [])
+    assert data["notices"] == ([f"[POLICY EDITED] Changed policy files: {CONFIG_REL}"] if globs else [])
+
+
+@pytest.mark.parametrize("suppression", ["", "  # noqa: E501"])
+def test_keyless_policy_preserves_suppression_findings_and_status(guard_root, capsys, suppression) -> None:
+    _guard_repo(guard_root, capsys, files={".ruff.toml": '[lint]\nselect = ["F"]\n', "app.py": "x = 1\n"})
+    (guard_root / ".ruff.toml").write_text("[lint]\nselect = []\n", encoding="utf-8")
+    (guard_root / "app.py").write_text(f"x = 2{suppression}\n", encoding="utf-8")
+    rc, data = _check_guard_ci(guard_root, capsys)
+    assert data["notices"] == []
+    assert rc == bool(suppression)
+    expected = [("goodfence-suppression-grown", "suppressions.python:root", "app.py")] if suppression else []
+    assert _finding_sites(data) == expected
+    assert [f["line"] for f in data["findings"]] == ([1] if suppression else [])

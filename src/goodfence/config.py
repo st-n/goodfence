@@ -9,6 +9,9 @@ from pathlib import Path
 
 CONFIG_REL = ".goodfence/config.toml"
 CONFIG_SCHEMA = 1
+_CANONICAL_POLICY_FILES = frozenset({
+    CONFIG_REL, ".goodfence/baseline.toml", ".goodfence/waivers.toml", ".goodfence/variants.toml",
+})
 
 DEFAULT_EXCLUDE_DIRS: tuple[str, ...] = (
     ".git",
@@ -68,6 +71,7 @@ ALLOWED_ROOT_KEYS: frozenset[str] = frozenset(
         "exclude_dirs",
         "generated_globs",
         "vendor_globs",
+        "protected_globs",
         "size",
         "cycles",
     }
@@ -113,6 +117,7 @@ class GoodfenceConfig:
     warn_lines: int = DEFAULT_WARN_LINES
     fail_lines: int = DEFAULT_FAIL_LINES
     cycles_gate: tuple[str, ...] = DEFAULT_CYCLE_GATE
+    protected_globs: tuple[str, ...] = ()
 
 
 def _str_tuple(raw: object, field_name: str) -> tuple[str, ...]:
@@ -186,8 +191,22 @@ def parse_config(text: str) -> tuple[GoodfenceConfig | None, str | None]:
             if "vendor_globs" in doc
             else DEFAULT_VENDOR_GLOBS
         )
+        protected_globs = tuple(sorted(set(_str_tuple(doc.get("protected_globs", []), "protected_globs"))))
     except ValueError as exc:
         return None, str(exc)
+    for glob in protected_globs:
+        if (
+            not glob.isprintable() or "\\" in glob or glob in _CANONICAL_POLICY_FILES
+            or any(
+                part in ("", ".", "..") or part != part.strip() or ("**" in part and part != "**")
+                for part in glob.split("/")
+            )
+        ):
+            return None, (
+                f"{CONFIG_REL}: `protected_globs` entries must be printable repo-relative globs without "
+                "backslashes, empty, `.` or `..` components, leading or trailing component whitespace, "
+                "or embedded `**`. Exact canonical policy paths are excluded."
+            )
 
     size_tbl = doc.get("size", {})
     if not isinstance(size_tbl, dict):
@@ -243,6 +262,7 @@ def parse_config(text: str) -> tuple[GoodfenceConfig | None, str | None]:
             warn_lines=warn_lines,
             fail_lines=fail_lines,
             cycles_gate=cycles_gate,
+            protected_globs=protected_globs,
         ),
         None,
     )
@@ -294,6 +314,7 @@ def format_config(
     warn_lines: int = DEFAULT_WARN_LINES,
     fail_lines: int = DEFAULT_FAIL_LINES,
     cycles_gate: tuple[str, ...] = DEFAULT_CYCLE_GATE,
+    protected_globs: tuple[str, ...] = (),
 ) -> str:
     """Formats a deterministic `.goodfence/config.toml` with locked polyglot defaults."""
     ex_s = ", ".join(toml_str(d) for d in exclude_dirs)
@@ -308,6 +329,7 @@ def format_config(
         f"exclude_dirs = [{ex_s}]",
         f"generated_globs = [{gen_s}]",
         f"vendor_globs = [{ven_s}]",
+        *([f"protected_globs = [{', '.join(toml_str(g) for g in protected_globs)}]"] if protected_globs else []),
         "",
         "[size]",
         f"warn_lines = {warn_lines}",

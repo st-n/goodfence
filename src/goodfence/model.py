@@ -137,6 +137,10 @@ class CycleSummary:
     sites: dict[str, tuple[str, int]] = field(default_factory=dict)
 
 
+# The unit of a clone token number: `goodfence/1` weighs a Python statement in AST events, `goodfence/2` in lexemes.
+DETECTOR_VERSION = "goodfence/2"
+LEGACY_DETECTOR = "goodfence/1"
+
 SITED_RULES: frozenset[str] = frozenset(
     {"goodfence-cycle-new", "goodfence-cycle-report", "goodfence-cycle-cross-shard", "goodfence-suppression-grown"}
 )

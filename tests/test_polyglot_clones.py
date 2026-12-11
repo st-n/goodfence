@@ -167,8 +167,8 @@ def test_polyglot_detector_golden_digest() -> None:
     for family in payload["families"]:
         del family["site"]
     canonical = json.dumps(payload, default=bytes.hex, sort_keys=True, separators=(",", ":")).encode("ascii")
-    # Computed on v0.5.1 (4218eef) before the frontend changes.
-    assert hashlib.sha256(canonical).hexdigest() == "1de83315975fdf0b4ef9594c782e88dd79eead2a593a101ee71b64bb65473a1c"
+    # goodfence/2 units. The goodfence/1 digest (1de83315..., v0.5.1 4218eef) is pinned in test_detector_migration.py.
+    assert hashlib.sha256(canonical).hexdigest() == "b781afcc49d18b607a5603dc4fc890b5fc5ec356b04aea452759ebfe906becc9"
     assert {
         rel: [fn.line for fn in functions if fn.rel_path == rel] for rel in files
     } == {
@@ -813,6 +813,12 @@ function keys<T>(x: T): keyof {v: T} { return "v"; }
     assert {f.fn_id.split("::")[-1]: f.body_tokens for f in funcs} == {
         "obj": 12, "generic": 3, "isItem": 8, "conditional": 5, "keys": 3,
     }
+
+
+def test_typescript_multiline_arrow_uses_name_line() -> None:
+    funcs, *_ = scan_jsts({"main.ts": "\nconst f\n= () => { return 1; };\n"})
+    fn, = funcs
+    assert (fn.fn_id, fn.line) == ("main.ts::f", 2)
 
 
 def test_kotlin_receiver_and_multiline_expression_boundaries():

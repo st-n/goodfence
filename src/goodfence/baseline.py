@@ -9,11 +9,10 @@ from typing import Any
 
 from goodfence.agent.safeio import safe_write_repo_file
 from goodfence.config import DEFAULT_FAIL_LINES, DEFAULT_WARN_LINES, toml_str
-from goodfence.model import CloneFamily, CycleSummary
+from goodfence.model import DETECTOR_VERSION, LEGACY_DETECTOR, CloneFamily, CycleSummary
 
 SCHEMA_VERSION = 1
-DETECTOR_VERSION = "goodfence/1"
-SUPPORTED_DETECTOR_VERSIONS: frozenset[str] = frozenset({DETECTOR_VERSION})
+SUPPORTED_DETECTOR_VERSIONS: frozenset[str] = frozenset({LEGACY_DETECTOR, DETECTOR_VERSION})
 
 BASELINE_REL = ".goodfence/baseline.toml"
 VARIANTS_REL = ".goodfence/variants.toml"
@@ -25,7 +24,7 @@ def _is_non_neg_int(val: Any) -> bool:
 
 
 def parse_baseline_toml(txt: str) -> tuple[dict[str, Any] | None, list[CloneFamily] | None, str | None]:
-    """Parses and strictly validates `.goodfence/baseline.toml` (`goodfence/1`)."""
+    """Parses and strictly validates `.goodfence/baseline.toml` (`goodfence/1` or `goodfence/2`)."""
     try:
         doc = tomllib.loads(txt)
     except Exception as exc:
@@ -85,9 +84,12 @@ def parse_baseline_toml(txt: str) -> tuple[dict[str, Any] | None, list[CloneFami
 
 
 def migrate_baseline_text(
-    txt: str, *, warn_lines: int, hard_fail_lines: int,
+    txt: str, *, warn_lines: int, hard_fail_lines: int, remeasured: tuple[str, list[CloneFamily]] | None = None,
 ) -> tuple[str | None, bool, str | None]:
-    """Validates and canonicalizes a baseline to the current `goodfence/1` format (rejects unknown detector tags)."""
+    """Validates and canonicalizes a baseline (rejects unknown detector tags).
+
+    The detector tag and the clone rows change only together: `remeasured` is `(tag, families measured in it)`.
+    """
     doc, families, err = parse_baseline_toml(txt)
     if err or doc is None or families is None:
         return None, False, err or f"invalid {BASELINE_REL}"
@@ -105,19 +107,30 @@ def migrate_baseline_text(
             ent["cyclic"] = list(entry["cyclic"])
         cycles[pkg] = ent
     supps = {pkg: int(v) for pkg, v in sorted((doc.get("suppressions") or {}).items())}
+    detector, families = remeasured or (doc["detector"], families)
     out = format_baseline_toml(
-        families,
-        cycles,
-        supps,
-        warn_lines=warn_lines,
-        hard_fail_lines=hard_fail_lines,
+        families, cycles, supps, warn_lines=warn_lines, hard_fail_lines=hard_fail_lines, detector=detector,
     )
-    changed = (doc.get("detector") != DETECTOR_VERSION) or (out != txt)
-    return out, changed, None
+    return out, out != txt, None
 
 
-def parse_variants_toml(txt: str) -> tuple[list[dict[str, Any]] | None, str | None]:
-    """Parses and validates `.goodfence/variants.toml`."""
+def variants_detector(txt: str | None) -> Any:
+    """The unit `variants.toml` commits to: its `detector` tag, else `goodfence/1` once it has a row, else none."""
+    try:
+        doc = tomllib.loads(txt or "")
+    except Exception:
+        return None
+    return doc.get("detector", LEGACY_DETECTOR if doc.get("variant") else None)
+
+
+def detector_of(baseline_doc: dict[str, Any] | None, variants_text: str | None = None) -> str:
+    """The unit of every clone token number in a policy: its baseline's tag (else what `variants.toml` commits to)."""
+    unit = baseline_doc["detector"] if baseline_doc else variants_detector(variants_text)
+    return unit if isinstance(unit, str) and unit in SUPPORTED_DETECTOR_VERSIONS else DETECTOR_VERSION
+
+
+def parse_variants_toml(txt: str, *, detector: str | None = None) -> tuple[list[dict[str, Any]] | None, str | None]:
+    """Parses and validates `.goodfence/variants.toml`; `detector` is the tag of the baseline it must agree with."""
     try:
         doc = tomllib.loads(txt)
     except Exception as exc:
@@ -125,6 +138,9 @@ def parse_variants_toml(txt: str) -> tuple[list[dict[str, Any]] | None, str | No
     schema = doc.get("schema")
     if isinstance(schema, bool) or schema != SCHEMA_VERSION:
         return None, f"{VARIANTS_REL}: schema mismatch"
+    unit = variants_detector(txt)
+    if unit is not None and (not isinstance(unit, str) or unit not in SUPPORTED_DETECTOR_VERSIONS or detector not in (None, unit)):
+        return None, f"{VARIANTS_REL}: tokens are `{unit}` (no `detector` tag means `{LEGACY_DETECTOR}`), which is unsupported or not the detector of {BASELINE_REL}"
     rows = doc.get("variant", [])
     if not isinstance(rows, list):
         return None, f"{VARIANTS_REL}: variant must be a list"
@@ -155,11 +171,12 @@ def format_baseline_toml(
     *,
     warn_lines: int = DEFAULT_WARN_LINES,
     hard_fail_lines: int = DEFAULT_FAIL_LINES,
+    detector: str = DETECTOR_VERSION,
 ) -> str:
-    """Formats deterministic `.goodfence/baseline.toml`."""
+    """Formats deterministic `.goodfence/baseline.toml`; `detector` is the unit `families` were measured in."""
     lines = [
         f"schema = {SCHEMA_VERSION}",
-        f"detector = {toml_str(DETECTOR_VERSION)}",
+        f"detector = {toml_str(detector)}",
         "",
         "[limits]",
         f"warn_lines = {warn_lines}",
@@ -199,9 +216,18 @@ def format_baseline_toml(
     return "\n".join(lines).rstrip() + "\n"
 
 
-def format_empty_variants_toml() -> str:
+def format_variants_toml(rows: Sequence[dict[str, Any]], detector: str) -> str:
+    """Formats `.goodfence/variants.toml` from parsed rows (the empty template when there are none)."""
+    out = [format_empty_variants_toml(detector) if not rows else f"schema = {SCHEMA_VERSION}\ndetector = {toml_str(detector)}\n"]
+    for row in rows:
+        out += ["\n[[variant]]\n", f"tokens = {row['tokens']}\n", f"members = [{', '.join(toml_str(m) for m in row['members'])}]\n"]
+        out += [f"{key} = {toml_str(row[key])}\n" for key in ("reason", "parity", "signed") if key in row]
+    return "".join(out)
+
+
+def format_empty_variants_toml(detector: str = DETECTOR_VERSION) -> str:
     return (
-        f"schema = {SCHEMA_VERSION}\n\n"
+        f"schema = {SCHEMA_VERSION}\ndetector = {toml_str(detector)}\n\n"
         "# Signed intentional clone variants (must match protected target policy).\n"
         "# [[variant]]\n"
         '# tokens = 250\n'
@@ -351,6 +377,7 @@ def write_init_files(
     force: bool = False,
     warn_lines: int = DEFAULT_WARN_LINES,
     hard_fail_lines: int = DEFAULT_FAIL_LINES,
+    detector: str = DETECTOR_VERSION,
 ) -> None:
     """Writes `.goodfence/baseline.toml`, `.goodfence/variants.toml`, and `.goodfence/waivers.toml` via symlink-safe I/O."""
     safe_write_repo_file(
@@ -362,11 +389,12 @@ def write_init_files(
             suppressions,
             warn_lines=warn_lines,
             hard_fail_lines=hard_fail_lines,
+            detector=detector,
         ),
         mode=0o644,
         exclusive=not force,
     )
-    for rel, content in ((VARIANTS_REL, format_empty_variants_toml()), (WAIVERS_REL, format_empty_waivers_toml())):
+    for rel, content in ((VARIANTS_REL, format_empty_variants_toml(detector)), (WAIVERS_REL, format_empty_waivers_toml())):
         if not (repo / rel).exists() and not (repo / rel).is_symlink():
             try:
                 safe_write_repo_file(repo, rel, content, mode=0o644, exclusive=True)

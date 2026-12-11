@@ -54,7 +54,7 @@ def test_two_commit_branch_signed_variant_fails_and_missing_target_and_shallow_e
         subprocess.run(["git", "checkout", "-b", "feat/bypass"], cwd=root, check=True, capture_output=True)
         (root / "pkg/dup.py").write_text(_make_py_body(1) + "\n" + _make_py_body(2), encoding="utf-8")
         (root / ".goodfence/variants.toml").write_text(
-            'schema = 1\n\n[[variant]]\ntokens = 500\n'
+            'schema = 1\ndetector = "goodfence/2"\n\n[[variant]]\ntokens = 500\n'
             'members = ["pkg/dup.py::dup_1", "pkg/dup.py::dup_2"]\n'
             'reason = "commit 1 bypass"\nparity = "tests/t.py"\n'
             'signed = "agent 2026-12-09"\n',
@@ -104,7 +104,7 @@ def test_sorted_json_counter_catches_duplicates_and_added_fields_while_allowing_
         assert cli_main(["init", "--root", str(root)]) == 0
         capsys.readouterr()
         (root / ".goodfence/variants.toml").write_text(
-            'schema = 1\n\n[[variant]]\ntokens = 500\n'
+            'schema = 1\ndetector = "goodfence/2"\n\n[[variant]]\ntokens = 500\n'
             'members = ["pkg/dup.py::dup_1", "pkg/dup.py::dup_2"]\n'
             'reason = "approved split"\nparity = "tests/t.py"\n'
             'signed = "owner 2026-12-09"\n',
@@ -112,7 +112,7 @@ def test_sorted_json_counter_catches_duplicates_and_added_fields_while_allowing_
         )
         git_commit_all(root, "owner signed variant")
         (root / ".goodfence/variants.toml").write_text(
-            'schema = 1\n\n[[variant]]\ntokens = 5_00\n'
+            'schema = 1\ndetector = "goodfence/2"\n\n[[variant]]\ntokens = 5_00\n'
             'members = ["pkg/dup.py::dup_1", "pkg/dup.py::dup_2"]\n'
             'reason = "approved split"\nparity = "tests/t.py"\n'
             'signed = "owner 2026-12-09"\n',

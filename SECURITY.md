@@ -4,6 +4,7 @@
 
 | Version | Supported |
 |---|---|
+| `0.6.x` | Yes |
 | `0.5.x` | Yes |
 | `0.4.x` | Yes |
 | `0.3.x` | Security fixes only |
@@ -26,7 +27,7 @@ Attachment installs an opt-in pre-push hook with an absolute, persistent Python 
 
 ## Review and provider boundaries
 
-The integrated v0.5.2 review pipeline uses `goodfence-pack/2` and `secrets/4`. The pack treats changed policy files as evidence alongside other changed files. Unchanged context requires `--include-context`. Dry runs make no provider requests and report the sealed inventory, omissions and digest. The allowlist uses rule-qualified hashes for exemptible fixture spans. Feed fixture bytes to `goodfence allowlist-hash` on stdin and keep its output in an owner-only allowlist file.
+Since v0.5.2, the review pipeline uses `goodfence-pack/2` and `secrets/4`. The pack treats changed policy files as evidence alongside other changed files. Unchanged context requires `--include-context`. Dry runs make no provider requests and report the sealed inventory, omissions and digest. The allowlist uses rule-qualified hashes for exemptible fixture spans. Feed fixture bytes to `goodfence allowlist-hash` on stdin and keep its output in an owner-only allowlist file.
 
 Live review uses the operator's private provider configuration. When the optional administrator policy at `/etc/goodfence/review-policy.toml` is present, Goodfence enforces it fail-closed. It enforces `openai-compat` origins at the socket and validates CLI origins declared through `require_env`. It scans outbound content and provider reports, checks reports for leaked credential environment values and uses verified TLS for HTTPS. Treat client isolation labels as statements about the execution controls in use. Client options alone do not restrict arbitrary same-UID filesystem access.
 

@@ -27,7 +27,7 @@ Use the installed `goodfence` CLI (`goodfence doctor` to verify health) before j
 | Run blind multi-provider review (host/CI) | `goodfence review --root . --target origin/main --with NAME[,NAME...]` | Dispatches providers from `~/.config/goodfence/providers.toml` (`0600`) in blind isolation and writes `review-receipt.json` outside git dirs. |
 | Inspect structural hotspots | `goodfence report --root .` | Ranked clones, SCC cycle paths, unresolved edges, suppressions, and largest files. |
 | Lock in structural wins | `goodfence accept --root .` | Monotonically tightens `.goodfence/baseline.toml` — never loosens any bound. |
-| Canonicalize baseline | `goodfence migrate --root .` | Validates and canonicalizes `.goodfence/baseline.toml` to `goodfence/1` (rejects unknown detector tags). |
+| Canonicalize baseline | `goodfence migrate --root .` | Validates and canonicalizes `.goodfence/baseline.toml`, keeping its detector tag (rejects unknown detector tags). Changing the unit (`--detector goodfence/2`) is an owner act: never run it yourself. |
 
 ## 3. Escalation to Owner
 - If `goodfence check` flags a genuine intentional clone variant or temporary migration waiver, stop and report the exact `rule`, `file:line`, and `symbol` to the owner rather than editing `.goodfence/`.

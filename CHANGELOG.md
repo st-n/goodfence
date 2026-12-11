@@ -2,6 +2,14 @@
 
 All notable changes to `goodfence` are documented in this file.
 
+## [0.6.0] - 2026-12-10
+
+- `goodfence/2` counts Python clone weights in source lexemes, matching the units used by Swift, Kotlin, and the other brace-language frontends. Clone results are deterministic across CPython 3.11–3.14. On Python 3.11, `file_token_counts` for identifiers split by the older tokenizer now match Python 3.12+ counts.
+- Existing `goodfence/1` policies retain their units. `goodfence migrate --detector goodfence/2` re-measures the baseline and tags any existing `variants.toml` with the new unit. Variant membership expands until it includes every live family that shares at least two members, and changed rows require a new signature. The non-waivable `goodfence-detector-migration` rule verifies the re-measurement in CI. `accept` and detector migrations refuse scans with skipped parses.
+- Opt-in `protected_globs` uses strictly validated patterns to isolate changes to protected paths, including both ends of a rename. Adding or removing patterns requires a policy-only PR because either operation can change which combinations pass. Policy edits with no semantic change emit a factual `[POLICY EDITED]` notice. Recognized renames and equivalent delete/add pairs get the same treatment, and displays escape Unicode format characters (`Cf`).
+- Extracted rename remapping from `policy_diff.py` into `policy_rename.py`. The `goodfence-bare-cr` rule now uses strict UTF-8 decoding to distinguish invalid bytes from a literal replacement character in files outside the lexed extensions.
+- Added [`docs/BENCHMARK.md`](docs/BENCHMARK.md) documenting the 4-release multi-architecture cloud comparative benchmark (`v0.5.1–v0.6.0` on `x86_64` and `aarch64` ARM64), `goodfence/2` parity verification, `secrets/4` ReDoS timings, and the 98-run 7-model kernel-isolated (`bwrap`) paired A/B agent study.
+
 ## [0.5.3] - 2026-12-10
 
 - Cycle, cross-shard cycle, suppression-growth, and clone findings report physical `file:line` locations. Graph edges carry import sites, and clone families carry the first member's declaration site. The schema stays at `goodfence/1`, with byte-identical SARIF `goodfence/v1` fingerprints.

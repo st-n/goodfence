@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Sequence
+from dataclasses import replace
 import hashlib
 from hashlib import blake2s
 import json
 from typing import Any
 
-from goodfence.model import CloneFamily, Finding, FuncInfo, NormStmt
+from goodfence.model import DETECTOR_VERSION, LEGACY_DETECTOR, CloneFamily, Finding, FuncInfo, NormStmt
 
 VARIANTS_REL = ".goodfence/variants.toml"
 BASELINE_REL = ".goodfence/baseline.toml"
@@ -124,12 +125,14 @@ def _exact_body_digest(fn: FuncInfo) -> bytes:
         h.update(b"\x01")
         h.update("\x1f".join(stmt.norm_tokens).encode("utf-8"))
         h.update(b"\x02")
+        h.update(stmt.token_count.to_bytes(4, "little"))  # everything the scorer reads: bucket members are interchangeable
     return h.digest()
 
 
 def detect_clones(
     functions: list[FuncInfo],
     *,
+    detector: str = DETECTOR_VERSION,
     min_run_stmts: int = 4,
     min_run_tokens: int = 80,
     min_density: float = 0.40,
@@ -139,7 +142,13 @@ def detect_clones(
 
     Hashes full normalized function bodies into exact-duplicate buckets BEFORE near-clone seed
     filtering (`2 <= freq <= 16`) so 17+ identical copies collapse into one family.
+    `detector` is the unit of the token numbers: `goodfence/1` weighs a Python statement by its AST events.
     """
+    if detector == LEGACY_DETECTOR:
+        functions = [
+            replace(fn, stmts=tuple(replace(s, token_count=len(s.norm_tokens)) for s in fn.stmts)) if fn.lang == "python" else fn
+            for fn in functions
+        ]
     exact_buckets: dict[bytes, list[int]] = defaultdict(list)
     for fi, fn in enumerate(functions):
         if len(fn.stmts) < min_run_stmts:
@@ -390,7 +399,7 @@ def evaluate_clones(
             Finding(
                 "HARD FAIL",
                 "goodfence-clone-new",
-                *(hf.site or (hf.members[0].split("::", 1)[0], 1)),
+                *(hf.site or (BASELINE_REL, 1)),
                 hf.id,
                 "0",
                 f"{hf.tokens} tokens ({len(hf.members)} fns)",
@@ -414,7 +423,7 @@ def evaluate_clones(
             if total_tok > br.tokens:
                 key = tuple(sorted(h.id for h in hfs))
                 primary = max(hfs, key=lambda h: (h.tokens, h.id))
-                rel_file, line = primary.site or (primary.members[0].split("::", 1)[0], 1)
+                rel_file, line = primary.site or (BASELINE_REL, 1)
                 sym = primary.id if len(hfs) == 1 else f"{br.id} (+{len(hfs) - 1} disjoint)"
                 g_anchor = _clone_members_anchor(sorted({m for h in hfs for m in h.members}))
                 prev = grown_by_key.get(key)
@@ -444,3 +453,82 @@ def evaluate_clones(
             shrinks[br.id] = hfs
 
     return findings, shrinks
+
+
+def migration_rows(
+    fams: list[CloneFamily], baseline: list[CloneFamily], variants: list[dict[str, Any]],
+) -> tuple[list[CloneFamily], list[dict[str, Any]]]:
+    """Re-measures a policy against `fams` (live families in the new unit): `(baseline rows, variant rows)`.
+
+    A variant row keeps covering what it covered: its members grow to the closure under "shares two members
+    with a live family" and its tokens become the sum of those families, so `evaluate_clones`' two predicates
+    (`_shares_two` for the cap, subset for coverage) agree on it. A row whose members or tokens changed loses
+    its signature; a row matching nothing is retired. A family gets a baseline row unless a variant row contains
+    it, and a baseline row whose family is still live stays: a re-measure changes numbers, not which rows exist.
+    """
+    rows: dict[frozenset[str], dict[str, Any]] = {}
+    for vr in variants:
+        members, size = set(vr["members"]), 0
+        while len(members) != size:
+            size = len(members)
+            hit = [f for f in fams if len(members.intersection(f.members)) >= 2]
+            members.update(*(f.members for f in hit))
+        if hit:
+            row = {**vr, "tokens": sum(f.tokens for f in hit)}
+            if members != set(vr["members"]):
+                row["members"] = sorted(members)
+            if (row["tokens"], row["members"]) != (vr["tokens"], vr["members"]):
+                row["signed"] = ""
+            rows.setdefault(frozenset(members), row)
+    had = {frozenset(f.members) for f in baseline}
+    return [f for f in fams if frozenset(f.members) in had or not any(set(f.members) <= key for key in rows)], list(rows.values())
+
+
+def evaluate_detector_migration(
+    old_fams: list[CloneFamily],
+    new_fams: list[CloneFamily],
+    old_bl: list[CloneFamily],
+    old_variants: list[dict[str, Any]],
+    new_bl: list[CloneFamily],
+    new_variants: list[dict[str, Any]],
+    *,
+    old_tag: str,
+    new_tag: str,
+) -> list[Finding]:
+    """A detector tag change is an exact re-measure of unchanged code, or it fails (`goodfence-detector-migration`).
+
+    Numbers in different units are never compared. Instead: the tag only moves forward, the code is clean
+    under the old policy in the old unit, and the new policy is exactly `migration_rows` of the new unit.
+    """
+    def fail(rel: str, symbol: str, expected: str, actual: str, detail: str) -> Finding:
+        return Finding("HARD FAIL", "goodfence-detector-migration", rel, 1, symbol, expected, actual, detail, anchor=f"migration\x00{rel}\x00{symbol}")
+
+    redo = f"re-run `goodfence migrate --detector {DETECTOR_VERSION}` and change nothing else in the same PR"
+    if new_tag != DETECTOR_VERSION:
+        return [fail(BASELINE_REL, "detector", DETECTOR_VERSION, f"{old_tag} -> {new_tag}", "the detector tag only moves forward")]
+    out = [
+        fail(f.file, f.symbol, f"{f.expected} ({old_tag})", f.actual, f"not clean under {old_tag}: fix or accept it in a {old_tag} PR before migrating")
+        for f in evaluate_clones(old_fams, old_bl, old_variants, enforce_variant_authority=False)[0]
+        if f.rule in ("goodfence-clone-new", "goodfence-clone-grown")
+    ]
+    want_bl, want_var = migration_rows(new_fams, old_bl, old_variants)
+    want, have = {f.members: f for f in want_bl}, {f.members: f for f in new_bl}
+    for members in sorted(want.keys() | have.keys()):
+        w, h = want.get(members), have.get(members)
+        if w is None or h is None or (w.id, w.tokens) != (h.id, h.tokens):
+            expected, actual = (f"{w.tokens} {new_tag} tokens" if w else "no row"), (f"{h.tokens} tokens" if h else "no row")
+            out.append(fail(BASELINE_REL, next(f.id for f in (w, h) if f), expected, actual, redo))
+    if len(have) != len(new_bl):
+        out.append(fail(BASELINE_REL, "clone_family", f"{len(want)} rows", f"{len(new_bl)} rows (duplicate members)", redo))
+
+    def key(vr: dict[str, Any]) -> tuple[tuple[str, ...], int]:
+        return tuple(sorted(vr["members"])), int(vr["tokens"])
+
+    want_rows, have_rows = Counter(map(key, want_var)), Counter(map(key, new_variants))
+    for (members, tokens), _ in sorted(((want_rows - have_rows) + (have_rows - want_rows)).items()):
+        missing = want_rows[(members, tokens)] > have_rows[(members, tokens)]
+        out.append(fail(
+            VARIANTS_REL, f"variant ({members[0].split('::')[-1]}, {len(members)} members, {tokens} tokens)",
+            "this exact re-measured row" if missing else "no such row", "missing" if missing else "not a re-measure of a target variant", redo,
+        ))
+    return out

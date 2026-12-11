@@ -199,7 +199,7 @@ def test_real_cli_distinct_fingerprints_for_two_policy_mixed_two_invalid_waivers
 
     git_run(repo_var, "checkout", "-b", "feat/two-variants")
     (repo_var / ".goodfence/variants.toml").write_text(
-        'schema = 1\n\n'
+        'schema = 1\ndetector = "goodfence/2"\n\n'
         '[[variant]]\ntokens = 500\nmembers = ["pkg/v1.py::alpha_1", "pkg/v1.py::alpha_2"]\n'
         'reason = "r1"\nparity = "tests/t1.py"\nsigned = "agent 2026-12-09"\n\n'
         '[[variant]]\ntokens = 500\nmembers = ["pkg/v2.py::beta_1", "pkg/v2.py::beta_2"]\n'

@@ -24,13 +24,16 @@ from goodfence.baseline import (
     format_baseline_toml,
     format_empty_variants_toml,
     format_empty_waivers_toml,
+    format_variants_toml,
     migrate_baseline_text,
     parse_baseline_toml,
+    parse_variants_toml,
     tighten_baseline,
     toml_str,
+    variants_detector,
     write_init_files,
 )
-from goodfence.clones import detect_clones, evaluate_clones
+from goodfence.clones import detect_clones, evaluate_clones, evaluate_detector_migration, migration_rows
 from goodfence.config import CONFIG_REL, GoodfenceConfig, load_config
 from goodfence.cycles import compute_all_cycles, format_scc
 from goodfence.git_io import (
@@ -41,7 +44,7 @@ from goodfence.git_io import (
     verify_worktree_reads,
 )
 from goodfence.langs import resolve_langs, scan_repository
-from goodfence.model import Finding
+from goodfence.model import Finding, ScanSnapshot
 from goodfence.policy import (
     check_worktree_policy_aliases,
     evaluate_policy_check,
@@ -51,6 +54,7 @@ from goodfence.policy import (
     verify_local_policy_pin,
     write_local_policy_pin,
 )
+from goodfence.policy_diff import diff_policies
 from goodfence.ratchet import NON_WAIVABLE_RULES
 from goodfence.review.runner import run_review_cli
 from goodfence.review.secrets import fixture_allowlist
@@ -78,8 +82,8 @@ def _check_local_pin_before_single_file_edit(repo: Path, mode: str) -> bool:
     return False
 
 
-def _update_single_local_pin(repo: Path, mode: str, rel_path: str) -> bool:
-    if mode == "local" and is_git_repo(repo) and update_local_policy_pin_file(repo, rel_path) is None:
+def _update_single_local_pin(repo: Path, mode: str, *rel_paths: str) -> bool:
+    if mode == "local" and is_git_repo(repo) and update_local_policy_pin_file(repo, *rel_paths) is None:
         print("ERROR: failed to update local policy pin", file=sys.stderr)
         return False
     return True
@@ -94,13 +98,26 @@ class _RmwAbort(Exception):
         self.exit_code = exit_code
 
 
-def _scan_and_analyze(repo: Path, langs: list[str], cfg: GoodfenceConfig):
+def _scan_and_analyze(repo: Path, langs: list[str], cfg: GoodfenceConfig, detector: str):
     with track_worktree_reads() as wt_reads:
         snap = scan_repository(repo, langs, config=cfg)
-        families = detect_clones(snap.functions)
+        families = detect_clones(snap.functions, detector=detector)
         cycles = compute_all_cycles(snap.graphs)
         verify_worktree_reads(wt_reads)
     return snap, families, cycles
+
+
+def _partial_measurement(verb: str, snap: ScanSnapshot) -> bool:
+    """`accept` and `migrate --detector` write measured numbers: a scan this interpreter could not fully parse is no measurement."""
+    skipped = sorted(rel for paths in snap.parse_skipped.values() for rel in paths)
+    if skipped:
+        print(
+            f"ERROR: `goodfence {verb}` refuses a partial measurement: {len(skipped)} file(s) did not parse under "
+            f"Python {sys.version_info.major}.{sys.version_info.minor} (first: {safe_display_text(skipped[0])}). "
+            "Use the interpreter CI uses, fix the file(s), or exclude them in config.toml.",
+            file=sys.stderr,
+        )
+    return bool(skipped)
 
 
 def _prepare_baseline_cmd(
@@ -140,7 +157,10 @@ def cmd_init(repo: Path, cli_langs: str | None, *, force: bool = False, pin_poli
         if not _require_interactive_tty("init --force"):
             return 2
     langs = _resolve_active_langs(cli_langs, cfg)
-    snap, families, cycles = _scan_and_analyze(repo, langs, cfg)
+    # `init` never changes the unit of numbers it keeps: an existing baseline's (else variants.toml's) tag is preserved.
+    kept = load_policy_from_worktree(repo)
+    detector = kept.detector
+    snap, families, cycles = _scan_and_analyze(repo, langs, cfg, detector)
     try:
         write_init_files(
             repo,
@@ -150,6 +170,7 @@ def cmd_init(repo: Path, cli_langs: str | None, *, force: bool = False, pin_poli
             warn_lines=cfg.warn_lines,
             hard_fail_lines=cfg.fail_lines,
             force=overwrite,
+            detector=detector,
         )
     except (UnsafePathError, OSError) as exc:
         print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
@@ -169,27 +190,61 @@ def cmd_init(repo: Path, cli_langs: str | None, *, force: bool = False, pin_poli
         f"  cycles:       {cyc_mods} modules in cycles across {len(cycles)} packages\n"
         f"  suppressions: {total_supps} across {len(snap.suppression_counts)} packages"
     )
+    if detector != DETECTOR_VERSION:
+        print(f"  detector:     kept `{detector}`; re-measure with `goodfence migrate --detector {DETECTOR_VERSION}`")
     return 0
 
 
-def cmd_migrate(repo: Path) -> int:
+def cmd_migrate(repo: Path, cli_langs: str | None = None, *, detector: str | None = None) -> int:
+    """Canonicalizes the baseline in its own unit; `--detector` re-measures baseline and variants in a new one."""
     cfg, err_rc = _prepare_baseline_cmd(repo, missing=("nothing to migrate", 2))
     if cfg is None:
         return err_rc
     if not _check_local_pin_before_single_file_edit(repo, cfg.mode):
         return 1
+    old = load_policy_from_worktree(repo)
+    old_tag, remeasured, new_vars = old.detector, None, old.variants
+    if detector not in (None, old_tag):
+        # In local mode nothing but the pin reviews a policy edit, so changing the unit is an owner act like `init --force`.
+        if cfg.mode == "local" and not _require_interactive_tty("migrate --detector"):
+            return 2
+        if old.errors:
+            print(f"ERROR: {safe_display_text(old.errors[0].file)}: {safe_display_text(old.errors[0].actual)}", file=sys.stderr)
+            return 2
+        snap, new_fams, _ = _scan_and_analyze(repo, _resolve_active_langs(cli_langs, cfg), cfg, detector)
+        if _partial_measurement("migrate --detector", snap):
+            return 2
+        new_bl, new_vars = migration_rows(new_fams, old.baseline_families, old.variants)
+        problems = evaluate_detector_migration(  # the check CI runs on the resulting PR
+            detect_clones(snap.functions, detector=old_tag), new_fams, old.baseline_families, old.variants,
+            new_bl, new_vars, old_tag=old_tag, new_tag=detector,
+        )
+        for f in problems:
+            print(f"ERROR: {f.rule}: {safe_display_text(f.file)}: {safe_display_text(f.symbol)}: expected {f.expected}, actual {f.actual} ({f.detail})", file=sys.stderr)
+        if problems:
+            return 1
+        remeasured = (detector, new_bl)
 
     def _transform(existing: str) -> str:
         if not existing:
             raise _RmwAbort(f"{BASELINE_REL} not found (nothing to migrate)", 2)
+        if remeasured and existing != old.baseline_text:
+            raise _RmwAbort(f"{BASELINE_REL} changed during migration", 2)
         new_txt, changed, err = migrate_baseline_text(
-            existing, warn_lines=cfg.warn_lines, hard_fail_lines=cfg.fail_lines,
+            existing, warn_lines=cfg.warn_lines, hard_fail_lines=cfg.fail_lines, remeasured=remeasured,
         )
         if err or new_txt is None:
             raise _RmwAbort(err or f"invalid {BASELINE_REL}", 2)
         return existing if (not changed and new_txt == existing) else new_txt
 
+    def _variants(existing: str) -> str:
+        if existing != old.variants_text:
+            raise _RmwAbort(f"{VARIANTS_REL} changed during migration (nothing migrated)", 2)
+        return format_variants_toml(new_vars, str(detector))
+
     try:
+        if remeasured and old.variants_text is not None:
+            safe_rmw_repo_file(repo, VARIANTS_REL, _variants, default_mode=0o644)
         _, wrote = safe_rmw_repo_file(repo, BASELINE_REL, _transform, default_mode=0o644)
     except _RmwAbort as abort:
         print(f"ERROR: {safe_display_text(str(abort.message))}", file=sys.stderr)
@@ -198,11 +253,19 @@ def cmd_migrate(repo: Path) -> int:
         print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
         return 2
     if not wrote:
-        print(f"goodfence migrate: {BASELINE_REL} is already at `{DETECTOR_VERSION}`")
-        return 0
-    if not _update_single_local_pin(repo, cfg.mode, BASELINE_REL):
+        print(f"goodfence migrate: {BASELINE_REL} is already at `{old_tag}`")
+    elif not _update_single_local_pin(repo, cfg.mode, BASELINE_REL, *((VARIANTS_REL,) if remeasured else ())):
         return 2
-    print(f"goodfence migrate: upgraded {BASELINE_REL} to `{DETECTOR_VERSION}`")
+    elif not remeasured:
+        print(f"goodfence migrate: canonicalized {BASELINE_REL} (`{old_tag}`)")
+    else:
+        print(f"goodfence migrate: re-measured {BASELINE_REL} and {VARIANTS_REL} in `{detector}`")
+        for reason in diff_policies(old, load_policy_from_worktree(repo)).loosened:
+            print(f"  - {safe_display_text(reason)}")
+        if any(not str(v.get("signed", "")).strip() for v in new_vars):
+            print(f"  re-sign the unsigned rows in {VARIANTS_REL}: their members or tokens changed")
+    if old_tag != DETECTOR_VERSION and not remeasured:
+        print(f"  re-measure in the current unit with `goodfence migrate --detector {DETECTOR_VERSION}`")
     return 0
 
 
@@ -351,7 +414,10 @@ def cmd_accept(repo: Path, cli_langs: str | None) -> int:
         return err_rc
     langs = _resolve_active_langs(cli_langs, cfg)
 
-    snap, cur_fams, cur_cycles = _scan_and_analyze(repo, langs, cfg)
+    detector = load_policy_from_worktree(repo).detector
+    snap, cur_fams, cur_cycles = _scan_and_analyze(repo, langs, cfg, detector)
+    if _partial_measurement("accept", snap):
+        return 1
     summary_holder: list[tuple[int, int, int, int]] = []
 
     def _transform(existing: str) -> str:
@@ -360,9 +426,10 @@ def cmd_accept(repo: Path, cli_langs: str | None) -> int:
         old_doc, old_fams, err = parse_baseline_toml(existing)
         if err or old_doc is None or old_fams is None:
             raise _RmwAbort(err or f"invalid {BASELINE_REL}", 1)
-        _, shrinks = evaluate_clones(cur_fams, old_fams, [])
+        fams = cur_fams if old_doc["detector"] == detector else detect_clones(snap.functions, detector=old_doc["detector"])
+        _, shrinks = evaluate_clones(fams, old_fams, [])
         new_fams, new_cyc, new_supps = tighten_baseline(
-            old_doc, old_fams, cur_fams, shrinks, cur_cycles, snap.suppression_counts, scanned_langs=langs
+            old_doc, old_fams, fams, shrinks, cur_cycles, snap.suppression_counts, scanned_langs=langs
         )
         summary_holder[:] = [(len(new_fams), sum(f.tokens for f in new_fams), len(new_cyc), sum(new_supps.values()))]
         limits = old_doc.get("limits") or {}
@@ -372,6 +439,7 @@ def cmd_accept(repo: Path, cli_langs: str | None) -> int:
             new_supps,
             warn_lines=int(limits.get("warn_lines", cfg.warn_lines)),
             hard_fail_lines=int(limits.get("hard_fail_lines", cfg.fail_lines)),
+            detector=old_doc["detector"],
         )
 
     try:
@@ -441,7 +509,8 @@ def cmd_report(repo: Path, cli_langs: str | None, *, as_json: bool = False) -> i
     if cfg_err or cfg is None:
         return _emit_error(cfg_err or f"invalid {CONFIG_REL}", exit_code=2, as_json=as_json)
     langs = _resolve_active_langs(cli_langs, cfg)
-    snap, families, cycles = _scan_and_analyze(repo, langs, cfg)
+    detector = load_policy_from_worktree(repo).detector  # report in the unit the baseline is written in
+    snap, families, cycles = _scan_and_analyze(repo, langs, cfg, detector)
     largest = sorted(snap.file_line_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:15]
     supp_hotspots = sorted(((k, v) for k, v in snap.suppression_counts.items() if v > 0), key=lambda kv: (-kv[1], kv[0]))
     file_counts = {lang: len(files) for lang, files in sorted(snap.files_by_lang.items())}
@@ -452,6 +521,7 @@ def cmd_report(repo: Path, cli_langs: str | None, *, as_json: bool = False) -> i
             "files_by_lang": file_counts,
             "total_files": sum(file_counts.values()),
             "unresolved_edges": unresolved_edges,
+            "detector": detector,
             "clone_families": [{"id": f.id, "tokens": f.tokens, "members": list(f.members)} for f in families],
             "cycles": {
                 pkg: {
@@ -472,7 +542,7 @@ def cmd_report(repo: Path, cli_langs: str | None, *, as_json: bool = False) -> i
     print("goodfence report")
     fc_s = ", ".join(f"{lang}={cnt}" for lang, cnt in file_counts.items()) or "none"
     print(f"  Files scanned ({sum(file_counts.values())}): {fc_s}")
-    print(f"  Clone families ({len(families)}, {sum(f.tokens for f in families)} redundant tokens):")
+    print(f"  Clone families ({len(families)}, {sum(f.tokens for f in families)} redundant `{detector}` tokens):")
     for fam in families[:10]:
         print(f"    - {fam.id}: {fam.tokens} tok | {', '.join(map(safe_display_text, fam.members))}")
     if not families:
@@ -585,6 +655,17 @@ def cmd_variant_add(
         return 2
     if not _check_local_pin_before_single_file_edit(repo, cfg.mode):
         return 1
+    unit = load_policy_from_worktree(repo).detector
+
+    def _append(existing: str) -> str:
+        # `--tokens` is in the baseline's unit, and the file says so: a mismatched file is refused, a rowless one is tagged.
+        err = parse_variants_toml(existing, detector=unit)[1] if existing.strip() else None
+        if err:
+            raise ValueError(f"{err}; run `goodfence migrate --detector {DETECTOR_VERSION}` or fix the file first")
+        if variants_detector(existing) is None:
+            existing = format_empty_variants_toml(unit)
+        return existing + (entry.replace("\n", "\r\n") if "\r\n" in existing else entry)
+
     try:
         members_s = ", ".join(toml_str(m.strip()) for m in members)
         entry = (
@@ -595,18 +676,13 @@ def cmd_variant_add(
             f"parity = {toml_str(parity.strip())}\n"
             f"signed = {toml_str(signed.strip())}\n"
         )
-        safe_rmw_repo_file(
-            repo,
-            VARIANTS_REL,
-            lambda existing: (existing if existing.strip() else format_empty_variants_toml())
-            + (entry.replace("\n", "\r\n") if "\r\n" in existing else entry),
-        )
+        safe_rmw_repo_file(repo, VARIANTS_REL, _append)
     except (OSError, ValueError) as exc:
         print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
         return 2
     if not _update_single_local_pin(repo, cfg.mode, VARIANTS_REL):
         return 2
-    print(f"goodfence variant add: appended signed variant ({tokens} tokens) to {VARIANTS_REL}")
+    print(f"goodfence variant add: appended signed variant ({tokens} `{unit}` tokens) to {VARIANTS_REL}")
     return 0
 
 
@@ -653,8 +729,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_rev.add_argument("--include-context", action="store_true", help="Include unchanged context in the evidence pack")
     sub.add_parser("allowlist-hash", help="Read fixture bytes from stdin and print review allowlist entries")
 
-    p_mig = sub.add_parser("migrate", help="Validate and canonicalize .goodfence/baseline.toml to goodfence/1")
+    p_mig = sub.add_parser("migrate", help="Validate and canonicalize .goodfence/baseline.toml (keeps its detector tag)")
     p_mig.add_argument("--root", type=Path, default=Path("."))
+    p_mig.add_argument("--langs", default="auto")
+    p_mig.add_argument(
+        "--detector", choices=(DETECTOR_VERSION,),
+        help="Re-measure baseline.toml and variants.toml in this detector's units (interactive TTY required in local mode)",
+    )
 
     p_pol = sub.add_parser("policy", help="Manage local policy pins (accept/status)")
     pol_sub = p_pol.add_subparsers(dest="policy_cmd", required=True)
@@ -744,7 +825,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
             return 2
     if args.command == "migrate":
-        return cmd_migrate(repo)
+        try:
+            return cmd_migrate(repo, args.langs, detector=args.detector)
+        except ValueError as exc:
+            print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
+            return 2
     if args.command == "policy":
         if args.policy_cmd == "accept":
             return cmd_policy_accept(repo)

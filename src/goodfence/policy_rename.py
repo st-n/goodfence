@@ -1,0 +1,324 @@
+"""Remap policy keys for tracked file renames."""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+import hashlib
+import posixpath
+from typing import Any
+
+from goodfence.langs import scan_files
+from goodfence.langs._cfamily import is_test_path
+from goodfence.langs.cpp import _pkg_of as _cpp_pkg_of
+from goodfence.langs.csharp import _csharp_module_info
+from goodfence.langs.jsts import _pkg_of as _jsts_pkg_of
+from goodfence.langs.mobile import _kotlin_pkg_mod, _swift_module_of
+from goodfence.langs.python import _python_module_info
+from goodfence.langs.rust import _crate_of, _is_test_rs, _rust_module_info
+from goodfence.model import CloneFamily
+from goodfence.policy_diff import PolicyBundle
+
+
+def _file_pkg_mod(rel: str, src: str, modules: dict[str, tuple[str, str]]) -> tuple[str | None, str | None]:
+    ext = posixpath.splitext(rel)[1].lower()
+    if ext in (".py", ".cs"):
+        return modules.get(rel, (None, None))
+    if ext == ".rs" and not _is_test_rs(rel):
+        crate, _ = _crate_of(rel)
+        return f"rust:{crate}", None
+    if ext in (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp") and not is_test_path(rel):
+        return _cpp_pkg_of(rel), rel
+    if ext in (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs") and not is_test_path(rel):
+        return _jsts_pkg_of(rel), rel
+    if ext in (".kt", ".kts", ".swift") and not is_test_path(rel):
+        if ext == ".swift":
+            mod = _swift_module_of(rel)
+            return f"swift:{mod}", mod
+        return _kotlin_pkg_mod(rel, src)
+    return None, None
+
+
+_Module = tuple[str, str]
+
+
+def _rename_info(files: dict[str, str], extensions: set[str]) -> tuple[dict[str, str], dict[str, list[_Module]]]:
+    modules = _python_module_info({k: v for k, v in files.items() if k.lower().endswith(".py")})
+    if ".cs" in extensions:
+        modules.update(_csharp_module_info(files))
+    nodes = _rust_module_info(files) if ".rs" in extensions else {}
+    packages = {}
+    for rel, src in files.items():
+        pkg, mod = _file_pkg_mod(rel, src, modules)
+        if pkg:
+            packages[rel] = pkg
+            if mod:
+                lang = pkg.split(":", 1)[0]
+                graph = f"{lang}:workspace" if lang in ("swift", "kotlin") else pkg
+                nodes[rel] = [(graph, mod)]
+    return packages, nodes
+
+
+def _cycle_packages(
+    old: dict[str, list[_Module]], new: dict[str, list[_Module]], moves: dict[str, str], packages: dict[str, str],
+) -> dict[str, str]:
+    graphs = {p: n for p, n in packages.items() if not p.startswith(("swift:", "kotlin:", "rust:"))}
+    # A Rust graph belongs to a Cargo root. Its key may change on a crate or binary rename.
+    def rust_roots(nodes: dict[str, list[_Module]]) -> dict[str, str]:
+        return {path: pkg for path, ids in nodes.items() for pkg, mod in ids if mod == "crate" and pkg.startswith("rust:")}
+
+    before, after = rust_roots(old), rust_roots(new)
+    old_keys, new_keys = set(before.values()), set(after.values())
+    for path, pkg in before.items():
+        new_path = moves.get(path, path)
+        old_crate = f"rust:{_crate_of(path)[0]}"
+        if packages.get(old_crate, old_crate) != f"rust:{_crate_of(new_path)[0]}":
+            continue
+        npkg = after.get(new_path)
+        if npkg and pkg not in new_keys and npkg not in old_keys:
+            graphs[pkg] = npkg
+    return graphs
+
+
+def _module_renames(
+    old: dict[str, list[_Module]], new: dict[str, list[_Module]], moves: dict[str, str], graphs: dict[str, str],
+) -> dict[_Module, _Module]:
+    # Match disappearing nodes to newly introduced nodes with the same set of source files.
+    def owners(nodes: dict[str, list[_Module]]) -> dict[_Module, set[str]]:
+        result: dict[_Module, set[str]] = defaultdict(set)
+        for path, identities in nodes.items():
+            for node in identities:
+                result[node].add(path)
+        return result
+
+    before, after = owners(old), owners(new)
+    old_groups: dict[tuple[str, frozenset[str]], set[str]] = defaultdict(set)
+    new_groups: dict[tuple[str, frozenset[str]], set[str]] = defaultdict(set)
+    for pkg, mod in before.keys() - after.keys():
+        paths = before[pkg, mod]
+        if not moves.keys().isdisjoint(paths):
+            old_groups[pkg, frozenset(moves.get(p, p) for p in paths)].add(mod)
+    destinations = set(moves.values())
+    for pkg, mod in after.keys() - before.keys():
+        # Newly added files can join a renamed namespace without supplying rename evidence.
+        paths = frozenset(p for p in after[pkg, mod] if p in destinations or p in old)
+        new_groups[pkg, paths].add(mod)
+
+    result = {}
+    for (pkg, paths), mods in old_groups.items():
+        npkg = graphs.get(pkg, pkg)
+        targets = new_groups.get((npkg, paths), set())
+        if not targets:
+            continue
+        # Inline Rust descendants share a file. Preserve their suffix below the renamed file module.
+        base = min(mods, key=len)
+        nbase = min(targets, key=len)
+        if any(m != base and not m.startswith(base + "::") for m in mods):
+            continue
+        if any(m != nbase and not m.startswith(nbase + "::") for m in targets):
+            continue
+        for mod in mods:
+            nmod = nbase + mod[len(base):]
+            if nmod in targets and nmod != mod:
+                result[pkg, mod] = npkg, nmod
+    return result
+
+
+def _remap_member(member: str, rename_map: dict[str, str]) -> str:
+    if "::" not in member:
+        return rename_map.get(member, member)
+    rel, rest = member.split("::", 1)
+    return f"{rename_map.get(rel, rel)}::{rest}"
+
+
+def _remap_suppression_caps(
+    caps: dict[str, int], rename_map: dict[str, str], files_old: dict[str, str],
+    old_packages: dict[str, str], new_packages: dict[str, str], pkg_rename: dict[str, str],
+) -> dict[str, int]:
+    # Debit original caps so incoming transfers cannot fund another move in the same diff.
+    remaining = dict(caps)
+    remapped: Counter[str] = Counter()
+    for old_p, new_p in sorted(rename_map.items()):
+        opkg, npkg = old_packages.get(old_p), new_packages.get(new_p)
+        if not opkg or not npkg or opkg == npkg or opkg in pkg_rename or remaining.get(opkg, 0) <= 0:
+            continue
+        hits = scan_files({old_p: files_old[old_p]}).suppressions
+        if hits:
+            delta = min(len(hits), remaining[opkg])
+            remaining[opkg] -= delta
+            remapped[npkg] += delta
+    for pkg, cap in remaining.items():
+        remapped[pkg_rename.get(pkg, pkg)] += cap
+    return dict(remapped)
+
+
+def _directory_move_prefix(old: str, new: str) -> tuple[str, str] | None:
+    src, dst = old.split("/"), new.split("/")
+    matched = False
+    while src and dst and src[-1] == dst[-1]:
+        src.pop()
+        dst.pop()
+        matched = True
+    if matched and src and dst:
+        return "/".join(src) + "/", "/".join(dst) + "/"
+    return None
+
+
+def remap_policy_for_renames(
+    bundle: PolicyBundle,
+    rename_map: dict[str, str],
+    files_old: dict[str, str],
+    files_new: dict[str, str],
+) -> PolicyBundle:
+    """Applies a `git diff -M90%` file rename map to `pT` keys before comparing or evaluating."""
+    if not rename_map or not bundle.present:
+        return bundle
+
+    extensions = {posixpath.splitext(p)[1].lower() for pair in rename_map.items() for p in pair}
+    old_packages, old_nodes = _rename_info(files_old, extensions)
+    new_packages, new_nodes = _rename_info(files_new, extensions)
+
+    old_pkg_files: dict[str, set[str]] = defaultdict(set)
+    new_pkg_files: dict[str, set[str]] = defaultdict(set)
+    for path, pkg in old_packages.items():
+        old_pkg_files[pkg].add(path)
+    for path, pkg in new_packages.items():
+        new_pkg_files[pkg].add(path)
+
+    pkg_targets: dict[str, set[str]] = defaultdict(set)
+    module_moves = dict(rename_map)
+    for old_p, new_p in rename_map.items():
+        opkg, npkg = old_packages.get(old_p), new_packages.get(new_p)
+        if opkg and npkg and opkg != npkg:
+            pkg_targets[opkg].add(npkg)
+
+    pkg_rename: dict[str, str] = {}
+    for opkg, tgts in pkg_targets.items():
+        if len(tgts) != 1:
+            continue
+        npkg = next(iter(tgts))
+        old_files = old_pkg_files.get(opkg, set())
+        if not old_files or new_pkg_files.get(opkg):
+            continue
+        if all(new_packages.get(rename_map.get(f, "")) == npkg for f in old_files):
+            pkg_rename[opkg] = npkg
+            continue
+        # Whole-package directory move where small files updated absolute self-imports (below -M90%):
+        # verify a consistent directory prefix pair from R90+ renamed files and exact subpath match in npkg.
+        prefixes = {_directory_move_prefix(f, rename_map[f]) for f in old_files if f in rename_map}
+        if len(prefixes) == 1 and None not in prefixes:
+            old_pref, new_pref = next(iter(prefixes))
+            npkg_set = new_pkg_files.get(npkg, set())
+            if all(
+                new_packages.get(rename_map[f]) == npkg if f in rename_map
+                else f.startswith(old_pref) and (new_pref + f[len(old_pref) :]) in npkg_set
+                for f in old_files
+            ):
+                pkg_rename[opkg] = npkg
+                for f in old_files:
+                    if f not in rename_map and f.startswith(old_pref):
+                        module_moves[f] = new_pref + f[len(old_pref) :]
+    graph_rename = _cycle_packages(old_nodes, new_nodes, module_moves, pkg_rename)
+    mod_rename = _module_renames(old_nodes, new_nodes, module_moves, graph_rename)
+    for opkg, npkg in pkg_rename.items():
+        if opkg.startswith("python:") and npkg.startswith("python:"):
+            mod_rename.setdefault((opkg, opkg.split(":", 1)[1]), (npkg, npkg.split(":", 1)[1]))
+
+    fam_id_map: dict[str, str] = {}
+    new_fams: list[CloneFamily] = []
+    for fam in bundle.baseline_families:
+        remapped_members = tuple(sorted(_remap_member(m, rename_map) for m in fam.members))
+        if remapped_members != fam.members:
+            new_id = "cf-" + hashlib.blake2s("\n".join(remapped_members).encode("utf-8", errors="surrogateescape"), digest_size=4).hexdigest()
+            fam_id_map[fam.id] = new_id
+            new_fams.append(CloneFamily(new_id, fam.tokens, remapped_members))
+        else:
+            new_fams.append(fam)
+
+    new_bl_doc: dict[str, Any] | None = None
+    if bundle.baseline_doc is not None:
+        new_bl_doc = dict(bundle.baseline_doc)
+        new_bl_doc["suppressions"] = _remap_suppression_caps(
+            new_bl_doc.get("suppressions") or {}, rename_map, files_old, old_packages, new_packages, pkg_rename,
+        )
+
+        remapped_cyc: dict[str, dict[str, Any]] = {}
+        for pkg, entry in (bundle.baseline_doc.get("cycles") or {}).items():
+            npkg = graph_rename.get(pkg, pkg)
+            old_py_top = pkg.split(":", 1)[1] if pkg.startswith("python:") else None
+            new_py_top = npkg.split(":", 1)[1] if npkg.startswith("python:") else None
+
+            def _map_mods(mods: Any) -> list[str]:
+                out_m: list[str] = []
+                for mod in mods:
+                    mapped = mod_rename.get((pkg, mod))
+                    if mapped is not None and mapped[0] == npkg:
+                        out_m.append(mapped[1])
+                    elif old_py_top and new_py_top and old_py_top != new_py_top and mod.startswith(old_py_top + "."):
+                        out_m.append(new_py_top + mod[len(old_py_top) :])
+                    else:
+                        out_m.append(mod)
+                return out_m
+
+            ac_list = _map_mods(entry.get("acyclic", ()))
+            has_cyc_key = "cyclic" in entry
+            cyc_list = _map_mods(entry.get("cyclic", ())) if has_cyc_key else []
+            if npkg in remapped_cyc:
+                prev = remapped_cyc[npkg]
+                prev["modules"] = int(prev["modules"]) + int(entry["modules"])
+                prev["in_cycle"] = int(prev["in_cycle"]) + int(entry["in_cycle"])
+                prev["acyclic"] = sorted(set(prev["acyclic"]) | set(ac_list))
+                if has_cyc_key or "cyclic" in prev:
+                    prev["cyclic"] = sorted(set(prev.get("cyclic", ())) | set(cyc_list))
+            else:
+                rec: dict[str, Any] = {
+                    "modules": int(entry["modules"]),
+                    "in_cycle": int(entry["in_cycle"]),
+                    "acyclic": sorted(set(ac_list)),
+                }
+                if has_cyc_key:
+                    rec["cyclic"] = sorted(set(cyc_list))
+                remapped_cyc[npkg] = rec
+        new_bl_doc["cycles"] = remapped_cyc
+
+    new_vars = []
+    for vr in bundle.variants:
+        nvr = dict(vr)
+        nvr["members"] = [_remap_member(m, rename_map) for m in vr["members"]]
+        if isinstance(vr.get("parity"), str) and vr["parity"] in rename_map:
+            nvr["parity"] = rename_map[vr["parity"]]
+        new_vars.append(nvr)
+
+    cycle_symbols = {f"{op}::{om}": f"{np}::{nm}" for (op, om), (np, nm) in mod_rename.items()}
+    new_waivers = []
+    for w in bundle.waivers_raw:
+        nw = dict(w)
+        sym = nw.get("symbol")
+        if isinstance(sym, str):
+            if sym in rename_map:
+                nw["symbol"] = rename_map[sym]
+            elif sym in fam_id_map:
+                nw["symbol"] = fam_id_map[sym]
+            elif sym.startswith("suppressions."):
+                op = sym.removeprefix("suppressions.")
+                if op in pkg_rename:
+                    nw["symbol"] = f"suppressions.{pkg_rename[op]}"
+            elif "::" in sym:
+                nw["symbol"] = cycle_symbols.get(sym, sym)
+        new_waivers.append(nw)
+
+    return PolicyBundle(
+        present=bundle.present,
+        has_baseline=bundle.has_baseline,
+        config_text=bundle.config_text,
+        baseline_text=bundle.baseline_text,
+        variants_text=bundle.variants_text,
+        waivers_text=bundle.waivers_text,
+        config=bundle.config,
+        baseline_doc=new_bl_doc,
+        baseline_families=new_fams,
+        variants=new_vars,
+        waivers_raw=new_waivers,
+        errors=bundle.errors,
+        digest=bundle.digest,
+        waiver_indices=bundle.waiver_indices,
+    )

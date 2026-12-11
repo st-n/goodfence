@@ -2,7 +2,7 @@
 
 `goodfence` separates **untrusted candidate work** (an AI coding agent's working tree or pull request) from **trusted verification authority** (protected target-tip `.goodfence/*.toml` blobs evaluated against the prospective merge tree `git merge-tree --write-tree T HEAD`).
 
-The v0.5.2 release uses the Python 3.11+ standard library with zero runtime dependencies. AppSec changes leave the `goodfence/1` detector tag in place. Review changes described here require the integrated v0.5.x pipeline.
+Goodfence uses the Python 3.11+ standard library with zero runtime dependencies. New policies use the `goodfence/2` detector tag. Existing `goodfence/1` policies retain their original clone token units.
 
 ---
 
@@ -102,6 +102,13 @@ flowchart TD
 - **Mutation-resistant waivers, variants, and clone families:** Editing `rule`, `symbol`, or extending `expires` on an existing waiver ID, mutating/duplicating a `[[variant]]` row, or changing `[[clone_family]]` member sets (additions, swaps, duplicates, or partial subsets) is classified as loosening. Retiring/deleting a waiver, variant, or full clone family is tightening.
 - **No expiry repair deadlock:** In the non-loosening dual-check path, `check(P, pT_eff)` excludes policy-state findings (`goodfence-waiver-expired`, `goodfence-variant-stale`) while `check(P, pP)` enforces them in full. Consequently, an unrelated PR fails when a waiver on `main` expires, whereas a repair PR that fixes the code and deletes the expired waiver passes cleanly, and a policy-only PR extending expiry passes with an owner-review notice.
 - **Whole-package rename preservation (`-M90%`):** Package-level suppression ceilings and cycle allowances transfer from `old_pkg` to `new_pkg` **only** when every file belonging to `old_pkg` in `T` moved unambiguously into `new_pkg` in `P` with zero files remaining in `old_pkg`. Moving a single helper file (`alpha/display.py -> beta/display.py`) never transfers `alpha`'s allowances.
+- **Protected path isolation.** The optional `protected_globs` patterns partition changed non-policy paths. A change touching both groups fails with `goodfence-policy-mixed`. A change touching only protected paths emits owner-review notices. Both rename endpoints count, and changing the patterns requires a policy-only PR. A canonical policy file edit with no semantic tightening or loosening emits `[POLICY EDITED]`.
+
+| Module | Responsibility |
+| --- | --- |
+| `policy.py` | Orchestrates worktree and CI evaluation, local pins, and protected path isolation. |
+| `policy_diff.py` | Loads policy bundles, compares effective values, and reports policy transitions. |
+| `policy_rename.py` | Remaps policy members and package allowances across recognized renames. |
 
 ---
 
@@ -164,7 +171,7 @@ flowchart LR
 - **Two-Phase Clone Clustering (`clones.py`):** First, every production function (`>= 4` normalized statements, `>= 80` tokens) is hashed with 16-byte `blake2s` into exact-body buckets so even 17+ copy-pasted functions collapse into one family before near-clone seed filtering. Second, bucket representatives run postings filtering (`2 <= freq <= 16`) and dynamic-programming statement alignment (`min_density >= 0.40`, token similarity `>= 0.80`), grouped via Union-Find into deterministic `cf-<8hex>` families when redundant tokens reach `>= 200`.
 - **Per-Module Acyclic & `in_cycle` Ratchet (`cycles.py`):** Records both the exact sorted `acyclic` module set and `in_cycle` count per package (and per Cargo target root in Rust: `lib.rs`, `main.rs`, `bin/*`). Any protected acyclic module entering a Tarjan SCC (`len(scc) > 1`) OR any new cyclic module pushing `len(summary.cyclic)` above the baseline `in_cycle` cap (including brand-new modules in a gated package with `in_cycle = 0`) triggers `goodfence-cycle-new` (`HARD FAIL` for gated languages, `WARN` report otherwise).
 - **Monotonic Tightening (`baseline.py`):** `goodfence accept` runs under `flock` (`safe_rmw_repo_file`), verifies existing local pins before modifying `.goodfence/baseline.toml`, takes `min(old_cap, current)` for suppression and cycle counts, unions newly acyclic modules into `acyclic`, shrinks or retires reduced clone families, and updates only the `baseline.toml` entry in local pins.
-- **Strict Detector Tag Validation:** `goodfence/1` remains the canonical detector tag in v0.5.2. Unknown detector tags (such as `goodfence/9`) fail closed immediately in both `check` and `migrate`; `goodfence migrate` validates and canonicalizes `.goodfence/baseline.toml` in place under `flock`.
+- **Detector units.** `goodfence/1` counts Python AST events and `goodfence/2` counts Python source lexemes. Each policy is evaluated in its baseline's unit. Tagged variants must use that same unit, and legacy untagged rows use `goodfence/1`. Plain `goodfence migrate` canonicalizes the baseline under `flock` and preserves its tag. `goodfence migrate --detector goodfence/2` re-measures the baseline and variants, which CI verifies under the non-waivable `goodfence-detector-migration` rule in a policy-only PR. Unknown detector tags fail validation.
 - **Deterministic SARIF 2.1.0 Emission (`sarif.py`):** `goodfence check --format sarif --output PATH` emits timestamp-free SARIF 2.1.0 with percent-encoded `%SRCROOT%` URIs, sorted rules, stable producer-supplied `Finding.anchor` values hashed into `partialFingerprints["goodfence/v1"]`, clean emitter-side merging of identical `(rule, anchor)` pairs, and valid `executionSuccessful: false` logs with `toolExecutionNotifications` on fatal `rc=2` errors.
 
 ---

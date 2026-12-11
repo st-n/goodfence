@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 import ast
 import datetime
 import io
@@ -38,6 +38,7 @@ NON_WAIVABLE_RULES: frozenset[str] = frozenset(
         "goodfence-policy-alias",
         "goodfence-policy-drift",
         "goodfence-bootstrap-inconsistent",
+        "goodfence-detector-migration",
     }
 )
 
@@ -842,7 +843,7 @@ def _lex_file_skips(ext: str, src: str) -> list[_SkipHit]:
 def scan_diff_test_skips(
     added_lines_by_file: dict[str, list[tuple[int, str]]],
     *,
-    head_sources: dict[str, str] | None = None,
+    head_sources: Mapping[str, str | bytes] | None = None,
 ) -> list[Finding]:
     """Checks changed files for bare CRs and lexes added lines for test skip directives."""
     findings: list[Finding] = []
@@ -853,8 +854,16 @@ def scan_diff_test_skips(
         if src is None:
             src = _synthesize_source(added_lines)
         ext = Path(rel).suffix.lower()
-        # Check every lexed extension. NUL and replacement characters mark other files as binary.
-        if (ext in _LEXED_EXTS or ("\x00" not in src and "\ufffd" not in src)) and _BARE_CR_RE.search(src):
+        lexed = ext in _LEXED_EXTS
+        if isinstance(src, bytes):
+            if not lexed and b"\r" not in src:
+                continue
+            try:
+                src = src.decode("utf-8", errors="replace" if lexed else "strict")
+            except UnicodeDecodeError:
+                continue
+        # Check every lexed extension. For other files, NUL and invalid UTF-8 indicate binary data.
+        if (lexed or "\x00" not in src) and _BARE_CR_RE.search(src):
             findings.append(Finding(
                 "HARD FAIL", "goodfence-bare-cr", rel, 1, rel, "LF or CRLF line endings", "bare carriage return",
                 "replace carriage returns that are not followed by a line feed",

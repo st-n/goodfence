@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import ast
 import io
+from bisect import bisect_left, bisect_right
 import posixpath
 import re
+import sys
 import tokenize
 from collections import Counter
 from collections.abc import Iterator, Mapping
@@ -125,9 +127,24 @@ def _emit_ast_tokens(node: ast.AST, out: list[str], members: list[str]) -> None:
         _emit_ast_tokens(child, out, members)
 
 
-def _flatten_py_stmts(body: list[ast.stmt]) -> list[NormStmt]:
-    """Extracts normalized statement fingerprints recursively from a Python function body."""
+def _flatten_py_stmts(body: list[ast.stmt], index: tuple[list[tuple[int, int]], list[tuple[int, int]]] | None = None) -> list[NormStmt]:
+    """Extracts normalized statement fingerprints recursively from a Python function body.
+
+    `token_count` is the number of code lexemes in the statement's own extent (header only for
+    compound statements): the same unit every brace-language frontend reports.
+    """
     out: list[NormStmt] = []
+
+    def lexemes(stmt: ast.stmt, inner: list[ast.stmt] | None) -> int | None:
+        if index is None:
+            return None
+        starts, colons = index
+        lo = bisect_left(starts, (stmt.lineno, stmt.col_offset))
+        if inner:
+            first = (getattr(inner[0], "decorator_list", None) or inner)[0]
+            colon = colons[bisect_left(colons, (first.lineno, first.col_offset)) - 1]
+            return bisect_right(starts, colon) - lo
+        return bisect_left(starts, (stmt.end_lineno or stmt.lineno, stmt.end_col_offset or 0)) - lo
 
     def visit_block(stmts: list[ast.stmt]) -> None:
         for stmt in stmts:
@@ -140,7 +157,7 @@ def _flatten_py_stmts(body: list[ast.stmt]) -> list[NormStmt]:
             if isinstance(stmt, ast.If):
                 toks.append("if")
                 _emit_ast_tokens(stmt.test, toks, members)
-                _append_if_big(toks, members)
+                _append_if_big(toks, members, lexemes(stmt, stmt.body))
                 visit_block(stmt.body)
                 if stmt.orelse:
                     visit_block(stmt.orelse)
@@ -149,18 +166,18 @@ def _flatten_py_stmts(body: list[ast.stmt]) -> list[NormStmt]:
                 _emit_ast_tokens(stmt.target, toks, members)
                 toks.append("in")
                 _emit_ast_tokens(stmt.iter, toks, members)
-                _append_if_big(toks, members)
+                _append_if_big(toks, members, lexemes(stmt, stmt.body))
                 visit_block(stmt.body)
             elif isinstance(stmt, ast.While):
                 toks.append("while")
                 _emit_ast_tokens(stmt.test, toks, members)
-                _append_if_big(toks, members)
+                _append_if_big(toks, members, lexemes(stmt, stmt.body))
                 visit_block(stmt.body)
             elif isinstance(stmt, ast.With):
                 toks.append("with")
                 for item in stmt.items:
                     _emit_ast_tokens(item.context_expr, toks, members)
-                _append_if_big(toks, members)
+                _append_if_big(toks, members, lexemes(stmt, stmt.body))
                 visit_block(stmt.body)
             elif isinstance(stmt, ast.Try):
                 visit_block(stmt.body)
@@ -170,48 +187,94 @@ def _flatten_py_stmts(body: list[ast.stmt]) -> list[NormStmt]:
                 visit_block(stmt.finalbody)
             else:
                 _emit_ast_tokens(stmt, toks, members)
-                _append_if_big(toks, members)
+                _append_if_big(toks, members, lexemes(stmt, None))
 
-    def _append_if_big(toks: list[str], members: list[str]) -> None:
+    def _append_if_big(toks: list[str], members: list[str], weight: int | None) -> None:
         if len(toks) < 5:
             return
         shape = ["I" if t.startswith(".") else t for t in toks]
         key = blake2s((" ".join(shape) + "|" + ",".join(members)).encode("utf-8"), digest_size=8).digest()
-        out.append(NormStmt(key=key, token_count=len(toks), norm_tokens=tuple(toks)))
+        out.append(NormStmt(key=key, token_count=len(toks) if weight is None else weight, norm_tokens=tuple(toks)))
 
     visit_block(body)
     return out
 
 
+_FSTR_OPEN = frozenset(getattr(tokenize, n) for n in ("FSTRING_START", "TSTRING_START") if hasattr(tokenize, n))
+_FSTR_CLOSE = frozenset(getattr(tokenize, n) for n in ("FSTRING_END", "TSTRING_END") if hasattr(tokenize, n))
+_PY311_SPLIT_IDENT = None if sys.version_info >= (3, 12) else re.compile(r"[^\x00-\x7f\w]")
+_BARE_CR_RE = re.compile(r"\r(?!\n)")
+_LAYOUT = (tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING, tokenize.ENDMARKER)
+
+
 def _count_py_code_tokens_and_suppressions(
     rel: str, pkg: str, src: str, *, parsed: bool,
-) -> tuple[int, list[SuppressionHit]]:
-    """Counts non-comment/non-whitespace Python tokens and `# noqa`/`# type: ignore`/`# pylint: disable`."""
+) -> tuple[int, list[SuppressionHit], tuple[list[tuple[int, int]], list[tuple[int, int]]] | None]:
+    """Counts Python code tokens and suppression comments; also returns the goodfence/2 lexeme index.
+
+    Lexeme index = (`starts`, `colons`): `(line, utf8_col)` of every code lexeme / every `:` lexeme, in `ast`
+    coordinates. One f-/t-string literal is ONE lexeme on every interpreter (PEP 701 pieces are folded). The 3.11
+    regex tokenizer splits identifiers at XID_Continue characters outside `\\w` (combining marks); those characters
+    are fed to it as `_` (same length, so columns hold).
+    """
+    tok_count, hits, index = _py_token_pass(rel, pkg, src, parsed)
+    if _BARE_CR_RE.search(src):  # `ast` numbers lines with universal newlines, `tokenize` does not: index the text `ast` saw
+        index = _py_token_pass(rel, pkg, src.replace("\r\n", "\n").replace("\r", "\n"), parsed)[2]
+    return tok_count, hits, index
+
+
+def _py_token_pass(
+    rel: str, pkg: str, src: str, parsed: bool,
+) -> tuple[int, list[SuppressionHit], tuple[list[tuple[int, int]], list[tuple[int, int]]] | None]:
     tok_count = 0
     hits: list[SuppressionHit] = []
+    starts: list[tuple[int, int]] = []
+    colons: list[tuple[int, int]] = []
+    lines = src.split("\n")
+    feed = src
+    if _PY311_SPLIT_IDENT is not None and not src.isascii():
+        feed = _PY311_SPLIT_IDENT.sub(lambda m: "_" if ("a" + m.group()).isidentifier() else m.group(), src)
+    depth = 0
+    cur_line, cur_col, cur_bytes, ascii_line = 0, 0, 0, True
     try:
-        gen = tokenize.generate_tokens(io.StringIO(src).readline)
-        for tok in gen:
-            if tok.type == tokenize.COMMENT:
-                comment_txt = tok.string
+        for tok in tokenize.generate_tokens(io.StringIO(feed).readline):
+            ttype = tok.type
+            if ttype == tokenize.COMMENT:
+                comment_txt = lines[tok.start[0] - 1][tok.start[1] : tok.end[1]]
                 for kind, pat in _SUPP_PATTERNS:
                     m = pat.search(comment_txt)
                     if m:
                         detail = m.group(1).strip(" :[]()")
                         hits.append(SuppressionHit(rel, pkg, "python", tok.start[0], kind, detail or kind))
-            elif tok.type not in (
-                tokenize.NL,
-                tokenize.NEWLINE,
-                tokenize.INDENT,
-                tokenize.DEDENT,
-                tokenize.ENCODING,
-                tokenize.ENDMARKER,
-            ):
-                tok_count += 1
+                continue
+            if ttype in _LAYOUT:
+                continue
+            tok_count += 1
+            if ttype in _FSTR_CLOSE:
+                depth -= 1
+                continue
+            if ttype in _FSTR_OPEN:
+                depth += 1
+                if depth > 1:
+                    continue
+            elif depth:
+                continue
+            line, col = tok.start
+            if line != cur_line:
+                cur_line, cur_col, cur_bytes = line, 0, 0
+                ascii_line = lines[line - 1].isascii()
+            if not ascii_line:
+                cur_bytes += len(lines[line - 1][cur_col:col].encode("utf-8"))
+                cur_col = col
+                col = cur_bytes
+            starts.append((line, col))
+            if ttype == tokenize.OP and tok.string == ":":
+                colons.append((line, col))
     except (tokenize.TokenError, SyntaxError):
         if parsed:
             hits.append(SuppressionHit(rel, pkg, "python", 1, "tokenize-error", "whole file"))
-    return tok_count, hits
+        return tok_count, hits, None
+    return tok_count, hits, (starts, colons)
 
 
 def _python_module_info(files: Mapping[str, str | bytes]) -> dict[str, tuple[str, str]]:
@@ -302,7 +365,7 @@ def scan_python(
         except SyntaxError:
             gb.add_parse_skipped(pkg, rel)
             tree = None
-        tc, supps = _count_py_code_tokens_and_suppressions(rel, pkg, src, parsed=tree is not None)
+        tc, supps, starts = _count_py_code_tokens_and_suppressions(rel, pkg, src, parsed=tree is not None)
         tok_counts[rel] = tc
         suppressions.extend(supps)
         if tree is None:
@@ -316,7 +379,7 @@ def scan_python(
                     next_scope = f"{scope}::{node.name}" if scope else node.name
                     walk_defs(node.body, next_scope)
                 elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    stmts = tuple(_flatten_py_stmts(node.body))
+                    stmts = tuple(_flatten_py_stmts(node.body, starts))
                     body_toks = sum(s.token_count for s in stmts)
                     base = f"{rel}::{scope}::{node.name}" if scope else f"{rel}::{node.name}"
                     seen[base] += 1

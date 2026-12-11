@@ -93,7 +93,7 @@ def test_r100_keeps_clone_policy_verdict(tmp_path, capsys, moved, signed) -> Non
         baseline.write_text(format_baseline_toml([], doc["cycles"], doc["suppressions"]), encoding="utf-8")
         members = json.dumps(family.members)
         (root / VARIANTS_REL).write_text(
-            f"schema = 1\n[[variant]]\ntokens = {3 * family.tokens}\nmembers = {members}\n"
+            f"schema = 1\ndetector = 'goodfence/2'\n[[variant]]\ntokens = {3 * family.tokens}\nmembers = {members}\n"
             'reason = "parallel implementations"\nparity = "tests/test_parity.py"\nsigned = "owner"\n',
             encoding="utf-8",
         )

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 import datetime
 import hashlib
@@ -25,7 +25,7 @@ from goodfence.agent.safeio import (
 )
 from goodfence.baseline import BASELINE_REL, WAIVERS_REL
 from goodfence.clones import detect_clones, evaluate_clones
-from goodfence.config import CONFIG_REL, GoodfenceConfig
+from goodfence.config import CONFIG_REL, GoodfenceConfig, matches_any_glob
 from goodfence.cycles import compute_all_cycles, evaluate_cycles
 from goodfence.git_io import (
     compute_prospective_merge_tree,
@@ -53,6 +53,7 @@ from goodfence.policy_diff import (
     PolicyDiff,
     check_tree_policy_aliases,
     check_worktree_policy_aliases,
+    detector_migration_findings,
     diff_policies,
     effective_fail_lines,
     effective_warn_lines,
@@ -60,9 +61,9 @@ from goodfence.policy_diff import (
     load_policy_from_worktree,
     policy_pin_entry,
     read_worktree_policy_file,
-    remap_policy_for_renames,
     verify_bootstrap_consistency,
 )
+from goodfence.policy_rename import remap_policy_for_renames
 from goodfence.ratchet import (
     Waiver,
     apply_waivers_tracked,
@@ -140,7 +141,7 @@ def evaluate_snapshot_against_policy(
     base_policy: PolicyBundle | None = None,
     enforce_variant_authority: bool = True,
     include_policy_state_findings: bool = True,
-    head_sources: dict[str, str] | None = None,
+    head_sources: Mapping[str, str | bytes] | None = None,
 ) -> tuple[list[Finding], list[str], list[Waiver]]:
     """Evaluates a scanned codebase snapshot against one PolicyBundle."""
     findings: list[Finding] = list(policy.errors)
@@ -272,13 +273,13 @@ def write_local_policy_pin(repo: Path) -> Path | None:
         return None
 
 
-def update_local_policy_pin_file(repo: Path, rel_path: str) -> Path | None:
-    """Atomically updates ONLY `rel_path`'s hash/mode entry inside the existing per-worktree policy pin."""
+def update_local_policy_pin_file(repo: Path, *rel_paths: str) -> Path | None:
+    """Atomically updates ONLY the `rel_paths` hash/mode entries inside the existing per-worktree policy pin."""
     target = _resolve_local_pin_target(repo, create=True)
     if target is None:
         return None
     pin_root, pin_rel, identity = target
-    if rel_path not in POLICY_FILE_SET:
+    if not set(rel_paths) <= POLICY_FILE_SET:
         return None
 
     def _update(existing: str) -> str:
@@ -286,7 +287,7 @@ def update_local_policy_pin_file(repo: Path, rel_path: str) -> Path | None:
         if not isinstance(doc, dict) or not isinstance(doc.get("files"), dict):
             raise ValueError("existing local policy pin is missing or malformed")
         files_tbl = dict(doc["files"])
-        files_tbl[rel_path] = policy_pin_entry(*read_worktree_policy_file(repo, rel_path))
+        files_tbl.update((rel, policy_pin_entry(*read_worktree_policy_file(repo, rel))) for rel in rel_paths)
         return json.dumps({"schema": 1, "files": files_tbl}, indent=2, sort_keys=True) + "\n"
 
     try:
@@ -428,8 +429,8 @@ def _load_head_sources_for_diff(
     *,
     tree_oid: str | None = None,
     diff_entries: list[tuple[str, str, str]] | None = None,
-) -> tuple[dict[str, str], str | None]:
-    """Loads full changed files for newline checks and multi-line test skip lexing."""
+) -> tuple[dict[str, bytes], str | None]:
+    """Loads full changed file bytes for newline checks and multi-line test skip lexing."""
     if diff_entries is None:
         diff_entries, diff_err = git_diff_name_status_z(repo, target_commit, tree_oid)
         if diff_err is not None:
@@ -437,7 +438,7 @@ def _load_head_sources_for_diff(
     paths = sorted(set(added_lines) | {new for status, _, new in diff_entries if status != "D"})
     if not paths:
         return {}, None
-    out: dict[str, str] = {}
+    out: dict[str, bytes] = {}
     if tree_oid is not None:
         entries, err = list_tree_entries(repo, tree_oid)
         if err is not None:
@@ -457,14 +458,14 @@ def _load_head_sources_for_diff(
         for rel, oid in wanted:
             if oid not in blobs:
                 return {}, f"missing git blob `{oid}` for `{rel}`"
-            out[rel] = blobs[oid].decode("utf-8", errors="replace")
+            out[rel] = blobs[oid]
         return out, None
 
     for rel in paths:
         fpath = repo / rel
         if fpath.is_file() and not fpath.is_symlink():
             try:
-                out[rel] = fpath.read_bytes().decode("utf-8", "replace")
+                out[rel] = fpath.read_bytes()
             except OSError as exc:
                 return {}, f"cannot read changed file `{rel}`: {exc}"
     return out, None
@@ -487,7 +488,7 @@ def _evaluate_bootstrap(
         return _fatal(str(exc), pP.config.mode, pP.digest)
     if scan_err or snap_P is None:
         return _fatal(scan_err or "scan failed", pP.config.mode, pP.digest)
-    cur_fams = detect_clones(snap_P.functions)
+    cur_fams = detect_clones(snap_P.functions, detector=pP.detector)
     cur_cycles = compute_all_cycles(snap_P.graphs)
     added_lines, diff_err = git_added_lines_by_file(repo, target_commit, head_tree=tree_P)
     if diff_err:
@@ -674,7 +675,7 @@ def _evaluate_worktree_check(
             return _fatal(str(exc), pP.config.mode, pP.digest)
         if scan_err or snap_P is None:
             return _fatal(scan_err or "scan failed", pP.config.mode, pP.digest)
-        cur_fams = detect_clones(snap_P.functions)
+        cur_fams = detect_clones(snap_P.functions, detector=pP.detector)
         cur_cycles = compute_all_cycles(snap_P.graphs)
         eval_findings, waived_notes, active_waivers = evaluate_snapshot_against_policy(
             snap_P, cur_fams, cur_cycles, {}, pP,
@@ -751,7 +752,7 @@ def _evaluate_worktree_check(
             return _fatal(str(exc), pP.config.mode, pP.digest)
         if scan_err or snap_P is None:
             return _fatal(scan_err or "scan failed", pP.config.mode, pP.digest)
-        cur_fams = detect_clones(snap_P.functions)
+        cur_fams = detect_clones(snap_P.functions, detector=pP.detector)
         cur_cycles = compute_all_cycles(snap_P.graphs)
         added_lines, d_err = git_added_lines_by_file(repo, merge_base)
         if d_err:
@@ -791,16 +792,32 @@ def _evaluate_against_target(
     if diff_err is not None:
         return _fatal(diff_err, pT.config.mode, pT.digest)
 
-    policy_changed: list[str] = []
-    non_policy_changed: list[str] = []
-    rename_map: dict[str, str] = {}
-    for st, old_p, new_p in diff_entries:
-        if (old_p in POLICY_FILE_SET) and (new_p in POLICY_FILE_SET):
-            policy_changed.append(new_p)
+    all_changed = {p for st, old_p, new_p in diff_entries for p in ((old_p, new_p) if st.startswith("R") else (new_p,))}
+    policy_changed = sorted(all_changed & POLICY_FILE_SET)
+    touched = all_changed - POLICY_FILE_SET
+    non_policy_changed = bool(touched)
+    rename_map = {
+        old_p: new_p for st, old_p, new_p in diff_entries
+        if st.startswith("R") and old_p != new_p and not ({old_p, new_p} <= POLICY_FILE_SET)
+    }
+
+    protected_mixed: list[Finding] = []
+    protected_notices: list[str] = []
+    if guard := pT.config.protected_globs:
+        protected = sorted(p for p in touched if matches_any_glob(p, guard))
+        if len(protected) < len(touched):
+            protected_mixed = [
+                Finding(
+                    "HARD FAIL", "goodfence-policy-mixed", path, 1, "protected-path",
+                    "separate change containing only protected paths",
+                    f"changed with {len(touched) - len(protected)} unprotected path(s)",
+                    "paths matching `protected_globs` cannot be combined with other changes",
+                    anchor=f"protected\x00{path}",
+                )
+                for path in protected
+            ]
         else:
-            non_policy_changed.append(new_p)
-            if st.startswith("R") and old_p != new_p:
-                rename_map[old_p] = new_p
+            protected_notices = [f"[OWNER REVIEW REQUIRED] protected path changed: {path}" for path in protected]
 
     repairing_target = bool(pT.errors)
     if repairing_target and (pP.errors or non_policy_changed):
@@ -813,7 +830,7 @@ def _evaluate_against_target(
     if err_pP or snap_P_pP is None:
         return _fatal(err_pP or "scan failed", pT.config.mode, pT.digest)
 
-    cur_fams_pP = detect_clones(snap_P_pP.functions)
+    cur_fams_pP = detect_clones(snap_P_pP.functions, detector=pP.detector)
     cur_cycles_pP = compute_all_cycles(snap_P_pP.graphs)
 
     pT_eff = pT
@@ -842,7 +859,7 @@ def _evaluate_against_target(
     existing_mods = {pkg: set(c.acyclic) | set(c.cyclic) for pkg, c in cur_cycles_pP.items()}
     pdiff = PolicyDiff((), (), ()) if repairing_target else diff_policies(
         pT_eff, pP, existing_pkgs=existing_pkgs, existing_mods=existing_mods,
-        changed_policy_files=tuple(sorted(set(policy_changed))),
+        changed_policy_files=tuple(policy_changed),
     )
     added_lines, add_err = git_added_lines_by_file(repo, target_commit, head_tree=tree_P)
     if add_err is not None:
@@ -864,7 +881,7 @@ def _evaluate_against_target(
                 anchor=_policy_reason_anchor(reason),
             )
             for reason in pdiff.loosened
-        ]
+        ] + protected_mixed
         wav_has_err = any(f.file == WAIVERS_REL for f in pP.errors)
         _, wav_errs = load_and_check_waivers(
             pP.waivers_text,
@@ -874,9 +891,9 @@ def _evaluate_against_target(
         )
         findings.extend(f for f in wav_errs if f.rule == "goodfence-baseline-invalid")
         if pP.variants != pT_eff.variants:
+            # Here only signed row authority matters. Clone ceilings may be in different units.
             var_findings, _ = evaluate_clones(
-                cur_fams_pP, pT_eff.baseline_families, pP.variants,
-                base_bl=pT_eff.baseline_families, base_variants=pT_eff.variants, enforce_variant_authority=True,
+                [], [], pP.variants, base_variants=pT_eff.variants,
             )
             findings.extend(f for f in var_findings if f.rule == "goodfence-variant-unsigned-new")
         return PolicyCheckOutcome(_dedupe_findings(findings), [], [], [], pT.config.mode, pT.digest, meta)
@@ -892,19 +909,29 @@ def _evaluate_against_target(
             notices = ["[OWNER REVIEW REQUIRED] policy-only repair of invalid target policy"]
         else:
             notices = [f"[OWNER REVIEW REQUIRED] policy-only loosening: {reason}" for reason in pdiff.loosened]
+        if pT_eff.baseline_doc and pP.baseline_doc and pT_eff.detector != pP.detector:
+            # Checked on the tags themselves, after waivers were applied: neither a "repair" nor a waiver skips it.
+            old_snap = snap_P_pP
+            if pT_eff.config != pP.config:
+                old_snap, _, err_pT = _scan_for_policy(repo, pT_eff.config, cli_langs, tree_oid=tree_P)
+                if err_pT or old_snap is None:
+                    return _fatal(err_pT or "scan failed", pT.config.mode, pT.digest)
+            findings_pP += detector_migration_findings(pT_eff, pP, old_snap.functions, cur_fams_pP)
+            if repairing_target:
+                notices.append(f"[OWNER REVIEW REQUIRED] baseline detector changed ({pT_eff.detector} -> {pP.detector})")
         return PolicyCheckOutcome(_dedupe_findings(findings_pP), waived_notes, notices, [], pP.config.mode, pP.digest, meta)
 
     # Case C: Non-loosening -> check(P, pT_eff) when code changed (excluding policy-state) + always check(P, pP)
-    all_findings: list[Finding] = []
+    all_findings: list[Finding] = list(protected_mixed)
     waived_notes: list[str] = []
     if non_policy_changed:
-        if pT_eff.config == pP.config:
+        if (pT_eff.config, pT_eff.detector) == (pP.config, pP.detector):
             snap_P_pT, cur_fams_pT, cur_cycles_pT = snap_P_pP, cur_fams_pP, cur_cycles_pP
         else:
             snap_P_pT, _, err_pT = _scan_for_policy(repo, pT_eff.config, cli_langs, tree_oid=tree_P)
             if err_pT or snap_P_pT is None:
                 return _fatal(err_pT or "scan failed", pT.config.mode, pT.digest)
-            cur_fams_pT = detect_clones(snap_P_pT.functions)
+            cur_fams_pT = detect_clones(snap_P_pT.functions, detector=pT_eff.detector)
             cur_cycles_pT = compute_all_cycles(snap_P_pT.graphs)
         findings_pT, notes_pT, _ = evaluate_snapshot_against_policy(
             snap_P_pT, cur_fams_pT, cur_cycles_pT, added_lines, pT_eff,
@@ -924,5 +951,7 @@ def _evaluate_against_target(
         if n not in waived_notes:
             waived_notes.append(n)
 
-    notices = [f"[TIGHTENED] {t}" for t in pdiff.tightened] if pdiff.tightened else []
+    notices = [f"[TIGHTENED] {t}" for t in pdiff.tightened] + protected_notices
+    if pdiff.changed_files and not pdiff.tightened:
+        notices.append(f"[POLICY EDITED] Changed policy files: {', '.join(pdiff.changed_files)}")
     return PolicyCheckOutcome(_dedupe_findings(all_findings), waived_notes, notices, [], pP.config.mode, pT.digest, meta)

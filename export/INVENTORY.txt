@@ -37,6 +37,7 @@ goodfence/langs/rust.py
 goodfence/model.py
 goodfence/policy.py
 goodfence/policy_diff.py
+goodfence/policy_rename.py
 goodfence/ratchet.py
 goodfence/review/__init__.py
 goodfence/review/contract.py
@@ -58,6 +59,7 @@ goodfence-<VERSION>/PKG-INFO
 goodfence-<VERSION>/README.md
 goodfence-<VERSION>/SECURITY.md
 goodfence-<VERSION>/docs/ARCHITECTURE.md
+goodfence-<VERSION>/docs/BENCHMARK.md
 goodfence-<VERSION>/export/INVENTORY.txt
 goodfence-<VERSION>/pyproject.toml
 goodfence-<VERSION>/scripts/release.py
@@ -92,6 +94,7 @@ goodfence-<VERSION>/src/goodfence/langs/rust.py
 goodfence-<VERSION>/src/goodfence/model.py
 goodfence-<VERSION>/src/goodfence/policy.py
 goodfence-<VERSION>/src/goodfence/policy_diff.py
+goodfence-<VERSION>/src/goodfence/policy_rename.py
 goodfence-<VERSION>/src/goodfence/ratchet.py
 goodfence-<VERSION>/src/goodfence/review/__init__.py
 goodfence-<VERSION>/src/goodfence/review/contract.py
@@ -108,6 +111,7 @@ goodfence-<VERSION>/tests/_kit.py
 goodfence-<VERSION>/tests/conftest.py
 goodfence-<VERSION>/tests/test_agent_and_packaging.py
 goodfence-<VERSION>/tests/test_appsec_git_hooks_supply.py
+goodfence-<VERSION>/tests/test_detector_migration.py
 goodfence-<VERSION>/tests/test_export_verifier.py
 goodfence-<VERSION>/tests/test_hardening.py
 goodfence-<VERSION>/tests/test_policy_authority_v2.py

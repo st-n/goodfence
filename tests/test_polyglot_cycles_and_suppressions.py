@@ -18,7 +18,7 @@ from goodfence.git_io import walk_tree_files
 from goodfence.langs import LANG_REGISTRY, resolve_langs, scan_files, scan_repository
 from goodfence.langs.python import scan_python
 from goodfence.model import GraphBuilder, PackageGraph, ScanSnapshot, SuppressionHit
-from goodfence.policy_diff import _remap_suppression_caps
+from goodfence.policy_rename import _remap_suppression_caps
 from goodfence.ratchet import scan_diff_test_skips
 from goodfence.suppressions import evaluate_suppressions
 from tests._kit import git_commit_all, git_init_and_commit, git_run, run_check_json
@@ -160,7 +160,7 @@ def test_large_scc_site_lookup() -> None:
     elapsed = perf_counter() - start
     assert summary.sccs == (nodes,)
     assert summary.sites == {src: sites[src, dst] for src, dst in ring.items()}
-    assert elapsed < 0.250, f"SCC site lookup took {elapsed:.3f}s"
+    assert elapsed < 0.080, f"SCC site lookup took {elapsed:.3f}s"
 
 
 @pytest.mark.parametrize(("rel", "source", "lines"), [
