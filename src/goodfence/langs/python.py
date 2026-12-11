@@ -321,7 +321,7 @@ def scan_python(
                     base = f"{rel}::{scope}::{node.name}" if scope else f"{rel}::{node.name}"
                     seen[base] += 1
                     fid = f"{base}#{seen[base]}" if seen[base] > 1 else base
-                    funcs.append(FuncInfo(fid, rel, "python", body_toks, stmts))
+                    funcs.append(FuncInfo(fid, rel, "python", body_toks, stmts, node.lineno))
                 else:
                     for block in _runtime_blocks(node):
                         walk_defs(block, scope)
@@ -333,13 +333,13 @@ def scan_python(
         is_pkg_init = posixpath.basename(rel) == "__init__.py"
         mod_pkg_parts = mod.split(".") if is_pkg_init else mod.split(".")[:-1]
 
-        def record_target(cand: str) -> bool:
+        def record_target(cand: str, line: int) -> bool:
             parts = cand.split(".")
             for k in range(len(parts), 0, -1):
                 prefix = ".".join(parts[:k])
                 owner = pkg if prefix in known else module_owners.get(prefix)
                 if owner is not None:
-                    gb.add_edge(pkg, mod, prefix, dst_pkg=owner)
+                    gb.add_edge(pkg, mod, prefix, dst_pkg=owner, at=(rel, line))
                     return True
             return False
 
@@ -351,7 +351,7 @@ def scan_python(
                         walk_module_imports(stmt.orelse)
                 elif isinstance(stmt, ast.Import):
                     for alias in stmt.names:
-                        if not record_target(alias.name):
+                        if not record_target(alias.name, stmt.lineno):
                             if alias.name == top_pkg_name or alias.name.startswith(top_pkg_name + "."):
                                 gb.add_unresolved(pkg)
                 elif isinstance(stmt, ast.ImportFrom):
@@ -363,17 +363,17 @@ def scan_python(
                         resolved_any = False
                         if base:
                             base_mod = ".".join(base)
-                            if record_target(base_mod):
+                            if record_target(base_mod, stmt.lineno):
                                 resolved_any = True
                             for alias in stmt.names:
-                                if alias.name != "*" and record_target(f"{base_mod}.{alias.name}"):
+                                if alias.name != "*" and record_target(f"{base_mod}.{alias.name}", stmt.lineno):
                                     resolved_any = True
                         if not resolved_any:
                             gb.add_unresolved(pkg)
                     elif stmt.module:
-                        resolved_any = record_target(stmt.module)
+                        resolved_any = record_target(stmt.module, stmt.lineno)
                         for alias in stmt.names:
-                            if alias.name != "*" and record_target(f"{stmt.module}.{alias.name}"):
+                            if alias.name != "*" and record_target(f"{stmt.module}.{alias.name}", stmt.lineno):
                                 resolved_any = True
                         if not resolved_any and (
                             stmt.module == top_pkg_name or stmt.module.startswith(top_pkg_name + ".")

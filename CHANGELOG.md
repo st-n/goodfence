@@ -2,6 +2,13 @@
 
 All notable changes to `goodfence` are documented in this file.
 
+## [0.5.3] - 2026-12-10
+
+- Cycle, cross-shard cycle, suppression-growth, and clone findings report physical `file:line` locations. Graph edges carry import sites, and clone families carry the first member's declaration site. The schema stays at `goodfence/1`, with byte-identical SARIF `goodfence/v1` fingerprints.
+- Fixed `goodfence-bare-cr` false positives on binary assets such as PNG, JPEG, and PDF. The check still covers all lexed sources and UTF-8 text without binary markers. Skip detection now uses the canonical extension tables and recognizes TypeScript generics in `.mts` and `.cts`.
+- Suppressions in multiline TypeScript, C++, and Swift block comments and Rust lint attributes report the physical directive lines.
+- Look up SCC import sites in linear time and group suppression hits once across packages.
+
 ## [0.5.2] - 2026-12-10
 
 Enterprise AppSec clearance (`secrets/4`, fail-closed binary-script & bare-CR guards), POSIX concurrency & torn-read hardening, architectural seam fixes under `goodfence/1`, and polyglot parser accuracy upgrades.

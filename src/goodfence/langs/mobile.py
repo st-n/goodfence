@@ -83,8 +83,8 @@ def _kotlin_pkg_mod(rel: str, src: str, code: list[Tok] | None = None) -> tuple[
     return f"kotlin:{kpkg.split('.')[0]}", kpkg
 
 
-def _imports(src: str, code: list[Tok], is_swift: bool) -> list[str]:
-    imports: list[str] = []
+def _imports(src: str, code: list[Tok], is_swift: bool) -> list[tuple[str, int]]:
+    imports: list[tuple[str, int]] = []
     for i, tok in enumerate(code):
         if tok.raw != "import" or i + 1 >= len(code):
             continue
@@ -103,9 +103,9 @@ def _imports(src: str, code: list[Tok], is_swift: bool) -> list[str]:
                 if j == len(code) or not _same_declaration_line(src, code[j - 1], code[j]):
                     continue
             if code[j].kind == "IDENT":
-                imports.append(code[j].raw)
+                imports.append((code[j].raw, tok.line))
         elif path := _kotlin_path(src, code, i, wildcard=True):
-            imports.append(path)
+            imports.append((path, tok.line))
     return imports
 
 
@@ -148,6 +148,8 @@ def scan_mobile(
     swift_edges: dict[str, set[str]] = defaultdict(set)
     kt_pkgs: set[str] = set()
     kt_edges: dict[str, set[str]] = defaultdict(set)
+    swift_sites: dict[tuple[str, str], tuple[str, int]] = {}
+    kt_sites: dict[tuple[str, str], tuple[str, int]] = {}
     file_kt_pkg: dict[str, tuple[str, str]] = {}
     file_tokens: dict[str, tuple[list[Tok], list[Tok]]] = {}
 
@@ -194,20 +196,22 @@ def scan_mobile(
                             SuppressionHit(rel, pkg, "swift", line_no, "swiftlint:disable", m.group(1).strip())
                         )
             cur_mod = _swift_module_of(rel)
-            for tgt in _imports(src, code, is_swift):
+            for tgt, line in _imports(src, code, is_swift):
                 if tgt in swift_mods and tgt != cur_mod:
                     swift_edges[cur_mod].add(tgt)
+                    swift_sites[cur_mod, tgt] = min((rel, line), swift_sites.get((cur_mod, tgt), (rel, line)))
         else:
             for line_no, detail in _kt_suppressions(code, src):
                 suppressions.append(SuppressionHit(rel, pkg, "kotlin", line_no, "@Suppress", detail))
             cur_pkg = file_kt_pkg[rel][1]
-            for raw_imp in _imports(src, code, is_swift):
+            for raw_imp, line in _imports(src, code, is_swift):
                 parts = raw_imp.removesuffix(".*").split(".")
                 for k in range(len(parts), 0, -1):
                     cand = ".".join(parts[:k])
                     if cand in kt_pkgs:
                         if cand != cur_pkg:
                             kt_edges[cur_pkg].add(cand)
+                            kt_sites[cur_pkg, cand] = min((rel, line), kt_sites.get((cur_pkg, cand), (rel, line)))
                         break
 
     graphs: dict[str, PackageGraph] = {}
@@ -218,6 +222,7 @@ def scan_mobile(
             lang="swift",
             nodes=nodes,
             edges={n: tuple(sorted(swift_edges.get(n, set()))) for n in nodes},
+            edge_sites=swift_sites,
         )
     if kt_pkgs:
         nodes = tuple(sorted(kt_pkgs))
@@ -226,6 +231,7 @@ def scan_mobile(
             lang="kotlin",
             nodes=nodes,
             edges={n: tuple(sorted(kt_edges.get(n, set()))) for n in nodes},
+            edge_sites=kt_sites,
         )
 
     return funcs, tok_counts, macro_counts, graphs, suppressions

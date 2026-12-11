@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,10 @@ import pytest
 from goodfence.baseline import BASELINE_REL, VARIANTS_REL, format_baseline_toml, parse_baseline_toml
 from goodfence.cli import main as cli_main
 from goodfence.config import CONFIG_REL, format_config, matches_any_glob, parse_config
-from goodfence.policy import evaluate_policy_check
+from goodfence.cycles import compute_all_cycles, evaluate_cycles
+from goodfence.langs import scan_files
+from goodfence.model import Finding
+from goodfence.policy import _dedupe_findings, evaluate_policy_check
 from tests._kit import git_commit_all, git_init_and_commit, git_run, run_check_json
 
 
@@ -26,6 +30,45 @@ def _make_py_clone_body(fn_name: str, a: str, b: str, acc: str) -> str:
         lines.append(f"        {acc} = {acc} * {b}.wt_{k}() + {a}.off_{k}()")
     lines.append(f"    return {acc}.clamp({a}.lo(), {b}.hi())")
     return "\n".join(lines) + "\n"
+
+
+def test_dedupe_csharp_cycles_from_two_file_sets() -> None:
+    def evaluate(suffix: str, blank_lines: int) -> list[Finding]:
+        files = {
+            f"App/A{suffix}.cs": "\n" * blank_lines + "using App.B;\nnamespace App.A { class A {} }\n",
+            f"App/B{suffix}.cs": "\n\nusing App.A;\nnamespace App.B { class B {} }\n",
+        }
+        cycles = compute_all_cycles(scan_files(files, ["csharp"]).graphs)
+        baseline = {"csharp:App": {"in_cycle": 0, "acyclic": ["App.A", "App.B"]}}
+        return evaluate_cycles(cycles, baseline)
+
+    first = evaluate("1", 3)
+    second = evaluate("2", 1)
+    legacy = _dedupe_findings([replace(f, file=BASELINE_REL, line=1) for f in first + second])
+    assert len(legacy) == 2
+    for findings in (first + second, second + first):
+        deduped = _dedupe_findings(findings)
+        assert len(deduped) == len(legacy)
+        assert [(f.symbol, f.file, f.line) for f in deduped] == [
+            ("csharp:App::App.A", "App/A1.cs", 4),
+            ("csharp:App::App.B", "App/B1.cs", 3),
+        ]
+
+
+def test_dedupe_uses_real_sites_and_retains_distinct_finding_keys() -> None:
+    finding = Finding("HARD FAIL", "goodfence-cycle-new", "app/a.py", 2, "app.a", "acyclic", "in cycle", "first")
+    fallback = [replace(finding, file=path, line=1) for path in (BASELINE_REL, ".")]
+    assert _dedupe_findings([*fallback, finding]) == [finding]
+    assert _dedupe_findings([finding, *fallback]) == [finding]
+    assert len(_dedupe_findings([finding, replace(finding, severity="WARN")])) == 2
+    assert len(_dedupe_findings([finding, replace(finding, actual="in a different cycle")])) == 2
+
+    size = replace(finding, rule="goodfence-file-size", expected="<= 10", actual="11")
+    assert len(_dedupe_findings([size, replace(size, file="app/b.py")])) == 2
+    for original in (finding, size):
+        alternate = replace(original, detail="second")
+        assert _dedupe_findings([original, alternate]) == [original]
+        assert _dedupe_findings([alternate, original]) == [alternate]
 
 
 @pytest.mark.parametrize(("moved", "signed"), [

@@ -534,9 +534,9 @@ def extract_brace_functions(
     ends = delim_ends(code_toks)
     out: list[FuncInfo] = []
     seen: Counter[str] = Counter()
-    deferred: list[tuple[str, str, list[Tok]]] = []
+    deferred: list[tuple[str, str, list[Tok], int]] = []
 
-    def record(scope: str, name: str, body: list[Tok]) -> None:
+    def record(scope: str, name: str, body: list[Tok], line: int) -> None:
         base = f"{rel}::{scope}::{name}" if scope else f"{rel}::{name}"
         seen[base] += 1
         fid = f"{base}#{seen[base]}" if seen[base] > 1 else base
@@ -549,7 +549,7 @@ def extract_brace_functions(
                 split_on_newline=split_on_newline,
             )
         )
-        out.append(FuncInfo(fn_id=fid, rel_path=rel, lang=lang, body_tokens=len(body), stmts=stmts))
+        out.append(FuncInfo(fn_id=fid, rel_path=rel, lang=lang, body_tokens=len(body), stmts=stmts, line=line))
 
     scope: list[str] = []
     stack: list[tuple[int, int, int, bool, int, set[int], set[int]]] = [(0, 0, n, False, 0, set(), set())]
@@ -609,7 +609,7 @@ def extract_brace_functions(
                     if j < hi and code_toks[j].raw == "=":
                         end = kotlin_expr_body(code_toks, ends, j + 1, hi)
                         if end > j + 1:
-                            record("::".join(scope), fname, code_toks[j + 1 : end])
+                            record("::".join(scope), fname, code_toks[j + 1 : end], tok.line)
                         i = end
                         continue
                 else:
@@ -622,7 +622,7 @@ def extract_brace_functions(
                     j = _keyword_header_end(code_toks, ends, j, hi, lang)
                 if j < hi and code_toks[j].raw == "{":
                     close_c = _delim_close(code_toks, j, ends)
-                    record("::".join(scope), fname, code_toks[j + 1 : min(close_c, hi)])
+                    record("::".join(scope), fname, code_toks[j + 1 : min(close_c, hi)], tok.line)
                     i = close_c + 1
                     continue
                 i = j
@@ -642,7 +642,7 @@ def extract_brace_functions(
                         k = _keyword_header_end(code_toks, ends, k + 1, hi, lang, arrow_type=True)
                     if k + 1 < hi and code_toks[k].raw == "=>" and code_toks[k + 1].raw == "{":
                         close_c = _delim_close(code_toks, k + 1, ends)
-                        record("::".join(scope), fname, code_toks[k + 2 : min(close_c, hi)])
+                        record("::".join(scope), fname, code_toks[k + 2 : min(close_c, hi)], code_toks[i - 1].line)
                         i = close_c + 1
                         continue
 
@@ -661,17 +661,17 @@ def extract_brace_functions(
                     name, open_c, close_c = body
                     body_toks = code_toks[open_c + 1 : close_c]
                     if code_toks[open_c].raw == "=>":
-                        deferred.append(("::".join(scope), name, body_toks))
+                        deferred.append(("::".join(scope), name, body_toks, tok.line))
                     else:
-                        record("::".join(scope), name, body_toks)
+                        record("::".join(scope), name, body_toks, tok.line)
                     i = close_c + 1
                     continue
 
             i += 1
 
     # Block bodies keep their existing overload IDs even when an arrow precedes them.
-    for scope, name, body in deferred:
-        record(scope, name, body)
+    for scope, name, body, line in deferred:
+        record(scope, name, body, line)
     return out
 
 

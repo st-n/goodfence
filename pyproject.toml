@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "goodfence"
-version = "0.5.2"
+version = "0.5.3"
 description = "Zero-dependency structural ratchets, Policy Authority v2, and blind cross-vendor code review for coding agents"
 readme = "README.md"
 license = "Apache-2.0"

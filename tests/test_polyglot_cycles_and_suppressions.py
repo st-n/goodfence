@@ -5,19 +5,22 @@ from __future__ import annotations
 import ast
 import tempfile
 from pathlib import Path
+from time import perf_counter
 
 import pytest
 
 from goodfence import config
+from goodfence.baseline import BASELINE_REL, WAIVERS_REL, format_baseline_toml
 from goodfence.cli import main as cli_main
 from goodfence.config import matches_any_glob
-from goodfence.cycles import compute_all_cycles
+from goodfence.cycles import compute_all_cycles, compute_sccs, evaluate_cycles
 from goodfence.git_io import walk_tree_files
 from goodfence.langs import LANG_REGISTRY, resolve_langs, scan_files, scan_repository
 from goodfence.langs.python import scan_python
-from goodfence.model import PackageGraph, ScanSnapshot
+from goodfence.model import GraphBuilder, PackageGraph, ScanSnapshot, SuppressionHit
 from goodfence.policy_diff import _remap_suppression_caps
 from goodfence.ratchet import scan_diff_test_skips
+from goodfence.suppressions import evaluate_suppressions
 from tests._kit import git_commit_all, git_init_and_commit, git_run, run_check_json
 
 CYCLE_CASES = [
@@ -90,6 +93,144 @@ CYCLE_CASES = [
 
 
 GATED_CYCLE_LANGS = {"rust", "python", "jsts"}
+
+
+@pytest.mark.parametrize(("lang", "initial_files", "mut_file", "mut_content", "modules"), [
+    (*CYCLE_CASES[0], ("a", "b")),
+    (*CYCLE_CASES[1], ("mypkg.alpha", "mypkg.beta")),
+    (*CYCLE_CASES[2], ("src/a.hpp", "src/b.hpp")),
+    (*CYCLE_CASES[3], ("Svc.Alpha", "Svc.Beta")),
+    (*CYCLE_CASES[4], ("src/a.ts", "src/b.ts")),
+    (*CYCLE_CASES[5], ("ModA", "ModB")),
+    (*CYCLE_CASES[6], ("app.alpha", "app.beta")),
+])
+def test_cycle_edge_sites_and_findings(lang, initial_files, mut_file, mut_content, modules) -> None:
+    first, second = modules
+    first_file = min(rel for rel in initial_files if Path(rel).name not in ("__init__.py", "lib.rs"))
+    files = {**initial_files, first_file: "\n\n" + initial_files[first_file], mut_file: "\n\n\n" + mut_content}
+    first_line = 4 if lang in ("cpp", "kotlin") else 3
+    second_line = first_line + 1
+    if lang in ("swift", "kotlin"):
+        directive = files[first_file].splitlines()[first_line - 1]
+        files[first_file] += f"\n{directive}\n"
+    snapshot = scan_files(files)
+    graph, = snapshot.graphs.values()
+    expected = {(first, second): (first_file, first_line), (second, first): (mut_file, second_line)}
+    if lang == "python":
+        expected[first, "mypkg"] = (first_file, first_line)
+        expected[second, "mypkg"] = (mut_file, second_line)
+    assert graph.edge_sites == expected
+    summary = compute_sccs(graph)
+    assert summary.sites == {first: expected[first, second], second: expected[second, first]}
+    baseline = {graph.package: {"in_cycle": 0, "acyclic": [first, second]}}
+    for gate, rule in [((), "goodfence-cycle-report"), ((lang,), "goodfence-cycle-new")]:
+        findings = evaluate_cycles({graph.package: summary}, baseline, gate_langs=gate)
+        assert [(f.rule, f.file, f.line, f.symbol) for f in findings] == [
+            (rule, first_file, first_line, f"{graph.package}::{first}"),
+            (rule, mut_file, second_line, f"{graph.package}::{second}"),
+        ]
+
+
+def test_graph_build_copies_edge_sites() -> None:
+    builder = GraphBuilder("python")
+    builder.add_node("app", "a")
+    builder.add_node("app", "b")
+    builder.add_edge("app", "a", "b", at=("app/a.py", 9))
+    builder.add_edge("app", "a", "c", dst_pkg="shared", at=("app/a.py", 8))
+    first = builder.build()["app"]
+    builder.add_edge("app", "a", "b", at=("app/a.py", 2))
+    builder.add_edge("app", "a", "c", dst_pkg="shared", at=("app/a.py", 3))
+    second = builder.build()["app"]
+    assert first.edge_sites == {("a", "b"): ("app/a.py", 9)}
+    assert first.cross_shard_sites == {("app", "shared"): ("app/a.py", 8)}
+    assert second.edge_sites == {("a", "b"): ("app/a.py", 2)}
+    assert second.cross_shard_sites == {("app", "shared"): ("app/a.py", 3)}
+
+
+def test_large_scc_site_lookup() -> None:
+    nodes = tuple(f"m{i:04d}" for i in range(8_000))
+    ring = dict(zip(nodes, nodes[1:] + nodes[:1]))
+    edges = {src: (dst,) for src, dst in ring.items()}
+    sites = {(src, dst): (f"src/{src}.py", i) for i, (src, dst) in enumerate(ring.items(), 2)}
+    edges[nodes[0]] += ("outside",)
+    sites[nodes[0], "outside"] = ("earlier.py", 1)
+    graph = PackageGraph("python:p", "python", (*nodes, "outside"), edges, edge_sites=sites)
+    start = perf_counter()
+    summary = compute_sccs(graph)
+    elapsed = perf_counter() - start
+    assert summary.sccs == (nodes,)
+    assert summary.sites == {src: sites[src, dst] for src, dst in ring.items()}
+    assert elapsed < 0.250, f"SCC site lookup took {elapsed:.3f}s"
+
+
+@pytest.mark.parametrize(("rel", "source", "lines"), [
+    ("src/m.ts", "/*\n * eslint-disable-next-line\n */\n", [2]),
+    ("src/m.ts", "/*\r\n * eslint-disable-next-line\r\n */\r\n", [2]),
+    ("src/m.cpp", "/*\n * NOLINT(readability)\n */\n#if 1 /*\n * NOLINT(modernize)\n */\n#endif\n", [2, 5]),
+    ("Sources/App/M.swift", "/*\n * swiftlint:disable force_cast\n */\n", [2]),
+    ("src/lib.rs", "#[allow(\n dead_code,\n clippy::x\n)]\nfn f() {}\n", [2, 3]),
+])
+def test_suppression_hits_use_directive_lines(rel, source, lines) -> None:
+    snapshot = scan_files({rel: source})
+    assert [(h.rel_path, h.line) for h in snapshot.suppressions] == [(rel, line) for line in lines]
+    row = (lines[-1], source.splitlines()[lines[-1] - 1])
+    finding, = evaluate_suppressions(snapshot.suppression_counts, {}, hits=snapshot.suppressions, added_lines={rel: [row]})
+    assert (finding.file, finding.line) == (rel, lines[-1])
+
+
+@pytest.mark.parametrize("cap", range(4))
+@pytest.mark.parametrize("has_added_hits", [False, True])
+def test_suppression_site_selection(cap, has_added_hits) -> None:
+    package = "python:app"
+    sites = [("app/a.py", 2), ("app/a.py", 8), ("app/z.py", 1), ("app/z.py", 5)]
+    hits = [SuppressionHit(path, package, "python", line, "noqa", "F401") for path, line in reversed(sites)]
+    added = {"app/z.py": [(1, "# noqa")], "app/a.py": [(9, ""), (8, "# noqa")]} if has_added_hits else {}
+    counts = {package: len(hits), "python:missing": 1}
+    found, missing = evaluate_suppressions(counts, {package: cap}, hits=hits, added_lines=added)
+    assert (found.file, found.line) == (sites[1] if has_added_hits else sites[cap])
+    assert (missing.file, missing.line) == (BASELINE_REL, 1)
+
+
+def test_large_suppression_hit_groups() -> None:
+    counts, hits, added = {}, [], {}
+    for i in range(800):
+        pkg = f"python:p{i:03d}"
+        path = f"p{i:03d}/src.py"
+        counts[pkg] = 50
+        hits.extend(SuppressionHit(path, pkg, "python", line, "noqa", "F401") for line in range(1, 51))
+        added[path] = [(50, "# noqa: F401")]
+    start = perf_counter()
+    findings = evaluate_suppressions(counts, {}, hits=hits, added_lines=added)
+    elapsed = perf_counter() - start
+    assert [(f.file, f.line) for f in findings] == [(path, 50) for path in added]
+    assert elapsed < 0.250, f"Suppression site selection took {elapsed:.3f}s"
+
+
+def test_cycle_waiver_matches_after_location_changes(tmp_path, capsys) -> None:
+    first = "app/first.py"
+    second = "app/second.py"
+    git_init_and_commit(tmp_path, {BASELINE_REL: format_baseline_toml([], {}, {}), first: "", second: ""})
+    (tmp_path / first).write_text("\nfrom app import second\n", encoding="utf-8")
+    (tmp_path / second).write_text("\n\nfrom app import first\n", encoding="utf-8")
+    rc, data = run_check_json(tmp_path, "--target", "HEAD", capsys=capsys)
+    finding, = data["findings"]
+    assert rc == 1
+    assert (finding["rule"], finding["file"], finding["line"], finding["symbol"]) == (
+        "goodfence-cycle-new", first, 2, "python:app::app.first",
+    )
+
+    (tmp_path / WAIVERS_REL).write_text(
+        'schema = 1\n[[waiver]]\nid = "W-cycle"\nrule = "goodfence-cycle-new"\n'
+        'symbol = "python:app::app.first"\nreason = "staged migration"\nexpires = "2099-01-01"\n',
+        encoding="utf-8",
+    )
+    git_run(tmp_path, "add", "--", WAIVERS_REL)
+    git_run(tmp_path, "commit", "-m", "Approve cycle waiver")
+    rc, data = run_check_json(tmp_path, "--target", "HEAD", "--as-of", "2026-12-10", capsys=capsys)
+    assert rc == 0
+    assert data["findings"] == []
+    waiver, = data["waived"]
+    assert "W-cycle" in waiver
 
 
 @pytest.mark.parametrize("opening, closing", [("{", "}"), ("(", ");"), ("[", "];")])

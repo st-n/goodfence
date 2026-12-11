@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from goodfence.baseline import BASELINE_REL, format_baseline_toml
 from goodfence.cli import main as cli_main
 from goodfence.clones import detect_clones
 from goodfence.langs import _cfamily, scan_files
@@ -18,6 +19,7 @@ from goodfence.langs.csharp import scan_csharp
 from goodfence.langs.jsts import scan_jsts
 from goodfence.langs.mobile import scan_mobile
 from goodfence.langs.rust import lex_rust
+from goodfence.model import CloneFamily
 from tests._kit import git_commit_all, git_init_and_commit, run_check_json
 
 
@@ -160,9 +162,59 @@ def test_polyglot_detector_golden_digest() -> None:
         "functions": [asdict(fn) for fn in functions],
         "families": [asdict(family) for family in families],
     }
+    for function in payload["functions"]:
+        del function["line"]
+    for family in payload["families"]:
+        del family["site"]
     canonical = json.dumps(payload, default=bytes.hex, sort_keys=True, separators=(",", ":")).encode("ascii")
     # Computed on v0.5.1 (4218eef) before the frontend changes.
     assert hashlib.sha256(canonical).hexdigest() == "1de83315975fdf0b4ef9594c782e88dd79eead2a593a101ee71b64bb65473a1c"
+    assert {
+        rel: [fn.line for fn in functions if fn.rel_path == rel] for rel in files
+    } == {
+        "App/Calc.cs": [3, 22],
+        "Sources/Core/Calc.swift": [1, 21],
+        "app/Calc.kt": [2, 22],
+        "crates/demo/src/lib.rs": [1, 21],
+        "pkg/calc.py": [1, 35],
+        "src/calc.cpp": [1, 21],
+        "web/calc.ts": [1, 21],
+    }
+    by_id = {fn.fn_id: (fn.rel_path, fn.line) for fn in functions}
+    assert [family.site for family in families] == [by_id[family.members[0]] for family in families]
+
+
+@pytest.mark.parametrize(("rel", "src", "declarations"), [
+    ("p/m.py", "@dec1\n@dec2(\n    1)\ndef f():\n    return 1\n", {"f": 4}),
+    ("src/lib.rs", "\npub\nunsafe\nasync\nfn f() -> i32 { 1 }\n", {"f": 5}),
+    ("App/M.cs", "class C {\n    int\n    M() => 1;\n\n    int\n    M(\n        int x) { return x; }\n}\n",
+     {"C::M": 6, "C::M#2": 3}),
+    ("src/m.ts", "\nconst f = async\n<T>(x: T): Promise<T> => { return x; };\n", {"f": 2}),
+    ("src/m.cpp", "\nint\nf(\n    int x) { return x; }\n", {"f": 3}),
+    ("Sources/Core/M.swift", "\npublic\nfunc f(\n    x: Int) -> Int { return x }\n", {"f": 3}),
+    ("app/M.kt", "package app\n\nprivate\nfun f(\n    x: Int): Int = x\n", {"f": 4}),
+])
+def test_multiline_clone_declaration_lines(rel, src, declarations) -> None:
+    functions = scan_files({rel: src}).functions
+    assert {fn.fn_id.removeprefix(rel + "::"): fn.line for fn in functions} == declarations
+
+
+@pytest.mark.parametrize("grown", [False, True], ids=["new", "grown"])
+def test_clone_location_keeps_colons_in_path(tmp_path, capsys, grown) -> None:
+    _, _, initial, suffix = next(case for case in LANG_CASES if case[0] == "python")
+    rel = "p/dir::unit.py"
+    src = "\n# Declaration site\n\n" + initial + suffix
+    family, = detect_clones(scan_files({rel: src}).functions)
+    rows = [CloneFamily(family.id, family.tokens - 1, family.members)] if grown else []
+    git_init_and_commit(tmp_path, {BASELINE_REL: format_baseline_toml(rows, {}, {})})
+    (tmp_path / "p").mkdir()
+    (tmp_path / rel).write_text(src, encoding="utf-8")
+
+    rc, data = run_check_json(tmp_path, "--target", "HEAD", capsys=capsys)
+    assert rc == 1
+    assert [(f["rule"], f["file"], f["line"]) for f in data["findings"]] == [
+        ("goodfence-clone-grown" if grown else "goodfence-clone-new", rel, 4),
+    ]
 
 
 @pytest.mark.parametrize("lang_label,rel_path,initial_src,clone_suffix", LANG_CASES)

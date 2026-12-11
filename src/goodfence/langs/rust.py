@@ -428,7 +428,7 @@ def _extract_rust_fns(rel: str, toks: list[RustToken]) -> list[FuncInfo]:
                     seen[base] += 1
                     fid = f"{base}#{seen[base]}" if seen[base] > 1 else base
                     stmts = tuple(_norm_rust_stmt(seg) for seg in _split_stmts(body))
-                    out.append(FuncInfo(fid, rel, "rust", len(body), stmts))
+                    out.append(FuncInfo(fid, rel, "rust", len(body), stmts, toks[i].line))
                     i = cc + 1
                     continue
                 i = j + 1
@@ -475,7 +475,7 @@ def _extract_allows(rel: str, pkg: str, toks: list[RustToken]) -> list[Suppressi
                             continue
                         lint = args[start:end]
                         if lint and all(t.raw != "=" for t in lint):
-                            hits.append(SuppressionHit(rel, pkg, "rust", toks[i].line, kind, "".join(t.raw for t in lint)))
+                            hits.append(SuppressionHit(rel, pkg, "rust", lint[0].line, kind, "".join(t.raw for t in lint)))
                         start = end + 1
                 i = cb + 1
                 continue
@@ -649,7 +649,9 @@ def _module_label(mid: tuple[str, ...]) -> str:
     return "::".join(mid) or "crate"
 
 
-def _build_single_root_graph(pkg_key: str, root: str, file_toks: dict[str, list[RustToken]]) -> PackageGraph:
+def _build_single_root_graph(
+    pkg_key: str, root: str, file_toks: dict[str, list[RustToken]], paths: dict[str, str],
+) -> PackageGraph:
     modules, unresolved = _walk_root_modules(root, file_toks)
     known = set(modules)
 
@@ -682,6 +684,14 @@ def _build_single_root_graph(pkg_key: str, root: str, file_toks: dict[str, list[
         return mod, False
 
     edges: dict[tuple[str, ...], set[tuple[str, ...]]] = {m: set() for m in known}
+    sites: dict[tuple[str, str], tuple[str, int]] = {}
+
+    def link(m: tuple[str, ...], dst: tuple[str, ...], tok: RustToken) -> None:
+        edges[m].add(dst)
+        inner = modules[m][0]
+        edge, at = (_module_label(m), _module_label(dst)), (paths[inner], tok.line)
+        sites[edge] = min(at, sites.get(edge, at))
+
     for m, (_, toks) in modules.items():
         i, n = 0, len(toks)
         while i < n:
@@ -693,7 +703,7 @@ def _build_single_root_graph(pkg_key: str, root: str, file_toks: dict[str, list[
                 for full in _expand_use(toks, i + 1, k, []):
                     dst, miss = resolve(m, full)
                     if dst is not None and dst != m:
-                        edges[m].add(dst)
+                        link(m, dst, toks[i])
                     elif miss:
                         unresolved += 1
                 i = k + 1
@@ -706,14 +716,16 @@ def _build_single_root_graph(pkg_key: str, root: str, file_toks: dict[str, list[
                     k += 2
                 dst, _ = resolve(m, segs)
                 if dst is not None and dst != m:
-                    edges[m].add(dst)
+                    link(m, dst, toks[i])
                 i = k
                 continue
             i += 1
 
     nodes = tuple(sorted(_module_label(m) for m in known))
     edge_map = {_module_label(m): tuple(sorted(_module_label(d) for d in dsts)) for m, dsts in edges.items()}
-    return PackageGraph(package=pkg_key, lang="rust", nodes=nodes, edges=edge_map, unresolved_edges=unresolved)
+    return PackageGraph(
+        package=pkg_key, lang="rust", nodes=nodes, edges=edge_map, unresolved_edges=unresolved, edge_sites=sites,
+    )
 
 
 def _cargo_targets(
@@ -777,9 +789,11 @@ def scan_rust(
     macro_counts: dict[str, int] = {}
     suppressions: list[SuppressionHit] = []
     crate_files: dict[str, dict[str, list[RustToken]]] = defaultdict(dict)
+    crate_paths: dict[str, dict[str, str]] = defaultdict(dict)
 
     layouts = _cargo_layouts(files)
     for rel, crate, inner_rel, prod in _production_sources(files, layouts):
+        crate_paths[crate][inner_rel] = rel
         tok_counts[rel] = len(prod)
         macro_counts[rel] = sum(1 for a, b in zip(prod, prod[1:]) if a.raw in ("include", "macro_rules") and b.raw == "!")
         funcs.extend(_extract_rust_fns(rel, prod))
@@ -790,5 +804,5 @@ def scan_rust(
     graphs: dict[str, PackageGraph] = {}
     for crate, cfiles in sorted(crate_files.items()):
         for pkg_key, root in _cargo_targets(crate or "root", cfiles, layouts.get(crate, {})):
-            graphs[pkg_key] = _build_single_root_graph(pkg_key, root, cfiles)
+            graphs[pkg_key] = _build_single_root_graph(pkg_key, root, cfiles, crate_paths[crate])
     return funcs, tok_counts, macro_counts, graphs, suppressions

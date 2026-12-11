@@ -15,7 +15,11 @@ from typing import Any
 
 from goodfence.cycles import compute_sccs, format_scc
 from goodfence.langs._cfamily import Tok, lex_cfamily, match_delim
-from goodfence.langs.csharp import _qualified_name, attribute_name_start
+from goodfence.langs.cpp import CPP_EXTS
+from goodfence.langs.csharp import CSHARP_EXTS, _qualified_name, attribute_name_start
+from goodfence.langs.jsts import JSTS_EXTS, JSX_EXTS
+from goodfence.langs.mobile import MOBILE_EXTS
+from goodfence.langs.python import PYTHON_EXTS
 from goodfence.langs.rust import RustToken, lex_rust
 from goodfence.model import Finding, GraphBuilder, ScanSnapshot
 
@@ -39,6 +43,7 @@ NON_WAIVABLE_RULES: frozenset[str] = frozenset(
 
 _REPRODUCER_RE = re.compile(r"reproducer\s*:", re.IGNORECASE)
 _BARE_CR_RE = re.compile(r"\r(?!\n)")
+_LEXED_EXTS = PYTHON_EXTS | CSHARP_EXTS | MOBILE_EXTS | {".rs"} | JSTS_EXTS | CPP_EXTS
 
 
 @dataclass(frozen=True)
@@ -819,20 +824,18 @@ def _scan_swift_kotlin_skips(src: str, *, is_swift: bool) -> list[_SkipHit]:
 
 
 def _lex_file_skips(ext: str, src: str) -> list[_SkipHit]:
-    if ext == ".py":
+    if ext in PYTHON_EXTS:
         return _scan_python_skips(src)
     if ext == ".rs":
         return _scan_rust_skips(src)
-    if ext in (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"):
-        return _scan_jsts_skips(src, jsx=ext != ".ts")
-    if ext == ".cs":
+    if ext in JSTS_EXTS:
+        return _scan_jsts_skips(src, jsx=ext in JSX_EXTS)
+    if ext in CSHARP_EXTS:
         return _scan_csharp_skips(src)
-    if ext in (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp"):
+    if ext in CPP_EXTS:
         return _scan_cpp_skips(src)
-    if ext == ".swift":
-        return _scan_swift_kotlin_skips(src, is_swift=True)
-    if ext in (".kt", ".kts"):
-        return _scan_swift_kotlin_skips(src, is_swift=False)
+    if ext in MOBILE_EXTS:
+        return _scan_swift_kotlin_skips(src, is_swift=ext == ".swift")
     return []
 
 
@@ -849,14 +852,15 @@ def scan_diff_test_skips(
         src = sources.get(rel)
         if src is None:
             src = _synthesize_source(added_lines)
-        if _BARE_CR_RE.search(src):
+        ext = Path(rel).suffix.lower()
+        # Check every lexed extension. NUL and replacement characters mark other files as binary.
+        if (ext in _LEXED_EXTS or ("\x00" not in src and "\ufffd" not in src)) and _BARE_CR_RE.search(src):
             findings.append(Finding(
                 "HARD FAIL", "goodfence-bare-cr", rel, 1, rel, "LF or CRLF line endings", "bare carriage return",
                 "replace carriage returns that are not followed by a line feed",
             ))
         if not added_lines:
             continue
-        ext = Path(rel).suffix.lower()
         added_line_nums = {ln for ln, _ in added_lines}
         ordinals: dict[str, int] = {}
         for hit in _lex_file_skips(ext, src):
@@ -893,20 +897,24 @@ def evaluate_scan_warnings(snap: ScanSnapshot) -> list[Finding]:
                 "WARN", "goodfence-parse-skipped", rel, 1, package, "parseable source", "parsing skipped",
                 "clone and cycle analysis may be incomplete for this package",
             ))
-    by_lang: dict[str, list[tuple[str, str]]] = {}
-    for pkg, edges in snap.cross_shard_edges.items():
-        by_lang.setdefault(pkg.partition(":")[0], []).extend(edges)
-    for lang, edges in sorted(by_lang.items()):
-        builder = GraphBuilder(lang)
+    builders: dict[str, GraphBuilder] = {}
+    for pkg, edges in sorted(snap.cross_shard_edges.items()):
+        lang = pkg.partition(":")[0]
+        builder = builders.setdefault(lang, GraphBuilder(lang))
+        sites = snap.graphs[pkg].cross_shard_sites if pkg in snap.graphs else {}
         for source, destination in sorted(set(edges)):
             builder.add_node(lang, source)
             builder.add_node(lang, destination)
-            builder.add_edge(lang, source, destination)
+            builder.add_edge(lang, source, destination, at=sites.get((source, destination)))
+    for lang, builder in sorted(builders.items()):
         for graph in builder.build().values():
-            for component in compute_sccs(graph).sccs:
+            summary = compute_sccs(graph)
+            for component in summary.sccs:
+                symbol = f"{lang}::{component[0]}"
                 findings.append(Finding(
-                    "WARN", "goodfence-cycle-cross-shard", ".", 1, f"{lang}::{component[0]}",
+                    "WARN", "goodfence-cycle-cross-shard", *summary.sites.get(component[0], (".", 1)), symbol,
                     "acyclic across shards", format_scc(component),
                     "circular dependency across scan shards",
+                    anchor=f".\x00{symbol}\x00acyclic across shards",  # the pre-location fallback anchor, frozen
                 ))
     return findings

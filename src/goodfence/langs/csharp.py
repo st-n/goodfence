@@ -142,7 +142,7 @@ def scan_csharp(
                 for k in range(len(parts), 0, -1):
                     cand = ".".join(parts[:k])
                     if cand in known_ns:
-                        gb.add_edge(pkg, ns, cand)
+                        gb.add_edge(pkg, ns, cand, at=(rel, tok.line))
                         break
 
     macro_counts = {rel: 0 for rel in prod_files}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import datetime
 import hashlib
 import json
@@ -37,6 +38,64 @@ def _make_py_clone_file() -> str:
         + ["    return res.clamp(x.lo(), y.hi())"]
     )
     return f"def fn_a(a, b):\n{body_a}\n\ndef fn_b(x, y):\n{body_b}\n"
+
+
+def _binary_assets() -> dict[str, bytes]:
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jDioAAAAASUVORK5CYII="
+    )
+    jpeg = base64.b64decode(
+        "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwg"
+        "JC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAA"
+        "AAAAB//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8Af3//2Q=="
+    )
+    comment = b"x" * 8210 + b"\x00\r"
+    jpeg = jpeg[:2] + b"\xff\xfe" + (len(comment) + 2).to_bytes(2, "big") + comment + jpeg[2:]
+
+    pdf = b"%PDF-1.7\r%\xe2\xe3\xcf\xd3\r"
+    offsets = []
+    for number, body in enumerate((
+        b"/Type /Catalog /Pages 2 0 R",
+        b"/Type /Pages /Kids [3 0 R] /Count 1",
+        b"/Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] /Resources << >>",
+    ), 1):
+        offsets.append(len(pdf))
+        pdf += f"{number} 0 obj\r".encode() + b"<< " + body + b" >>\rendobj\r"
+    xref = len(pdf)
+    pdf += b"xref\r0 4\r0000000000 65535 f\r\n"
+    pdf += b"".join(f"{offset:010d} 00000 n\r\n".encode() for offset in offsets)
+    pdf += f"trailer\r<< /Size 4 /Root 1 0 R >>\rstartxref\r{xref}\r%%EOF\r".encode()
+
+    assert len(png) == 68 and png[8] == 0 and png[11] == 13
+    assert jpeg.index(b"\x00") > 8200 and jpeg.index(b"\r") > 8200
+    assert b"\x00" not in pdf and "\ufffd" in pdf.decode(errors="replace")
+    return {"assets/pixel.png": png, "assets/pixel.jpg": jpeg, "assets/page.pdf": pdf}
+
+
+@pytest.mark.parametrize(("rel", "source", "rule", "line"), [
+    *((rel, src, None, None) for rel, src in _binary_assets().items()),
+    ("app/main.js", b"/*\x00*/\rconst value = 1;\n", "goodfence-bare-cr", 1),
+    ("app/main.ts", b"/*\xff*/\rconst value = 1;\n", "goodfence-bare-cr", 1),
+    ("app/main.py", b"value = 1\rvalue += 2\n", "goodfence-bare-cr", 1),
+    ("README.md", "Café\rHeading\n".encode(), "goodfence-bare-cr", 1),
+    ("ci/deploy.sh", b"#!/bin/sh\rexit 0\n", "goodfence-bare-cr", 1),
+    ("app/check.mts", b"const id = <T>(x: T): T => x;\ntest.skip('case', () => id(1));\n",
+     "goodfence-test-skip-added", 2),
+    ("app/check.cts", b"const id = <T>(x: T): T => x;\nit.skip('case', () => id(1));\n",
+     "goodfence-test-skip-added", 2),
+], ids=["png", "jpeg", "pdf", "js-nul", "ts-invalid-utf8", "python", "markdown", "shell", "mts", "cts"])
+def test_bare_cr_and_typescript_skip_matrix(tmp_path, capsys, rel, source, rule, line) -> None:
+    target = git_init_and_commit(tmp_path, {BASELINE_REL: format_baseline_toml([], {}, {})})
+    path = tmp_path / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(source)
+    expected = [(rule, "HARD FAIL", rel, line)] if rule else []
+    for mode in ((), ("--ci",)):
+        if mode:
+            git_commit_all(tmp_path, "Add test fixture")
+        rc, data = run_check_json(tmp_path, *mode, "--target", target, capsys=capsys)
+        assert rc == int(bool(expected))
+        assert [(f["rule"], f["severity"], f["file"], f["line"]) for f in data["findings"]] == expected
 
 
 def test_diff_added_signed_variant_hard_fails_and_is_non_waivable(capsys) -> None:

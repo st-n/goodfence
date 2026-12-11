@@ -230,10 +230,11 @@ def detect_clones(
         if redundant >= min_family_tokens and len(members) >= 2:
             tokens_by_members[members] += redundant
 
+    where = {fn.fn_id: (fn.rel_path, fn.line) for fn in functions} if tokens_by_members else {}
     families: list[CloneFamily] = []
     for members, total_tok in tokens_by_members.items():
         fam_id = "cf-" + blake2s("\n".join(members).encode("utf-8", errors="surrogateescape"), digest_size=4).hexdigest()
-        families.append(CloneFamily(fam_id, total_tok, members))
+        families.append(CloneFamily(fam_id, total_tok, members, where[members[0]]))
     families.sort(key=lambda f: (-f.tokens, f.id, f.members))
     return families
 
@@ -385,13 +386,11 @@ def evaluate_clones(
         if hf.id in seen_new:
             continue
         seen_new.add(hf.id)
-        rel_file = hf.members[0].split("::", 1)[0]
         findings.append(
             Finding(
                 "HARD FAIL",
                 "goodfence-clone-new",
-                rel_file,
-                1,
+                *(hf.site or (hf.members[0].split("::", 1)[0], 1)),
                 hf.id,
                 "0",
                 f"{hf.tokens} tokens ({len(hf.members)} fns)",
@@ -400,7 +399,7 @@ def evaluate_clones(
             )
         )
 
-    grown_by_key: dict[tuple[str, ...], tuple[str, str, int, int, str]] = {}
+    grown_by_key: dict[tuple[str, ...], tuple[str, int, str, int, int, str]] = {}
     row_checks: list[tuple[list[CloneFamily], dict[str, list[CloneFamily]]]] = [(head_bl, assigned_head)]
     if base_bl is not None:
         row_checks.append((base_bl, assigned_base))
@@ -415,19 +414,19 @@ def evaluate_clones(
             if total_tok > br.tokens:
                 key = tuple(sorted(h.id for h in hfs))
                 primary = max(hfs, key=lambda h: (h.tokens, h.id))
-                rel_file = primary.members[0].split("::", 1)[0]
+                rel_file, line = primary.site or (primary.members[0].split("::", 1)[0], 1)
                 sym = primary.id if len(hfs) == 1 else f"{br.id} (+{len(hfs) - 1} disjoint)"
                 g_anchor = _clone_members_anchor(sorted({m for h in hfs for m in h.members}))
                 prev = grown_by_key.get(key)
-                if prev is None or br.tokens < prev[2]:
-                    grown_by_key[key] = (rel_file, sym, br.tokens, total_tok, g_anchor)
-    for rel_file, sym, cap, total_tok, g_anchor in sorted(grown_by_key.values()):
+                if prev is None or br.tokens < prev[3]:
+                    grown_by_key[key] = (rel_file, line, sym, br.tokens, total_tok, g_anchor)
+    for rel_file, line, sym, cap, total_tok, g_anchor in sorted(grown_by_key.values()):
         findings.append(
             Finding(
                 "HARD FAIL",
                 "goodfence-clone-grown",
                 rel_file,
-                1,
+                line,
                 sym,
                 f"<= {cap}",
                 str(total_tok),

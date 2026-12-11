@@ -9,6 +9,7 @@ from goodfence.langs._cfamily import Tok, match_delim, scan_brace_corpus
 from goodfence.model import FuncInfo, GraphBuilder, PackageGraph, SuppressionHit
 
 JSTS_EXTS: frozenset[str] = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"})
+JSX_EXTS: frozenset[str] = frozenset({".jsx", ".tsx", ".js", ".mjs", ".cjs"})
 _NODE_NEXT_EXTS = {".js": (".ts", ".tsx"), ".mjs": (".mts",), ".cjs": (".cts",)}
 
 _DECL_KW = frozenset({"import", "export", "type", "interface", "enum", "class", "namespace", "declare"})
@@ -47,13 +48,13 @@ def _all_brace_specifiers_type_only(inner: list[Tok]) -> bool:
     return all(len(it) >= 2 and it[0].kind == "IDENT" and it[0].raw == "type" for it in items)
 
 
-def _extract_jsts_import_specs(code_toks: list[Tok]) -> list[str]:
+def _extract_jsts_import_specs(code_toks: list[Tok]) -> list[tuple[str, int]]:
     """Token-based, statement-aware JS/TS import/re-export/require extractor.
 
     Strings and comments are already tokenized by `lex_cfamily`, preventing `"api/*"` from
     swallowing imports and preventing semicolon-free `export type ...\\nimport ...` bleed-through.
     """
-    specs: list[str] = []
+    specs: list[tuple[str, int]] = []
     n = len(code_toks)
     i = 0
 
@@ -69,7 +70,7 @@ def _extract_jsts_import_specs(code_toks: list[Tok]) -> list[str]:
             if nxt.kind == "STR":
                 spec = _unquote_js_str(nxt.raw)
                 if spec:
-                    specs.append(spec)
+                    specs.append((spec, tok.line))
                 i += 2
                 continue
 
@@ -119,7 +120,7 @@ def _extract_jsts_import_specs(code_toks: list[Tok]) -> list[str]:
                 if not is_type_only:
                     spec = _unquote_js_str(code_toks[matched_from + 1].raw)
                     if spec:
-                        specs.append(spec)
+                        specs.append((spec, tok.line))
                 i = matched_from + 2
                 continue
 
@@ -137,7 +138,7 @@ def _extract_jsts_import_specs(code_toks: list[Tok]) -> list[str]:
                         if not is_type_kw:
                             spec = _unquote_js_str(code_toks[m + 1].raw)
                             if spec:
-                                specs.append(spec)
+                                specs.append((spec, tok.line))
                         i = m + 2
                         continue
                 elif k < n and code_toks[k].raw == "{":
@@ -149,7 +150,7 @@ def _extract_jsts_import_specs(code_toks: list[Tok]) -> list[str]:
                         if not is_type_kw and not _all_brace_specifiers_type_only(inner):
                             spec = _unquote_js_str(code_toks[m + 1].raw)
                             if spec:
-                                specs.append(spec)
+                                specs.append((spec, tok.line))
                         i = m + 2
                         continue
 
@@ -157,7 +158,7 @@ def _extract_jsts_import_specs(code_toks: list[Tok]) -> list[str]:
             if i + 3 < n and code_toks[i + 1].raw == "(" and code_toks[i + 2].kind == "STR" and code_toks[i + 3].raw == ")":
                 spec = _unquote_js_str(code_toks[i + 2].raw)
                 if spec:
-                    specs.append(spec)
+                    specs.append((spec, tok.line))
                 i += 4
                 continue
 
@@ -198,7 +199,7 @@ def scan_jsts(
         files,
         lang="jsts",
         lex_kwargs={"template_strings": True, "single_quote_string": True, "js_regex_literals": True},
-        jsx_exts=frozenset({".jsx", ".tsx", ".js", ".mjs", ".cjs"}),
+        jsx_exts=JSX_EXTS,
         extract_kwargs={
             "decl_kw": _DECL_KW,
             "ctrl_kw": _CTRL_KW,
@@ -222,17 +223,16 @@ def scan_jsts(
         for tok in toks:
             if tok.kind == "COMMENT":
                 for m in _SUPP_RE.finditer(tok.raw):
-                    suppressions.append(
-                        SuppressionHit(rel, pkg, "jsts", tok.line, m.group(1), m.group(2).strip() or m.group(1))
-                    )
+                    line = tok.line + tok.raw.count("\n", 0, m.start())
+                    suppressions.append(SuppressionHit(rel, pkg, "jsts", line, m.group(1), m.group(2).strip() or m.group(1)))
             else:
                 code_toks.append(tok)
 
-        for spec in _extract_jsts_import_specs(code_toks):
+        for spec, line in _extract_jsts_import_specs(code_toks):
             if spec.startswith("."):
                 tgt = _resolve_rel_import(rel, spec, known)
                 if tgt is not None:
-                    gb.add_edge(pkg, rel, tgt, dst_pkg=_pkg_of(tgt))
+                    gb.add_edge(pkg, rel, tgt, dst_pkg=_pkg_of(tgt), at=(rel, line))
                 else:
                     gb.add_unresolved(pkg)
             elif spec.startswith("@/"):

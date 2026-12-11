@@ -71,7 +71,8 @@ def _nolint_hits(tok: Tok, rel: str, pkg: str) -> Iterator[SuppressionHit]:
     for sub in comments:
         if sub.kind == "COMMENT":
             for match in _NOLINT_RE.finditer(sub.raw):
-                yield SuppressionHit(rel, pkg, "cpp", offset + sub.line, "NOLINT", (match.group(1) or "all").strip())
+                line = offset + sub.line + sub.raw.count("\n", 0, match.start())
+                yield SuppressionHit(rel, pkg, "cpp", line, "NOLINT", (match.group(1) or "all").strip())
 
 
 def scan_cpp(
@@ -113,7 +114,7 @@ def scan_cpp(
                 if m_inc:
                     tgt = _resolve_include(rel, m_inc.group(1), known)
                     if tgt is not None:
-                        gb.add_edge(pkg, rel, tgt, dst_pkg=_pkg_of(tgt))
+                        gb.add_edge(pkg, rel, tgt, dst_pkg=_pkg_of(tgt), at=(rel, tok.line))
                     else:
                         gb.add_unresolved(pkg)
             elif keyword == "pragma" and (m_prag := _PRAGMA_SUPP_RE.match(tok.raw, directive.end())):

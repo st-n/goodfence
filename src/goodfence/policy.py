@@ -45,7 +45,7 @@ from goodfence.git_io import (
     walk_tree_files,
 )
 from goodfence.langs import LANG_REGISTRY, resolve_langs, scan_files, scan_repository
-from goodfence.model import CloneFamily, CycleSummary, Finding, ScanSnapshot
+from goodfence.model import CloneFamily, CycleSummary, Finding, SITED_RULES, ScanSnapshot
 from goodfence.policy_diff import (
     POLICY_FILES,
     POLICY_FILE_SET,
@@ -193,6 +193,8 @@ def evaluate_snapshot_against_policy(
                 if base_policy is not None and base_policy.baseline_doc is not None
                 else None
             ),
+            hits=snap.suppressions,
+            added_lines=added_lines,
         )
     )
     raw_findings.extend(
@@ -376,15 +378,16 @@ def _scan_for_policy(
 
 
 def _dedupe_findings(findings: list[Finding]) -> list[Finding]:
-    seen: set[tuple[str, str, str, int, str, str, str, str]] = set()
-    out: list[Finding] = []
+    # Policy evaluations of the same violation can pick different sites. Prefer the lowest source site.
+    best: dict[tuple[object, ...], tuple[tuple[bool, str, int], Finding]] = {}
     for f in findings:
-        key = (f.severity, f.rule, f.file, f.line, f.symbol, f.expected, f.actual, f.anchor)
-        if key not in seen:
-            seen.add(key)
-            out.append(f)
-    out.sort(key=lambda f: f.sort_key())
-    return out
+        site = () if f.rule in SITED_RULES else (f.file, f.line)
+        key = (f.severity, f.rule, *site, f.symbol, f.expected, f.actual, f.anchor)
+        rank = (f.file in (BASELINE_REL, ".") and f.line == 1, f.file, f.line)
+        cur = best.get(key)
+        if cur is None or rank < cur[0]:
+            best[key] = (rank, f)
+    return sorted((f for _, f in best.values()), key=lambda f: f.sort_key())
 
 
 def _meta_of(snap: ScanSnapshot, cycles: dict[str, CycleSummary]) -> dict[str, Any]:

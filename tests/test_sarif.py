@@ -3,16 +3,71 @@
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
 
 from goodfence import __version__, cli
+from goodfence.baseline import BASELINE_REL
 from goodfence.cli import main as cli_main
+from goodfence.clones import detect_clones, evaluate_clones
 from goodfence.config import format_config
-from goodfence.model import Finding
+from goodfence.cycles import compute_all_cycles, evaluate_cycles
+from goodfence.langs import scan_files
+from goodfence.model import CloneFamily, Finding
+from goodfence.ratchet import evaluate_scan_warnings
 from goodfence.sarif import FINGERPRINT_KEY, SARIF_SCHEMA, SARIF_VERSION, build_sarif_log, compute_fingerprint
+from goodfence.suppressions import evaluate_suppressions
 from tests._kit import git_commit_all, git_init_and_commit, git_run
+
+
+def test_relocated_findings_keep_pre_location_fingerprints() -> None:
+    body = "".join(
+        f"    if n + {i} > limits.step_{i}():\n        n = n * weights.step_{i}() + offsets.step_{i}()\n"
+        for i in range(1, 16)
+    ) + "    return n\n"
+    snapshot = scan_files({
+        "app/first.py": "\nfrom app import second\n\nimport shared.bridge\n",
+        "app/second.py": "\n\nfrom app import first\n",
+        "app/tasks.py": "\n\n# noqa: F401\n\n" + f"def task_a(n):\n{body}\n\ndef task_b(n):\n{body}",
+        "shared/bridge.py": "import app.first\n",
+    })
+    cycles = compute_all_cycles(snapshot.graphs)
+    gated = evaluate_cycles(cycles, {})
+    advisory = evaluate_cycles(cycles, {}, gate_langs=())
+    cross_shard = evaluate_scan_warnings(snapshot)
+    suppression = evaluate_suppressions(snapshot.suppression_counts, {}, hits=snapshot.suppressions)
+    family, = detect_clones(snapshot.functions)
+    clone_new, _ = evaluate_clones([family], [], [])
+    clone_grown, _ = evaluate_clones([family], [CloneFamily(family.id, family.tokens - 1, family.members)], [])
+    findings = gated + advisory + cross_shard + suppression + clone_new + clone_grown
+
+    cross_symbol = "python::python:app"
+    assert len(cross_shard) == 1
+    assert cross_shard[0].anchor == f".\x00{cross_symbol}\x00acyclic across shards"
+    clone_anchor = sha256(b"app/tasks.py::task_a\x00app/tasks.py::task_b").hexdigest()
+    previous = [
+        ("goodfence-cycle-new", BASELINE_REL, "python:app::app.first", "acyclic", "python:app::app.first"),
+        ("goodfence-cycle-report", BASELINE_REL, "python:app::app.first", "acyclic", "python:app::app.first"),
+        ("goodfence-cycle-cross-shard", ".", cross_symbol, "acyclic across shards", ""),
+        ("goodfence-suppression-grown", BASELINE_REL, "suppressions.python:app", "<= 0", "python:app\x00cap"),
+        ("goodfence-clone-new", "app/tasks.py", family.id, "0", clone_anchor),
+        ("goodfence-clone-grown", "app/tasks.py", family.id, f"<= {family.tokens - 1}", clone_anchor),
+    ]
+    legacy_findings = [
+        Finding("WARN", rule, path, 1, symbol, expected, "", "", anchor=anchor)
+        for rule, path, symbol, expected, anchor in previous
+    ]
+    old_results = build_sarif_log(legacy_findings)["runs"][0]["results"]
+    results = build_sarif_log(findings)["runs"][0]["results"]
+    old_fingerprints = {res["ruleId"]: res["partialFingerprints"]["goodfence/v1"] for res in old_results}
+    assert {res["ruleId"]: res["partialFingerprints"]["goodfence/v1"] for res in results} == old_fingerprints
+    assert len(results) == len(old_results) == len(findings) == 6
+    assert [(f.file, f.line) for f in findings] == [
+        ("app/first.py", 2), ("app/first.py", 2), ("app/first.py", 4),
+        ("app/tasks.py", 3), ("app/tasks.py", 5), ("app/tasks.py", 5),
+    ]
 
 
 @pytest.mark.parametrize("fmt", ["json", "sarif"])

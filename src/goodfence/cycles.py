@@ -55,6 +55,13 @@ def compute_sccs(graph: PackageGraph) -> CycleSummary:
                     sccs.append(tuple(sorted(comp)))
 
     sccs.sort()
+    sites: dict[str, tuple[str, int]] = {}
+    for comp in sccs:
+        members = set(comp)
+        for mod in comp:
+            inside = [at for dst in graph.edges.get(mod, ()) if dst in members and (at := graph.edge_sites.get((mod, dst)))]
+            if inside:
+                sites[mod] = min(inside)
     in_cyc = {m for comp in sccs for m in comp}
     known = set(graph.nodes)
     return CycleSummary(
@@ -66,6 +73,7 @@ def compute_sccs(graph: PackageGraph) -> CycleSummary:
         sccs=tuple(sccs),
         lang=graph.lang,
         unresolved_edges=graph.unresolved_edges,
+        sites=sites,
     )
 
 
@@ -202,8 +210,7 @@ def evaluate_cycles(
                     Finding(
                         sev,
                         rule,
-                        BASELINE_REL,
-                        1,
+                        *summary.sites.get(comp[0], (BASELINE_REL, 1)),
                         f"{pkg}::{comp[0]}",
                         "acyclic",
                         f"in cycle ({cycle_str})",
@@ -220,8 +227,7 @@ def evaluate_cycles(
                 Finding(
                     sev,
                     rule,
-                    BASELINE_REL,
-                    1,
+                    *summary.sites.get(mod, (BASELINE_REL, 1)),
                     f"{pkg}::{mod}",
                     "acyclic",
                     f"in cycle ({cycle_str})",
@@ -252,8 +258,7 @@ def evaluate_cycles(
                     Finding(
                         sev,
                         rule,
-                        BASELINE_REL,
-                        1,
+                        *summary.sites.get(comp_bad[0], (BASELINE_REL, 1)),
                         f"{pkg}::{comp_bad[0]}",
                         "baseline cyclic set only" if disallowed_cyc else f"in_cycle <= {cap}",
                         f"in cycle ({cycle_str}) [in_cycle={len(cur_cyc)}]",
