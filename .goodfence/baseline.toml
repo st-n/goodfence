@@ -1,20 +1,44 @@
 schema = 1
-detector = "goodfence/1"
+detector = "goodfence/2"
 
 [limits]
 warn_lines = 1200
 hard_fail_lines = 2500
 
 [cycles."python:goodfence"]
-modules = 28
+modules = 95
 in_cycle = 0
-acyclic = ["goodfence", "goodfence.__main__", "goodfence.agent", "goodfence.agent.attach", "goodfence.agent.doctor", "goodfence.agent.hook", "goodfence.agent.launch", "goodfence.agent.safeio", "goodfence.agent.skills", "goodfence.baseline", "goodfence.cli", "goodfence.clones", "goodfence.config", "goodfence.cycles", "goodfence.git_io", "goodfence.langs", "goodfence.langs._cfamily", "goodfence.langs.cpp", "goodfence.langs.csharp", "goodfence.langs.jsts", "goodfence.langs.mobile", "goodfence.langs.python", "goodfence.langs.rust", "goodfence.model", "goodfence.policy", "goodfence.policy_diff", "goodfence.ratchet", "goodfence.suppressions"]
+acyclic = ["goodfence", "goodfence.__main__", "goodfence.agent", "goodfence.agent.attach", "goodfence.agent.doctor", "goodfence.agent.hook", "goodfence.agent.launch", "goodfence.agent.safeio", "goodfence.agent.skills", "goodfence.baseline", "goodfence.blob_facts", "goodfence.bootstrap", "goodfence.cache_fields", "goodfence.cache_ir", "goodfence.cache_store", "goodfence.cli", "goodfence.cli_full", "goodfence.cli_parser", "goodfence.clones", "goodfence.compdb", "goodfence.compression", "goodfence.compression_streams", "goodfence.config", "goodfence.config_values", "goodfence.cpp_import", "goodfence.cycles", "goodfence.engine_config", "goodfence.facts", "goodfence.git_diff_parse", "goodfence.git_io", "goodfence.git_records", "goodfence.impact", "goodfence.import_session", "goodfence.langs", "goodfence.langs._cargo_layout", "goodfence.langs._cfamily", "goodfence.langs._cfamily_expr", "goodfence.langs._cfamily_lex", "goodfence.langs._cfamily_literals", "goodfence.langs._cpp_resolve", "goodfence.langs._cpp_scan", "goodfence.langs._csharp_layers", "goodfence.langs._csharp_ops", "goodfence.langs._engine_scan", "goodfence.langs._include_layers", "goodfence.langs._jsts_resolve", "goodfence.langs._kotlin_expr", "goodfence.langs._manifests", "goodfence.langs._python_layers", "goodfence.langs._rust_layers", "goodfence.langs._rust_syntax", "goodfence.langs._unity_index", "goodfence.langs._wgsl_layers", "goodfence.langs._wgsl_ops", "goodfence.langs.cpp", "goodfence.langs.csharp", "goodfence.langs.jsts", "goodfence.langs.mobile", "goodfence.langs.python", "goodfence.langs.registry", "goodfence.langs.rust", "goodfence.langs.shaders", "goodfence.layer_config", "goodfence.layer_match", "goodfence.layers", "goodfence.lease", "goodfence.lease_git", "goodfence.lockfile_cargo", "goodfence.lockfile_config", "goodfence.lockfile_snapshot", "goodfence.model", "goodfence.policy", "goodfence.policy_changes", "goodfence.policy_diff", "goodfence.policy_eval", "goodfence.policy_layers", "goodfence.policy_paths", "goodfence.policy_pins", "goodfence.policy_rename", "goodfence.ratchet", "goodfence.review", "goodfence.review.contract", "goodfence.review.egress_policy", "goodfence.review.http_child", "goodfence.review.pack", "goodfence.review.providers", "goodfence.review.runner", "goodfence.review.secrets", "goodfence.sarif", "goodfence.source_io", "goodfence.suppressions", "goodfence.terminal", "goodfence.ue", "goodfence.unity_import", "goodfence.waivers"]
+
+[cycles."python:native"]
+modules = 6
+in_cycle = 0
+acyclic = ["native", "native.build_native", "native.companion", "native.hooks_upgrade", "native.manifests", "native.verify_native"]
 
 [cycles."python:scripts"]
-modules = 2
+modules = 4
 in_cycle = 0
-acyclic = ["scripts.release", "scripts.verify_export"]
+acyclic = ["scripts.check_architecture", "scripts.gen_sbom", "scripts.release", "scripts.verify_export"]
+
+[cycles."python:tools"]
+modules = 7
+in_cycle = 0
+acyclic = ["tools.goodfence_oracle.cargo_lock", "tools.goodfence_oracle.engine", "tools.goodfence_oracle.engine_trace", "tools.goodfence_oracle.lease_latency", "tools.goodfence_oracle.provenance", "tools.goodfence_oracle.run", "tools.goodfence_oracle.trace"]
+
+[cycles."rust:rust"]
+modules = 78
+in_cycle = 0
+acyclic = ["authority", "authority::diff", "authority::findings", "authority::lockfiles", "authority::lockfiles::parse", "authority::policy", "authority::rekey", "cache", "cfamily", "cfamily::brace_replay", "cfamily::directives", "cfamily::extract", "cfamily::extract_brace", "cfamily::extract_rust", "cfamily::jsts_bindings", "cfamily::jsts_types", "cfamily::lang_rules", "cfamily::lex", "cfamily::lex_literals", "cfamily::lex_rust", "cfamily::statements", "cfamily::tokens", "cfamily::unicode_tables", "check", "check::facts", "check::objects", "cli", "crate", "custody", "custody::acl", "custody::metadata", "custody::paths", "custody::state", "custody::walk", "facts_types", "failpoints", "failpoints::inner", "git", "git::admin", "git::index", "git::pack", "git::status", "graph", "graph::clones", "graph::id", "graph::layers", "graph::util", "lease", "lease::engine", "lease::snapshot", "lease::witness", "python", "python::decode", "python::digest", "python::directives", "python::expression", "python::extract", "python::tokenize", "python::xid", "resolvers", "resolvers::cargo", "resolvers::layout", "resolvers::unreal", "resolvers::wgsl", "stop", "stop::adapter", "stop::authority", "stop::gate", "stop::state", "supervisor", "supervisor::process", "sys", "sys::private_dir", "sys::proc", "sys::temp", "sys::unix", "sys::windows", "types"]
+
+[cycles."rust:rust::bin/goodfence"]
+modules = 1
+in_cycle = 0
+acyclic = ["crate"]
 
 [suppressions]
 "python:goodfence" = 0
+"python:native" = 0
 "python:scripts" = 0
+"python:tools" = 0
+"rust:rust" = 2
+"rust:rust::bin/goodfence" = 0

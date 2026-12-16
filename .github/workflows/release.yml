@@ -1,0 +1,378 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency: {group: "release-${{ github.ref }}", cancel-in-progress: false}
+
+jobs:
+  verify-tag:
+    name: Verify signed annotated release tag
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tag shape, object type, ancestry, version and signature
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          TAG="$GITHUB_REF_NAME"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Release tag must match ^v[0-9]+.[0-9]+.[0-9]+$"
+          git fetch --no-tags --force origin "refs/tags/$TAG:refs/tags/$TAG" "refs/heads/main:refs/remotes/origin/main"
+          [ "$(git cat-file -t "refs/tags/$TAG")" = "tag" ] || fail "Release tag must be an annotated tag object"
+          [ "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA" ] || fail "Tag does not point at the triggering commit"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || fail "Tag commit is not an ancestor of origin/main"
+          VERSIONS="$(python3 -I -S -c 'import ast, tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"],
+            *[n.value.value for n in ast.parse(open("src/goodfence/__init__.py", encoding="utf-8").read()).body
+              if isinstance(n, ast.Assign) and [getattr(t, "id", None) for t in n.targets] == ["__version__"]])')"
+          [ "$VERSIONS" = "${TAG#v} ${TAG#v}" ] || fail "Tag $TAG != pyproject / __version__ ($VERSIONS)"
+          TAG_OBJECT="$(git rev-parse "refs/tags/$TAG")"
+          VERIFIED="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$TAG_OBJECT" --jq .verification.verified)"
+          [ "$VERIFIED" = "true" ] || fail "Release tag signature is not verified by GitHub"
+
+  ci:
+    name: Full CI matrix and protected gates
+    needs: verify-tag
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Reproducible build, SBOM and checksums
+    needs: verify-tag
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.verify-tag.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: false
+          version: "0.13.10"
+          require-checksums: "true"
+      - name: Set up Python (stdlib-only release tooling)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Stage trusted release tooling from base ref
+        env:
+          BASE_REF: origin/main
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          git fetch --no-tags --force origin "refs/heads/main:refs/remotes/origin/main"
+          TRUSTED_DIR="$RUNNER_TEMP/trusted-release"
+          rm -rf "$TRUSTED_DIR"
+          mkdir -p "$TRUSTED_DIR/.github/release" "$TRUSTED_DIR/scripts" "$TRUSTED_DIR/export"
+          for rel in .github/release/build-constraints.txt scripts/verify_export.py scripts/gen_sbom.py export/INVENTORY.txt; do
+            git cat-file -e "${BASE_REF}:${rel}" 2>/dev/null || fail "Base ref ${BASE_REF} lacks trusted ${rel}"
+            git show "${BASE_REF}:${rel}" > "$TRUSTED_DIR/${rel}"
+          done
+          echo "TRUSTED_RELEASE_DIR=$TRUSTED_DIR" >> "$GITHUB_ENV"
+      - name: Build twice from hashed build constraints and compare bytes
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          REPO_ROOT="$PWD"
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"; export SOURCE_DATE_EPOCH
+          echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" >> "$GITHUB_ENV"
+          for out in dist "$RUNNER_TEMP/dist2"; do
+            [[ "$out" = /* ]] && out_abs="$out" || out_abs="$REPO_ROOT/$out"
+            (cd "$TRUSTED_RELEASE_DIR" && uv build --no-create-gitignore --build-constraints .github/release/build-constraints.txt --require-hashes --out-dir "$out_abs" "$REPO_ROOT")
+          done
+          shopt -s nullglob dotglob
+          entries=(dist/*) all_wheels=(dist/*.whl) wheels=(dist/goodfence-*-py3-none-any.whl) sdists=(dist/goodfence-*.tar.gz)
+          for whl in "${all_wheels[@]}"; do
+            [[ "${whl#dist/}" =~ ^goodfence-[0-9][0-9A-Za-z.+!]*-py3-none-any\.whl$ ]] || fail "Platform or non-universal wheel forbidden in dist/: $whl"
+          done
+          (( ${#entries[@]} == 2 && ${#all_wheels[@]} == 1 && ${#wheels[@]} == 1 && ${#sdists[@]} == 1 )) || fail "Expected exactly one py3-none-any wheel and one sdist"
+          [[ "$(cd dist && echo *)" == "$(cd "$RUNNER_TEMP/dist2" && echo *)" ]] || fail "Rebuild file set differs"
+          for entry in "${entries[@]}"; do
+            [[ -f "$entry" && ! -L "$entry" ]] || fail "Expected regular, non-symlink artifacts"
+            cmp "$entry" "$RUNNER_TEMP/dist2/${entry#dist/}"
+          done
+          VERSION="${wheels[0]#dist/goodfence-}"; VERSION="${VERSION%-py3-none-any.whl}"
+          [[ "$VERSION" =~ ^[0-9][0-9A-Za-z.+!]*$ ]] || fail "Unexpected wheel version"
+          [[ "$GITHUB_REF_TYPE" != "tag" || "$GITHUB_REF_NAME" == "v$VERSION" ]] || fail "Version $VERSION != tag $GITHUB_REF_NAME"
+          echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Verify clean-room export
+        run: python3 -I -S "$TRUSTED_RELEASE_DIR/scripts/verify_export.py" --wheel dist/goodfence-*-py3-none-any.whl --sdist dist/goodfence-*.tar.gz --inventory "$TRUSTED_RELEASE_DIR/export/INVENTORY.txt"
+      - name: Generate deterministic CycloneDX SBOM twice and write SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          for n in 1 2; do
+            python3 -I -S "$TRUSTED_RELEASE_DIR/scripts/gen_sbom.py" --wheel dist/goodfence-*-py3-none-any.whl --sdist dist/goodfence-*.tar.gz \
+              --constraints "$TRUSTED_RELEASE_DIR/.github/release/build-constraints.txt" --out "$RUNNER_TEMP/sbom-$n.cdx.json"
+          done
+          cmp "$RUNNER_TEMP/sbom-1.cdx.json" "$RUNNER_TEMP/sbom-2.cdx.json"
+          cp "$RUNNER_TEMP/sbom-1.cdx.json" "dist/goodfence-$RELEASE_VERSION.cdx.json"
+          (cd dist && sha256sum goodfence-* | LC_ALL=C sort -k2 > SHA256SUMS.txt)
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          set -euo pipefail
+          NOTES="$RUNNER_TEMP/release-notes/RELEASE_NOTES.md"; mkdir -p "${NOTES%/*}"
+          awk -v want="## [$RELEASE_VERSION]" '/^## / { if (found) exit; found = (index($0, want) == 1); next } found' \
+            CHANGELOG.md > "$NOTES"
+          grep -q '[^[:space:]]' "$NOTES" || { echo "::error::CHANGELOG.md has no notes for $RELEASE_VERSION"; exit 1; }
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload release notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes/RELEASE_NOTES.md
+          if-no-files-found: error
+          retention-days: 7
+
+  build-native-win:
+    name: Reproducible native Windows binary (unsigned)
+    needs: verify-tag
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.verify-tag.result == 'success') }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python (stdlib-only native build driver)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Double-build reproducible Windows native binary
+        run: |
+          set -euo pipefail
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          rustc -vV
+          cargo --version
+          python -I -B packaging/native/build_native.py \
+            --rust-dir rust \
+            --out-dir dist-win-unsigned \
+            --target x86_64-pc-windows-msvc \
+            --source-date-epoch "$SOURCE_DATE_EPOCH" \
+            --json > dist-win-unsigned-receipt.json
+          test -f dist-win-unsigned/goodfence.exe
+          test -f dist-win-unsigned/goodfence.exe.sha256
+          (cd dist-win-unsigned && sha256sum -c --strict goodfence.exe.sha256)
+      - name: Upload unsigned native Windows binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-win-unsigned
+          path: |
+            dist-win-unsigned/goodfence.exe
+            dist-win-unsigned/goodfence.exe.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  sign-windows:
+    name: Sign native Windows binary with Azure Artifact Signing
+    needs: [build-native-win, ci]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download unsigned native Windows binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-win-unsigned
+          path: native-win
+      - name: Verify exact unsigned Windows artifact and pre-sign digest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $entries = @(Get-ChildItem -Force native-win | Sort-Object Name)
+          if ($entries.Count -ne 2 -or $entries[0].Name -ne 'goodfence.exe' -or $entries[1].Name -ne 'goodfence.exe.sha256') {
+            throw "Expected exactly goodfence.exe and goodfence.exe.sha256"
+          }
+          foreach ($e in $entries) {
+            if ($e.PSIsContainer -or ($e.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+              throw "Refusing directory or reparse point: $($e.Name)"
+            }
+          }
+          $expected = (Get-Content -Raw native-win\goodfence.exe.sha256).Trim().Split(' ', [StringSplitOptions]::RemoveEmptyEntries)[0].ToLowerInvariant()
+          $actual = (Get-FileHash -Algorithm SHA256 native-win\goodfence.exe).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "Pre-sign SHA-256 mismatch: $actual != $expected" }
+          "PRE_SIGN_SHA256=$actual" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Azure OIDC login
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign goodfence.exe via Azure Artifact Signing
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\native-win\goodfence.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Verify Authenticode signature, RFC 3161 timestamp, and write checksum
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw "signtool.exe not found on runner" }
+          & $signtool.FullName verify /pa /tw /v native-win\goodfence.exe
+          if ($LASTEXITCODE -ne 0) { throw "signtool verify failed ($LASTEXITCODE)" }
+          $post = (Get-FileHash -Algorithm SHA256 native-win\goodfence.exe).Hash.ToLowerInvariant()
+          if ($post -eq $env:PRE_SIGN_SHA256) { throw "Binary digest unchanged after signing" }
+          New-Item -ItemType Directory -Force native-win-signed | Out-Null
+          Copy-Item native-win\goodfence.exe native-win-signed\goodfence.exe
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path native-win-signed) "SHA256SUMS-win.txt"), "$post  goodfence.exe`n")
+      - name: Upload signed native Windows binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-win-signed
+          path: native-win-signed/
+          if-no-files-found: error
+          retention-days: 7
+
+  attest:
+    name: Attest build provenance and CycloneDX SBOM
+    needs: [build, ci, sign-windows]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: release-dist
+      - name: Download signed native Windows binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-win-signed
+          path: native-win-signed
+      - name: Verify exact release artifact set and checksums
+        id: files
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          cd release-dist
+          shopt -s nullglob dotglob
+          all=(*) all_whl=(*.whl) whl=(goodfence-*-py3-none-any.whl) sd=(goodfence-*.tar.gz) bom=(goodfence-*.cdx.json)
+          for w in "${all_whl[@]}"; do
+            [[ "$w" =~ ^goodfence-[0-9][0-9A-Za-z.+!]*-py3-none-any\.whl$ ]] || fail "Platform or non-universal wheel forbidden in release-dist/: $w"
+          done
+          (( ${#all[@]} == 4 && ${#all_whl[@]} == 1 && ${#whl[@]} == 1 && ${#sd[@]} == 1 && ${#bom[@]} == 1 )) || fail "Expected exactly 4 release files"
+          [[ -f SHA256SUMS.txt ]] || fail "Missing SHA256SUMS.txt"
+          for entry in "${all[@]}"; do
+            [[ -f "$entry" && ! -L "$entry" ]] || fail "Expected regular, non-symlink artifacts"
+          done
+          v="${whl[0]#goodfence-}"; v="${v%-py3-none-any.whl}"
+          [[ "${sd[0]}" == "goodfence-$v.tar.gz" && "${bom[0]}" == "goodfence-$v.cdx.json" ]] || fail "Artifact versions differ"
+          listed="$(awk '{print $2}' SHA256SUMS.txt | LC_ALL=C sort)"
+          wanted="$(printf '%s\n' "${whl[0]}" "${sd[0]}" "${bom[0]}" | LC_ALL=C sort)"
+          [[ "$listed" == "$wanted" ]] || fail "SHA256SUMS.txt must list exactly the 3 artifacts"
+          sha256sum -c --strict SHA256SUMS.txt
+          echo "sbom=release-dist/${bom[0]}" >> "$GITHUB_OUTPUT"
+      - name: Verify signed Windows binary and checksum
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          cd native-win-signed
+          shopt -s nullglob dotglob
+          all=(*)
+          (( ${#all[@]} == 2 )) || fail "Expected exactly 2 signed Windows files"
+          [[ -f goodfence.exe && ! -L goodfence.exe && -f SHA256SUMS-win.txt && ! -L SHA256SUMS-win.txt ]] || fail "Invalid signed Windows artifact set"
+          listed="$(awk '{print $2}' SHA256SUMS-win.txt)"
+          [[ "$listed" == "goodfence.exe" ]] || fail "SHA256SUMS-win.txt must list only goodfence.exe"
+          sha256sum -c --strict SHA256SUMS-win.txt
+      - name: Attest build provenance (wheel, sdist and signed Windows binary)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        env:
+          NODE_OPTIONS: "--max-http-header-size=32768"
+        with:
+          subject-path: |
+            release-dist/goodfence-*-py3-none-any.whl
+            release-dist/goodfence-*.tar.gz
+            native-win-signed/goodfence.exe
+      - name: Attest CycloneDX SBOM (wheel and sdist)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        env:
+          NODE_OPTIONS: "--max-http-header-size=32768"
+        with:
+          subject-path: |
+            release-dist/goodfence-*-py3-none-any.whl
+            release-dist/goodfence-*.tar.gz
+          sbom-path: ${{ steps.files.outputs.sbom }}
+
+  publish:
+    name: Create draft GitHub Release
+    needs: attest
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: release-dist
+      - name: Download signed native Windows binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-win-signed
+          path: native-win-signed
+      - name: Download release notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: release-notes
+      - name: Re-verify checksums and create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          (cd release-dist && sha256sum -c --strict SHA256SUMS.txt)
+          (cd native-win-signed && sha256sum -c --strict SHA256SUMS-win.txt)
+          [[ -s release-notes/RELEASE_NOTES.md ]] || { echo "::error::Missing release notes"; exit 1; }
+          shopt -s nullglob dotglob
+          files=(release-dist/* native-win-signed/*)
+          (( ${#files[@]} == 6 )) || { echo "::error::Expected exactly 6 release files"; exit 1; }
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$TAG" \
+            --notes-file release-notes/RELEASE_NOTES.md "${files[@]}"
