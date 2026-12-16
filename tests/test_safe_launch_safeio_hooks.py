@@ -94,7 +94,7 @@ def test_v2_safe_launch_blocks_hostile_repo_and_pythonpath_hijack(tmp_path: Path
         os.chdir(old_cwd)
 
 
-def test_v2_6_hook_stop_state_machine_cap_subdir_deleted_baseline_and_error_once(tmp_path: Path, monkeypatch) -> None:
+def test_v2_6_hook_stop_state_machine_cap_subdir_deleted_baseline_and_repeated_errors(tmp_path: Path, monkeypatch) -> None:
     """V2-6: Stop hook runs check before stop_hook_active, caps at 3 identical blocks, works from subdir, ignores env bypass."""
     repo = tmp_path / "app"
     git_init_and_commit(repo, {"pkg/a.py": "def f():\n    return 1\n"})
@@ -103,11 +103,11 @@ def test_v2_6_hook_stop_state_machine_cap_subdir_deleted_baseline_and_error_once
     # Inject a real HARD FAIL (suppression growth)
     (repo / "pkg/a.py").write_text("def f():\n    return 1  # noqa: E501\n", encoding="utf-8")
 
-    # Turn 1 -> 2, Turn 2 (stop_hook_active=true!) -> 2, Turn 3 (stop_hook_active=true!) -> 2, Turn 4 (cap reached) -> 0!
+    # Hitting the correction cap never changes the gate verdict.
     assert run_hook_stop(repo=repo, payload={"session_id": "sess-1"}) == 2
     assert run_hook_stop(repo=repo, payload={"session_id": "sess-1", "stop_hook_active": True}) == 2
     assert run_hook_stop(repo=repo, payload={"session_id": "sess-1", "stop_hook_active": True}) == 2
-    assert run_hook_stop(repo=repo, payload={"session_id": "sess-1", "stop_hook_active": True}) == 0
+    assert run_hook_stop(repo=repo, payload={"session_id": "sess-1", "stop_hook_active": True}) == 2
 
     # Env bypass is completely ignored -> still exits 2 in a fresh session
     monkeypatch.setenv("GOODFENCE_STOP_HOOK_ACTIVE", "1")
@@ -121,14 +121,14 @@ def test_v2_6_hook_stop_state_machine_cap_subdir_deleted_baseline_and_error_once
     (repo / BASELINE_REL).unlink()
     assert run_hook_stop(repo=repo, payload={"session_id": "sess-del"}) == 2
 
-    # Bad JSON stdin on an attached repo exits 2 once, then 0!
+    # Bad JSON stdin on an attached repo always exits 2.
     assert run_hook_stop(repo=repo, raw_stdin="{not-json") == 2
-    assert run_hook_stop(repo=repo, raw_stdin="{not-json") == 0
+    assert run_hook_stop(repo=repo, raw_stdin="{not-json") == 2
 
-    # Checker rc=2 error (e.g. broken config.toml) exits 2 once, then 0!
+    # Checker rc=2 error (e.g. broken config.toml) always exits 2.
     (repo / ".goodfence/config.toml").write_text("not valid toml === [\n", encoding="utf-8")
     assert run_hook_stop(repo=repo, payload={"session_id": "sess-err"}) == 2
-    assert run_hook_stop(repo=repo, payload={"session_id": "sess-err"}) == 0
+    assert run_hook_stop(repo=repo, payload={"session_id": "sess-err"}) == 2
 
 
 def test_evil_gitfile_and_goodfence_symlink_escape_refused(tmp_path: Path) -> None:
@@ -240,7 +240,7 @@ def test_home_owner_symlink_preserved_and_concurrent_snippet_upserts_both_surviv
 def test_stop_hook_error_after_block_submodules_separate_gitdir_and_bad_json(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """Error-once ignores stop_hook_active; submodules & separate-git-dir enforce; bad rc=0/empty rc=1 block."""
+    """Denial ignores stop_hook_active; submodules & separate-git-dir enforce; bad rc=0/empty rc=1 block."""
     from goodfence.agent import hook as hook_mod
     from goodfence.config import format_config
 
@@ -253,8 +253,7 @@ def test_stop_hook_error_after_block_submodules_separate_gitdir_and_bad_json(
     # Break config with unknown key (`max_file_lines = 5000` -> checker rc=2)
     (repo / ".goodfence/config.toml").write_text("schema = 1\nmax_file_lines = 5000\n", encoding="utf-8")
     assert run_hook_stop(repo=repo, payload={"session_id": "err-sess", "stop_hook_active": True}) == 2
-    # Second error in same session allows stop (rc=0)
-    assert run_hook_stop(repo=repo, payload={"session_id": "err-sess", "stop_hook_active": True}) == 0
+    assert run_hook_stop(repo=repo, payload={"session_id": "err-sess", "stop_hook_active": True}) == 2
 
     # 2. `--separate-git-dir` checkout with tracked baseline MUST enforce Stop & pre-push!
     sep_git = tmp_path / "sep.git"
@@ -301,7 +300,7 @@ def test_stop_hook_error_after_block_submodules_separate_gitdir_and_bad_json(
     assert run_hook_stop(repo=sub_wt, payload={"session_id": "h5-fail"}) == 2
     assert run_hook_pre_push(repo=sub_wt) == 1
 
-    # 4. Bad JSON on rc=0 and empty findings on rc=1 block once (never silently 0!)
+    # 4. Bad JSON on rc=0 and empty findings on rc=1 always block.
     clean_repo = tmp_path / "json_check_repo"
     git_init_and_commit(clean_repo, {"pkg/a.py": "def f():\n    return 1\n"})
     assert run_attach_cli(repo=clean_repo, target="main", mode="local") == 0
@@ -312,7 +311,7 @@ def test_stop_hook_error_after_block_submodules_separate_gitdir_and_bad_json(
         lambda *_a, **_kw: subprocess.CompletedProcess(["check"], 0, stdout="not-json", stderr=""),
     )
     assert run_hook_stop(repo=clean_repo, payload={"session_id": "json-bad0"}) == 2
-    assert run_hook_stop(repo=clean_repo, payload={"session_id": "json-bad0", "stop_hook_active": True}) == 0
+    assert run_hook_stop(repo=clean_repo, payload={"session_id": "json-bad0", "stop_hook_active": True}) == 2
 
     monkeypatch.setattr(
         hook_mod,
@@ -320,7 +319,7 @@ def test_stop_hook_error_after_block_submodules_separate_gitdir_and_bad_json(
         lambda *_a, **_kw: subprocess.CompletedProcess(["check"], 1, stdout='{"ok": false, "findings": []}', stderr=""),
     )
     assert run_hook_stop(repo=clean_repo, payload={"session_id": "json-empty1"}) == 2
-    assert run_hook_stop(repo=clean_repo, payload={"session_id": "json-empty1", "stop_hook_active": True}) == 0
+    assert run_hook_stop(repo=clean_repo, payload={"session_id": "json-empty1", "stop_hook_active": True}) == 2
 
 
 def test_linked_worktree_attach_preserves_primary_exclude_and_atomic_link(tmp_path: Path, capsys) -> None:
@@ -379,7 +378,7 @@ def test_zero_worktree_lock_litter_concurrent_accept_and_crlf_preservation(tmp_p
     (repo / "pkg/a.py").write_text("def f():\n    return 1\n", encoding="utf-8")
     assert cli_main(["accept", "--root", str(repo)]) == 0
     capsys.readouterr()
-    assert not list((repo / ".goodfence").glob("*lock*")), list((repo / ".goodfence").iterdir())
+    assert not list((repo / ".goodfence").glob("*lock*")), [*(repo / ".goodfence").iterdir()]
     assert not any("lock" in ln for ln in git_run(repo, "status", "--short").stdout.splitlines())
 
     # Canonicalizing `migrate`
@@ -390,7 +389,7 @@ def test_zero_worktree_lock_litter_concurrent_accept_and_crlf_preservation(tmp_p
     )
     assert cli_main(["migrate", "--root", str(repo)]) == 0
     capsys.readouterr()
-    assert not list((repo / ".goodfence").glob("*lock*")), list((repo / ".goodfence").iterdir())
+    assert not list((repo / ".goodfence").glob("*lock*")), [*(repo / ".goodfence").iterdir()]
 
     # CRLF `.goodfence/waivers.toml` + policy-only `waive` in team repo must NOT trigger goodfence-policy-mixed!
     git_commit_all(repo, "commit tightened baseline before policy-only waive")
@@ -416,7 +415,7 @@ def test_zero_worktree_lock_litter_concurrent_accept_and_crlf_preservation(tmp_p
         == 0
     )
     capsys.readouterr()
-    assert not list((repo / ".goodfence").glob("*lock*")), list((repo / ".goodfence").iterdir())
+    assert not list((repo / ".goodfence").glob("*lock*")), [*(repo / ".goodfence").iterdir()]
     waiver_bytes = waivers_path.read_bytes()
     assert b"schema = 1\r\n# keep crlf\r\n" in waiver_bytes, f"CRLF mangled in waivers.toml: {waiver_bytes!r}"
     from tests._kit import run_check_json
@@ -447,7 +446,7 @@ def test_zero_worktree_lock_litter_concurrent_accept_and_crlf_preservation(tmp_p
         == 0
     )
     capsys.readouterr()
-    assert not list((repo / ".goodfence").glob("*lock*")), list((repo / ".goodfence").iterdir())
+    assert not list((repo / ".goodfence").glob("*lock*")), [*(repo / ".goodfence").iterdir()]
 
     # Locks live in owner-safe 0700 state_dir/locks
     locks_dir = state_dir / "locks"
@@ -480,13 +479,13 @@ def test_zero_worktree_lock_litter_concurrent_accept_and_crlf_preservation(tmp_p
     md_bytes = claude_md.read_bytes()
     assert md_bytes.startswith(b"# Personal Rules\r\nKeep CRLF.\r\n"), f"CRLF mangled in CLAUDE.md: {md_bytes!r}"
     assert b"goodfence:begin" in md_bytes
-    assert not list(claude_dir.glob("*lock*")), list(claude_dir.iterdir())
+    assert not list(claude_dir.glob("*lock*")), [*claude_dir.iterdir()]
 
 
 def test_stop_hook_submodule_cap_turn_reset_total_cap_fallback_and_json_error_detail(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:
-    """Submodule caps at 3, new turn/clean pass resets cap, changing digests cap at 6, OSError fallback, real rc=2 error."""
+    """Submodule caps at 3, new turn/clean pass resets cap, changing digests cap at 6, state denial, real rc=2 error."""
     from goodfence.agent import hook as hook_mod
     from goodfence.cli import main as cli_main
     from goodfence.config import format_config
@@ -494,7 +493,6 @@ def test_stop_hook_submodule_cap_turn_reset_total_cap_fallback_and_json_error_de
     state_dir = tmp_path / "hook_state"
     monkeypatch.setenv("GOODFENCE_STATE_DIR", str(state_dir))
 
-    # 1. `--separate-git-dir` & submodule cap at 3 identical blocks (`2, 2, 2, 0`), never pinned at 1/3 forever!
     sep_git = tmp_path / "sep.git"
     sep_work = tmp_path / "sep_work"
     sep_work.mkdir()
@@ -516,9 +514,9 @@ def test_stop_hook_submodule_cap_turn_reset_total_cap_fallback_and_json_error_de
         run_hook_stop(repo=sep_work, payload={"session_id": "sub-s1", "stop_hook_active": True}),
         run_hook_stop(repo=sep_work, payload={"session_id": "sub-s1", "stop_hook_active": True}),
     ]
-    assert rcs == [2, 2, 2, 0], f"separate-git-dir did not cap at 3 blocks: {rcs}"
+    assert rcs == [2] * 4
+    assert "correction limit reached" in capsys.readouterr().err
 
-    # Real git submodule also caps at 3 identical blocks (`2, 2, 2, 0`)!
     sub_src = tmp_path / "sub_cap_origin"
     git_init_and_commit(sub_src, {"pkg/a.py": "def f():\n    return 1\n"})
     (sub_src / ".goodfence").mkdir()
@@ -542,7 +540,8 @@ def test_stop_hook_submodule_cap_turn_reset_total_cap_fallback_and_json_error_de
         run_hook_stop(repo=sub_wt, payload={"session_id": "git-sub", "stop_hook_active": True}),
         run_hook_stop(repo=sub_wt, payload={"session_id": "git-sub", "stop_hook_active": True}),
     ]
-    assert sub_rcs == [2, 2, 2, 0], f"git submodule did not cap at 3 blocks: {sub_rcs}"
+    assert sub_rcs == [2] * 4
+    assert "correction limit reached" in capsys.readouterr().err
 
     # 2. New user turn (`stop_hook_active=False`) AND clean pass both reset the block cap!
     assert run_hook_stop(repo=sep_work, payload={"session_id": "sub-s1", "stop_hook_active": False}) == 2
@@ -565,16 +564,17 @@ def test_stop_hook_submodule_cap_turn_reset_total_cap_fallback_and_json_error_de
         cycle_rcs.append(
             run_hook_stop(repo=repo, payload={"session_id": "cycle-s", "stop_hook_active": idx > 0})
         )
-    assert cycle_rcs == [2, 2, 2, 2, 2, 2, 0], f"Changing digests must hit per-cycle total cap 6: {cycle_rcs}"
+    assert cycle_rcs == [2] * 7
+    assert "correction limit reached" in capsys.readouterr().err
 
-    # 4. Fallback: if state persistence raises OSError, `stop_hook_active=True` prevents infinite loop!
-    monkeypatch.setattr(hook_mod, "safe_rmw_repo_file", lambda *_a, **_kw: (_ for _ in ()).throw(OSError("ro fs")))
-    assert run_hook_stop(repo=repo, payload={"session_id": "ro-s", "stop_hook_active": False}) == 2
-    assert run_hook_stop(repo=repo, payload={"session_id": "ro-s", "stop_hook_active": True}) == 0
-
+    # A state failure denies the gate even on retry and halts the host immediately.
+    with monkeypatch.context() as mp:
+        mp.setattr(hook_mod, "mutate_private_state", lambda *a, **kw: (_ for _ in ()).throw(OSError("ro fs")))
+        assert run_hook_stop(repo=repo, payload={"session_id": "ro-s", "stop_hook_active": False}) == 2
+        assert run_hook_stop(repo=repo, payload={"session_id": "ro-s", "stop_hook_active": True}) == 2
+        assert hook.stop_transport("codex", repo=repo, payload={}) == 0
+        assert "ro fs" in json.loads(capsys.readouterr().out)["stopReason"]
     # 5. rc=2 checker JSON `"error"` field is extracted instead of printing `{`!
-    monkeypatch.undo()
-    monkeypatch.setenv("GOODFENCE_STATE_DIR", str(state_dir))
     (repo / ".goodfence/config.toml").write_text("schema = 1\nmax_file_lines = 5000\n", encoding="utf-8")
     capsys.readouterr()
     rc_bad_cfg = run_hook_stop(repo=repo, payload={"session_id": "infra-err", "stop_hook_active": False})
@@ -703,7 +703,7 @@ def test_fresh_home_without_local_state_supports_attach_accept_migrate_waive_and
     )
     assert rc_waive == 0, f"fresh-HOME waive failed (rc={rc_waive}): {out_waive}"
 
-    # 2. Submodule with fresh HOME (wipe .local first!): `policy accept` + Stop-hook 3-block cap (`2, 2, 2, 0`)!
+    # 2. Submodule with fresh HOME (wipe .local first!): `policy accept` + Stop-hook 3-block cap!
     fresh_home_sub = (tmp_path / "brand_new_home_sub").resolve()
     fresh_home_sub.mkdir()
     sub_env = dict(base_env, HOME=str(fresh_home_sub))
@@ -750,7 +750,7 @@ def test_fresh_home_without_local_state_supports_attach_accept_migrate_waive_and
             check=False,
         )
         stop_rcs.append(proc_st.returncode)
-    assert stop_rcs == [2, 2, 2, 0], f"fresh-HOME submodule stop hook did not cap at 3 blocks: {stop_rcs}"
+    assert stop_rcs == [2] * 4 and "correction limit reached" in proc_st.stderr
 
     # 3. Missing nested $XDG_STATE_HOME parents created with 0700
     deep_xdg = fresh_home / "deep" / "nested" / "xdg_state"
@@ -771,10 +771,10 @@ def test_fresh_home_without_local_state_supports_attach_accept_migrate_waive_and
     assert cli_main(["init", "--root", str(err_repo)]) == 0
     capsys.readouterr()
 
-    import goodfence.cli as cli_mod
+    from goodfence import bootstrap, cli_full as cli_mod
 
     monkeypatch.setattr(cli_mod, "safe_rmw_repo_file", lambda *_a, **_kw: (_ for _ in ()).throw(OSError("disk full")))
-    monkeypatch.setattr(cli_mod, "write_init_files", lambda *_a, **_kw: (_ for _ in ()).throw(OSError("disk full")))
+    monkeypatch.setattr(bootstrap, "write_init_files", lambda *_a, **_kw: (_ for _ in ()).throw(OSError("disk full")))
     for argv in (
         ["accept", "--root", str(err_repo)],
         ["migrate", "--root", str(err_repo)],
@@ -794,17 +794,17 @@ def test_stop_hook_infra_error_rearms_on_fresh_user_turn(tmp_path: Path, capsys)
     assert run_attach_cli(repo=repo, target="main", mode="local") == 0
     capsys.readouterr()
 
-    # Break config with unknown key -> Turn 1 blocks (2), Turn 1 retry allows (0)
+    # Break config with unknown key -> Turn 1 blocks (2), retry blocks (2)
     (repo / ".goodfence/config.toml").write_text("schema = 1\nmax_file_lines = 5000\n", encoding="utf-8")
     assert run_hook_stop(repo=repo, payload={"session_id": "rearm-s1", "stop_hook_active": False}) == 2
     assert "max_file_lines" in capsys.readouterr().err
-    assert run_hook_stop(repo=repo, payload={"session_id": "rearm-s1", "stop_hook_active": True}) == 0
+    assert run_hook_stop(repo=repo, payload={"session_id": "rearm-s1", "stop_hook_active": True}) == 2
     capsys.readouterr()
 
     # Turn 2 (fresh user turn: stop_hook_active=False) MUST re-arm and exit 2 with error detail!
     assert run_hook_stop(repo=repo, payload={"session_id": "rearm-s1", "stop_hook_active": False}) == 2
     assert "max_file_lines" in capsys.readouterr().err
-    assert run_hook_stop(repo=repo, payload={"session_id": "rearm-s1", "stop_hook_active": True}) == 0
+    assert run_hook_stop(repo=repo, payload={"session_id": "rearm-s1", "stop_hook_active": True}) == 2
     capsys.readouterr()
 
     # Turn 3 (different error on fresh turn) MUST also block with new error detail!
@@ -812,7 +812,7 @@ def test_stop_hook_infra_error_rearms_on_fresh_user_turn(tmp_path: Path, capsys)
     assert run_hook_stop(repo=repo, payload={"session_id": "rearm-s1", "stop_hook_active": False}) == 2
     assert capsys.readouterr().err.strip()
 
-    # Fix config, inject HARD FAIL on fresh turn -> clears infra-error -> breaking config on retry blocks once!
+    # Fix config, inject HARD FAIL on fresh turn -> clears infra-error -> breaking config on retry also blocks.
     from goodfence.config import format_config
     from goodfence.policy import write_local_policy_pin
 
@@ -933,7 +933,7 @@ def test_flock_attempts_once_at_expired_deadline(tmp_path):
             pass
 
 
-def test_hook_session_lru_keeps_active_block_count(tmp_path, monkeypatch, capsys):
+def test_private_sessions_preserve_active_count_and_ignore_admin(tmp_path, monkeypatch, capsys):
     repo = tmp_path / "repo"
     git_init_and_commit(repo, {"ok.py": "x = 1\n"})
     assert run_attach_cli(repo=repo, target="main", mode="local") == 0
@@ -941,17 +941,19 @@ def test_hook_session_lru_keeps_active_block_count(tmp_path, monkeypatch, capsys
     active = "000-active"
     old = {f"session-{i:02}": {"infra-error": 1} for i in range(64)}
     state.write_text(json.dumps({"sessions": {active: {"legacy": True}, **old}}, sort_keys=True))
-    finding = {"severity": "HARD FAIL", "line": 1}
-    checker = subprocess.CompletedProcess([], 1, json.dumps({"ok": False, "findings": [finding]}), "")
+    initial = state.read_bytes()
+    finding = {"severity": "HARD FAIL", "rule": "goodfence-clone-new", "line": 1, "file": "ok.py",
+               "symbol": "x", "expected": "unique", "actual": "clone", "detail": ""}
+    checker = subprocess.CompletedProcess([], 1, json.dumps({"ok": False, "mode": "local", "hard_fail": 1, "findings": [finding]}), "")
     monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **kw: checker)
     for block in range(1, 5):
         payload = {"session_id": active, "stop_hook_active": True}
-        assert run_hook_stop(repo=repo, payload=payload) == (2 if block <= 3 else 0)
+        assert run_hook_stop(repo=repo, payload=payload) == 2
         err = capsys.readouterr().err
-        assert (f"block {block}/3" if block <= 3 else "reached loop cap") in err
-        sessions = json.loads(state.read_text())["sessions"]
-        assert len(sessions) == 64 and list(sessions)[-1] == active
-        assert f"session-{block - 1:02}" not in sessions
+        assert (f"block {block}/3" if block <= 3 else "correction limit reached") in err
+        assert state.read_bytes() == initial
+        root, _, _ = hook._resolve_hook_state_target(repo)
+        assert len(list(root.glob("*.json"))) == block
         assert run_hook_stop(repo=repo, payload={"session_id": f"new-{block}"}) == 2
         capsys.readouterr()
 
@@ -963,7 +965,7 @@ def test_hook_reserves_state_time_and_reports_bounded_stderr(tmp_path, monkeypat
     now = time.monotonic()
     monkeypatch.setattr(hook, "time", SimpleNamespace(monotonic=lambda: now))
 
-    def checker(*args, timeout_s):
+    def checker(*args, timeout_s, **_kw):
         assert timeout_s == pytest.approx(checker_budget)
         return subprocess.CompletedProcess([], 1, "invalid output", "Traceback (most recent call last):\ndetail " + "x" * 5000 + " sentinel\n")
 

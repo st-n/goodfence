@@ -9,7 +9,6 @@ import datetime
 import hashlib
 import json
 import os
-import posixpath
 import re
 import stat
 import tomllib
@@ -23,20 +22,36 @@ from goodfence.baseline import (
     WAIVERS_REL,
     cycle_summaries_to_dict,
     detector_of,
+    format_baseline_toml,
     parse_baseline_toml,
     parse_variants_toml,
 )
 from goodfence.clones import _variant_row_key, detect_clones, evaluate_detector_migration
-from goodfence.config import CONFIG_REL, GATE_ALIASES, GATE_KEYS, GoodfenceConfig, parse_config
-from goodfence.git_io import list_tree_entries, read_blobs_batch, resolve_commit, resolve_git_toplevel, run_git, run_git_bytes
-from goodfence.langs import resolve_langs
-from goodfence.layer_config import LAYER_ALL_RULE_IDS, LAYER_RULE_STALE, parse_layer_edges, selectors_subset, validate_layer_bundle
-from goodfence.model import DETECTOR_VERSION, CloneFamily, CycleSummary, Finding, FuncInfo, LayerKey, ScanSnapshot
-
-POLICY_FILES: tuple[str, ...] = (CONFIG_REL, BASELINE_REL, VARIANTS_REL, WAIVERS_REL)
-POLICY_FILE_SET: frozenset[str] = frozenset(POLICY_FILES)
-POLICY_BASENAMES: frozenset[str] = frozenset(posixpath.basename(p) for p in POLICY_FILES)
-REGULAR_MODES: frozenset[str] = frozenset({"100644", "100755"})
+from goodfence.config import AUTO_GATE_KEYS, CONFIG_REL, GATE_ALIASES, GoodfenceConfig, parse_config
+from goodfence.git_io import (
+    _path_is_excluded, read_blobs_batch, resolve_commit, resolve_git_toplevel, run_git, run_git_bytes,
+)
+from goodfence.langs.registry import _ext_to_lang, _path_language, resolve_langs
+from goodfence.layer_config import (
+    LAYER_ALL_RULE_IDS, LAYER_RULE_INTEGRITY, LAYER_RULE_STALE, compact_json,
+    parse_layer_edges, validate_layer_bundle,
+)
+from goodfence.lockfile_config import CargoLockPolicy, diff_cargo_policy
+from goodfence.model import (
+    DETECTOR_VERSION, CloneFamily, CycleSummary, Finding, FuncInfo, LayerKey, LayerRule, ScanSnapshot, _dedupe_findings,
+)
+from goodfence.policy_layers import (
+    UNITY_RULES, _diff_layer_rules, authority_languages, config_remainder, layer_rules_equivalent, malformed_authority,
+    resolver_equal, resolver_changes, scan_rules_match, unlayered_scan_matches, unity_rules,
+)
+from goodfence.policy_paths import (
+    POLICY_BASENAMES as POLICY_BASENAMES,
+    POLICY_FILES,
+    POLICY_FILE_SET,
+    REGULAR_MODES,
+    check_tree_policy_aliases as check_tree_policy_aliases,
+    check_worktree_policy_aliases as check_worktree_policy_aliases,
+)
 
 
 @dataclass(frozen=True)
@@ -58,10 +73,11 @@ class PolicyBundle:
     digest: str
     waiver_indices: tuple[int, ...] = ()
     layer_edges: frozenset[LayerKey] = frozenset()
+    unproven_clone_move: bool = False
 
     @property
     def detector(self) -> str:
-        """The unit of every clone token number in this policy; live families are measured in it before any comparison."""
+        """Detector units shared by all clone counts in this policy."""
         return detector_of(self.baseline_doc, self.variants_text)
 
 
@@ -96,13 +112,16 @@ def _parse_waivers_raw(waivers_text: str | None) -> tuple[list[dict[str, Any]], 
     try:
         doc = tomllib.loads(waivers_text)
     except Exception as exc:
-        return [], (), [Finding("HARD FAIL", "goodfence-baseline-invalid", WAIVERS_REL, 1, WAIVERS_REL, "valid TOML", str(exc), anchor=f"{WAIVERS_REL}\x00toml")]
+        return [], (), [Finding("HARD FAIL", "goodfence-baseline-invalid", WAIVERS_REL,
+            1, WAIVERS_REL, "valid TOML", str(exc), anchor=f"{WAIVERS_REL}\x00toml")]
     if not isinstance(doc, dict):
-        return [], (), [Finding("HARD FAIL", "goodfence-baseline-invalid", WAIVERS_REL, 1, WAIVERS_REL, "TOML table", "non-table root", anchor=f"{WAIVERS_REL}\x00root")]
+        return [], (), [Finding("HARD FAIL", "goodfence-baseline-invalid", WAIVERS_REL,
+            1, WAIVERS_REL, "TOML table", "non-table root", anchor=f"{WAIVERS_REL}\x00root")]
     entries = doc.get("waiver", [])
     if not isinstance(entries, list):
         return [], (), [
-            Finding("HARD FAIL", "goodfence-baseline-invalid", WAIVERS_REL, 1, "waiver", "array of tables", type(entries).__name__, anchor=f"{WAIVERS_REL}\x00waiver")
+            Finding("HARD FAIL", "goodfence-baseline-invalid", WAIVERS_REL,
+                1, "waiver", "array of tables", type(entries).__name__, anchor=f"{WAIVERS_REL}\x00waiver")
         ]
     rows: list[dict[str, Any]] = []
     indices: list[int] = []
@@ -110,12 +129,46 @@ def _parse_waivers_raw(waivers_text: str | None) -> tuple[list[dict[str, Any]], 
     for idx, row in enumerate(entries):
         if not isinstance(row, dict):
             errors.append(
-                Finding("HARD FAIL", "goodfence-baseline-invalid", WAIVERS_REL, 1, f"waiver[{idx}]", "table", type(row).__name__, anchor=f"{idx}\x00")
+                Finding("HARD FAIL", "goodfence-baseline-invalid", WAIVERS_REL,
+                    1, f"waiver[{idx}]", "table", type(row).__name__, anchor=f"{idx}\x00")
             )
             continue
         rows.append(dict(row))
         indices.append(idx)
     return rows, tuple(indices), errors
+
+
+def layer_config_error(cause: str, lang: str) -> Finding:
+    symbol = compact_json(("", lang, CONFIG_REL, cause))
+    label = {"cpp": "C++", "csharp": "C#"}.get(lang, lang)
+    return Finding("HARD FAIL", LAYER_RULE_INTEGRITY, CONFIG_REL, 1, symbol,
+                   f"valid {label} layer configuration", cause, anchor=symbol)
+
+
+def cpp_config_error(cause: str) -> Finding:
+    return layer_config_error(cause, "cpp")
+
+
+def _authority_errors(bundle: PolicyBundle, protected: PolicyBundle | None) -> list[Finding]:
+    errors = list(bundle.errors)
+    config_errors = [e for e in errors if e.file == CONFIG_REL]
+    if config_errors and protected and any(e.rule != LAYER_RULE_INTEGRITY for e in config_errors):
+        cause = config_errors[0].anchor.partition("\x00")[2]
+        reason = {"invalid-utf8": "invalid-utf8", "read": "config-read"}.get(cause, "invalid-config")
+        errors.extend(layer_config_error(reason, lang) for lang in sorted(authority_languages(protected.config)))
+    return _dedupe_findings(errors)
+
+
+def _decode_config(raw: bytes, errors: list[Finding]) -> str | None:
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        errors.append(Finding("HARD FAIL", "goodfence-baseline-invalid", CONFIG_REL, 1, CONFIG_REL,
+                              "readable UTF-8 policy file", f"{CONFIG_REL}: cannot read policy file: {exc}",
+                              anchor=f"{CONFIG_REL}\x00invalid-utf8"))
+        langs = malformed_authority(raw.decode("utf-8", "surrogateescape"))
+        errors.extend(layer_config_error("invalid-utf8", lang) for lang in sorted(langs))
+        return None
 
 
 def _build_policy_bundle(blobs: dict[str, str | None], read_errors: tuple[Finding, ...] = ()) -> PolicyBundle:
@@ -131,8 +184,10 @@ def _build_policy_bundle(blobs: dict[str, str | None], read_errors: tuple[Findin
         parsed_cfg, cfg_err = parse_config(cfg_txt)
         if cfg_err or parsed_cfg is None:
             errors.append(
-                Finding("HARD FAIL", "goodfence-baseline-invalid", CONFIG_REL, 1, CONFIG_REL, "valid config", cfg_err or "invalid", anchor=f"{CONFIG_REL}\x00parse")
+                Finding("HARD FAIL", "goodfence-baseline-invalid", CONFIG_REL,
+                    1, CONFIG_REL, "valid config", cfg_err or "invalid", anchor=f"{CONFIG_REL}\x00parse")
             )
+            errors.extend(layer_config_error("invalid-config", lang) for lang in sorted(malformed_authority(cfg_txt)))
         else:
             cfg = parsed_cfg
 
@@ -142,7 +197,8 @@ def _build_policy_bundle(blobs: dict[str, str | None], read_errors: tuple[Findin
         pdoc, pfams, berr = parse_baseline_toml(bl_txt)
         if berr or pdoc is None or pfams is None:
             errors.append(
-                Finding("HARD FAIL", "goodfence-baseline-invalid", BASELINE_REL, 1, BASELINE_REL, "valid TOML", berr or "invalid", anchor=f"{BASELINE_REL}\x00parse")
+                Finding("HARD FAIL", "goodfence-baseline-invalid", BASELINE_REL,
+                    1, BASELINE_REL, "valid TOML", berr or "invalid", anchor=f"{BASELINE_REL}\x00parse")
             )
         else:
             bl_doc = pdoc
@@ -153,7 +209,8 @@ def _build_policy_bundle(blobs: dict[str, str | None], read_errors: tuple[Findin
         pvars, verr = parse_variants_toml(var_txt, detector=bl_doc["detector"] if bl_doc else None)
         if verr or pvars is None:
             errors.append(
-                Finding("HARD FAIL", "goodfence-baseline-invalid", VARIANTS_REL, 1, VARIANTS_REL, "valid TOML", verr or "invalid", anchor=f"{VARIANTS_REL}\x00parse")
+                Finding("HARD FAIL", "goodfence-baseline-invalid", VARIANTS_REL,
+                    1, VARIANTS_REL, "valid TOML", verr or "invalid", anchor=f"{VARIANTS_REL}\x00parse")
             )
         else:
             variants = pvars
@@ -225,7 +282,7 @@ def resolve_policy_langs(cfg: GoodfenceConfig, cli_langs: str | None) -> list[st
     )
     if not cfg.layer_rules:
         return resolve_langs(requested)
-    selected = set(GATE_KEYS)
+    selected = set(AUTO_GATE_KEYS)
     if requested not in ("auto", ["auto"]):
         values = requested.split(",") if isinstance(requested, str) else requested
         selected = {
@@ -242,17 +299,36 @@ def resolve_policy_langs(cfg: GoodfenceConfig, cli_langs: str | None) -> list[st
 
 
 def policy_scan_matches(old: GoodfenceConfig, new: GoodfenceConfig, cli_langs: str | None) -> bool:
+    if config_remainder(old, new) or resolver_changes(old, new):
+        return False
     if not (old.layer_rules or new.layer_rules):
-        return old == new
+        return unlayered_scan_matches(old, new)
 
     def inputs(cfg: GoodfenceConfig) -> tuple:
         return (
             frozenset(resolve_policy_langs(cfg, cli_langs)), frozenset(cfg.exclude_dirs),
-            frozenset(cfg.generated_globs + cfg.vendor_globs),
-            tuple(replace(rule, reason="", waivable=False) for rule in cfg.layer_rules),
+            frozenset(cfg.generated_globs + cfg.vendor_globs), cfg.cpp, cfg.compression,
+            tuple(rule.id for rule in cfg.layer_rules),
         )
 
-    return inputs(old) == inputs(new)
+    return inputs(old) == inputs(new) and all(
+        scan_rules_match(a, b) for a, b in zip(old.layer_rules, new.layer_rules)
+    )
+
+
+def compression_entries(
+    entries: list[tuple[str, str, str]], target: GoodfenceConfig,
+) -> list[tuple[str, str, str]]:
+    """Treat newly eligible paths as additions even if Git found a predecessor."""
+    extensions = _ext_to_lang(resolve_policy_langs(target, None))
+    excluded = frozenset(target.exclude_dirs)
+    globs = target.generated_globs + target.vendor_globs
+    return [
+        ("A", new, new) if status.startswith(("M", "T", "R")) and (
+            not _path_language(old, extensions) or _path_is_excluded(old, excluded, globs)
+        ) else (status, old, new)
+        for status, old, new in entries
+    ]
 
 
 def policy_layer_findings(
@@ -284,123 +360,54 @@ def policy_layer_findings(
     return findings
 
 
-def check_tree_policy_aliases(repo: Path, tree_or_rev: str) -> tuple[list[Finding], str | None]:
-    """Rejects case-folded `.goodfence` aliases and non-regular policy files (symlinks) in git tree `tree_or_rev`."""
-    entries, err = list_tree_entries(repo, tree_or_rev)
-    if err is not None:
-        return [], err
-    findings: list[Finding] = []
-    seen_alias: set[str] = set()
-    for mode, obj_type, _oid, rel in entries:
-        parts = rel.split("/")
-        top = parts[0]
-        if top.casefold() == ".goodfence" and top != ".goodfence":
-            if top not in seen_alias:
-                seen_alias.add(top)
-                findings.append(
-                    Finding(
-                        "HARD FAIL", "goodfence-policy-alias", rel, 1, top,
-                        "exact `.goodfence` directory only", f"case-folding alias `{top}`",
-                        "case-insensitive filesystems alias `.goodfence`; remove conflicting path",
-                        anchor=f"alias\x00{top}",
-                    )
-                )
-            continue
-        if top == ".goodfence":
-            if obj_type != "blob" or mode not in REGULAR_MODES:
-                findings.append(
-                    Finding(
-                        "HARD FAIL", "goodfence-policy-alias", rel, 1, rel,
-                        "regular file (100644/100755)", f"mode={mode} type={obj_type}",
-                        "policy files must be regular files (symlinks and submodules refused)",
-                        anchor=f"nonreg\x00{rel}",
-                    )
-                )
-            if len(parts) == 2 and parts[1].casefold() in POLICY_BASENAMES and parts[1] not in POLICY_BASENAMES:
-                findings.append(
-                    Finding(
-                        "HARD FAIL", "goodfence-policy-alias", rel, 1, parts[1],
-                        "exact lowercase policy filename", f"case-folding alias `{rel}`",
-                        "remove case-folded policy file alias",
-                        anchor=f"alias\x00{rel}",
-                    )
-                )
-    return findings, None
+def policy_listing_signature(listing: bytes, width: int) -> tuple:
+    """Four canonical policy entries in order, including modes and object identities."""
+    found: dict[str, tuple] = {}
+    for rec in listing.split(b"\0")[:-1] if listing.endswith(b"\0") else ([b"!"] if listing else []):
+        m = re.fullmatch(rb"([0-7]{6}) (blob|tree|commit) ([0-9a-f]{%d})\t(.+)" % width, rec, re.S)
+        if m is None or (rel := m[4].decode("utf-8", "replace")) not in POLICY_FILE_SET or rel in found:
+            raise ValueError("malformed policy listing framing")
+        mode, kind, oid = (g.decode() for g in m.groups()[:3])
+        found[rel] = ("blob", oid) if kind == "blob" and mode in REGULAR_MODES else (mode, oid)
+    return tuple(found.get(rel) for rel in POLICY_FILES)
 
 
-def check_worktree_policy_aliases(repo: Path) -> list[Finding]:
-    """Rejects case-folded `.goodfence` aliases and symlinked `.goodfence` dir or policy files in the working tree."""
-    findings: list[Finding] = []
+def waiver_expiry(row: dict[str, Any]) -> datetime.date | None:
     try:
-        for entry in sorted(os.scandir(repo), key=lambda e: e.name):
-            if entry.name.casefold() == ".goodfence" and entry.name != ".goodfence":
-                findings.append(
-                    Finding(
-                        "HARD FAIL", "goodfence-policy-alias", entry.name, 1, entry.name,
-                        "exact `.goodfence` directory only", f"case-folding alias `{entry.name}`",
-                        "remove case-folded `.goodfence` alias",
-                        anchor=f"alias\x00{entry.name}",
-                    )
-                )
-    except OSError as exc:
-        findings.append(
-            Finding(
-                "HARD FAIL", "goodfence-policy-alias", ".", 1, ".goodfence",
-                "readable repository root", exc.strerror or type(exc).__name__,
-                "cannot inspect repository root for case-folded `.goodfence` aliases",
-                anchor="unreadable\x00.",
-            )
-        )
-
-    goodfence_dir = repo / ".goodfence"
-    if goodfence_dir.is_symlink():
-        findings.append(
-            Finding(
-                "HARD FAIL", "goodfence-policy-alias", ".goodfence", 1, ".goodfence",
-                "regular directory", "symlink", "`.goodfence` directory must not be a symlink",
-                anchor="nonreg\x00.goodfence",
-            )
-        )
-        return findings
-
-    if goodfence_dir.is_dir():
-        try:
-            for entry in sorted(os.scandir(goodfence_dir), key=lambda e: e.name):
-                rel = f".goodfence/{entry.name}"
-                st = os.lstat(entry.path)
-                if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
-                    findings.append(
-                        Finding(
-                            "HARD FAIL", "goodfence-policy-alias", rel, 1, rel,
-                            "regular file", "symlink" if stat.S_ISLNK(st.st_mode) else "non-regular entry",
-                            "policy files must be regular files",
-                            anchor=f"nonreg\x00{rel}",
-                        )
-                    )
-                if entry.name.casefold() in POLICY_BASENAMES and entry.name not in POLICY_BASENAMES:
-                    findings.append(
-                        Finding(
-                            "HARD FAIL", "goodfence-policy-alias", rel, 1, entry.name,
-                            "exact lowercase policy filename", f"case-folding alias `{rel}`",
-                            "remove case-folded policy file alias",
-                            anchor=f"alias\x00{rel}",
-                        )
-                    )
-        except OSError as exc:
-            findings.append(
-                Finding(
-                    "HARD FAIL", "goodfence-policy-alias", ".goodfence", 1, ".goodfence",
-                    "readable `.goodfence` directory", exc.strerror or type(exc).__name__,
-                    "cannot inspect `.goodfence` directory for symlinks or case-folded aliases",
-                    anchor="unreadable\x00.goodfence",
-                )
-            )
-    return findings
+        return datetime.date.fromisoformat(row["expires"].strip())
+    except (KeyError, AttributeError, ValueError):
+        return None
 
 
-def load_policy_from_tree(repo: Path, tree_or_rev: str) -> tuple[PolicyBundle | None, str | None]:
-    """Loads and parses the 4 policy files from git commit or tree `tree_or_rev` in one batched lookup."""
-    rc, out_b, err_b = run_git_bytes(repo, ["ls-tree", "-z", tree_or_rev, "--", *POLICY_FILES])
+def waiver_rows_valid(bundle: PolicyBundle) -> bool:
+    """Shape-check raw waiver rows without evaluating expiry: expired rows remain valid history."""
+    from goodfence.ratchet import NON_WAIVABLE_RULES
+    vals = [[row.get(k, "*" if k == "symbol" else None) for k in ("id", "rule", "reason", "expires", "symbol")]
+            for row in bundle.waivers_raw]
+    return all(all(isinstance(v, str) and v.strip() for v in row) and row[1].strip() not in NON_WAIVABLE_RULES
+               and (waiver_expiry(raw) is not None or row[1].strip() in LAYER_ALL_RULE_IDS)
+               for row, raw in zip(vals, bundle.waivers_raw)) and len({row[0].strip() for row in vals}) == len(vals)
+
+
+def _authority_bundle(blobs, errors) -> PolicyBundle:
+    """Check managed authority on load. Import sessions can still inspect and report drift."""
+    bundle = _build_policy_bundle(blobs, tuple(errors))
+    cfg = bundle.config
+    if cfg.engine.csharp.unity and unity_rules(cfg) not in ((), UNITY_RULES):
+        error = layer_config_error("incomplete or conflicting managed unity- rules", "csharp")
+        return replace(bundle, errors=(*bundle.errors, error))
+    return bundle
+
+
+def load_policy_from_tree(
+    repo: Path, tree_or_rev: str, prefetch: tuple[bytes, Mapping[str, str]] | None = None,
+) -> tuple[PolicyBundle | None, str | None]:
+    """Loads and parses the 4 policy files from git commit or tree `tree_or_rev` in one batched lookup.
+
+    `prefetch` carries a validated `ls-tree -z` listing and strictly decoded texts by blob OID.
+    """
+    rc, out_b, err_b = (0, prefetch[0], b"") if prefetch else run_git_bytes(
+        repo, ["ls-tree", "-z", tree_or_rev, "--", *POLICY_FILES])
     if rc != 0:
         v_rc, _, v_err = run_git(repo, ["rev-parse", "--verify", f"{tree_or_rev}^{{object}}"])
         if v_rc != 0:
@@ -435,7 +442,9 @@ def load_policy_from_tree(repo: Path, tree_or_rev: str) -> tuple[PolicyBundle | 
         wanted.append((rel, oid))
 
     raw_blobs: dict[str, bytes] = {}
-    if wanted:
+    if prefetch:
+        raw_blobs = {oid: text.encode("utf-8") for oid, text in prefetch[1].items()}
+    elif wanted:
         raw_blobs, blob_err = read_blobs_batch(repo, [oid for _, oid in wanted])
         if blob_err is not None:
             return None, blob_err
@@ -444,12 +453,10 @@ def load_policy_from_tree(repo: Path, tree_or_rev: str) -> tuple[PolicyBundle | 
     for rel, oid in wanted:
         if oid not in raw_blobs:
             return None, f"missing git blob `{oid}` for `{rel}`"
-        blobs[rel] = raw_blobs[oid].decode("utf-8", errors="replace")
+        blobs[rel] = (_decode_config(raw_blobs[oid], extra_errors) if rel == CONFIG_REL
+                      else raw_blobs[oid].decode("utf-8", errors="replace"))
 
-    bundle = _build_policy_bundle(blobs)
-    if extra_errors:
-        bundle = replace(bundle, present=True, errors=tuple(extra_errors) + bundle.errors)
-    return bundle, None
+    return _authority_bundle(blobs, extra_errors), None
 
 
 def _team_policy_at(repo: Path, ref: str) -> PolicyBundle | None:
@@ -506,7 +513,8 @@ def _anchored_non_ci_target(repo: Path) -> str | None:
         if origin_policy:
             target = origin_policy.config.target
             if target:
-                rc, ref, _ = run_git(repo, ["rev-parse", "--symbolic-full-name", "--verify", "--end-of-options", target])
+                rc, ref, _ = run_git(repo,
+                    ["rev-parse", "--symbolic-full-name", "--verify", "--end-of-options", target])
                 ref = ref.strip()
                 if rc == 0 and ref.startswith("refs/remotes/"):
                     commit, _ = resolve_commit(repo, ref)
@@ -556,80 +564,55 @@ def load_policy_from_worktree(
             if pin_snapshot is not None:
                 pin_snapshot[rel] = policy_pin_entry(raw, mode)
             if raw is not None:
-                blobs[rel] = raw.decode("utf-8")
+                blobs[rel] = _decode_config(raw, errors) if rel == CONFIG_REL else raw.decode("utf-8")
         except (UnicodeDecodeError, OSError) as exc:
             errors.append(Finding(
                 "HARD FAIL", "goodfence-baseline-invalid", rel, 1, rel,
                 "readable UTF-8 policy file", f"{rel}: cannot read policy file: {exc}", anchor=f"{rel}\x00read",
             ))
-    return _build_policy_bundle(blobs, tuple(errors))
+    return _authority_bundle(blobs, errors)
 
 
-def _baseline_warn_limit(bundle: PolicyBundle) -> int:
+def _baseline_limits(bundle: PolicyBundle) -> tuple[int, int]:
     limits = (bundle.baseline_doc or {}).get("limits") or {}
-    val = limits.get("warn_lines")
-    return val if (isinstance(val, int) and not isinstance(val, bool) and val > 0) else bundle.config.warn_lines
-
-
-def _baseline_fail_limit(bundle: PolicyBundle) -> int:
-    limits = (bundle.baseline_doc or {}).get("limits") or {}
-    val = limits.get("hard_fail_lines")
-    return val if (isinstance(val, int) and not isinstance(val, bool) and val > 0) else bundle.config.fail_lines
+    def limit(key, default):
+        value = limits.get(key)
+        return value if type(value) is int and value > 0 else default
+    return limit("warn_lines", bundle.config.warn_lines), limit("hard_fail_lines", bundle.config.fail_lines)
 
 
 def effective_warn_lines(bundle: PolicyBundle) -> int:
-    return min(bundle.config.warn_lines, _baseline_warn_limit(bundle))
+    return min(bundle.config.warn_lines, _baseline_limits(bundle)[0])
 
 
 def effective_fail_lines(bundle: PolicyBundle) -> int:
-    return min(bundle.config.fail_lines, _baseline_fail_limit(bundle))
+    return min(bundle.config.fail_lines, _baseline_limits(bundle)[1])
 
 
-def _diff_layer_rules(
-    old: GoodfenceConfig, new: GoodfenceConfig, loosened: list[str], tightened: list[str],
-) -> None:
-    before, after = ({rule.id: rule for rule in cfg.layer_rules} for cfg in (old, new))
-    for rid in sorted(before.keys() | after.keys()):
-        label = f"layers.forbid `{rid}`"
-        if rid not in before:
-            tightened.append(f"{label} added")
-            continue
-        if rid not in after:
-            loosened.append(f"{label} removed")
-            continue
-        b, a = before[rid], after[rid]
-        for field, old_values, new_values, subset, reverse in (
-            ("langs", b.langs, a.langs, None, False),
-            ("from", b.from_globs, a.from_globs, selectors_subset, False),
-            ("except_from", b.except_from, a.except_from, selectors_subset, True),
-            ("to", b.to_globs, a.to_globs, selectors_subset, False),
-            ("to_external", b.to_external, a.to_external, None, False),
-        ):
-            if old_values == new_values:
-                continue
-            if field in ("to", "to_external") and bool(b.to_globs) != bool(a.to_globs):
-                if field == "to":
-                    loosened.append(f"{label} destination kind changed (to vs to_external)")
-                continue
-            old_in_new = subset(old_values, new_values) if subset else set(old_values) <= set(new_values)
-            new_in_old = subset(new_values, old_values) if subset else set(new_values) <= set(old_values)
-            field_label = f"{label}.{field}"
-            if old_in_new and not new_in_old:
-                (loosened if reverse else tightened).append(f"{field_label} widened")
-            elif new_in_old and not old_in_new:
-                (tightened if reverse else loosened).append(f"{field_label} narrowed")
-            elif not old_in_new and not new_in_old:
-                loosened.append(f"{field_label} changed (inclusion unproved)" if subset else f"{field_label} narrowed")
-                added_side, prior_side = (old_values, new_values) if reverse else (new_values, old_values)
-                if not subset or any(
-                    "*" not in value and "?" not in value and not subset((value,), prior_side)
-                    for value in added_side
-                ):
-                    tightened.append(f"{field_label} {'narrowed' if reverse else 'widened'}")
-        if b.dev != a.dev:
-            (tightened if a.dev else loosened).append(f"{label}.dev changed to {str(a.dev).lower()}")
-        if b.waivable != a.waivable:
-            (loosened if a.waivable else tightened).append(f"{label}.waivable changed to {str(a.waivable).lower()}")
+def _baseline_moved(target, mapped):
+    return (target.baseline_families != mapped.baseline_families or target.layer_edges != mapped.layer_edges
+            or any(target.baseline_doc.get(k, {}) != mapped.baseline_doc.get(k, {}) for k in ("cycles", "suppressions")))
+
+def canonical_rekey(target: PolicyBundle, mapped: PolicyBundle, measured, caps=None) -> bytes:
+    live = {f.members: f.tokens for f in measured}
+    rows, ids, changed = [], set(), set()
+    for old, row in zip(target.baseline_families, mapped.baseline_families, strict=True):
+        if row.id in ids:
+            raise ValueError("ambiguous clone family ID")
+        ids.add(row.id)
+        if old.members != row.members:
+            changed.add(row.id)
+            cap = (caps or {}).get(row.id, old.tokens)
+            if row.members not in live or type(cap) is not int or not live[row.members] <= cap <= old.tokens:
+                raise ValueError(f"unproven clone rekey or invalid cap for {row.id}")
+            row = replace(row, tokens=cap)
+        rows.append(row)
+    if mapped.unproven_clone_move or not _baseline_moved(target, mapped) or (caps and caps.keys() - changed):
+        raise ValueError("no unique content-preserving clone move for requested rekey")
+    return format_baseline_toml(
+        sorted(rows, key=lambda f: (-f.tokens, f.id, f.members)), mapped.baseline_doc.get("cycles", {}), mapped.baseline_doc.get("suppressions", {}),
+        warn_lines=_baseline_limits(target)[0], hard_fail_lines=_baseline_limits(target)[1],
+        detector=target.detector, layer_edges=mapped.layer_edges).encode()
 
 
 def diff_policies(
@@ -639,10 +622,12 @@ def diff_policies(
     existing_pkgs: set[str] | None = None,
     existing_mods: dict[str, set[str]] | None = None,
     changed_policy_files: tuple[str, ...] = (),
+    cargo_before: CargoLockPolicy | None = None,
+    rekey_source: PolicyBundle | None = None,
+    measured: list[CloneFamily] | None = None,
 ) -> PolicyDiff:
     """Compares parsed effective values of `old` (target) vs `new` (proposed) policy bundles."""
-    loosened: list[str] = []
-    tightened: list[str] = []
+    loosened, tightened = [], []
     # Token numbers under different detector tags are in different units and are never compared: on a tag change
     # every clone row transition is reported for owner review, and `evaluate_detector_migration` checks exactness.
     old_tag, new_tag = old.detector, new.detector
@@ -677,6 +662,9 @@ def diff_policies(
     # Either direction moves paths across the isolation partition, so every set change is a boundary change.
     for item in sorted(set(oc.protected_globs) ^ set(nc.protected_globs)):
         loosened.append(f"config.protected_globs {'removed' if item in oc.protected_globs else 'added'} `{item}`")
+    if oc.compression != nc.compression:
+        changes = tightened if nc.compression == "warn" else loosened
+        changes.append(f"config.size.compression changed ({oc.compression} -> {nc.compression})")
     if nc.warn_lines > oc.warn_lines:
         loosened.append(f"config.size.warn_lines raised ({oc.warn_lines} -> {nc.warn_lines})")
     elif nc.warn_lines < oc.warn_lines:
@@ -691,6 +679,15 @@ def diff_policies(
     for lang in sorted(set(nc.cycles_gate) - set(oc.cycles_gate)):
         tightened.append(f"config.cycles.gate added `{lang}`")
 
+    # The canonical value retains slot order and category, but ignores profile and selector order.
+    for name in resolver_changes(oc, nc):
+        loosened.append(f"layers.{name} ownership configuration changed")
+    for name in config_remainder(oc, nc):
+        loosened.append(f"config.{name} changed")
+    cargo_old = oc.cargo_lock if cargo_before is None else cargo_before
+    cargo_loosened, cargo_tightened = diff_cargo_policy(cargo_old, nc.cargo_lock)
+    loosened.extend(cargo_loosened)
+    tightened.extend(cargo_tightened)
     if oc.layer_rules or nc.layer_rules:
         _diff_layer_rules(oc, nc, loosened, tightened)
     for key in sorted(new.layer_edges - old.layer_edges):
@@ -701,8 +698,8 @@ def diff_policies(
     if old.has_baseline and not new.has_baseline:
         loosened.append("baseline.toml deleted")
     elif old.baseline_doc is not None and new.baseline_doc is not None:
-        obw, nbw = _baseline_warn_limit(old), _baseline_warn_limit(new)
-        obf, nbf = _baseline_fail_limit(old), _baseline_fail_limit(new)
+        obw, obf = _baseline_limits(old)
+        nbw, nbf = _baseline_limits(new)
         if nbw > obw:
             loosened.append(f"baseline.limits.warn_lines raised ({obw} -> {nbw})")
         elif nbw < obw:
@@ -717,6 +714,15 @@ def diff_policies(
             loosened.append(f"effective fail_lines raised ({effective_fail_lines(old)} -> {effective_fail_lines(new)})")
 
         old_fams, new_fams = old.baseline_families, new.baseline_families
+        if rekey_source and _baseline_moved(rekey_source, old):
+            moved = {f.id for f, prior in zip(old_fams, rekey_source.baseline_families) if f != prior}
+            caps = {f.id: f.tokens for f in new_fams if f.id in moved}
+            try:
+                preview = canonical_rekey(rekey_source, old, measured or [], caps)
+                if (new.baseline_text or "").encode() != preview:
+                    loosened.append("persisted baseline rekey differs from canonical preview")
+            except ValueError as exc:
+                loosened.append(str(exc))
         old_by_members = {frozenset(f.members): f for f in old_fams}
         matched_old_ids: set[str] = set()
         for nf in new_fams:
@@ -725,18 +731,21 @@ def diff_policies(
             if exact is not None and exact.id not in matched_old_ids:
                 matched_old_ids.add(exact.id)
                 if retag and nf.tokens != exact.tokens:
-                    loosened.append(f"clone_family `{nf.id}` re-measured ({exact.tokens} {old_tag} tokens -> {nf.tokens} {new_tag} tokens)")
+                    loosened.append(f"clone_family `{nf.id}` re-measured"
+                        f" ({exact.tokens} {old_tag} tokens -> {nf.tokens} {new_tag} tokens)")
                 elif nf.tokens > exact.tokens:
                     loosened.append(f"clone_family `{nf.id}` tokens raised ({exact.tokens} -> {nf.tokens})")
                 elif nf.tokens < exact.tokens:
                     tightened.append(f"clone_family `{nf.id}` tokens lowered ({exact.tokens} -> {nf.tokens})")
             elif retag:
-                loosened.append(f"clone_family `{nf.id}` appears under {new_tag} ({nf.tokens} tokens, {len(nf.members)} fns)")
+                loosened.append(f"clone_family `{nf.id}` appears under {new_tag}"
+                    f" ({nf.tokens} tokens, {len(nf.members)} fns)")
             else:
                 loosened.append(f"clone_family `{nf.id}` added, duplicated, or changed members")
         for of in old_fams:
             if of.id not in matched_old_ids:
-                gone.append(f"clone_family `{of.id}` vanishes under {new_tag} (was {of.tokens} {old_tag} tokens)" if retag else f"clone_family `{of.id}` retired")
+                gone.append(f"clone_family `{of.id}` vanishes under {new_tag}"
+                    f" (was {of.tokens} {old_tag} tokens)" if retag else f"clone_family `{of.id}` retired")
 
         old_cyc = old.baseline_doc.get("cycles") or {}
         new_cyc = new.baseline_doc.get("cycles") or {}
@@ -750,7 +759,8 @@ def diff_policies(
                 loosened.append(f"cycles.{pkg}.in_cycle raised ({oentry['in_cycle']} -> {nentry['in_cycle']})")
             elif int(nentry["in_cycle"]) < int(oentry["in_cycle"]):
                 tightened.append(f"cycles.{pkg}.in_cycle lowered ({oentry['in_cycle']} -> {nentry['in_cycle']})")
-            o_ac, n_ac = set(oentry.get("acyclic", ())), set(nentry.get("acyclic", ()))
+            o_ac = set(oentry.get("acyclic", ()))
+            n_ac = set(nentry.get("acyclic", ()))
             dropped_ac = o_ac - n_ac
             if existing_mods is not None and pkg in existing_mods:
                 dropped_ac = dropped_ac & existing_mods[pkg]
@@ -818,9 +828,11 @@ def diff_policies(
             o_exp = datetime.date.fromisoformat(str(ow.get("expires", "")).strip())
             n_exp = datetime.date.fromisoformat(str(nw.get("expires", "")).strip())
             if n_exp > o_exp:
-                loosened.append(f"waivers.toml extended expires on `{wid}` ({o_exp.isoformat()} -> {n_exp.isoformat()})")
+                loosened.append(f"waivers.toml extended expires on `{wid}`"
+                    f" ({o_exp.isoformat()} -> {n_exp.isoformat()})")
             elif n_exp < o_exp:
-                tightened.append(f"waivers.toml shortened expires on `{wid}` ({o_exp.isoformat()} -> {n_exp.isoformat()})")
+                tightened.append(f"waivers.toml shortened expires on `{wid}`"
+                    f" ({o_exp.isoformat()} -> {n_exp.isoformat()})")
         except ValueError:
             loosened.append(f"waivers.toml mutated expires on `{wid}`")
     for wid in sorted(set(old_waivers_by_id) - seen_new_ids):
@@ -829,8 +841,10 @@ def diff_policies(
     return PolicyDiff(loosened=tuple(loosened), tightened=tuple(tightened), changed_files=changed_policy_files)
 
 
-def detector_migration_findings(old: PolicyBundle, new: PolicyBundle, functions: list[FuncInfo], new_fams: list[CloneFamily]) -> list[Finding]:
-    """The unwaivable check of a policy-only PR that changes the detector tag: `new` is the exact re-measure of `old`."""
+def detector_migration_findings(
+    old: PolicyBundle, new: PolicyBundle, functions: list[FuncInfo], new_fams: list[CloneFamily],
+) -> list[Finding]:
+    """Check exact remeasurement on a policy-only detector migration."""
     return evaluate_detector_migration(
         detect_clones(functions, detector=old.detector), new_fams, old.baseline_families, old.variants,
         new.baseline_families, new.variants, old_tag=old.detector, new_tag=new.detector,
@@ -872,18 +886,20 @@ def verify_bootstrap_consistency(
                 anchor=f"bootstrap\x00{WAIVERS_REL}",
             )
         )
-    if _baseline_warn_limit(pP) != pP.config.warn_lines or _baseline_fail_limit(pP) != pP.config.fail_lines:
+    if _baseline_limits(pP) != (pP.config.warn_lines, pP.config.fail_lines):
         findings.append(
             Finding(
                 "HARD FAIL", "goodfence-bootstrap-inconsistent", BASELINE_REL, 1, "limits",
                 f"warn={pP.config.warn_lines}, fail={pP.config.fail_lines}",
-                f"warn={_baseline_warn_limit(pP)}, fail={_baseline_fail_limit(pP)}",
+                f"warn={_baseline_limits(pP)[0]}, fail={_baseline_limits(pP)[1]}",
                 "bootstrap baseline [limits] must match config.toml [size]",
                 anchor="bootstrap\x00limits",
             )
         )
     fresh = pP.detector == DETECTOR_VERSION
-    if not fresh or [(f.id, f.tokens, f.members) for f in pP.baseline_families] != [(f.id, f.tokens, f.members) for f in cur_fams]:
+    if not fresh or [(f.id, f.tokens, f.members) for f in pP.baseline_families] != [
+        (f.id, f.tokens, f.members) for f in cur_fams
+    ]:
         findings.append(
             Finding(
                 "HARD FAIL", "goodfence-bootstrap-inconsistent", BASELINE_REL, 1, "clone_family",
@@ -896,7 +912,8 @@ def verify_bootstrap_consistency(
     expected_cyc = cycle_summaries_to_dict(cur_cycles)
     actual_cyc: dict[str, dict[str, Any]] = {}
     for pkg, e in sorted((pP.baseline_doc.get("cycles") or {}).items()):
-        rec: dict[str, Any] = {"modules": int(e["modules"]), "in_cycle": int(e["in_cycle"]), "acyclic": sorted(e["acyclic"])}
+        rec: dict[str, Any] = {"modules": int(e["modules"]), "in_cycle": int(e["in_cycle"]),
+            "acyclic": sorted(e["acyclic"])}
         if e.get("cyclic"):
             rec["cyclic"] = sorted(e["cyclic"])
         actual_cyc[pkg] = rec

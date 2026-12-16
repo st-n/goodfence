@@ -8,8 +8,12 @@ from collections import Counter
 from collections.abc import Callable
 from hashlib import blake2s
 
+from goodfence.blob_facts import (
+    BlobKeyContext, RawBlobs, active_blob_cache, compute_blob_cache_key, get_or_extract_blob_facts,
+)
 from goodfence.langs._cfamily_expr import (
     CS_NOT_FN_NAME,
+    _js_annotation_operator,
     after_generic_params,
     cs_rhs_end,
     delim_ends,
@@ -18,7 +22,10 @@ from goodfence.langs._cfamily_expr import (
     kotlin_header_end,
 )
 from goodfence.langs._cfamily_lex import TYPESCRIPT_EXTS, Tok, lex_cfamily
-from goodfence.model import FuncInfo, NormStmt
+from goodfence.model import (
+    BlobFacts, BlobOpFact, CppLayerOp, ErrorFact, FuncInfo, FunctionFact, JsSiteFact, NormStmt, PackageGraph,
+    StatementFact, SuppressionFact, SuppressionHit,
+)
 
 NON_FN_HEADER_KW: frozenset[str] = frozenset(
     {
@@ -60,6 +67,9 @@ _TYPE_KW = {
     "kotlin": {"class", "interface", "object"},
     "swift": {"class", "struct", "enum", "protocol", "extension"},
     "jsts": {"class", "interface", "namespace", "enum"},
+    "wgsl": {"struct"},
+    "hlsl": {"struct", "class", "namespace"},
+    "gdshader": {"struct"},
 }
 _MEMBER_ACCESS = ("::", ".", "?.")
 _CS_NOT_TYPE = NON_FN_HEADER_KW | frozenset(
@@ -127,7 +137,9 @@ def split_brace_stmts(
             and cur
             and paren_depth == 0
             and tok.line > prev_line
-            and cur[-1].raw not in (",", "(", "[", "{", "+", "-", "*", "/", "=", "==", "!=", "&&", "||", ".", "->", "=>", "?", ":")
+            and cur[-1].raw not in (
+                ",", "(", "[", "{", "+", "-", "*", "/", "=", "==", "!=", "&&", "||", ".", "->", "=>", "?", ":"
+            )
             and tok.raw not in (".", "->", "?", ":", "{", "}", ")", "]")
         ):
             segs.append(cur)
@@ -166,12 +178,12 @@ def split_brace_stmts(
     return out
 
 
-def normalize_stmt(
+def _statement_fact(
     seg: list[Tok],
     *,
     kept_kw: frozenset[str],
     member_ops: frozenset[str] = frozenset({".", "->"}),
-) -> NormStmt:
+) -> StatementFact:
     """Computes an evasion-resistant normalized fingerprint for a statement segment."""
     shape: list[str] = []
     members: list[str] = []
@@ -205,7 +217,17 @@ def normalize_stmt(
 
     key_bytes = (" ".join(shape) + "|" + ",".join(members)).encode("utf-8")
     digest = blake2s(key_bytes, digest_size=8).digest()
-    return NormStmt(key=digest, token_count=len(seg), norm_tokens=tuple(norm))
+    return StatementFact(digest, len(seg), tuple(norm))
+
+
+def _statement(fact: StatementFact) -> NormStmt:
+    return NormStmt(fact.key8, fact.token_count, fact.norm_tokens)
+
+
+def normalize_stmt(
+    seg: list[Tok], *, kept_kw: frozenset[str], member_ops: frozenset[str] = frozenset({".", "->"}),
+) -> NormStmt:
+    return _statement(_statement_fact(seg, kept_kw=kept_kw, member_ops=member_ops))
 
 
 def _cpp_attribute_end(toks: list[Tok], i: int, hi: int, ends: list[int] | None) -> int:
@@ -258,6 +280,8 @@ def _parse_type_decl_header(
             return None
         name = toks[j].raw
         j += 1
+        if lang in ("hlsl", "gdshader") and j < hi and toks[j].raw not in ("{", ":", "final"):
+            return None  # A named struct can also introduce a function's return type.
 
     if lang == "kotlin":
         j = kotlin_header_end(toks, ends if ends is not None else delim_ends(toks), j, hi, type_decl=True)
@@ -269,6 +293,15 @@ def _parse_type_decl_header(
         else:
             j += 1
     return (name, j) if j < hi and toks[j].raw == "{" else None
+
+
+def _jsts_type_brace(toks: list[Tok], k: int) -> bool:
+    """Distinguish type operators before object types from names ending a return type."""
+    if k < 1 or (raw := toks[k - 1].raw) not in _JSTS_TYPE_PREFIX:
+        return False
+    if raw == "is":
+        return _js_annotation_operator(toks, k - 1)
+    return not (raw in ("keyof", "extends") and k >= 2 and toks[k - 2].raw in (".", "typeof", "asserts", "infer"))
 
 
 def _find_function_body(
@@ -294,7 +327,7 @@ def _find_function_body(
             return None
         if raw == "{":
             end = min(_delim_close(toks, k, ends), hi)
-            if lang == "jsts" and toks[k - 1].raw in _JSTS_TYPE_PREFIX:
+            if lang == "jsts" and _jsts_type_brace(toks, k):
                 k = end + 1
                 continue
             if end + 1 < hi:
@@ -466,6 +499,18 @@ def _c_style_body(
     if paren >= hi or toks[paren].raw != "(":
         return None
     k = _delim_close(toks, paren, ends) + 1
+    if lang in ("hlsl", "gdshader"):
+        # Require a return type and a definition, never a binding or an attribute invocation.
+        if i == lo or (toks[i - 1].kind != "IDENT" and prev not in (">", ">>", ">>>", "::")):
+            return None
+        if name in ("register", "packoffset") or prev in ("cbuffer", "tbuffer"):
+            return None
+        if lang == "hlsl":
+            while k < hi and toks[k].raw in ("const", "override", "final"):
+                k += 1
+            if k + 1 < hi and toks[k].raw == ":" and toks[k + 1].kind == "IDENT":
+                k += 2
+        return (name, k, ends[k]) if k < hi and toks[k].raw == "{" and k < ends[k] < hi else None
     if lang == "csharp" and prev in (".", "?") and (k >= hi or toks[k].raw not in ("{", "where", "=>")):
         return None
     is_ctor_name = name == scope_name
@@ -489,11 +534,11 @@ def _keyword_header_end(
         )):
             break
         if tok.raw in (";", "}") or (
-            tok.line > prev.line
+            lang != "wgsl" and tok.line > prev.line
             and (_jsts_decl_start(tok.raw, prev.raw) if lang == "jsts" else tok.raw in _SWIFT_DECL_START)
         ):
             break
-        if tok.raw == "{" and not (lang == "jsts" and prev.raw in _JSTS_TYPE_PREFIX):
+        if tok.raw == "{" and not (lang == "jsts" and _jsts_type_brace(toks, j)):
             break
         j = _delim_close(toks, j, ends) + 1 if tok.raw in ("(", "[", "{") else j + 1
     return j
@@ -515,8 +560,7 @@ def _csharp_property_end(toks: list[Tok], ends: list[int], i: int, hi: int) -> i
     return i
 
 
-def extract_brace_functions(
-    rel: str,
+def _function_facts(
     lang: str,
     code_toks: list[Tok],
     *,
@@ -528,21 +572,21 @@ def extract_brace_functions(
     allow_c_style_defs: bool = False,
     split_on_newline: bool = False,
     member_ops: frozenset[str] = frozenset({".", "->"}),
-) -> list[FuncInfo]:
+) -> list[FunctionFact]:
     """Extracts production functions/methods and normalized statement lists from brace-language tokens."""
     type_kw = _TYPE_KW[lang]
     n = len(code_toks)
     ends = delim_ends(code_toks)
-    out: list[FuncInfo] = []
+    out: list[FunctionFact] = []
     seen: Counter[str] = Counter()
     deferred: list[tuple[str, str, list[Tok], int]] = []
 
     def record(scope: str, name: str, body: list[Tok], line: int) -> None:
-        base = f"{rel}::{scope}::{name}" if scope else f"{rel}::{name}"
+        base = f"::{scope}::{name}" if scope else f"::{name}"
         seen[base] += 1
         fid = f"{base}#{seen[base]}" if seen[base] > 1 else base
         stmts = tuple(
-            normalize_stmt(seg, kept_kw=kept_kw, member_ops=member_ops)
+            _statement_fact(seg, kept_kw=kept_kw, member_ops=member_ops)
             for seg in split_brace_stmts(
                 body,
                 decl_kw=decl_kw,
@@ -550,7 +594,7 @@ def extract_brace_functions(
                 split_on_newline=split_on_newline,
             )
         )
-        out.append(FuncInfo(fn_id=fid, rel_path=rel, lang=lang, body_tokens=len(body), stmts=stmts, line=line))
+        out.append(FunctionFact(fid, line, len(body), stmts))
 
     scope: list[str] = []
     stack: list[tuple[int, int, int, bool, int, set[int], set[int]]] = [(0, 0, n, False, 0, set(), set())]
@@ -561,6 +605,11 @@ def extract_brace_functions(
             tok = code_toks[i]
             raw = tok.raw
             prev_raw = code_toks[i - 1].raw if i > lo else ""
+
+            if lang in ("hlsl", "gdshader") and raw in ("[", "(", "{") and i < ends[i] < hi:
+                # Only explicit type scopes and function bodies have structural contents.
+                i = ends[i] + 1
+                continue
 
             if lang == "cpp":
                 after_attr = _cpp_attribute_end(code_toks, i, hi, ends)
@@ -599,6 +648,9 @@ def extract_brace_functions(
 
             if raw in fn_kw and prev_raw not in _MEMBER_ACCESS:
                 j = i + 1
+                if lang == "wgsl" and (j + 1 >= hi or code_toks[j].kind != "IDENT" or code_toks[j + 1].raw != "("):
+                    i += 1
+                    continue
                 if lang == "kotlin":
                     if j < hi and code_toks[j].raw == "interface":
                         i = j
@@ -750,6 +802,80 @@ def _filter_code_tokens(toks: list[Tok], skip_kinds: frozenset[str]) -> list[Tok
     return code
 
 
+def brace_tokens(
+    src: str, options: dict[str, object], skip_kinds: frozenset[str] = frozenset({"COMMENT"}), *,
+    layer_scan: Callable[[str, list[Tok], list[list[Tok]]], None] | None = None, production: bool = True,
+) -> tuple[list[Tok], list[Tok]]:
+    """Share one lexer pass when structural and normalized layer views coincide."""
+    if layer_scan is not None:
+        holes: list[list[Tok]] = []
+        normalized = src.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+        toks = lex_cfamily(normalized, **options, template_expressions=holes)
+        code = _filter_code_tokens(toks, skip_kinds)
+        layer_scan(normalized, code, holes)
+        if not production:
+            return [], []
+        if normalized == src:
+            return toks, code
+    toks = lex_cfamily(src, **options)
+    return toks, _filter_code_tokens(toks, skip_kinds)
+
+
+def brace_facts(
+    lang: str, code: list[Tok], *, extract_kwargs: dict[str, object], macro_count: int = 0,
+    suppressions: tuple[SuppressionFact, ...] = (), declarations: tuple[BlobOpFact, ...] = (),
+    graph_ops: tuple[BlobOpFact, ...] = (), layer_ops: tuple[JsSiteFact | CppLayerOp | BlobOpFact, ...] = (),
+    errors: tuple[ErrorFact, ...] = (),
+) -> BlobFacts:
+    return BlobFacts(
+        token_count=len(code), macro_count=macro_count, parse_skipped=False,
+        functions=tuple(_function_facts(lang, code, **extract_kwargs)), suppressions=suppressions,
+        declarations=declarations, graph_ops=graph_ops, layer_ops=layer_ops, errors=errors,
+    )
+
+
+def get_brace_blob(
+    rel: str, src: str, raw_blobs: RawBlobs | None, language: str, dialect: str, extractor: Callable[[], BlobFacts],
+    *, profile: str = "production",
+) -> BlobFacts:
+    """Use only the original bytes and decode profile supplied by the snapshot reader."""
+    key = None
+    if active_blob_cache() is not None and raw_blobs is not None and rel in raw_blobs:
+        raw, decode = raw_blobs[rel]
+        context = BlobKeyContext(language, posixpath.splitext(rel)[1].lower(), dialect, profile, decode)
+        key = compute_blob_cache_key(context, raw)
+    return get_or_extract_blob_facts(key, extractor, expected_text=src)
+
+
+def _function(rel: str, lang: str, fact: FunctionFact) -> FuncInfo:
+    return FuncInfo(rel + fact.id_suffix, rel, lang, fact.body_tokens,
+                    tuple(_statement(stmt) for stmt in fact.statements), fact.line)
+
+
+def extract_brace_functions(rel: str, lang: str, code_toks: list[Tok], **kwargs) -> list[FuncInfo]:
+    return [_function(rel, lang, fact) for fact in _function_facts(lang, code_toks, **kwargs)]
+
+
+class BraceReplay:
+    """Attach current paths and packages in frontend order, keeping resolution in each language."""
+
+    def __init__(self) -> None:
+        self.functions: list[FuncInfo] = []
+        self.tokens: dict[str, int] = {}
+        self.macros: dict[str, int] = {}
+        self.hits: list[SuppressionHit] = []
+
+    def add(self, rel: str, lang: str, pkg: str | None, facts: BlobFacts) -> None:
+        self.functions.extend(_function(rel, lang, fn) for fn in facts.functions)
+        self.tokens[rel] = facts.token_count
+        self.macros[rel] = facts.macro_count
+        if pkg is not None:
+            self.hits.extend(SuppressionHit(rel, pkg, lang, hit.line, hit.kind, hit.lint) for hit in facts.suppressions)
+
+    def result(self, graphs: dict[str, PackageGraph]):
+        return self.functions, self.tokens, self.macros, graphs, self.hits
+
+
 def scan_brace_corpus(
     files: dict[str, str],
     *,
@@ -766,31 +892,17 @@ def scan_brace_corpus(
     toks_by_file: dict[str, list[Tok]] = {}
     funcs: list[FuncInfo] = []
     tok_counts: dict[str, int] = {}
-    for rel, src in prod_files.items():
+    for rel in (*prod_files, *sorted(files.keys() - prod_files.keys())):
+        production = rel in prod_files
+        guarded = layer_scan is not None and layer_guard is not None and layer_guard(rel)
+        if not production and not guarded:
+            continue
         ext = posixpath.splitext(rel)[1].lower()
         options = dict(lex_kwargs, jsx=ext in jsx_exts, typescript=ext in TYPESCRIPT_EXTS)
-        if layer_scan is not None and layer_guard is not None and layer_guard(rel):
-            holes: list[list[Tok]] = []
-            normalized = src.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
-            toks = lex_cfamily(normalized, **options, template_expressions=holes)
-            code = _filter_code_tokens(toks, skip_kinds)
-            layer_scan(rel, code, holes)
-            if normalized != src:
-                toks = lex_cfamily(src, **options)
-                code = _filter_code_tokens(toks, skip_kinds)
-        else:
-            toks = lex_cfamily(src, **options)
-            code = _filter_code_tokens(toks, skip_kinds)
-        toks_by_file[rel] = toks
-        tok_counts[rel] = len(code)
-        funcs.extend(extract_brace_functions(rel, lang, code, **extract_kwargs))
-    if layer_scan is not None and layer_guard is not None:
-        for rel in sorted(files.keys() - prod_files.keys()):
-            if layer_guard(rel):
-                holes = []
-                src = files[rel].removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
-                ext = posixpath.splitext(rel)[1].lower()
-                toks = lex_cfamily(src, **lex_kwargs, jsx=ext in jsx_exts, typescript=ext in TYPESCRIPT_EXTS,
-                                  template_expressions=holes)
-                layer_scan(rel, _filter_code_tokens(toks, skip_kinds), holes)
+        callback = (lambda _, code, holes: layer_scan(rel, code, holes)) if guarded else None
+        toks, code = brace_tokens(files[rel], options, skip_kinds, layer_scan=callback, production=production)
+        if production:
+            toks_by_file[rel] = toks
+            tok_counts[rel] = len(code)
+            funcs.extend(extract_brace_functions(rel, lang, code, **extract_kwargs))
     return prod_files, toks_by_file, funcs, tok_counts

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import tempfile
 import time
 from pathlib import Path
@@ -670,9 +671,16 @@ def test_jsx_lookahead_is_bounded() -> None:
     assert scan_jsts({"src/view.tsx": src})[1]["src/view.tsx"] == len(tokens)
 
     def cost(src: str) -> float:
-        start = time.perf_counter()
-        lex_cfamily(src, **_LEX["tsx"])
-        return time.perf_counter() - start
+        was_enabled = gc.isenabled()
+        gc.collect()
+        gc.disable()
+        try:
+            start = time.perf_counter()
+            lex_cfamily(src, **_LEX["tsx"])
+            return time.perf_counter() - start
+        finally:
+            if was_enabled:
+                gc.enable()
 
     for unit in (";<a>(b);\n", "<a>("):
         assert cost("x = " + unit * 8000) < 10 * cost("x = " + unit * 1000) + 0.05  # linear is ~8x, quadratic ~64x

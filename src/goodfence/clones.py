@@ -8,12 +8,70 @@ from dataclasses import replace
 import hashlib
 from hashlib import blake2s
 import json
+import re
 from typing import Any
 
+from goodfence.config_values import SHADER_LANGS
 from goodfence.model import DETECTOR_VERSION, LEGACY_DETECTOR, CloneFamily, Finding, FuncInfo, NormStmt
 
 VARIANTS_REL = ".goodfence/variants.toml"
 BASELINE_REL = ".goodfence/baseline.toml"
+
+
+def family_id(members: Sequence[str]) -> str:
+    """Stable clone-family ID over the sorted unique member set."""
+    names = "\n".join(sorted(set(members))).encode("utf-8", errors="surrogateescape")
+    return "cf-" + blake2s(names, digest_size=4).hexdigest()
+
+
+def content_moves(before, after, old_paths, new_paths, role):
+    """Pair unique disappearing and appearing files, counting even partial extra copies."""
+    def inventory(functions):
+        by_path = defaultdict(list)
+        counts, members = Counter(), defaultdict(list)
+        for fn in functions:
+            body = [(s.norm_tokens, s.token_count) for s in fn.stmts]
+            digest = hashlib.sha256(json.dumps(body, separators=(",", ":")).encode()).digest()
+            key = (fn.lang, fn.fn_id.removeprefix(fn.rel_path), digest, fn.body_tokens)
+            by_path[fn.rel_path].append(key)
+            members[fn.fn_id].append(key)
+            counts[fn.lang, digest] += 1
+        groups = defaultdict(list)
+        for path, keys in by_path.items():
+            groups[role(path), tuple(sorted(keys))].append(path)
+        return groups, counts, members
+
+    old, prior, original = inventory(before)
+    new, current, proposed = inventory(after)
+    moves = {}
+    for signature, paths in old.items():
+        destinations = new.get(signature, ())
+        if len(paths) != 1 or len(destinations) != 1:
+            continue
+        src, dst = paths[0], destinations[0]
+        if src in new_paths or dst in old_paths:
+            continue
+        if all(prior[lang, digest] == current[lang, digest] for lang, _, digest, _ in signature[1]):
+            moves[src] = dst
+    stable = {name for name, keys in original.items()
+              if sorted(keys) == sorted(proposed.get(name, ()))
+              and all(prior[lang, digest] == current[lang, digest] for lang, _, digest, _ in keys)}
+    return moves, stable
+
+
+def member_overlap(member_sets):
+    """Return a predicate testing whether a key shares at least two members with any indexed set."""
+    index: dict[str, list[int]] = defaultdict(list)
+    for n, members in enumerate(member_sets):
+        for member in members:
+            index[member].append(n)
+    return lambda key: max(Counter(n for member in key for n in index.get(member, ())).values(), default=0) >= 2
+
+
+def clone_waiver_covers(symbol: str, family: CloneFamily) -> bool:
+    """A wildcard, the family's ID or an unreconstructable symbol is treated as covering the family."""
+    head = symbol.split(" (+", 1)[0]
+    return symbol == "*" or head in (family.id, family_id(family.members)) or not re.fullmatch(r"cf-[0-9a-f]{8}", head)
 
 
 def _uf_groups(n: int, edges: list[tuple[int, int]]) -> list[list[int]]:
@@ -31,6 +89,35 @@ def _uf_groups(n: int, edges: list[tuple[int, int]]) -> list[list[int]]:
     for i in range(n):
         groups[find(i)].append(i)
     return list(groups.values())
+
+
+def _best_chain(points: list[tuple[int, int, int]]) -> tuple[int, list[int]]:
+    """Maximum-weight strictly increasing match, preferring the earliest tied point."""
+    # A Fenwick tree stores prefix maxima over the second coordinate. Publish
+    # each first-coordinate group only after all its queries have completed.
+    ranks = {j: k for k, j in enumerate(sorted({p[1] for p in points}), 1)}
+    tree = [(0, 0)] * (len(ranks) + 1)
+    scores = []
+    prev = []
+    start = 0
+    for u, (i, j, weight) in enumerate(points):
+        if points[start][0] != i:
+            for v in range(start, u):
+                k = ranks[points[v][1]]
+                while k < len(tree):
+                    if scores[v] > tree[k]:
+                        tree[k] = scores[v]
+                    k += k & -k
+            start = u
+        best = (0, 0)
+        k = ranks[j] - 1
+        while k:
+            if tree[k] > best:
+                best = tree[k]
+            k -= k & -k
+        scores.append((best[0] + weight, -u))
+        prev.append(-best[1] if best[0] else -1)
+    return -max(scores)[1], prev
 
 
 def _align_pair_all(
@@ -66,15 +153,7 @@ def _align_pair_all(
         if len(pts) < min_run_stmts:
             break
 
-        dp = [p[2] for p in pts]
-        prev = [-1] * len(pts)
-        for u, (iu, ju, wu) in enumerate(pts):
-            for v in range(u):
-                if pts[v][0] < iu and pts[v][1] < ju and dp[v] + wu > dp[u]:
-                    dp[u] = dp[v] + wu
-                    prev[u] = v
-
-        end = max(range(len(pts)), key=dp.__getitem__)
+        end, prev = _best_chain(pts)
         chain: list[tuple[int, int, int]] = []
         while end != -1:
             chain.append(pts[end])
@@ -115,20 +194,6 @@ def _align_pair_all(
     return extracted
 
 
-def _exact_body_digest(fn: FuncInfo) -> bytes:
-    """Computes an exact canonical hash of a function's full normalized statement body."""
-    h = blake2s(digest_size=16)
-    h.update(fn.lang.encode("utf-8"))
-    h.update(b"\x00")
-    for stmt in fn.stmts:
-        h.update(stmt.key)
-        h.update(b"\x01")
-        h.update("\x1f".join(stmt.norm_tokens).encode("utf-8"))
-        h.update(b"\x02")
-        h.update(stmt.token_count.to_bytes(4, "little"))  # everything the scorer reads: bucket members are interchangeable
-    return h.digest()
-
-
 def detect_clones(
     functions: list[FuncInfo],
     *,
@@ -146,17 +211,20 @@ def detect_clones(
     """
     if detector == LEGACY_DETECTOR:
         functions = [
-            replace(fn, stmts=tuple(replace(s, token_count=len(s.norm_tokens)) for s in fn.stmts)) if fn.lang == "python" else fn
+            replace(fn, stmts=tuple(replace(s, token_count=len(s.norm_tokens)) for s in fn.stmts))
+            if fn.lang == "python" else fn
             for fn in functions
         ]
-    exact_buckets: dict[bytes, list[int]] = defaultdict(list)
+    exact_buckets: dict[tuple[str, tuple[NormStmt, ...]], list[int]] = defaultdict(list)
     for fi, fn in enumerate(functions):
         if len(fn.stmts) < min_run_stmts:
             continue
         body_toks = sum(s.token_count for s in fn.stmts)
         if body_toks < min_run_tokens:
             continue
-        exact_buckets[_exact_body_digest(fn)].append(fi)
+        # Frozen statements include the key, weight and complete normalized
+        # token sequence. Dict equality checks all of them even on hash ties.
+        exact_buckets[fn.lang, fn.stmts].append(fi)
 
     accepted: list[tuple[int, int, int, frozenset[int], frozenset[int]]] = []
     exact_bucket_of: dict[int, int] = {}
@@ -177,15 +245,24 @@ def detect_clones(
             representatives.append(fi)
     representatives.sort()
 
-    freq = Counter(stmt.key for fi in representatives for stmt in functions[fi].stmts)
-    postings: dict[bytes, Counter[int]] = defaultdict(Counter)
+    # Preserve the shared legacy cutoff. Build one seed index at a time, keyed by the original bytes.
+    domains: dict[str, list[int]] = defaultdict(list)
     for fi in representatives:
-        for stmt in functions[fi].stmts:
-            if 2 <= freq[stmt.key] <= 16:
-                postings[stmt.key][fi] += 1
+        lang = functions[fi].lang
+        domains[lang if lang in SHADER_LANGS else ""].append(fi)
+
+    def seed_postings():
+        for group in domains.values():
+            freq = Counter(stmt.key for fi in group for stmt in functions[fi].stmts)
+            postings: dict[bytes, Counter[int]] = defaultdict(Counter)
+            for fi in group:
+                for stmt in functions[fi].stmts:
+                    if 2 <= freq[stmt.key] <= 16:
+                        postings[stmt.key][fi] += 1
+            yield from postings.values()
 
     hits: dict[tuple[int, int], int] = defaultdict(int)
-    for by_fn_counts in postings.values():
+    for by_fn_counts in seed_postings():
         fn_indices = sorted(by_fn_counts)
         for idx, fn_a in enumerate(fn_indices):
             for fn_b in fn_indices[idx + 1 :]:
@@ -242,8 +319,7 @@ def detect_clones(
     where = {fn.fn_id: (fn.rel_path, fn.line) for fn in functions} if tokens_by_members else {}
     families: list[CloneFamily] = []
     for members, total_tok in tokens_by_members.items():
-        fam_id = "cf-" + blake2s("\n".join(members).encode("utf-8", errors="surrogateescape"), digest_size=4).hexdigest()
-        families.append(CloneFamily(fam_id, total_tok, members, where[members[0]]))
+        families.append(CloneFamily(family_id(members), total_tok, members, where[members[0]]))
     families.sort(key=lambda f: (-f.tokens, f.id, f.members))
     return families
 
@@ -253,7 +329,7 @@ def _shares_two(a: tuple[str, ...] | list[str], b: tuple[str, ...] | list[str]) 
 
 
 def _variant_row_key(vr: dict[str, Any]) -> str:
-    """Canonical sorted-JSON over the whole variant row dict (formatting-tolerant, catches duplicates & extra fields)."""
+    """Canonical sorted JSON over a whole variant row, retaining duplicates and extra fields."""
     return json.dumps(vr, sort_keys=True, separators=(",", ":"))
 
 
@@ -297,6 +373,10 @@ def evaluate_clones(
 ) -> tuple[list[Finding], dict[str, list[CloneFamily]]]:
     """Evaluates clone families against baseline ceilings and protected signed variants."""
     findings: list[Finding] = []
+    for group in (head_fams, head_bl, base_bl or []):
+        if len({f.id for f in group}) != len(group):
+            return [Finding("HARD FAIL", "goodfence-baseline-invalid", BASELINE_REL, 1, "clone_family",
+                            "unique family IDs", "ambiguous family ID")], {}
     signed_vars: list[dict[str, Any]] = []
 
     base_signed_rows = [
@@ -304,57 +384,27 @@ def evaluate_clones(
     ]
     base_signed_counts: Counter[str] = Counter(_variant_row_key(bvr) for bvr in base_signed_rows)
 
+    def variant_failure(rule, expected, actual, detail):
+        findings.append(Finding("HARD FAIL", rule, VARIANTS_REL, 1, vlabel, expected, actual, detail, anchor=vanchor))
+
     for idx, vr in enumerate(head_variants):
         vlabel = f"variant[{idx}] ({vr['members'][0].split('::')[-1]})"
         vanchor = _clone_members_anchor(vr["members"])
         if not str(vr.get("signed", "")).strip():
-            findings.append(
-                Finding(
-                    "HARD FAIL",
-                    "goodfence-variant-stale",
-                    VARIANTS_REL,
-                    1,
-                    vlabel,
-                    "owner signature",
-                    "unsigned",
-                    "variant entry must be signed in protected target policy",
-                    anchor=vanchor,
-                )
-            )
+            variant_failure("goodfence-variant-stale", "owner signature", "unsigned",
+                            "variant entry must be signed in protected target policy")
             continue
         row_key = _variant_row_key(vr)
         if enforce_variant_authority:
             if base_signed_counts[row_key] <= 0:
-                findings.append(
-                    Finding(
-                        "HARD FAIL",
-                        "goodfence-variant-unsigned-new",
-                        VARIANTS_REL,
-                        1,
-                        vlabel,
-                        "matching signed variant in protected policy",
-                        "new, modified, or duplicated signed variant in diff",
-                        "diff-added, modified, or duplicated signed [[variant]] is non-waivable",
-                        anchor=vanchor,
-                    )
-                )
+                variant_failure("goodfence-variant-unsigned-new", "matching signed variant in protected policy", "new, modified, or duplicated signed variant in diff",
+                                "diff-added, modified, or duplicated signed [[variant]] is non-waivable")
                 continue
             base_signed_counts[row_key] -= 1
         matched = [hf for hf in head_fams if _shares_two(hf.members, vr["members"])]
         if not matched:
-            findings.append(
-                Finding(
-                    "HARD FAIL",
-                    "goodfence-variant-stale",
-                    VARIANTS_REL,
-                    1,
-                    vlabel,
-                    "detected clone family",
-                    "0 matches",
-                    "remove retired variant row",
-                    anchor=vanchor,
-                )
-            )
+            variant_failure("goodfence-variant-stale", "detected clone family", "0 matches",
+                            "remove retired variant row")
             continue
         signed_vars.append(vr)
         base_caps = [
@@ -365,25 +415,11 @@ def evaluate_clones(
         vr_cap = min([int(vr["tokens"]), *base_caps])
         total_matched = sum(hf.tokens for hf in matched)
         if total_matched > vr_cap:
-            findings.append(
-                Finding(
-                    "HARD FAIL",
-                    "goodfence-clone-grown",
-                    VARIANTS_REL,
-                    1,
-                    vlabel,
-                    f"<= {vr_cap}",
-                    str(total_matched),
-                    "signed variant exceeded baseline token ceiling",
-                    anchor=vanchor,
-                )
-            )
+            variant_failure("goodfence-clone-grown", f"<= {vr_cap}", str(total_matched),
+                            "signed variant exceeded baseline token ceiling")
 
-    non_var_head = [
-        hf
-        for hf in head_fams
-        if not any(set(hf.members) <= set(vr["members"]) for vr in signed_vars)
-    ]
+    signed_sets = [set(vr["members"]) for vr in signed_vars]
+    non_var_head = [hf for hf in head_fams if not any(row.issuperset(hf.members) for row in signed_sets)]
     assigned_head, unmatched_head = _assign_head_to_rows(non_var_head, head_bl)
     assigned_base: dict[str, list[CloneFamily]] = {}
     unmatched_base: list[CloneFamily] = []
@@ -481,7 +517,8 @@ def migration_rows(
                 row["signed"] = ""
             rows.setdefault(frozenset(members), row)
     had = {frozenset(f.members) for f in baseline}
-    return [f for f in fams if frozenset(f.members) in had or not any(set(f.members) <= key for key in rows)], list(rows.values())
+    kept = [f for f in fams if frozenset(f.members) in had or not any(set(f.members) <= key for key in rows)]
+    return kept, list(rows.values())
 
 
 def evaluate_detector_migration(
@@ -501,13 +538,16 @@ def evaluate_detector_migration(
     under the old policy in the old unit, and the new policy is exactly `migration_rows` of the new unit.
     """
     def fail(rel: str, symbol: str, expected: str, actual: str, detail: str) -> Finding:
-        return Finding("HARD FAIL", "goodfence-detector-migration", rel, 1, symbol, expected, actual, detail, anchor=f"migration\x00{rel}\x00{symbol}")
+        return Finding("HARD FAIL", "goodfence-detector-migration", rel, 1, symbol, expected, actual, detail,
+                       anchor=f"migration\x00{rel}\x00{symbol}")
 
     redo = f"re-run `goodfence migrate --detector {DETECTOR_VERSION}` and change nothing else in the same PR"
     if new_tag != DETECTOR_VERSION:
-        return [fail(BASELINE_REL, "detector", DETECTOR_VERSION, f"{old_tag} -> {new_tag}", "the detector tag only moves forward")]
+        return [fail(BASELINE_REL, "detector", DETECTOR_VERSION, f"{old_tag} -> {new_tag}",
+                     "the detector tag only moves forward")]
     out = [
-        fail(f.file, f.symbol, f"{f.expected} ({old_tag})", f.actual, f"not clean under {old_tag}: fix or accept it in a {old_tag} PR before migrating")
+        fail(f.file, f.symbol, f"{f.expected} ({old_tag})", f.actual,
+             f"not clean under {old_tag}: fix or accept it in a {old_tag} PR before migrating")
         for f in evaluate_clones(old_fams, old_bl, old_variants, enforce_variant_authority=False)[0]
         if f.rule in ("goodfence-clone-new", "goodfence-clone-grown")
     ]
@@ -516,10 +556,12 @@ def evaluate_detector_migration(
     for members in sorted(want.keys() | have.keys()):
         w, h = want.get(members), have.get(members)
         if w is None or h is None or (w.id, w.tokens) != (h.id, h.tokens):
-            expected, actual = (f"{w.tokens} {new_tag} tokens" if w else "no row"), (f"{h.tokens} tokens" if h else "no row")
+            expected = f"{w.tokens} {new_tag} tokens" if w else "no row"
+            actual = f"{h.tokens} tokens" if h else "no row"
             out.append(fail(BASELINE_REL, next(f.id for f in (w, h) if f), expected, actual, redo))
     if len(have) != len(new_bl):
-        out.append(fail(BASELINE_REL, "clone_family", f"{len(want)} rows", f"{len(new_bl)} rows (duplicate members)", redo))
+        out.append(fail(BASELINE_REL, "clone_family", f"{len(want)} rows",
+                        f"{len(new_bl)} rows (duplicate members)", redo))
 
     def key(vr: dict[str, Any]) -> tuple[tuple[str, ...], int]:
         return tuple(sorted(vr["members"])), int(vr["tokens"])
@@ -529,6 +571,7 @@ def evaluate_detector_migration(
         missing = want_rows[(members, tokens)] > have_rows[(members, tokens)]
         out.append(fail(
             VARIANTS_REL, f"variant ({members[0].split('::')[-1]}, {len(members)} members, {tokens} tokens)",
-            "this exact re-measured row" if missing else "no such row", "missing" if missing else "not a re-measure of a target variant", redo,
+            "this exact re-measured row" if missing else "no such row",
+            "missing" if missing else "not a re-measure of a target variant", redo,
         ))
     return out

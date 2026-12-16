@@ -21,21 +21,22 @@ from typing import Any
 from goodfence.agent.attach import MARKER_REL
 from goodfence.agent.launch import run_goodfence_subprocess, subprocess_deadline
 from goodfence.agent.safeio import (
-    GitAdminPaths,
     UnsafePathError,
     ensure_state_dir_identity,
     safe_read_repo_file,
-    safe_rmw_repo_file,
+    mutate_private_state,
+    is_separate_gitfile,
     validate_git_admin_paths,
 )
 from goodfence.baseline import BASELINE_REL
+from goodfence.cli_parser import DEFAULT_STOP_TIMEOUT_S
 from goodfence.config import CONFIG_REL, parse_config
 from goodfence.git_io import (
     discover_git_toplevel, git_revision_snapshot, read_git_file, resolve_commit, resolve_target_ref, run_git,
 )
+from goodfence.policy_diff import POLICY_FILES, _anchored_non_ci_target, load_policy_from_tree, read_worktree_policy_file
 from goodfence.sarif import safe_display_text
 
-DEFAULT_STOP_TIMEOUT_S = 20
 MAX_IDENTICAL_BLOCKS_PER_SESSION = 3
 MAX_TOTAL_BLOCKS_PER_CYCLE = 6
 STOP_STATE_REL = "goodfence-hook-state.json"
@@ -71,69 +72,99 @@ def _read_stdin(deadline: float) -> bytes:
     return bytes(raw)
 
 
+def _strict_json(raw):
+    def unique(pairs):
+        result = dict(pairs)
+        if len(pairs) != len(result):
+            raise ValueError("duplicate JSON key")
+        return result
+
+    def invalid(value):
+        raise ValueError("invalid JSON constant")
+
+    return json.loads(raw, object_pairs_hook=unique, parse_constant=invalid)
+
+
 def _parse_payload(raw: bytes | str) -> dict[str, Any]:
     if len(raw) > _MAX_PAYLOAD:
         raise ValueError("hook payload exceeds 1 MiB")
-    data = json.loads(raw) if raw.strip() else {}
+    data = _strict_json(raw) if raw.strip() else {}
     if not isinstance(data, dict) or ("stop_hook_active" in data and type(data["stop_hook_active"]) is not bool):
         raise ValueError("invalid hook payload")
     return data
 
 
 @git_revision_snapshot()
-def _check_worktree_attachment(toplevel: Path) -> tuple[bool, GitAdminPaths | None, str | None]:
+def _check_worktree_attachment(toplevel: Path):
+    """Stop takes a policy snapshot. Pre-push leaves authority evaluation to its checker."""
+    attached, team_target, error = _attachment(toplevel)
+    return attached, (lambda: _team_authority(toplevel, team_target)) if attached and not error else None, error
+
+
+def _attachment(toplevel: Path) -> tuple[bool, str | None, str | None]:
     try:
         admin = validate_git_admin_paths(toplevel)
-    except UnsafePathError:
-        admin = None
+    except UnsafePathError as exc:
+        if not is_separate_gitfile(toplevel):
+            return True, None, str(exc)
     else:
         try:
-            safe_read_repo_file(admin.worktree_git_dir, MARKER_REL, root_identity=admin.identity)
+            marker = safe_read_repo_file(admin.worktree_git_dir, MARKER_REL, root_identity=admin.identity)
+            metadata = _strict_json(marker)
+            if not isinstance(metadata, dict) or metadata.get("mode") not in ("local", "team"):
+                return True, None, "invalid attachment marker"
         except FileNotFoundError:
             pass
-        except OSError as exc:
-            return True, admin, str(exc)
+        except (OSError, ValueError) as exc:
+            return True, None, str(exc)
         else:
-            return True, admin, None
+            if metadata["mode"] == "team":
+                target = metadata.get("target")
+                if not isinstance(target, str) or not target.strip():
+                    return True, None, "missing team attachment target"
+                return True, target.strip(), None
+            return True, None, None
 
     if os.path.lexists(toplevel / BASELINE_REL):
-        return True, admin, None
+        return True, None, None
 
     head, err = resolve_commit(toplevel, "HEAD")
     if head is not None:
         baseline, err = read_git_file(toplevel, head, BASELINE_REL)
         if baseline is not None or err is not None:
-            return True, admin, err
+            return True, None, err
     else:
         # An unborn symbolic HEAD is compatible with an unattached repository.
         rc, ref, _ = run_git(toplevel, ["symbolic-ref", "-q", "HEAD"])
         if rc != 0 or run_git(toplevel, ["show-ref", "--verify", "--quiet", ref.removesuffix("\n")])[0] != 1:
-            return True, admin, err
+            return True, None, err
 
     try:
         cfg_raw = safe_read_repo_file(toplevel, CONFIG_REL)
     except FileNotFoundError:
         target = None
     except OSError as exc:
-        return True, admin, str(exc)
+        return True, None, str(exc)
     else:
         try:
             cfg, err = parse_config(cfg_raw.decode("utf-8"))
         except ValueError as exc:
-            return True, admin, str(exc)
+            return True, None, str(exc)
         if cfg is None:
-            return True, admin, err or "invalid config"
+            return True, None, err or "invalid config"
+        if cfg.mode == "team":
+            return True, None, None
         target = cfg.target
-    target_ref, _ = resolve_target_ref(toplevel, config_target=target)
+    target_ref, _ = resolve_target_ref(toplevel, config_target=_anchored_non_ci_target(toplevel) or target)
     if target_ref:
         tip, err = resolve_commit(toplevel, target_ref)
         if tip is None:
-            return True, admin, err
+            return True, None, err
         if tip != head:
             baseline, err = read_git_file(toplevel, tip, BASELINE_REL)
             if baseline is not None or err is not None:
-                return True, admin, err
-    return False, admin, None
+                return True, None, err
+    return False, None, None
 
 
 def _session_key(data: dict[str, Any]) -> str:
@@ -145,52 +176,15 @@ def _session_key(data: dict[str, Any]) -> str:
 
 
 def _findings_digest(hard_fails: list[dict[str, Any]]) -> str:
-    canon = sorted(
-        (
-            str(f.get("rule", "")),
-            str(f.get("file", "")),
-            int(f.get("line", 1)),
-            str(f.get("symbol", "")),
-            str(f.get("actual", "")),
-        )
-        for f in hard_fails
-    )
+    canon = sorted((f["rule"], f["file"], f["line"], f["symbol"], f["actual"]) for f in hard_fails)
     return hashlib.sha256(json.dumps(canon, separators=(",", ":")).encode("utf-8")).hexdigest()[:16]
 
 
-def _resolve_hook_state_target(toplevel: Path, admin: GitAdminPaths | None) -> tuple[Path, str, tuple[int, int]] | None:
-    """Use the validated admin directory or an owner-private external state directory."""
-    if admin is not None:
-        return admin.worktree_git_dir, STOP_STATE_REL, admin.identity
+def _resolve_hook_state_target(toplevel: Path, _authority=None) -> tuple[Path, str, tuple[int, int]] | None:
+    """The admin directory never supplies counters, even for primary worktrees."""
     repo_hash = hashlib.sha256(os.fsencode(toplevel)).hexdigest()
-    try:
-        state_root, identity = ensure_state_dir_identity("hook-state", repo_hash, repo=toplevel)
-        return state_root, STOP_STATE_REL, identity
-    except (UnsafePathError, OSError):
-        return None
-
-
-def _load_state_doc(existing: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    try:
-        doc = json.loads(existing) if existing.strip() else {}
-        if not isinstance(doc, dict):
-            doc = {}
-    except (ValueError, RecursionError):
-        doc = {}
-    sessions = doc.get("sessions")
-    if not isinstance(sessions, dict):
-        sessions = {}
-        doc["sessions"] = sessions
-    return doc, sessions
-
-
-def _clear_cycle_keys(sess: dict[str, Any]) -> bool:
-    """Clears per-turn block and infra-error counters from `sess`; returns True if any key was removed."""
-    removed = False
-    for k in [k for k in sess if k.startswith("block:") or k in ("total_blocks", "infra-error")]:
-        sess.pop(k, None)
-        removed = True
-    return removed
+    state_root, identity = ensure_state_dir_identity("hook-state", repo_hash, repo=toplevel)
+    return state_root, STOP_STATE_REL, identity
 
 
 def _mutate_session(
@@ -202,62 +196,30 @@ def _mutate_session(
     deadline: float,
     repo: Path,
 ) -> bool:
-    """Atomically loads, mutates `sessions[session_id]` via `fn`, trims, and persists hook state."""
     if state_target is None:
-        return False
-    state_root, state_rel, identity = state_target
-    if not create and not (state_root / state_rel).is_file():
-        return False
+        raise OSError("session state unavailable")
+    state_root, _, identity = state_target
+    name = hashlib.sha256(session_id.encode()).hexdigest() + ".json"
 
-    def _update(existing: str) -> str:
-        doc, sessions = _load_state_doc(existing)
-        sess = sessions.get(session_id)
+    def _update(existing):
+        sess = {} if existing is None else _strict_json(existing)
         if not isinstance(sess, dict):
-            if not create:
-                return existing
-            sess = {}
-        if not fn(sess) and not sess:
-            return existing
-        sessions.pop(session_id, None)
-        if sess:
-            sessions[session_id] = sess
-        if len(sessions) > 64:
-            for old_id in list(sessions)[:-64]:
-                del sessions[old_id]
-        return json.dumps(doc, indent=2, sort_keys=False) + "\n"
+            raise ValueError("invalid session state")
+        total = 0
+        for key, value in sess.items():
+            if key == "impact" and isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value):
+                continue
+            if type(value) is not int or value <= 0 or not (key.startswith("block:") or key == "total_blocks"):
+                raise ValueError("invalid session counter")
+            if key.startswith("block:"):
+                total += value
+        if total != sess.get("total_blocks", 0):
+            raise ValueError("inconsistent session counters")
+        fn(sess)
+        return json.dumps(sess, sort_keys=True) + "\n"
 
-    try:
-        safe_rmw_repo_file(state_root, state_rel, _update, deadline=deadline, max_bytes=_MAX_STATE,
-                           default_mode=0o600, enforce_mode=True, repo=repo, root_identity=identity,
-                           lock_parent=True)
-    except (OSError, ValueError, RecursionError):
-        return False
+    mutate_private_state(state_root, name, identity, _update, deadline=deadline, max_bytes=_MAX_STATE)
     return True
-
-
-def _increment_state_counter(
-    state_target: tuple[Path, str, tuple[int, int]] | None,
-    session_id: str,
-    key: str,
-    *,
-    reset_cycle: bool = False,
-    deadline: float,
-    repo: Path,
-) -> tuple[int, bool]:
-    """Atomically increments `(session_id, key)` counter; returns `(new_count, persisted_ok)`."""
-    new_count = 1
-
-    def _step(sess: dict[str, Any]) -> bool:
-        nonlocal new_count
-        if reset_cycle:
-            _clear_cycle_keys(sess)
-        cur = sess.get(key, 0)
-        new_count = (cur if isinstance(cur, int) else 0) + 1
-        sess[key] = new_count
-        return True
-
-    persisted = _mutate_session(state_target, session_id, _step, deadline=deadline, repo=repo)
-    return (new_count if persisted else 1), persisted
 
 
 def _record_block_counts(
@@ -268,31 +230,41 @@ def _record_block_counts(
     reset_cycle: bool,
     deadline: float,
     repo: Path,
+    seed: list | None = None,
 ) -> tuple[int, int, bool]:
     """Atomically updates per-cycle identical-digest and total block counters; returns `(digest_count, total_count, persisted_ok)`."""
-    digest_count = 1
-    total_count = 1
+    digest_count = total_count = 1
 
     def _step(sess: dict[str, Any]) -> bool:
         nonlocal digest_count, total_count
         if reset_cycle:
-            _clear_cycle_keys(sess)
+            sess.clear()
         dkey = f"block:{digest}"
-        cur_d = sess.get(dkey, 0)
-        cur_t = sess.get("total_blocks", 0)
-        digest_count = (cur_d if isinstance(cur_d, int) else 0) + 1
-        total_count = (cur_t if isinstance(cur_t, int) else 0) + 1
+        digest_count = sess.get(dkey, 0) + 1
+        total_count = sess.get("total_blocks", 0) + 1
         sess[dkey] = digest_count
         sess["total_blocks"] = total_count
+        if digest_count > MAX_IDENTICAL_BLOCKS_PER_SESSION or total_count > MAX_TOTAL_BLOCKS_PER_CYCLE:
+            sess.pop("impact", None)  # A terminal halt ends the cycle without a pairable denial.
+        elif seed:
+            sess.setdefault("impact", seed)  # Only an actual denial seeds the first attribution of a cycle.
         return True
 
     persisted = _mutate_session(state_target, session_id, _step, deadline=deadline, repo=repo)
     return (digest_count, total_count, True) if persisted else (1, 1, False)
 
 
-def _reset_session_state(state_target: tuple[Path, str, tuple[int, int]] | None, session_id: str, *, deadline: float, repo: Path) -> None:
-    """Clears `block:*`, `total_blocks`, and `infra-error` for `session_id` after a clean pass."""
-    _mutate_session(state_target, session_id, _clear_cycle_keys, create=False, deadline=deadline, repo=repo)
+def _reset_session_state(state_target: tuple[Path, str, tuple[int, int]] | None, session_id: str, *, deadline: float, repo: Path) -> Any:
+    """Clears session counters and attribution after a clean pass; returns a taken blocked-cycle tuple."""
+    taken: list[Any] = []
+
+    def _take(sess: dict[str, Any]) -> bool:
+        taken.extend([sess.get("impact")] if type(sess.get("total_blocks")) is int and sess["total_blocks"] > 0 else [])
+        sess.clear()
+        return True
+
+    ok = _mutate_session(state_target, session_id, _take, create=False, deadline=deadline, repo=repo)
+    return taken[0] if ok and taken else None
 
 
 def _extract_error_detail(stderr: str, *, stdout: str = "") -> str:
@@ -314,28 +286,59 @@ def _extract_error_detail(stderr: str, *, stdout: str = "") -> str:
     return ""
 
 
-def _block_once_for_error(
-    state_target: tuple[Path, str, tuple[int, int]] | None,
-    session_id: str,
-    message: str,
-    *,
-    explicit_new_turn: bool,
-    reset_cycle: bool,
-    deadline: float,
-    repo: Path,
-) -> int:
-    """Exits 2 once per turn/session on infrastructure/config error; falls back to `stop_hook_active` if state fails."""
-    count, persisted = _increment_state_counter(
-        state_target, session_id, "infra-error", reset_cycle=reset_cycle, deadline=deadline, repo=repo,
-    )
-    if persisted:
-        if count > 1:
-            return 0
-    elif not explicit_new_turn:
-        print(f"goodfence stop hook: state persistence unavailable; {safe_display_text(message)}", file=sys.stderr)
-        return 0
-    print(f"goodfence stop hook: {safe_display_text(message)}", file=sys.stderr)
-    return 2
+def _team_authority(repo, team_target=None):
+    """Bind the index and live policy bytes to HEAD and the protected team target."""
+    head, error = resolve_commit(repo, "HEAD")
+    if not head:
+        raise ValueError(error or "missing HEAD")
+    policy, error = load_policy_from_tree(repo, head)
+    if error or policy is None or policy.errors:
+        raise ValueError(error or "invalid HEAD policy")
+    target = _anchored_non_ci_target(repo)
+    if team_target and (target != team_target or not policy.present or policy.config.mode != "team"):
+        raise ValueError("cannot bind team attachment to protected team policy")
+    if not target and (not policy.present or policy.config.mode != "team"):
+        raw, _ = read_worktree_policy_file(repo, CONFIG_REL)
+        live, error = parse_config(raw.decode()) if raw is not None else (None, None)
+        if error or (live and live.mode == "team"):
+            raise ValueError(error or "uncommitted team policy")
+        ref, error = resolve_target_ref(repo, config_target=live.target if live else policy.config.target)
+        if not ref or not resolve_commit(repo, ref)[0]:
+            raise ValueError(error or "cannot resolve authority")
+        return head, None, None
+    target = target or resolve_target_ref(repo, config_target=policy.config.target)[0]
+    tip, error = resolve_commit(repo, target) if target else (None, "missing protected target")
+    if not tip:
+        raise ValueError(error or "cannot resolve authority")
+    def records(*args):
+        rc, out, err = run_git(repo, [*args, "--", *POLICY_FILES])
+        if rc or err or (out and not out.endswith("\0")):
+            raise ValueError(err or "invalid policy listing")
+        return out.split("\0")[:-1]
+
+    committed = records("ls-tree", "-z", head)
+    if committed != records("ls-tree", "-z", tip):
+        raise ValueError("goodfence-policy-mixed: team policy differs from protected target")
+    expected = {}
+    for row in committed:
+        meta, path = row.split("\t")
+        mode, kind, oid = meta.split()
+        if mode not in ("100644", "100755") or kind != "blob":
+            raise ValueError("invalid team policy mode")
+        expected[path] = mode, oid
+    index = records("ls-files", "--stage", "-z")
+    if sorted(index) != sorted(f"{m} {oid} 0\t{p}" for p, (m, oid) in expected.items()):
+        raise ValueError("team policy index drift")
+    for path in POLICY_FILES:
+        data, mode = read_worktree_policy_file(repo, path)
+        wanted, oid = expected.get(path, (None, None))
+        if mode != wanted:
+            raise ValueError(f"team policy mode or presence changed at {path}")
+        if oid:
+            blob = f"blob {len(data)}\0".encode() + data
+            if hashlib.new("sha1" if len(oid) == 40 else "sha256", blob).hexdigest() != oid:
+                raise ValueError(f"team policy content changed at {path}")
+    return head, tip, team_target
 
 
 @contextmanager
@@ -360,52 +363,84 @@ def _hook_signal_handlers() -> Iterator[None]:
             signal.signal(sig, previous)
 
 
-def run_hook_stop(
-    *,
-    repo: Path | None = None,
-    timeout_s: int = DEFAULT_STOP_TIMEOUT_S,
-    payload: dict[str, Any] | None = None,
-    raw_stdin: str | None = None,
-) -> int:
-    """Run attachment discovery, input, checker and state updates under one deadline."""
-    with _hook_signal_handlers(), subprocess_deadline(timeout_s) as deadline:
-        return _stop((repo or Path.cwd()).absolute(), deadline, timeout_s, payload, raw_stdin)
+def run_hook_stop(**kwargs) -> int:
+    """The gate has only two outcomes. No refusal can authorize a Stop."""
+    return _supervise(**kwargs)[0]
 
 
-def _stop(probe: Path, deadline: float, timeout_s: float, payload: dict[str, Any] | None, raw_stdin: str | None) -> int:
-    toplevel, discovery_error = discover_git_toplevel(probe)
-    if toplevel is None:
-        if discovery_error:
-            print(f"goodfence stop hook: {safe_display_text(discovery_error)}", file=sys.stderr)
+def stop_transport(host: str, **kwargs) -> int:
+    """Adapt Stop for Claude Code or Codex. A terminal halt is never a gate receipt."""
+    if host not in ("claude", "claude-code", "codex"):
+        raise ValueError("unsupported Stop host")
+    code, cause = _supervise(**kwargs)
+    if code == 2 and cause:
+        try:
+            data = json.dumps({"continue": False, "stopReason": f"Owner required: {cause}"}) + "\n"
+            # Avoid a second buffered EPIPE at Python shutdown overriding exit 2 with 120.
+            if sys.stdout is sys.__stdout__:
+                written = os.write(sys.stdout.fileno(), data.encode("ascii"))
+            else:
+                written = sys.stdout.write(data)
+            if written != len(data):
+                return 2
+            sys.stdout.flush()
+        except Exception:
+            return 2
         return 0
-    attached, admin, attach_err = _check_worktree_attachment(toplevel)
-    if not attached and attach_err is None:
-        return 0
+    return code
 
-    malformed_input = False
+
+def _supervise(*, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=None, raw_stdin=None):
+    halt = []
     try:
-        data = payload if payload is not None else _parse_payload(raw_stdin if raw_stdin is not None else _read_stdin(deadline))
-        if "stop_hook_active" in data and type(data["stop_hook_active"]) is not bool:
-            raise ValueError("invalid stop_hook_active")
-    except (OSError, ValueError, RecursionError):
-        data, malformed_input = {}, True
+        timeout_s = min(DEFAULT_STOP_TIMEOUT_S, timeout_s)
+        with _hook_signal_handlers(), subprocess_deadline(timeout_s) as deadline:
+            code = _stop((repo or Path.cwd()).absolute(), deadline, timeout_s, payload, raw_stdin, halt)
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Stop deadline exceeded")
+            return code, next(iter(halt), None)
+    except Exception as exc:
+        cause = safe_display_text(str(exc)[:_MAX_ERROR_DETAIL] or type(exc).__name__)
+        print(f"goodfence stop hook: {cause}", file=sys.stderr)
+        return 2, cause
+
+
+def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None):
+    def _err(msg):
+        cause = safe_display_text(msg[:_MAX_ERROR_DETAIL + 64])
+        if halt is not None:
+            halt.append(cause)
+        print(f"goodfence stop hook: {cause}", file=sys.stderr)
+        return 2
+
+    toplevel, discovery_error = discover_git_toplevel(probe)
+    if discovery_error:
+        return _err(discovery_error)
+    if toplevel is None:
+        return 0
+    attached, snapshot, attach_err = _check_worktree_attachment(toplevel)
+    if attach_err:
+        return _err(f"attachment lookup error: {attach_err}")
+    if not attached:
+        return 0
+    try:
+        raw = json.dumps(payload) if payload is not None else raw_stdin
+        data = _parse_payload(raw if raw is not None else _read_stdin(deadline))
+    except (ValueError, RecursionError):
+        return _err("malformed hook JSON payload on stdin")
     sess = _session_key(data)
     explicit_new_turn = data.get("stop_hook_active") is False
-    state_target = _resolve_hook_state_target(toplevel, admin)
-
-    def _err(msg: str, *, reset: bool = explicit_new_turn) -> int:
-        return _block_once_for_error(state_target, sess, msg, explicit_new_turn=explicit_new_turn,
-                                     reset_cycle=reset, deadline=deadline, repo=toplevel)
-
-    if attach_err is not None:
-        return _err(f"attachment lookup error: {attach_err}")
-    if malformed_input:
-        return _err("malformed hook JSON payload on stdin", reset=False)
-
+    authority = snapshot() if snapshot else None
+    state_target = _resolve_hook_state_target(toplevel)
     remaining = deadline - time.monotonic()
     checker_timeout = max(0.5, remaining - min(1.0, remaining * 0.1))
+    metrics = not (os.environ.get("CI") or os.environ.get("GOODFENCE_NO_LOCAL_METRICS"))
+    if metrics:  # Optional, bounded local counts; the child checker never counts for itself.
+        from goodfence.impact import Ready
+        ready = Ready(toplevel, deadline)
     try:
-        proc = run_goodfence_subprocess(["check", "--root", str(toplevel), "--json"], timeout_s=checker_timeout)
+        proc = run_goodfence_subprocess(["check", "--root", str(toplevel), "--json"], timeout_s=checker_timeout,
+                                        **({"base_env": {**os.environ, "GOODFENCE_NO_LOCAL_METRICS": "1"}} if metrics else {}))
     except subprocess.TimeoutExpired:
         return _err(f"`goodfence check` timed out after {timeout_s}s")
     except OSError as exc:
@@ -416,46 +451,53 @@ def _stop(probe: Path, deadline: float, timeout_s: float, payload: dict[str, Any
         return _err(f"checker configuration/git error: {detail}")
 
     try:
-        result = json.loads(proc.stdout)
+        result = _strict_json(proc.stdout)
     except (ValueError, RecursionError):
         detail = _extract_error_detail(proc.stderr) if proc.returncode == 1 else ""
         return _err(f"checker emitted invalid JSON output: {detail}" if detail else "checker emitted invalid JSON output")
 
     if not isinstance(result, dict) or not isinstance(result.get("ok"), bool) or not isinstance(result.get("findings"), list):
         return _err("checker emitted malformed JSON schema")
-
-    hard_fails = [f for f in result["findings"] if isinstance(f, dict) and f.get("severity") == "HARD FAIL"]
+    if result.get("mode") == "lease":
+        return _err("checker emitted standalone lease payload instead of full check verdict")
+    if result.get("mode") != ("team" if authority[1] else "local") or "error" in result or any(
+        not isinstance(f, dict) or f.get("severity") not in ("WARN", "HARD FAIL") or len(f) != 8
+        or type(f.get("line")) is not int or f["line"] < 1
+        or any(not isinstance(f.get(k), str) for k in ("rule", "file", "symbol", "expected", "actual", "detail"))
+        or not f["rule"].strip() or not f["file"].strip()
+        for f in result["findings"]
+    ):
+        return _err("checker emitted malformed findings")
+    _, refreshed, error = _check_worktree_attachment(toplevel)
+    if error or not refreshed or refreshed() != authority:
+        return _err("team authority changed during check")
+    hard_fails = [f for f in result["findings"] if f["severity"] == "HARD FAIL"]
+    warns = result.get("warn", len(result["findings"]) - len(hard_fails))
+    if (type(result.get("hard_fail")) is not int or result["hard_fail"] != len(hard_fails)
+            or type(warns) is not int or warns != len(result["findings"]) - len(hard_fails)):
+        return _err("checker emitted inconsistent failure count")
     if proc.returncode == 0:
         if not result["ok"] or hard_fails:
             return _err("checker exited 0 with inconsistent JSON findings")
-        _reset_session_state(state_target, sess, deadline=deadline, repo=toplevel)
+        taken = _reset_session_state(state_target, sess, deadline=deadline, repo=toplevel)
+        if metrics and sess != "default" and not explicit_new_turn:  # A new turn discards prior attribution.
+            ready.observe(deadline, taken, "fixed")
         return 0
 
     if result["ok"] or not hard_fails:
         return _err("checker exited 1 with inconsistent HARD FAIL findings")
 
-    try:
-        digest = _findings_digest(hard_fails)
-    except (TypeError, ValueError, RecursionError):
-        return _err("checker emitted malformed findings")
+    digest = _findings_digest(hard_fails)
     block_count, total_blocks, persisted = _record_block_counts(
         state_target, sess, digest, reset_cycle=explicit_new_turn, deadline=deadline, repo=toplevel,
+        seed=ready.seed(hard_fails) if metrics and sess != "default" else None,
     )
-    if not persisted and not explicit_new_turn:
-        print("goodfence stop hook: state persistence unavailable; allowing stop", file=sys.stderr)
-        return 0
-    elif block_count > MAX_IDENTICAL_BLOCKS_PER_SESSION:
-        print(
-            f"goodfence stop hook: identical HARD FAIL digest `{digest}` reached loop cap ({MAX_IDENTICAL_BLOCKS_PER_SESSION}); allowing stop",
-            file=sys.stderr,
-        )
-        return 0
-    elif total_blocks > MAX_TOTAL_BLOCKS_PER_CYCLE:
-        print(
-            f"goodfence stop hook: stop-cycle total block cap ({MAX_TOTAL_BLOCKS_PER_CYCLE}) reached; allowing stop",
-            file=sys.stderr,
-        )
-        return 0
+    if metrics:
+        ready.observe(deadline, list(ready.seed(hard_fails) or ()), "blocked")
+    if not persisted:
+        return _err("state persistence unavailable")
+    if block_count > MAX_IDENTICAL_BLOCKS_PER_SESSION or total_blocks > MAX_TOTAL_BLOCKS_PER_CYCLE:
+        return _err(f"Stop correction limit reached for {hard_fails[0]['rule']}")
 
     lines = [
         f"goodfence stop hook: {len(hard_fails)} HARD FAIL(s) detected "

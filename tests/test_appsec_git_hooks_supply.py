@@ -21,7 +21,7 @@ import zipfile
 
 import pytest
 
-from goodfence import cli, git_io
+from goodfence import cli, cli_full, git_io
 from goodfence.agent import attach, doctor, hook, safeio, skills
 from goodfence.agent.launch import run_bounded
 from goodfence.baseline import BASELINE_REL, write_init_files
@@ -126,9 +126,9 @@ def test_git_lookup_checks_ancestors(repo, tmp_path, layout, parent_mode):
     real_bin.mkdir(parents=True)
     writable.mkdir(exist_ok=True)
     writable.chmod(parent_mode)
-    real_bin.chmod(0o775)
+    real_bin.chmod(0o755)
     (real_bin / "git").write_text("#!/bin/sh\nexit 0\n")
-    (real_bin / "git").chmod(0o775)
+    (real_bin / "git").chmod(0o755)
     entry = real_bin
     if layout == "directory-link":
         entry = writable / "linked-bin"
@@ -185,18 +185,25 @@ def test_lfs_drivers_neutralized(repo, monkeypatch):
     launch = git_io.run_bounded
 
     def record(cmd, **kwargs):
-        captured.append(cmd)
+        env = kwargs["env"]
+        overrides = {env[f"GIT_CONFIG_KEY_{i}"]: env[f"GIT_CONFIG_VALUE_{i}"] for i in range(int(env.get("GIT_CONFIG_COUNT", 0)))}
+        captured.append((cmd, overrides))
         return launch(cmd, **kwargs)
 
     monkeypatch.setattr(git_io, "run_bounded", record)
     asset.write_bytes(b"dirty\n")
+    assert "merge.driver" in git_io.git_added_lines_by_file(repo, tip)[1]
+    assert "merge.driver" in git_io.compute_prospective_merge_tree(repo, tip, "candidate")[1]
+    assert not captured
+    git_run(repo, "config", "--unset", "merge.lfs.driver")
     assert git_io.git_added_lines_by_file(repo, tip)[0]["asset.bin"] == [(1, "dirty")]
     proposed, error = git_io.compute_prospective_merge_tree(repo, tip, "candidate")
     assert proposed is None and error and "merge conflict" in error
-    for cmd in (next(c for c in captured if "diff" in c), next(c for c in captured if "merge-tree" in c)):
-        assert set(cmd) >= {"filter.lfs.clean=", "filter.lfs.smudge=", "filter.lfs.process=",
-                           "filter.lfs.required=false", "merge.lfs.driver=false", "merge.default=",
-                           "merge.renormalize=false"}
+    for action in ("diff", "merge-tree"):
+        cmd, overrides = next(pair for pair in captured if action in pair[0])
+        assert set(cmd) >= {"merge.default=", "merge.renormalize=false"}
+        assert overrides == {"filter.lfs.clean": "", "filter.lfs.smudge": "",
+                             "filter.lfs.process": "", "filter.lfs.required": "false"}
 
 
 @pytest.mark.parametrize("out,valid", [("a" * 40 + "\n", True), ("b" * 64 + "\n", True),
@@ -287,7 +294,10 @@ def test_paths_and_limits(repo, monkeypatch):
     assert err is None and set(added) == {os.fsdecode(p) for p in paths}
     assert all("�" in lines[0][1] for lines in added.values())
     blobs, err = git_io.walk_tree_files(repo, head_rev, frozenset({".py"}))
-    assert err is None and set(blobs) >= set(added)
+    assert not blobs and "nonportable Git path" in err
+    portable = _commit_raw_paths(repo, oid, paths[:2], body)
+    blobs, err = git_io.walk_tree_files(repo, portable, frozenset({".py"}))
+    assert not err and set(blobs) >= {os.fsdecode(p) for p in paths[:2]}
 
     calls = []
 
@@ -493,6 +503,7 @@ def test_hook_bounds_and_retry(repo, tmp_path, source):
     payload = tmp_path / "payload.json"
     payload.write_text('{"session_id":"vendor","stop_hook_active":false,"hook_event_name":"Stop","cwd":"/"}')
     assert attach.run_attach_cli(repo=repo, target="main", mode="team") == 0
+    git_commit_all(repo, "bind team policy")
     cmd = [sys.executable, "-E", "-P", "-m", "goodfence", "hook", "stop", "--repo", str(repo)]
     if source == "pipe":
         proc = subprocess.run(cmd, input=payload.read_bytes(), capture_output=True, timeout=10)
@@ -510,10 +521,14 @@ def test_hook_bounds_and_retry(repo, tmp_path, source):
 
 @pytest.mark.parametrize("raw", ['{"stop_hook_active":"false"}', "[" * 5000, '{"n":' + "1" * 5000 + '}',
                                 " " * (1024**2 + 1)])
-def test_bad_stop_payload_blocks_once(repo, raw):
+def test_bad_stop_payload_always_blocks(repo, raw, capsys):
     assert attach.run_attach_cli(repo=repo, target="main", mode="team") == 0
     assert hook.run_hook_stop(repo=repo, raw_stdin=raw) == 2
-    assert hook.run_hook_stop(repo=repo, raw_stdin=raw) == 0
+    assert hook.run_hook_stop(repo=repo, raw_stdin=raw) == 2
+    capsys.readouterr()
+    assert hook.stop_transport("claude-code", repo=repo, raw_stdin=raw) == 0
+    halt = json.loads(capsys.readouterr().out)
+    assert halt["continue"] is False and "malformed hook JSON" in halt["stopReason"]
 
 
 def test_stdin_missing_object_skips_fstat_and_other_errors_propagate(monkeypatch):
@@ -712,14 +727,14 @@ def test_release_pair_and_wiring(repo, built_dist, tmp_path, monkeypatch):
         captured.update(kwargs)
         return 0
 
-    monkeypatch.setattr(cli, "run_review_cli", review)
+    monkeypatch.setattr(cli_full, "run_review_cli", review)
     assert cli.main(["review", "--root", str(repo), "--include-context", "--dry-run"]) == 0
     assert captured["include_context"] is True
     assert cli.main(["review", "--root", str(repo), "--dry-run"]) == 0
     assert captured["include_context"] is False
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-    actions = re.findall(r"^\s*uses: (.+)$", workflow, re.MULTILINE)
-    assert len(actions) == 8 and all(re.fullmatch(r"[^@]+@[0-9a-f]{40} # v[0-9.]+", a) for a in actions)
+    # Action pins, job permissions and run-body hygiene are linted in tests/test_release_supply_chain.py.
+    assert len(re.findall(r"uv build .*--build-constraints \S+/build-constraints\.txt --require-hashes", workflow)) == 2
     assert workflow.count("nullglob dotglob") == 2 and workflow.count("--no-create-gitignore") == 2
     block = workflow.split("      - name: Validate candidate artifact directory", 1)[1].split("      - name:", 1)[0]
     script = "\n".join(line.removeprefix("          ") for line in block.split("run: |\n", 1)[1].splitlines())
@@ -855,23 +870,25 @@ def test_stop_idle_pipe_and_held_state_lock(repo, monkeypatch):
     import fcntl
 
     assert attach.run_attach_cli(repo=repo, target="main", mode="team") == 0
+    git_commit_all(repo, "bind team policy")
     args = [sys.executable, "-E", "-P", "-m", "goodfence", "hook", "stop", "--repo", str(repo)]
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as proc:
         try:
             assert proc.wait(timeout=8) == 2
-            assert proc.stderr and b"malformed hook JSON" in proc.stderr.read()
+            assert proc.stderr and b"stdin deadline exceeded" in proc.stderr.read()
         finally:
             if proc.poll() is None:
                 proc.kill()
     checker = subprocess.CompletedProcess(
-        args, 1, '{"ok": false, "findings": [{"severity":"HARD FAIL","line":1}]}', "",
+        args, 1, '{"ok":false,"mode":"team","hard_fail":1,"findings":[{"severity":"HARD FAIL","rule":"goodfence-clone-new",'
+        '"line":1,"file":"pkg/sample.py","symbol":"x","expected":"unique","actual":"clone","detail":""}]}', "",
     )
     monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *_a, **_kw: checker)
-    fd = os.open(repo / ".git", os.O_RDONLY | os.O_DIRECTORY)
+    fd = os.open(hook._resolve_hook_state_target(repo)[0], os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         start = time.monotonic()
-        assert hook.run_hook_stop(repo=repo, timeout_s=0.25, payload={"stop_hook_active": True}) == 0
+        assert hook.run_hook_stop(repo=repo, timeout_s=0.5, payload={"stop_hook_active": True}) == 2
         assert time.monotonic() - start < 2
     finally:
         os.close(fd)
@@ -886,7 +903,7 @@ def test_allowlist_hash_preserves_stdin_bytes(monkeypatch, capsys):
         assert raw == data
         return ["fixture:" + hashlib.sha256(raw).hexdigest()]
 
-    monkeypatch.setattr(cli, "fixture_allowlist", fixture)
+    monkeypatch.setattr(cli_full, "fixture_allowlist", fixture)
     assert cli.main(["allowlist-hash"]) == 0
     assert capsys.readouterr().out == f"fixture:{hashlib.sha256(data).hexdigest()}\n"
 
@@ -925,7 +942,9 @@ def test_slow_paused_non_atomic_resave_never_silently_passes(repo, capsys, mode,
         git_commit_all(repo, "add big tracked file")
         target.write_bytes(payload + b"y = 1\n")
     stop = threading.Event()
-    chunks = [payload[i:i + 4096] for i in range(0, len(payload), 4096)]
+    # Every completed tracked resave must stay modified against main (2,601 lines), never byte-identical to it.
+    final_payload = payload + b"y = 1\n" if tracked else payload
+    chunks = [final_payload[i:i + 4096] for i in range(0, len(final_payload), 4096)]
 
     def resaver():
         while not stop.is_set():

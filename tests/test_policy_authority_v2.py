@@ -17,7 +17,7 @@ from goodfence.baseline import BASELINE_REL, VARIANTS_REL, format_baseline_toml,
 from goodfence.cli import main as cli_main
 from goodfence.config import CONFIG_REL, format_config, matches_any_glob, parse_config
 from goodfence.cycles import compute_all_cycles, evaluate_cycles
-from goodfence.langs import scan_files
+from goodfence.langs.registry import scan_files
 from goodfence.model import Finding
 from goodfence.policy import _dedupe_findings, evaluate_policy_check
 from tests._kit import git_commit_all, git_init_and_commit, git_run, run_check_json
@@ -107,11 +107,25 @@ def test_r100_keeps_clone_policy_verdict(tmp_path, capsys, moved, signed) -> Non
     git_commit_all(root, "pure rename")
     assert git_run(root, "diff", "--name-status", "-M", "main", "HEAD").stdout == f"R100\t{moved}\t{renamed}\n"
     rc, data = run_check_json(root, "--ci", "--target", "main", capsys=capsys)
-    assert (rc, data["findings"]) == (target_rc, target_data["findings"]), data
+    assert rc == 1 and data["findings"], data
+    if signed:
+        variants = root / VARIANTS_REL
+        variants.write_text(variants.read_text().replace(moved, renamed))
+    else:
+        from goodfence.policy import rekey_preview
+        baseline.write_bytes(rekey_preview(root, "main"))
+    successor_base = git_commit_all(root, "persist moved permission")
+    for ref in ("main", successor_base):
+        rc, data = run_check_json(root, "--ci", "--target", ref, capsys=capsys)
+        assert (rc, data["findings"]) == (target_rc, target_data["findings"]), data
     if signed and moved == "pkg/a.py":
         (root / "pkg/c.py").write_text(_make_py_clone_body("fc", "x", "y", "other"), encoding="utf-8")
         git_commit_all(root, "add uncovered third clone member")
         rc, data = run_check_json(root, "--ci", "--target", "main", capsys=capsys)
+        assert rc == 1 and {f["rule"] for f in data["findings"]} == {
+            "goodfence-clone-new", "goodfence-policy-mixed", "goodfence-variant-unsigned-new",
+        }
+        rc, data = run_check_json(root, "--ci", "--target", successor_base, capsys=capsys)
         assert rc == 1
         assert {f["rule"] for f in data["findings"]} == {"goodfence-clone-new"}
 
@@ -788,11 +802,12 @@ def test_non_ci_stale_branch_uses_merge_base_and_still_blocks_m4_and_package_ren
         capsys.readouterr()
         git_commit_all(root, "main tightens baseline and deletes old skip")
 
-        # Back on stale feature branch: non-CI check, hook stop, and hook pre-push MUST ALL return 0!
+        # Merge-base checks pass. Stop additionally binds HEAD to the current protected policy.
         git_run(root, "checkout", "feat/helper")
         rc_chk, data_chk = run_check_json(root, capsys=capsys)
         assert rc_chk == 0, f"Stale feature branch falsely failed non-CI check: {data_chk}"
-        assert run_hook_stop(repo=root, payload={"session_id": "ur2-clean"}) == 0
+        assert run_hook_stop(repo=root, payload={"session_id": "ur2-clean"}) == 2
+        assert "team policy differs from protected target" in capsys.readouterr().err
         assert run_hook_pre_push(repo=root) == 0
         capsys.readouterr()
 

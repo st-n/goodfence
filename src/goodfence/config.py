@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
-import fnmatch
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from goodfence.config_values import (
+    AUTO_GATE_KEYS, AUTO_LANGS, GATE_KEYS, LANG_KEYS, SHADER_LANGS,
+    CONFIG_REL, CPP_LAYER_ONLY, CppLayerConfig, CppSearch, _TOML_ESCAPES,
+    _compile_globs, _match_glob_pattern, _strip_leading_dot_slash, matches_any_glob, toml_str,
+)
+from goodfence.engine_config import EngineOptions, format_engine, parse_engine
+from goodfence.lockfile_config import CargoLockPolicy, format_cargo_policy, parse_cargo_policy
 from goodfence.model import LayerRule
 
-CONFIG_REL = ".goodfence/config.toml"
 CONFIG_SCHEMA = 1
 _CANONICAL_POLICY_FILES = frozenset({
     CONFIG_REL, ".goodfence/baseline.toml", ".goodfence/waivers.toml", ".goodfence/variants.toml",
@@ -51,12 +56,10 @@ DEFAULT_WARN_LINES = 1200
 DEFAULT_FAIL_LINES = 2500
 DEFAULT_CYCLE_GATE: tuple[str, ...] = ("python", "rust", "jsts")
 
-LANG_KEYS: tuple[str, ...] = ("rust", "python", "cpp", "csharp", "jsts", "mobile")
 LANG_ALIASES: dict[str, str] = {
     "ts": "jsts", "js": "jsts", "c++": "cpp", "c": "cpp", "cs": "csharp",
     "swift": "mobile", "kotlin": "mobile", "py": "python", "rs": "rust",
 }
-GATE_KEYS: tuple[str, ...] = ("rust", "python", "cpp", "csharp", "jsts", "swift", "kotlin")
 GATE_ALIASES: dict[str, tuple[str, ...]] = {
     "ts": ("jsts",), "js": ("jsts",), "c++": ("cpp",), "c": ("cpp",), "cs": ("csharp",),
     "py": ("python",), "rs": ("rust",), "mobile": ("swift", "kotlin"),
@@ -64,22 +67,11 @@ GATE_ALIASES: dict[str, tuple[str, ...]] = {
 
 VALID_MODES: frozenset[str] = frozenset({"local", "team"})
 
-ALLOWED_ROOT_KEYS: frozenset[str] = frozenset(
-    {
-        "schema",
-        "mode",
-        "target",
-        "languages",
-        "exclude_dirs",
-        "generated_globs",
-        "vendor_globs",
-        "protected_globs",
-        "size",
-        "cycles",
-        "layers",
-    }
-)
-ALLOWED_SIZE_KEYS: frozenset[str] = frozenset({"warn_lines", "fail_lines"})
+ALLOWED_ROOT_KEYS: frozenset[str] = frozenset({
+    "schema", "mode", "target", "languages", "exclude_dirs", "generated_globs",
+    "vendor_globs", "protected_globs", "size", "cycles", "layers", "lockfiles",
+})
+ALLOWED_SIZE_KEYS: frozenset[str] = frozenset({"warn_lines", "fail_lines", "compression"})
 ALLOWED_CYCLES_KEYS: frozenset[str] = frozenset({"gate"})
 
 _KEY_HINTS: dict[str, str] = {
@@ -121,6 +113,10 @@ class GoodfenceConfig:
     fail_lines: int = DEFAULT_FAIL_LINES
     cycles_gate: tuple[str, ...] = DEFAULT_CYCLE_GATE
     layer_rules: tuple[LayerRule, ...] = field(default=(), kw_only=True)
+    compression: str = field(default="off", kw_only=True)
+    engine: EngineOptions = field(default=EngineOptions(), kw_only=True)
+    cpp: CppLayerConfig | None = field(default=None, kw_only=True)
+    cargo_lock: CargoLockPolicy = field(default=CargoLockPolicy(), kw_only=True)
     protected_globs: tuple[str, ...] = ()
 
 
@@ -131,7 +127,9 @@ def _str_tuple(raw: object, field_name: str) -> tuple[str, ...]:
 
 
 def _format_unknown_key_error(section: str, key: str, hints: dict[str, str], allowed: frozenset[str]) -> str:
-    prefix = f"{CONFIG_REL}: unknown key `{key}`" if not section else f"{CONFIG_REL}: unknown key `{key}` in [{section}]"
+    prefix = f"{CONFIG_REL}: unknown key `{key}`"
+    if section:
+        prefix += f" in [{section}]"
     hint = hints.get(key)
     if hint:
         return f"{prefix} (hint: {hint})"
@@ -219,6 +217,9 @@ def parse_config(text: str) -> tuple[GoodfenceConfig | None, str | None]:
     if unknown_size:
         return None, _format_unknown_key_error("size", unknown_size[0], _SIZE_KEY_HINTS, ALLOWED_SIZE_KEYS)
 
+    compression = size_tbl.get("compression", "off")
+    if compression not in ("off", "warn"):
+        return None, f"{CONFIG_REL}: [size] compression must be 'off' or 'warn' (advisory only, no 'enforce')"
     warn_lines = size_tbl.get("warn_lines", DEFAULT_WARN_LINES)
     fail_lines = size_tbl.get("fail_lines", DEFAULT_FAIL_LINES)
     if (
@@ -255,14 +256,31 @@ def parse_config(text: str) -> tuple[GoodfenceConfig | None, str | None]:
         cycles_gate = tuple(dict.fromkeys(expanded))
 
     layer_rules: tuple[LayerRule, ...] = ()
+    cpp = None
+    engine = EngineOptions()
     if "layers" in doc:
-        from goodfence.layer_config import parse_layer_rules
+        from goodfence.layer_config import parse_layers
 
-        enabled = {LANG_ALIASES.get(name, name) for name in names} if names and languages != "auto" else set(LANG_KEYS)
+        enabled = {LANG_ALIASES.get(name, name) for name in names} if names and languages != "auto" else set(AUTO_LANGS)
         try:
-            layer_rules = parse_layer_rules(doc["layers"], enabled)
+            engine, remainder = parse_engine(doc["layers"])
+            layer_rules, cpp = parse_layers(remainder, enabled)
+            for lang in (*SHADER_LANGS, "csharp"):
+                if lang in doc["layers"] and not any(lang in rule.langs for rule in layer_rules):
+                    raise ValueError(f"{CONFIG_REL}: layers.{lang} requires an enabled {lang} rule")
+            for rule in layer_rules:
+                if rule.from_role or rule.to_role:
+                    if rule.langs != ("csharp",) or not engine.csharp.unity:
+                        raise ValueError(f"{CONFIG_REL}: {rule.id} roles require only csharp and unity = true")
+                    if rule.to_role and not rule.to_globs:
+                        raise ValueError(f"{CONFIG_REL}: {rule.id} to_role requires to")
         except ValueError as exc:
             return None, str(exc)
+
+    try:
+        cargo_lock = parse_cargo_policy(doc.get("lockfiles", {}))
+    except ValueError as exc:
+        return None, f"{CONFIG_REL}: {exc}"
 
     return (
         GoodfenceConfig(
@@ -275,9 +293,13 @@ def parse_config(text: str) -> tuple[GoodfenceConfig | None, str | None]:
             vendor_globs=vendor_globs,
             warn_lines=warn_lines,
             fail_lines=fail_lines,
+            compression=compression,
             cycles_gate=cycles_gate,
             protected_globs=protected_globs,
             layer_rules=layer_rules,
+            cpp=cpp,
+            engine=engine,
+            cargo_lock=cargo_lock,
         ),
         None,
     )
@@ -296,31 +318,9 @@ def load_config(repo: Path) -> tuple[GoodfenceConfig | None, str | None]:
         return None, f"{CONFIG_REL}: cannot read policy file: {exc}"
 
 
-_TOML_ESCAPES = {'"': r'\"', "\\": r"\\", "\b": r"\b", "\t": r"\t", "\n": r"\n", "\f": r"\f", "\r": r"\r"}
-
-
-def toml_str(value: str) -> str:
-    """Quotes a Unicode scalar string as a TOML basic string."""
-    parts = ['"']
-    for char in value:
-        code = ord(char)
-        if char in _TOML_ESCAPES:
-            parts.append(_TOML_ESCAPES[char])
-        elif 0xD800 <= code <= 0xDFFF:
-            raise ValueError(f"TOML strings cannot contain surrogate U+{code:04X}")
-        elif code > 0xFFFF:
-            parts.append(f"\\U{code:08x}")
-        elif code < 0x20 or code >= 0x7F:
-            parts.append(f"\\u{code:04x}")
-        else:
-            parts.append(char)
-    parts.append('"')
-    return "".join(parts)
-
-
 def format_config(
     *,
-    target: str = "origin/main",
+    target: str | None = "origin/main",
     mode: str = "local",
     languages: str | tuple[str, ...] = "auto",
     exclude_dirs: tuple[str, ...] = DEFAULT_EXCLUDE_DIRS,
@@ -331,8 +331,14 @@ def format_config(
     cycles_gate: tuple[str, ...] = DEFAULT_CYCLE_GATE,
     protected_globs: tuple[str, ...] = (),
     layer_rules: tuple[LayerRule, ...] = (),
+    cpp: CppLayerConfig | None = None,
+    engine: EngineOptions = EngineOptions(),
+    compression: str = "off",
+    cargo_lock: CargoLockPolicy = CargoLockPolicy(),
 ) -> str:
     """Formats a deterministic `.goodfence/config.toml` with locked polyglot defaults."""
+    if compression not in ("off", "warn"):
+        raise ValueError("compression must be 'off' or 'warn'")
     ex_s = ", ".join(toml_str(d) for d in exclude_dirs)
     gen_s = ", ".join(toml_str(g) for g in generated_globs)
     ven_s = ", ".join(toml_str(g) for g in vendor_globs)
@@ -341,7 +347,7 @@ def format_config(
     lines = [
         f"schema = {CONFIG_SCHEMA}",
         f"mode = {toml_str(mode)}",
-        f"target = {toml_str(target)}",
+        *([f"target = {toml_str(target)}"] if target is not None else []),
         f"languages = {langs_s}",
         f"exclude_dirs = [{ex_s}]",
         f"generated_globs = [{gen_s}]",
@@ -351,45 +357,24 @@ def format_config(
         "[size]",
         f"warn_lines = {warn_lines}",
         f"fail_lines = {fail_lines}",
+        *(['compression = "warn"'] if compression == "warn" else []),
         "",
         "[cycles]",
         f"gate = [{gate_s}]",
         "",
     ]
+    if cpp is not None:
+        from goodfence.layer_config import format_cpp_config
+
+        lines.append(format_cpp_config(cpp))
+    if section := format_engine(engine):
+        lines.extend(("", section))
     if layer_rules:
         from goodfence.layer_config import format_layer_rules
 
         lines.extend(("", format_layer_rules(layer_rules)))
+    if cargo := format_cargo_policy(cargo_lock):
+        if lines[-1]:
+            lines.append("")
+        lines.extend((cargo.rstrip("\n"), ""))
     return "\n".join(lines)
-
-
-def _strip_leading_dot_slash(path: str) -> str:
-    """Strip relative prefixes from a POSIX path, preserving literal backslashes."""
-    while path.startswith("./"):
-        path = path[2:]
-    return path
-
-
-def _match_glob_pattern(rel: str, pattern: str) -> bool:
-    """Matches POSIX relative path `rel` against glob `pattern` (supporting `**/` segments)."""
-    segments = _strip_leading_dot_slash(rel).split("/")
-    parts = _strip_leading_dot_slash(pattern).rstrip("/").split("/")
-    # matched[i] tracks whether the pattern so far matches the first i path segments.
-    matched = [True] + [False] * len(segments)
-    for pos, part in enumerate(parts):
-        if part == "**":
-            if pos > 0 and pos == len(parts) - 1:
-                # A trailing /** requires a descendant of a matched directory.
-                return any(prefix and seg for prefix, seg in zip(matched, segments))
-            for i in range(1, len(matched)):
-                matched[i] = matched[i] or matched[i - 1]
-        else:
-            matched = [False] + [
-                prefix and fnmatch.fnmatchcase(seg, part) for prefix, seg in zip(matched, segments)
-            ]
-    return matched[-1]
-
-
-def matches_any_glob(rel: str, globs: tuple[str, ...]) -> bool:
-    """Returns True if `rel` matches any glob pattern in `globs`."""
-    return any(_match_glob_pattern(rel, g) for g in globs)

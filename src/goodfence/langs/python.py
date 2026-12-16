@@ -10,15 +10,72 @@ import re
 import sys
 import tokenize
 from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
 from collections.abc import Iterator, Mapping
 from hashlib import blake2s
 from pathlib import Path
 
+from goodfence.blob_facts import (
+    BlobKeyContext, RawBlobs, active_blob_cache, classify_decode_profile, compute_blob_cache_key, get_or_extract_blob_facts,
+)
 from goodfence.langs._manifests import guarded
-from goodfence.langs._python_layers import _FSTR_CLOSE, _FSTR_OPEN, _PythonLayers, _decode_python
-from goodfence.model import FuncInfo, GraphBuilder, LayerSink, ManifestIndex, NormStmt, PackageGraph, SuppressionHit
+from goodfence.langs._python_layers import _FSTR_CLOSE, _FSTR_OPEN, _PythonLayers, import_request, normalize_bare_cr_with_map as normalize_bare_cr_with_map, portable_facts
+from goodfence.model import (
+    BlobFacts, ErrorFact, FuncInfo, FunctionFact, GraphBuilder, LayerSink, ManifestIndex, NormStmt,
+    PackageGraph, PY_INIT_NA, PY_INIT_UNKNOWN, StatementFact, SuppressionFact, SuppressionHit,
+)
 
 PYTHON_EXTS: frozenset[str] = frozenset({".py"})
+
+_SKIP_NAMES = frozenset({"skip", "skipIf", "skipUnless", "skipif", "skipTest", "SkipTest", "xfail", "expectedFailure"})
+_PY_HEAD_LINES_RE = re.compile(rb"([^\r\n]*)(?:(?:\r\n|\r|\n)([^\r\n]*))?")
+_PY_CODING_RE = re.compile(rb"coding[:=][ \t]*([A-Za-z0-9._-]+)")
+_CP1252_UNDEFINED = frozenset((0x81, 0x8D, 0x8F, 0x90, 0x9D))
+
+
+def decode_python_skip_source(raw: bytes) -> tuple[str, bool]:
+    """Decode Python bytes with PEP 263 awareness; flag unsupported non-UTF-8 cookies fail-closed."""
+    bom = raw.startswith(b"\xef\xbb\xbf")
+    data = raw[3:] if bom else raw
+    label: str | None = None
+    if not bom and (match := _PY_HEAD_LINES_RE.match(data)):
+        for line in (match.group(1), match.group(2)):
+            if line is None or b"\x00" in line:
+                break
+            stripped = line.lstrip(b" \t\x0c")
+            if stripped and not stripped.startswith(b"#"):
+                break
+            if stripped and (cm := _PY_CODING_RE.search(stripped)):
+                label = cm.group(1).decode("ascii")
+                break
+    if label is None:
+        return data.decode("utf-8", errors="replace"), False
+    normal, full = label[:12].lower().replace("_", "-"), label.lower().replace("_", "-")
+    if normal == "utf-8" or normal.startswith("utf-8-") or full in ("utf8", "utf", "ascii", "us-ascii"):
+        return data.decode("utf-8", errors="replace"), False
+    if any(normal == p or normal.startswith(p + "-") for p in ("latin-1", "iso-8859-1", "iso-latin-1")) or full in ("latin1", "iso8859-1", "l1", "latin", "cp819"):
+        return data.decode("latin-1"), False
+    if full in ("cp1252", "windows-1252"):
+        return (data.decode("utf-8", errors="replace") if any(b in _CP1252_UNDEFINED for b in data) else data.decode("cp1252")), False
+    return data.decode("utf-8", errors="replace"), True
+_tokenized: ContextVar[set[str] | None] = ContextVar("goodfence_tokenized", default=None)
+
+
+@contextmanager
+def track_python_tokenization():
+    """Share successful live tokenizer passes with the same check's diff scanner."""
+    token = _tokenized.set(set())
+    try:
+        yield
+    finally:
+        _tokenized.reset(token)
+
+
+def tokenized_without_skip_names(src: str) -> bool:
+    seen = _tokenized.get()
+    return seen is not None and src in seen
+
 
 _SUPP_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("# noqa", re.compile(r"#\s*(?:(?:ruff|flake8)\s*:\s*)?noqa\b([^\r\n]*)", re.IGNORECASE)),
@@ -40,102 +97,87 @@ def _is_test_py(rel: str) -> bool:
 
 
 def _emit_ast_tokens(node: ast.AST, out: list[str], members: list[str]) -> None:
-    """Recursively emits normalized tokens for one AST expression/statement node."""
-    if isinstance(node, ast.Name):
-        out.append("I")
-        return
-    if isinstance(node, ast.Attribute):
-        _emit_ast_tokens(node.value, out, members)
-        members.append(node.attr)
-        out.append("." + node.attr)
-        return
-    if isinstance(node, ast.Constant):
-        if isinstance(node.value, bool):
-            out.append("true" if node.value else "false")
-        elif node.value is None:
-            out.append("none")
-        elif isinstance(node.value, (int, float, complex)):
-            out.append("0")
+    """Iteratively emits normalized tokens for one AST expression/statement node."""
+    stack: list[object] = [node]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, str):
+            out.append(cur)
+        elif isinstance(cur, tuple):
+            members.append(cur[0])
+        elif isinstance(cur, ast.Name):
+            out.append("I")
+        elif isinstance(cur, ast.Attribute):
+            stack.extend(("." + cur.attr, (cur.attr,), cur.value))
+        elif isinstance(cur, ast.Constant):
+            if isinstance(cur.value, bool):
+                out.append("true" if cur.value else "false")
+            elif cur.value is None:
+                out.append("none")
+            elif isinstance(cur.value, (int, float, complex)):
+                out.append("0")
+            else:
+                out.append("S")
+        elif isinstance(cur, ast.Call):
+            ops: list[object] = [cur.func, "("]
+            for arg in cur.args:
+                ops.extend((arg, ","))
+            for kw in cur.keywords:
+                if kw.arg:
+                    ops.extend(((kw.arg,), kw.arg + "="))
+                ops.extend((kw.value, ","))
+            ops.append(")")
+            stack.extend(reversed(ops))
+        elif isinstance(cur, ast.BinOp):
+            stack.extend((cur.right, type(cur.op).__name__, cur.left))
+        elif isinstance(cur, ast.UnaryOp):
+            out.append(type(cur.op).__name__)
+            stack.append(cur.operand)
+        elif isinstance(cur, ast.BoolOp):
+            op_name = type(cur.op).__name__
+            ops = []
+            for idx, val in enumerate(cur.values):
+                if idx:
+                    ops.append(op_name)
+                ops.append(val)
+            stack.extend(reversed(ops))
+        elif isinstance(cur, ast.Compare):
+            ops = [cur.left]
+            for op, comp in zip(cur.ops, cur.comparators):
+                ops.extend((type(op).__name__, comp))
+            stack.extend(reversed(ops))
+        elif isinstance(cur, ast.Subscript):
+            stack.extend(("]", cur.slice, "[", cur.value))
+        elif isinstance(cur, (ast.List, ast.Tuple, ast.Set)):
+            out.append(type(cur).__name__)
+            ops = []
+            for elt in cur.elts:
+                ops.extend((elt, ","))
+            stack.extend(reversed(ops))
+        elif isinstance(cur, ast.Dict):
+            out.append("Dict")
+            ops = []
+            for k, v in zip(cur.keys, cur.values):
+                if k is not None:
+                    ops.append(k)
+                ops.extend((":", v))
+            stack.extend(reversed(ops))
+        elif isinstance(cur, ast.IfExp):
+            out.append("ifexp")
+            stack.extend((cur.orelse, cur.body, cur.test))
         else:
-            out.append("S")
-        return
-    if isinstance(node, ast.Call):
-        _emit_ast_tokens(node.func, out, members)
-        out.append("(")
-        for arg in node.args:
-            _emit_ast_tokens(arg, out, members)
-            out.append(",")
-        for kw in node.keywords:
-            if kw.arg:
-                members.append(kw.arg)
-                out.append(kw.arg + "=")
-            _emit_ast_tokens(kw.value, out, members)
-            out.append(",")
-        out.append(")")
-        return
-    if isinstance(node, ast.BinOp):
-        _emit_ast_tokens(node.left, out, members)
-        out.append(type(node.op).__name__)
-        _emit_ast_tokens(node.right, out, members)
-        return
-    if isinstance(node, ast.UnaryOp):
-        out.append(type(node.op).__name__)
-        _emit_ast_tokens(node.operand, out, members)
-        return
-    if isinstance(node, ast.BoolOp):
-        op_name = type(node.op).__name__
-        for idx, val in enumerate(node.values):
-            if idx:
-                out.append(op_name)
-            _emit_ast_tokens(val, out, members)
-        return
-    if isinstance(node, ast.Compare):
-        _emit_ast_tokens(node.left, out, members)
-        for op, comp in zip(node.ops, node.comparators):
-            out.append(type(op).__name__)
-            _emit_ast_tokens(comp, out, members)
-        return
-    if isinstance(node, ast.Subscript):
-        _emit_ast_tokens(node.value, out, members)
-        out.append("[")
-        _emit_ast_tokens(node.slice, out, members)
-        out.append("]")
-        return
-    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
-        out.append(type(node).__name__)
-        for elt in node.elts:
-            _emit_ast_tokens(elt, out, members)
-            out.append(",")
-        return
-    if isinstance(node, ast.Dict):
-        out.append("Dict")
-        for k, v in zip(node.keys, node.values):
-            if k is not None:
-                _emit_ast_tokens(k, out, members)
-            out.append(":")
-            _emit_ast_tokens(v, out, members)
-        return
-    if isinstance(node, ast.IfExp):
-        out.append("ifexp")
-        _emit_ast_tokens(node.test, out, members)
-        _emit_ast_tokens(node.body, out, members)
-        _emit_ast_tokens(node.orelse, out, members)
-        return
-
-    out.append(type(node).__name__)
-    for child in ast.iter_child_nodes(node):
-        if isinstance(child, (ast.Load, ast.Store, ast.Del)):
-            continue
-        _emit_ast_tokens(child, out, members)
+            out.append(type(cur).__name__)
+            children = [c for c in ast.iter_child_nodes(cur) if not isinstance(c, (ast.Load, ast.Store, ast.Del))]
+            stack.extend(reversed(children))
 
 
-def _flatten_py_stmts(body: list[ast.stmt], index: tuple[list[tuple[int, int]], list[tuple[int, int]]] | None = None) -> list[NormStmt]:
+def _flatten_py_stmts(body: list[ast.stmt], index: tuple[list[tuple[int, int]], list[tuple[int, int]]] | None = None) -> list[StatementFact]:
     """Extracts normalized statement fingerprints recursively from a Python function body.
 
     `token_count` is the number of code lexemes in the statement's own extent (header only for
     compound statements): the same unit every brace-language frontend reports.
     """
-    out: list[NormStmt] = []
+    out: list[StatementFact] = []
 
     def lexemes(stmt: ast.stmt, inner: list[ast.stmt] | None) -> int | None:
         if index is None:
@@ -196,7 +238,7 @@ def _flatten_py_stmts(body: list[ast.stmt], index: tuple[list[tuple[int, int]], 
             return
         shape = ["I" if t.startswith(".") else t for t in toks]
         key = blake2s((" ".join(shape) + "|" + ",".join(members)).encode("utf-8"), digest_size=8).digest()
-        out.append(NormStmt(key=key, token_count=len(toks) if weight is None else weight, norm_tokens=tuple(toks)))
+        out.append(StatementFact(key8=key, token_count=len(toks) if weight is None else weight, norm_tokens=tuple(toks)))
 
     visit_block(body)
     return out
@@ -205,6 +247,12 @@ def _flatten_py_stmts(body: list[ast.stmt], index: tuple[list[tuple[int, int]], 
 _PY311_SPLIT_IDENT = None if sys.version_info >= (3, 12) else re.compile(r"[^\x00-\x7f\w]")
 _BARE_CR_RE = re.compile(r"\r(?!\n)")
 _LAYOUT = (tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING, tokenize.ENDMARKER)
+
+
+def py_311_ident_feed(src: str) -> str:
+    if _PY311_SPLIT_IDENT is None or src.isascii():
+        return src
+    return _PY311_SPLIT_IDENT.sub(lambda m: "_" if ("a" + m.group()).isidentifier() else m.group(), src)
 
 
 def _count_py_code_tokens_and_suppressions(
@@ -226,19 +274,20 @@ def _count_py_code_tokens_and_suppressions(
 def _py_token_pass(
     rel: str, pkg: str, src: str, parsed: bool,
 ) -> tuple[int, list[SuppressionHit], tuple[list[tuple[int, int]], list[tuple[int, int]]] | None]:
+    possible_skip = not src.isascii()
     tok_count = 0
     hits: list[SuppressionHit] = []
     starts: list[tuple[int, int]] = []
     colons: list[tuple[int, int]] = []
     lines = src.split("\n")
-    feed = src
-    if _PY311_SPLIT_IDENT is not None and not src.isascii():
-        feed = _PY311_SPLIT_IDENT.sub(lambda m: "_" if ("a" + m.group()).isidentifier() else m.group(), src)
+    feed = py_311_ident_feed(src)
     depth = 0
     cur_line, cur_col, cur_bytes, ascii_line = 0, 0, 0, True
     try:
         for tok in tokenize.generate_tokens(io.StringIO(feed).readline):
             ttype = tok.type
+            if not possible_skip and ttype == tokenize.NAME and tok.string in _SKIP_NAMES:
+                possible_skip = True
             if ttype == tokenize.COMMENT:
                 comment_txt = lines[tok.start[0] - 1][tok.start[1] : tok.end[1]]
                 for kind, pat in _SUPP_PATTERNS:
@@ -267,13 +316,17 @@ def _py_token_pass(
                 cur_bytes += len(lines[line - 1][cur_col:col].encode("utf-8"))
                 cur_col = col
                 col = cur_bytes
-            starts.append((line, col))
+            starts.append(tok.start if ascii_line else (line, col))
             if ttype == tokenize.OP and tok.string == ":":
                 colons.append((line, col))
-    except (tokenize.TokenError, SyntaxError):
+    except (tokenize.TokenError, SyntaxError, UnicodeDecodeError):
         if parsed:
             hits.append(SuppressionHit(rel, pkg, "python", 1, "tokenize-error", "whole file"))
         return tok_count, hits, None
+    # Only remember the exact text accepted by tokenize, never a cache hit,
+    # a failed pass or the original spelling of a transformed input.
+    if not possible_skip and (seen := _tokenized.get()) is not None and len(seen) < 128 and len(feed) <= 131072:
+        seen.add(feed)
     return tok_count, hits, (starts, colons)
 
 
@@ -330,11 +383,120 @@ def _runtime_blocks(stmt: ast.stmt) -> Iterator[list[ast.stmt]]:
         yield stmt.body
 
 
+def _graph_requests(stmts):
+    for stmt in stmts:
+        if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While, ast.ClassDef)):
+            yield from _graph_requests(stmt.body)
+            yield from _graph_requests(getattr(stmt, "orelse", ()))
+        elif isinstance(stmt, (ast.Import, ast.ImportFrom)):
+            yield import_request(stmt, None)
+        else:
+            for block in _runtime_blocks(stmt):
+                yield from _graph_requests(block)
+
+
+def _functions(tree, starts):
+    funcs = []
+    seen: Counter[str] = Counter()
+
+    def walk_defs(nodes: list[ast.stmt], scope: str = "") -> None:
+        for node in nodes:
+            if isinstance(node, ast.ClassDef):
+                next_scope = f"{scope}::{node.name}" if scope else node.name
+                walk_defs(node.body, next_scope)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                stmts = tuple(_flatten_py_stmts(node.body, starts))
+                body_toks = sum(s.token_count for s in stmts)
+                base = f"::{scope}::{node.name}" if scope else f"::{node.name}"
+                seen[base] += 1
+                fid = f"{base}#{seen[base]}" if seen[base] > 1 else base
+                funcs.append(FunctionFact(fid, node.lineno, body_toks, stmts))
+            else:
+                for block in _runtime_blocks(node):
+                    walk_defs(block, scope)
+
+    walk_defs(tree.body)
+
+    return tuple(funcs)
+
+
+class _UncacheableParse(Exception):
+    """A resource limit depends on this invocation's stack, not just the blob."""
+
+
+def _extract_python(rel, src, production, initializer, guarded_file, layered):
+    state, tree, ops, errors = PY_INIT_NA, None, (), ()
+    if guarded_file or initializer:
+        tree, state, ops, errors = portable_facts(rel, src, initializer, guarded_file)
+    limited = any(err.cause == "python-parse-cap" for err in errors)
+    count, hits, functions, graph = 0, (), (), ()
+    if production:
+        if tree is None:
+            try:
+                tree = ast.parse(src, filename=rel)
+            except SyntaxError:
+                pass
+            except RecursionError:
+                if not layered:
+                    raise
+                limited = True
+        count, supps, starts = _count_py_code_tokens_and_suppressions("", "", src, parsed=tree is not None)
+        hits = tuple(SuppressionFact(h.line, h.kind, h.lint) for h in supps)
+        if tree is not None:
+            functions = _functions(tree, starts)
+            graph = tuple(_graph_requests(tree.body))
+    facts = BlobFacts(count, 0, tree is None, functions, hits, (), graph, ops, errors, state)
+    if limited:
+        raise _UncacheableParse(facts)
+    return facts
+
+
+def _python_blob(rel, source, production, layers, raw_blobs):
+    initializer = layers is not None and posixpath.basename(rel) == "__init__.py"
+    guarded_file = layers is not None and guarded(rel, layers.rules)
+    raw = raw_blobs.get(rel) if raw_blobs and active_blob_cache() is not None else None
+    if isinstance(source, bytes):
+        try:
+            physical = source if production else source.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+            encoding, _ = tokenize.detect_encoding(io.BytesIO(physical).readline)
+            src = source.decode(encoding)
+        except (SyntaxError, UnicodeError, LookupError):
+            return BlobFacts(0, 0, True, (), (), (), (), (), (ErrorFact("python-decode", None),),
+                             PY_INIT_UNKNOWN if initializer else PY_INIT_NA)
+        if raw is not None:
+            raw = source, classify_decode_profile(source, src, mode="python-cookie", codec=encoding)
+    else:
+        src = source.removeprefix("\ufeff")
+    key = None
+    if raw is not None:
+        profile = f"production={production},init={initializer},guarded={guarded_file}"
+        context = BlobKeyContext("python", posixpath.splitext(rel)[1], "python", profile, raw[1])
+        key = compute_blob_cache_key(context, raw[0])
+    try:
+        return get_or_extract_blob_facts(
+            key, lambda: _extract_python(rel, src, production, initializer, guarded_file, layers is not None),
+            expected_text=src,
+        )
+    except _UncacheableParse as exc:
+        return exc.args[0]
+
+
 def scan_python(
     files: dict[str, str], *, layer_sink: LayerSink | None = None, manifest_index: ManifestIndex | None = None,
+    raw_blobs: RawBlobs | None = None,
 ) -> tuple[list[FuncInfo], dict[str, int], dict[str, int], dict[str, PackageGraph], list[SuppressionHit]]:
     """Scans Python files via stdlib `ast` + `tokenize`."""
-    layers = _PythonLayers(files, layer_sink, manifest_index) if layer_sink is not None else None
+    initializers = {}
+
+    def load(rel, resolver):
+        if rel in initializers:
+            return initializers[rel]
+        facts = _python_blob(rel, files[rel], rel in mod_info, resolver, raw_blobs)
+        if facts.py_init_state.kind != "na":
+            initializers[rel] = facts
+        return facts
+
+    layers = _PythonLayers(files, layer_sink, manifest_index, load) if layer_sink is not None else None
     mod_info = _python_module_info(files)
     funcs: list[FuncInfo] = []
     tok_counts: dict[str, int] = {}
@@ -349,57 +511,18 @@ def scan_python(
             module_owners[mod] = None
 
     for rel, (pkg, mod) in sorted(mod_info.items()):
-        src = files[rel]
-        macro_counts[rel] = 0
-        if isinstance(src, bytes):
-            try:
-                encoding, _ = tokenize.detect_encoding(io.BytesIO(src).readline)
-                src = src.decode(encoding)
-            except (SyntaxError, UnicodeError, LookupError):
-                if layers is not None:
-                    layers.decode_error(rel)
-                gb.add_parse_skipped(pkg, rel)
-                tok_counts[rel] = 0
-                continue
-        else:
-            src = src.removeprefix("\ufeff")
-        try:
-            tree = layers.scan(rel, src) if layers is not None else None
-            if tree is None:
-                tree = ast.parse(src, filename=rel)
-        except SyntaxError:
+        facts = load(rel, layers)
+        if layers is not None:
+            layers.replay(rel, facts)
+        macro_counts[rel] = facts.macro_count
+        tok_counts[rel] = facts.token_count
+        suppressions.extend(SuppressionHit(rel, pkg, "python", h.line, h.kind, h.lint) for h in facts.suppressions)
+        if facts.parse_skipped:
             gb.add_parse_skipped(pkg, rel)
-            tree = None
-        except RecursionError:
-            if layers is None:
-                raise
-            gb.add_parse_skipped(pkg, rel)
-            tree = None  # The guarded parse reports its own limit.
-        tc, supps, starts = _count_py_code_tokens_and_suppressions(rel, pkg, src, parsed=tree is not None)
-        tok_counts[rel] = tc
-        suppressions.extend(supps)
-        if tree is None:
             continue
-
-        seen: Counter[str] = Counter()
-
-        def walk_defs(nodes: list[ast.stmt], scope: str = "") -> None:
-            for node in nodes:
-                if isinstance(node, ast.ClassDef):
-                    next_scope = f"{scope}::{node.name}" if scope else node.name
-                    walk_defs(node.body, next_scope)
-                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    stmts = tuple(_flatten_py_stmts(node.body, starts))
-                    body_toks = sum(s.token_count for s in stmts)
-                    base = f"{rel}::{scope}::{node.name}" if scope else f"{rel}::{node.name}"
-                    seen[base] += 1
-                    fid = f"{base}#{seen[base]}" if seen[base] > 1 else base
-                    funcs.append(FuncInfo(fid, rel, "python", body_toks, stmts, node.lineno))
-                else:
-                    for block in _runtime_blocks(node):
-                        walk_defs(block, scope)
-
-        walk_defs(tree.body)
+        for fn in facts.functions:
+            stmts = tuple(NormStmt(st.key8, st.token_count, st.norm_tokens) for st in fn.statements)
+            funcs.append(FuncInfo(rel + fn.id_suffix, rel, "python", fn.body_tokens, stmts, fn.line))
 
         known = gb.nodes_of(pkg)
         top_pkg_name = pkg.split(":", 1)[1] if ":" in pkg else pkg
@@ -416,54 +539,29 @@ def scan_python(
                     return True
             return False
 
-        def walk_module_imports(stmts: list[ast.stmt]) -> None:
-            for stmt in stmts:
-                if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While, ast.ClassDef)):
-                    walk_module_imports(stmt.body)
-                    if hasattr(stmt, "orelse") and isinstance(stmt.orelse, list):
-                        walk_module_imports(stmt.orelse)
-                elif isinstance(stmt, ast.Import):
-                    for alias in stmt.names:
-                        if not record_target(alias.name, stmt.lineno):
-                            if alias.name == top_pkg_name or alias.name.startswith(top_pkg_name + "."):
-                                gb.add_unresolved(pkg)
-                elif isinstance(stmt, ast.ImportFrom):
-                    if stmt.level > 0:
-                        up = stmt.level - 1
-                        base = mod_pkg_parts[: len(mod_pkg_parts) - up] if up <= len(mod_pkg_parts) else []
-                        if stmt.module:
-                            base = [*base, *stmt.module.split(".")]
-                        resolved_any = False
-                        if base:
-                            base_mod = ".".join(base)
-                            if record_target(base_mod, stmt.lineno):
-                                resolved_any = True
-                            for alias in stmt.names:
-                                if alias.name != "*" and record_target(f"{base_mod}.{alias.name}", stmt.lineno):
-                                    resolved_any = True
-                        if not resolved_any:
-                            gb.add_unresolved(pkg)
-                    elif stmt.module:
-                        resolved_any = record_target(stmt.module, stmt.lineno)
-                        for alias in stmt.names:
-                            if alias.name != "*" and record_target(f"{stmt.module}.{alias.name}", stmt.lineno):
-                                resolved_any = True
-                        if not resolved_any and (
-                            stmt.module == top_pkg_name or stmt.module.startswith(top_pkg_name + ".")
-                        ):
-                            gb.add_unresolved(pkg)
-                else:
-                    for block in _runtime_blocks(stmt):
-                        walk_module_imports(block)
-
-        walk_module_imports(tree.body)
+        for op in facts.graph_ops:
+            line, _, *args = op.args
+            if op.tag == "py-import":
+                for name in args[0]:
+                    if not record_target(name, line) and (name == top_pkg_name or name.startswith(top_pkg_name + ".")):
+                        gb.add_unresolved(pkg)
+                continue
+            name, level, children, aliases = args
+            if level:
+                up = level - 1
+                base = mod_pkg_parts[:len(mod_pkg_parts) - up] if up <= len(mod_pkg_parts) else []
+                name = ".".join([*base, name] if name else base)
+            resolved = False
+            if name:
+                resolved = record_target(name, line)
+                for child in children:
+                    if child != "*" and record_target(f"{name}.{child}", line):
+                        resolved = True
+            if not resolved and (level or name == top_pkg_name or name.startswith(top_pkg_name + ".")):
+                gb.add_unresolved(pkg)
 
     if layers is not None:
         for rel in sorted(files.keys() - mod_info.keys()):
-            if not guarded(rel, layers.rules):
-                continue
-            try:
-                layers.scan(rel, _decode_python(files[rel]))
-            except (SyntaxError, UnicodeError, LookupError):
-                layers.decode_error(rel)
+            if guarded(rel, layers.rules):
+                layers.replay(rel, load(rel, layers))
     return funcs, tok_counts, macro_counts, gb.build(), suppressions

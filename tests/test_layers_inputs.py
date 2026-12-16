@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import bisect
+import errno
 import os
 import subprocess
 import sys
@@ -12,8 +13,9 @@ from types import ModuleType
 
 import pytest
 
-from goodfence import git_io, langs, layers
-from goodfence.agent import safeio
+from goodfence import git_io, layers
+from goodfence import source_io as safeio
+from goodfence.langs import registry as langs
 from goodfence.config import GoodfenceConfig, parse_config
 from goodfence.layers import (
     LAYER_RULE_FORBIDDEN,
@@ -59,6 +61,20 @@ def tree(repo):
     return git(repo, "write-tree")
 
 
+def tree_with_raw_name(repo, rel):
+    """Write the worktree tree plus an empty blob at a raw byte path the filesystem refused to create."""
+    env = {**os.environ, "GIT_INDEX_FILE": str(repo / ".git" / "raw-name-index")}
+
+    def run(*args):
+        return subprocess.run(["git", "-C", str(repo), *args], input=b"", env=env, check=True,
+                              capture_output=True).stdout.decode().strip()
+
+    run("read-tree", tree(repo))
+    blob = run("hash-object", "-w", "--stdin")
+    run("update-index", "--add", "--cacheinfo", b"100644," + blob.encode() + b"," + rel)
+    return run("write-tree")
+
+
 def rule(**changes):
     base = LayerRule("boundary", ("python",), ("src/**",), ("private/**",), (), (), True, "Keep modules independent.")
     return replace(base, **changes)
@@ -78,7 +94,7 @@ def ref(*candidates, source="src/sample.py", line=2, offset=12, form="py-import"
 
 
 def install_scanner(monkeypatch, lang, callback):
-    def scan(files, *, layer_sink=None, manifest_index=None):
+    def scan(files, *, layer_sink=None, manifest_index=None, raw_blobs=None):
         callback(files, layer_sink, manifest_index)
         return [], {}, {}, {}, []
 
@@ -209,10 +225,18 @@ def test_unsafe_paths_and_symlinks_fail_before_metadata_content_is_read(repo, mo
     (repo / "src/link.py").symlink_to("../actual/value.py")
     (repo / "src/parent").symlink_to("../actual", target_is_directory=True)
     put(repo, "src/path\\name.py", b"")
-    bad_path = os.fsencode(repo) + b"/src/\xff.py"
-    fd = os.open(bad_path, os.O_WRONLY | os.O_CREAT, 0o600)
-    os.close(fd)
-    rev = tree(repo)
+    for oid in (None, tree(repo)):
+        with pytest.raises(LayerInputReadError, match="nonportable Git path"):
+            LayerSnapshot(repo, GoodfenceConfig(), tree_oid=oid)
+    (repo / "src/path\\name.py").unlink()
+    try:
+        os.close(os.open(os.fsencode(repo) + b"/src/\xff.py", os.O_WRONLY | os.O_CREAT, 0o600))
+        raw_names = True
+    except OSError as exc:  # APFS rejects non-UTF-8 names (EILSEQ); the Git tree still carries one below.
+        if exc.errno not in (errno.EILSEQ, errno.EINVAL):
+            raise
+        raw_names = False
+    rev = tree(repo) if raw_names else tree_with_raw_name(repo, b"src/\xff.py")
     cfg = GoodfenceConfig(layer_rules=(rule(),), languages=("python",))
     for oid in (None, rev):
         snapshot = LayerSnapshot(repo, cfg, tree_oid=oid)
@@ -223,7 +247,8 @@ def test_unsafe_paths_and_symlinks_fail_before_metadata_content_is_read(repo, mo
             assert error.value.cause == cause
         snap = langs.scan_repository(repo, config=cfg, tree_oid=oid, manifest_index=EMPTY)
         assert snap.layers.status == "invalid"
-        assert {err.cause for err in snap.layers.input_errors} == {"symlink", "path-encoding", "path-spelling"}
+        expected = {"symlink", "path-encoding"} if raw_names or oid else {"symlink"}
+        assert {err.cause for err in snap.layers.input_errors} == expected
 
 
 def test_gitlink_and_worktree_symlink_ancestor_are_integrity_errors(repo, monkeypatch):

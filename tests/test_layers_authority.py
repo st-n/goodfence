@@ -22,7 +22,7 @@ from goodfence.layer_config import (
     compact_json,
     format_layer_edges,
 )
-from goodfence.langs import scan_repository
+from goodfence.langs.registry import scan_repository
 from goodfence.layers import LayerSnapshot, transport_layer_key
 from goodfence.model import Finding, LayerKey, LayerRule, _dedupe_findings
 from goodfence.policy_diff import diff_policies, load_policy_from_tree, load_policy_from_worktree
@@ -114,11 +114,12 @@ def layer_reads(monkeypatch):
     return listings, reads, legacy_walks
 
 
-def assert_prospective(repo, observed, expected_scans):
+def assert_prospective(repo, observed, expected_scans, *, target=None):
     listings, reads, _ = observed
     prospective = git_run(repo, "merge-tree", "--write-tree", "main", "HEAD").stdout.strip()
-    assert listings == [prospective] * expected_scans
-    assert reads and {tree for tree, _, _ in reads} == {prospective}
+    expected = [prospective] * expected_scans + ([target] if target else [])
+    assert listings == expected
+    assert reads and {tree for tree, _, _ in reads} == set(expected)
     listings.clear()
     reads.clear()
 
@@ -515,9 +516,8 @@ def test_durable_rekey_and_successor_preserve_legacy_cycle_rows(tmp_path, layer_
     assert failures[STALE].symbol == old_key.canonical_json()
     assert new_key.canonical_json() in failures[STALE].detail
     assert failures[FORBIDDEN].symbol == new_key.canonical_json()
-    assert_prospective(repo, layer_reads, 1)
-    assert layer_reads[2] == [target]
-    layer_reads[2].clear()
+    assert_prospective(repo, layer_reads, 1, target=target)
+    assert layer_reads[2] == []
 
     # The accept seam uses the shared rename helper, then intersects with live evidence.
     assert collect_layer_rename_pairs(repo, target, old_rows) == (staged, None)
@@ -525,18 +525,17 @@ def test_durable_rekey_and_successor_preserve_legacy_cycle_rows(tmp_path, layer_
     persisted = {transport_layer_key(old_key, staged)} & measured
     assert persisted == {new_key}
     replace_edges(repo, persisted)
-    renamed = git_commit_all(repo, "persist the equivalent layer key only")
+    git_commit_all(repo, "persist the equivalent layer key only")
+    assert {f.rule for f in hard(check(repo))} == {"goodfence-cycle-new"}
+    assert '[cycles."python:legacy"]' in (repo / BASELINE_REL).read_text()
+    (repo / BASELINE_REL).write_bytes(policy.rekey_preview(repo, "main"))
+    renamed = git_commit_all(repo, "persist the legacy cycle package spelling")
     layer_reads[0].clear()
     layer_reads[1].clear()
     assert not hard(check(repo))
-    assert_prospective(repo, layer_reads, 1)
-    assert layer_reads[2] == [target]
-    assert '[cycles."python:legacy"]' in (repo / BASELINE_REL).read_text()
-
-    # The legacy package can be canonicalized independently before the successor layer check.
-    seed(repo, JSTS)
-    git_commit_all(repo, "persist the legacy cycle package spelling")
-    assert not hard(check(repo))
+    assert_prospective(repo, layer_reads, 1, target=target)
+    assert layer_reads[2] == []
+    assert '[cycles."python:legacy_moved"]' in (repo / BASELINE_REL).read_text()
     git_run(repo, "branch", "-f", "main", "HEAD")
     assert collect_layer_rename_pairs(repo, renamed, "main") == ({}, None)
     put(repo, new_source, "\n" + js_client(relative))

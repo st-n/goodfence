@@ -2,80 +2,37 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from contextlib import contextmanager
-from contextvars import ContextVar
+from collections.abc import Mapping
+from contextlib import contextmanager, suppress
+from contextvars import ContextVar, copy_context
 from functools import lru_cache
-from io import BytesIO
 import os
 import posixpath
 import re
 import stat
 import subprocess
 from pathlib import Path
+from types import MappingProxyType
 
 from goodfence.agent.launch import run_bounded, subprocess_deadline
-from goodfence.agent.safeio import (
-    _FileId as _FileId,
-    _ReadMap as _ReadMap,
-    _record_worktree_identity as _record_worktree_identity,
-    _record_worktree_path as _record_worktree_path,
-    _source_identity as _source_identity,
-    _worktree_reads as _worktree_reads,
-    read_worktree_source_bytes,
-    track_worktree_reads as track_worktree_reads,
-    verify_worktree_reads as verify_worktree_reads,
+from goodfence.source_io import (
+    sticky_temp, git_ceiling, _read_at,
+    _FileId as _FileId, _ReadMap as _ReadMap, _record_worktree_identity as _record_worktree_identity,
+    _record_worktree_path as _record_worktree_path, _source_identity as _source_identity,
+    _worktree_reads as _worktree_reads, read_worktree_source_bytes,
+    track_worktree_reads as track_worktree_reads, verify_worktree_reads as verify_worktree_reads,
 )
+from goodfence.blob_facts import RawBlob, decode_legacy_source
 from goodfence.config import DEFAULT_EXCLUDE_DIRS, matches_any_glob
+from goodfence import git_records
+from goodfence.git_diff_parse import (
+    _GIT_C_ESCAPES as _GIT_C_ESCAPES, _HUNK_RE as _HUNK_RE,
+    _unquote_git_c_path as _unquote_git_c_path, parse_added_lines, parse_raw_diff,
+)
 
 IGNORED_DIRS: frozenset[str] = frozenset(DEFAULT_EXCLUDE_DIRS)
-_HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-_GIT_C_ESCAPES: dict[str, int] = {
-    '"': ord('"'), "\\": ord("\\"), "a": 0x07, "b": 0x08,
-    "f": 0x0C, "n": 0x0A, "r": 0x0D, "t": 0x09, "v": 0x0B,
-}
-
-
-def _unquote_git_c_path(raw: str) -> str | None:
-    s = raw.removesuffix("\t")
-    if len(s) < 2 or s[0] != '"' or s[-1] != '"':
-        return None
-    inner = s[1:-1]
-    buf = bytearray()
-    i = 0
-    n = len(inner)
-    while i < n:
-        ch = inner[i]
-        if ch != "\\":
-            if ch == '"':
-                return None
-            buf.extend(os.fsencode(ch))
-            i += 1
-            continue
-        if i + 1 >= n:
-            return None
-        nxt = inner[i + 1]
-        esc_byte = _GIT_C_ESCAPES.get(nxt)
-        if esc_byte is not None:
-            buf.append(esc_byte)
-            i += 2
-            continue
-        if i + 3 < n and all(c in "01234567" for c in inner[i + 1 : i + 4]):
-            val = int(inner[i + 1 : i + 4], 8)
-            if val > 255:
-                return None
-            buf.append(val)
-            i += 4
-            continue
-        return None
-    decoded = os.fsdecode(bytes(buf))
-    if not decoded.startswith("b/") or len(decoded) <= 2:
-        return None
-    return decoded[2:]
-
-
-_MAX_ENTRIES = 100_000
-_MAX_SOURCE = 128 * 1024**2
+_MAX_ENTRIES = git_records.MAX_GIT_ENTRIES
+_MAX_SOURCE = git_records.MAX_GIT_BYTES
 _OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _BASE_FLAGS = (
     "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.pager=cat",
@@ -91,9 +48,9 @@ _FALLBACK_PATH = ("/usr/local/bin", "/opt/homebrew/bin", *os.defpath.split(os.pa
 def _nearest_worktree(path: Path) -> Path | None:
     probe = path.resolve(strict=True)
     device = probe.stat().st_dev
-    for parent in (probe, *probe.parents):
-        if parent.stat().st_dev != device:
-            break
+    for idx, parent in enumerate((probe, *probe.parents)):
+        if (info := parent.stat()).st_dev != device or sticky_temp(info):
+            return None if info.st_dev != device else _after_sticky_boundary((probe, *probe.parents)[idx:], device)
         try:
             (parent / ".git").lstat()
             return parent
@@ -103,17 +60,21 @@ def _nearest_worktree(path: Path) -> Path | None:
 
 
 def _admin_hint(path: Path, prefix: bytes = b"") -> Path | None:
+    fd = os.open(path.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        try:
-            raw = os.read(fd, 8193) if stat.S_ISREG(os.fstat(fd).st_mode) else b""
-        finally:
-            os.close(fd)
-        if raw.startswith(prefix) and len(prefix) < len(raw) <= 8192:
-            return (path.parent / os.fsdecode(raw[len(prefix):].removesuffix(b"\n"))).resolve()
-    except OSError:
-        pass
-    return None
+        if prefix and stat.S_ISDIR(path.lstat().st_mode):
+            return None
+        raw, _ = _read_at(fd, path.name, 8192)
+    except FileNotFoundError:
+        if not prefix:
+            return None
+        raise
+    finally:
+        os.close(fd)
+    pointer = raw.removeprefix(prefix).rstrip(b"\r\n")
+    if not raw.startswith(prefix) or not pointer or b"\n" in pointer or b"\r" in pointer:
+        raise ValueError("invalid Git administrative pointer")
+    return (path.parent / os.fsdecode(pointer)).resolve(strict=True)
 
 
 def _trusted_git_directory(path: Path) -> bool:
@@ -121,12 +82,12 @@ def _trusted_git_directory(path: Path) -> bool:
         st = path.stat()
     except OSError:
         return False
-    return stat.S_ISDIR(st.st_mode) and st.st_uid in (0, os.geteuid()) and not st.st_mode & 0o002
+    return stat.S_ISDIR(st.st_mode) and st.st_uid in (0, os.geteuid()) and not st.st_mode & 0o022
 
 
 def _unsafe_git_ancestor(path: Path) -> bool:
     mode = path.stat().st_mode
-    return bool(mode & 0o002 and not mode & stat.S_ISVTX)
+    return bool(mode & 0o022 and not mode & stat.S_ISVTX)
 
 
 @lru_cache(maxsize=1)
@@ -135,7 +96,6 @@ def _child_git_path() -> str:
     return os.pathsep.join(str(p) for p in dirs if p.is_absolute() and _trusted_git_directory(p)) or os.devnull
 
 
-@lru_cache(maxsize=64)
 def _pinned_git(path: str, forbidden: tuple[Path, ...]) -> str:
     for entry in (*path.split(os.pathsep), *_FALLBACK_PATH):
         if not os.path.isabs(entry):
@@ -147,7 +107,7 @@ def _pinned_git(path: str, forbidden: tuple[Path, ...]) -> str:
             if any(p.is_relative_to(root) for p in (directory, real_dir, executable) for root in forbidden):
                 continue
             target = executable.stat()
-            if (stat.S_ISREG(target.st_mode) and target.st_uid in (0, os.geteuid()) and not target.st_mode & 0o002
+            if (stat.S_ISREG(target.st_mode) and target.st_uid in (0, os.geteuid()) and not target.st_mode & 0o022
                     and os.access(executable, os.X_OK) and _trusted_git_directory(real_dir)
                     and _trusted_git_directory(executable.parent)
                     and not any(map(_unsafe_git_ancestor, {*directory.parents, *real_dir.parents, *executable.parents}))):
@@ -169,10 +129,10 @@ def _spawn_git(
 ) -> tuple[int, bytes, bytes]:
     repo = repo.absolute()
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update(PATH=_child_git_path(), LC_ALL="C")
-    if not ambient:
+    env.update(PATH=_child_git_path(), LC_ALL="C", **git_ceiling(str(repo)))
+    if not ambient or not git_records.ambient_paths():
         env.update(
-            GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0",
+            GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_SYSTEM=os.devnull, GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0",
             GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1", GIT_ALLOW_PROTOCOL="",
             GIT_GRAFT_FILE=os.devnull, GIT_ATTR_NOSYSTEM="1",
         )
@@ -209,7 +169,7 @@ def _safe_directory_flags(exe: str, root: Path) -> list[str]:
 
 def _safe_directory(exe: str, root: Path) -> list[str]:
     rc, raw, err = _ambient_config(
-        exe, Path("/"), ["config", "--includes", "-z", "--type=path", "--get-all", "safe.directory"],
+        exe, Path("/"), ["config", "--no-includes", "-z", "--type=path", "--get-all", "safe.directory"],
     )
     if rc not in (0, 1):
         raise OSError(err.decode(errors="replace").strip() or "cannot read safe.directory")
@@ -229,27 +189,6 @@ def _safe_directory(exe: str, root: Path) -> list[str]:
     return []
 
 
-def _driver_overrides(call: Callable[[list[str]], tuple[int, bytes, bytes]]) -> dict[str, str]:
-    rc, value, err = call(["config", "--local", "--includes", "--type=bool", "--get", "extensions.worktreeConfig"])
-    if rc not in (0, 1):
-        raise OSError(err.decode(errors="replace").strip() or "cannot read extensions.worktreeConfig")
-    overrides = {"merge.default": "", "merge.renormalize": "false"}
-    scopes = ("--local", "--worktree") if value == b"true\n" else ("--local",)
-    keys = set()
-    for scope in scopes:
-        rc, raw, err = call(["config", scope, "--includes", "-z", "--name-only", "--get-regexp", r"^(filter|merge)\."])
-        if rc not in (0, 1):
-            raise OSError(err.decode(errors="replace").strip() or "cannot enumerate Git drivers")
-        keys.update(raw.split(b"\0"))
-    drivers = {os.fsdecode(key.rsplit(b".", 1)[0]) for key in keys if key.count(b".") >= 2}
-    for driver in sorted(drivers):
-        fields = ("clean=", "smudge=", "process=", "required=false") if driver.startswith("filter.") else ("driver=false",)
-        for field in fields:
-            key, value = field.split("=", 1)
-            overrides[f"{driver}.{key}"] = value
-    return overrides
-
-
 @subprocess_deadline(120)
 def _git(
     repo: Path, args: list[str], *, input_data: bytes | None = None, ambient: bool = False,
@@ -257,17 +196,19 @@ def _git(
 ) -> tuple[int, bytes, bytes]:
     try:
         root = _nearest_worktree(repo)
-        dot_git = (root or repo) / ".git"
+        if root is None:
+            raise ValueError("not a git repository")
+        dot_git = root / ".git"
         admin = _admin_hint(dot_git, b"gitdir: ") or dot_git.resolve()
         common = _admin_hint(admin / "commondir") or admin
-        exe = _pinned_git(os.environ.get("PATH", ""), (root or repo.resolve(), admin, common))
+        config = git_records.audit_git_admin(common, admin, _read_at)
+        exe = _pinned_git(os.environ.get("PATH", ""), (root, admin, common))
         if ambient:
             return _ambient_config(exe, repo, args)
-        flags = list(_ISOLATED_FLAGS)
-        if root is not None:
-            flags += _safe_directory_flags(exe, root)
+        flags = [*_ISOLATED_FLAGS, "-c", "merge.default=", "-c", "merge.renormalize=false"]
+        flags += _safe_directory_flags(exe, root)
 
-        config_env: dict[str, str] = {}
+        config_env = config[1]
 
         def call(argv: list[str]) -> tuple[int, bytes, bytes]:
             return _spawn_git(exe, repo, [*flags, *argv], input_data=input_data, limit=limit,
@@ -275,24 +216,21 @@ def _git(
 
         if _has_no_lazy_fetch(exe):
             flags.append("--no-lazy-fetch")
-        elif root is not None and (args[0] not in {"config", "rev-parse", "worktree", "symbolic-ref", "ls-files"} or "--verify" in args):
-            rc, _, err = call(["config", "--includes", "--name-only", "--get-regexp",
+        elif (args[0] not in {"config", "rev-parse", "worktree", "symbolic-ref", "ls-files"} or "--verify" in args):
+            rc, _, err = call(["config", "--no-includes", "--name-only", "--get-regexp",
                                r"^(extensions\.partialclone|remote\..*\.promisor)$"])
             if rc != 1 or next((common / "objects" / "pack").glob("*.promisor"), None) is not None:
                 raise OSError(err.decode(errors="replace").strip() or "promisor repository requires Git with --no-lazy-fetch")
         if "ls-files" in args and "--others" in args:
-            rc, output, err = _ambient_config(exe, repo, ["config", "--includes", "-z", "--type=path", "--get", "core.excludesFile"])
+            rc, output, err = _ambient_config(exe, repo, ["config", "--no-includes", "-z", "--type=path", "--get", "core.excludesFile"])
             if rc == 0 and output.endswith(b"\0"):
                 flags += ["-c", f"core.excludesFile={os.fsdecode(output[:-1])}"]
             elif rc != 1:
                 raise OSError(err.decode(errors="replace").strip() or "cannot read core.excludesFile")
-        if args[0] == "merge-tree" or "diff" in args:
-            for key, value in _driver_overrides(call).items():
-                if "=" in key:
-                    config_env[key] = value
-                else:
-                    flags += ["-c", f"{key}={value}"]
-        return call(args)
+        result = call(args)
+        if git_records.audit_git_admin(common, admin, _read_at) != config:
+            raise OSError("Git administration changed during check")
+        return result
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
         return 128, b"", str(exc).encode(errors="backslashreplace")
 
@@ -304,8 +242,10 @@ def run_git(repo: Path, args: list[str], *, input_data: bytes | None = None) -> 
     return rc, out.decode(errors="surrogateescape"), err.decode(errors="replace")
 
 
-def run_git_bytes(repo: Path, args: list[str], *, input_data: bytes | None = None) -> tuple[int, bytes, bytes]:
-    return _git(repo, args, input_data=input_data)
+def run_git_bytes(
+    repo: Path, args: list[str], *, input_data: bytes | None = None, limit: int = _MAX_SOURCE,
+) -> tuple[int, bytes, bytes]:
+    return _git(repo, args, input_data=input_data, limit=limit)
 
 
 def _git_path(repo: Path, args: list[str], *, ambient: bool = False) -> tuple[Path | None, str | None]:
@@ -362,7 +302,6 @@ def resolve_git_worktree_paths(repo: Path) -> tuple[list[Path], str | None]:
     return list(dict.fromkeys([root, *paths, *worktrees])), None
 
 
-
 def cat_file_batch_check(repo: Path, oids: list[str]) -> tuple[dict[str, tuple[str, int]], str | None]:
     if len(oids) > _MAX_ENTRIES:
         return {}, "git batch entry limit exceeded"
@@ -375,12 +314,16 @@ def cat_file_batch_check(repo: Path, oids: list[str]) -> tuple[dict[str, tuple[s
     rc, out, err = _git(repo, ["cat-file", "--batch-check"], input_data=payload, limit=len(unique) * 100)
     if rc != 0:
         return {}, err.decode(errors="replace").strip() or "git cat-file --batch-check failed"
+    try:
+        git_records.check_diagnostics(err)
+    except git_records.GitRecordError as exc:
+        return {}, str(exc)
     lines = out.splitlines(keepends=True)
     if len(lines) != len(unique):
         return {}, "unexpected git cat-file --batch-check line count"
     info = {}
     for oid, line in zip(unique, lines):
-        match = re.fullmatch(rb"([0-9a-f]+) (blob|tree|commit|tag) ([0-9]{1,20})\n", line)
+        match = re.fullmatch(rb"([0-9a-f]+) (blob|tree|commit|tag) (0|[1-9][0-9]{0,19})\n", line)
         if match is None or match[1] != oid.encode("ascii"):
             return {}, f"missing or malformed git object `{oid}`"
         info[oid] = (match[2].decode("ascii"), int(match[3]))
@@ -406,38 +349,67 @@ def git_diff_raw_z(
     )
     if rc != 0:
         return [], err_b.decode("utf-8", errors="replace").strip() or f"git diff --raw failed for {base}..{head}"
-    if not out_b:
-        return [], None
-    tokens = out_b[:-1].split(b"\0")
-    if not out_b.endswith(b"\0") or len(tokens) % 2 or len(tokens) > 2 * _MAX_ENTRIES:
-        return [], "invalid or excessive git diff --raw records"
-    entries = []
-    for meta, path in zip(tokens[::2], tokens[1::2]):
-        parts = meta[1:].decode("ascii", errors="replace").split()
-        if not meta.startswith(b":") or len(parts) != 5 or not path:
-            return [], f"malformed git diff --raw record: {meta!r}"
-        entries.append((*parts, path))
-    return sorted(entries, key=lambda item: item[5]), None
+    return parse_raw_diff(out_b, _MAX_ENTRIES)
 
 
+def _audit_attributes(repo, paths, tree=None):
+    """Check effective attributes including macros, nested rules, index and admin overrides."""
+    records = sorted(os.fsencode(p) for p in paths if git_records.monitored_path(p))
+    if not records:
+        return
+    body = b"\0".join(records) + b"\0"
+    for source in ([f"--source={tree}"],) if tree else ([], ["--cached"]):
+        rc, out, err = run_git_bytes(repo, ["check-attr", *source, "--stdin", "-z", "filter", "working-tree-encoding"],
+                                     input_data=body)
+        if rc or err or not out.endswith(b"\0"):
+            raise ValueError(err.decode(errors="replace") or "Git attribute lookup failed")
+        fields = iter(out[:-1].split(b"\0"))
+        for path in records:
+            for key in (b"filter", b"working-tree-encoding"):
+                if (next(fields, None), next(fields, None)) != (path, key) or next(fields, None) not in (b"unspecified", b"unset"):
+                    raise ValueError(f"unsupported {key.decode()} attribute for {os.fsdecode(path)!r}")
+        if next(fields, None) is not None:
+            raise ValueError("invalid Git attribute records")
 
-def list_tree_entries_raw(repo: Path, tree_or_rev: str) -> tuple[dict[bytes, tuple[str, str, str]], str | None]:
-    rc, out_b, err_b = run_git_bytes(repo, ["ls-tree", "-r", "-z", "--end-of-options", tree_or_rev])
-    if rc != 0:
-        return {}, err_b.decode("utf-8", errors="replace").strip() or f"git ls-tree failed for `{tree_or_rev}`"
-    entries: dict[bytes, tuple[str, str, str]] = {}
-    if out_b.count(b"\0") > _MAX_ENTRIES:
-        return {}, f"git ls-tree exceeds {_MAX_ENTRIES} entries"
-    if out_b and not out_b.endswith(b"\0"):
-        return {}, "invalid git ls-tree records"
-    for rec in out_b[:-1].split(b"\0") if out_b else ():
-        meta, _, path = rec.partition(b"\t")
-        parts = meta.decode("ascii", errors="replace").split()
-        if not path or path in entries or len(parts) != 3 or not _OID.fullmatch(parts[2]):
-            return {}, "invalid git ls-tree record"
-        entries[path] = (parts[0], parts[1], parts[2])
-    return entries, None
 
+_RawTree = Mapping[bytes, tuple[str, str, str]]
+_tree_listings: ContextVar[dict[tuple[Path, str], _RawTree] | None] = ContextVar("git_tree_listings", default=None)
+
+
+def list_tree_entries_raw(repo: Path, tree_or_rev: str) -> tuple[_RawTree, str | None]:
+    """Share successful unfiltered listings for the protected and prospective object IDs."""
+    memo = _tree_listings.get() if _OID.fullmatch(tree_or_rev) else None
+    if memo is not None:
+        key = repo.resolve(), tree_or_rev
+        if key in memo:
+            return memo[key], None
+    entries, err = _read_tree_entries(repo, ["ls-tree", "-r", "-z", "--end-of-options", tree_or_rev])
+    raw = MappingProxyType(entries)
+    if memo is not None and err is None:
+        if len(memo) >= 2:
+            del memo[next(iter(memo))]
+        memo[key] = raw
+    return raw, err
+
+
+def _read_tree_entries(repo: Path, args: list[str]) -> tuple[dict[bytes, tuple[str, str, str]], str | None]:
+    """Validate the entire listing before exposing any paths."""
+    rc, out, err = run_git_bytes(repo, args)
+    if rc:
+        return {}, err.decode(errors="replace").strip() or "git ls-tree failed"
+    try:
+        git_records.check_diagnostics(err)
+        entries = git_records.decode_tree(out, max_entries=_MAX_ENTRIES)
+        if "-r" in args:
+            _audit_attributes(repo, entries, args[-1])
+        return entries, None
+    except ValueError as exc:
+        return {}, str(exc)
+
+
+def list_tree_entries_with_dirs_raw(repo: Path, tree_or_rev: str) -> tuple[_RawTree, str | None]:
+    """Include directories without populating the leaf-only revision cache."""
+    return _read_tree_entries(repo, ["ls-tree", "-r", "-t", "-z", "--end-of-options", tree_or_rev])
 
 
 def git_diff_literal_patch(repo: Path, base: str, head: str, raw_paths: list[bytes]) -> tuple[bytes, str | None]:
@@ -460,7 +432,6 @@ def git_grep_literal_word_z(repo: Path, rev: str, symbol: str) -> tuple[list[byt
     prefix = rev.encode("ascii") + b":"
     paths = {rec[len(prefix) :] if rec.startswith(prefix) else rec for rec in out_b.split(b"\x00") if rec}
     return sorted(paths), None
-
 
 
 def is_git_repo(repo: Path) -> bool:
@@ -511,12 +482,21 @@ _revisions: ContextVar[dict[tuple[Path, str], tuple[str | None, str | None]] | N
 @contextmanager
 def git_revision_snapshot():
     token = _revisions.set({})
+    trees_token = _tree_listings.set({})
     directories_token = _safe_directories.set({})
     try:
         yield
     finally:
         _safe_directories.reset(directories_token)
+        _tree_listings.reset(trees_token)
         _revisions.reset(token)
+
+
+def pin_revision_snapshot() -> None:
+    """Start a snapshot without restoring it: only for a copied `contextvars.Context` shared by worker threads."""
+    _revisions.set({})
+    _tree_listings.set({})
+    _safe_directories.set({})
 
 
 def _oid_line(out: str) -> str | None:
@@ -611,21 +591,62 @@ def compute_prospective_merge_tree(repo: Path, target_commit: str, head_ref: str
     return None, err.strip() or f"`git merge-tree --write-tree` failed (rc={rc})"
 
 
-
 def list_tree_entries(repo: Path, tree_or_rev: str) -> tuple[list[tuple[str, str, str, str]], str | None]:
     raw, err = list_tree_entries_raw(repo, tree_or_rev)
     return [(*entry, os.fsdecode(path)) for path, entry in raw.items()], err
 
 
 @subprocess_deadline(120)
-def read_blobs_batch(repo: Path, oids: list[str]) -> tuple[dict[str, bytes], str | None]:
+def ls_tree_literal(repo: Path, tree_or_rev: str, paths: tuple[str, ...]) -> tuple[_RawTree, str | None]:
+    """Query different depths separately so descendants cannot hide a requested directory."""
+    if len(paths) > _MAX_ENTRIES:
+        return {}, "git ls-tree path limit exceeded"
+    groups = {}
+    try:
+        for path in paths:
+            raw = os.fsencode(path)
+            git_records.validate_path(raw)
+            groups.setdefault(raw.count(b"/"), {})[raw] = path
+    except ValueError as exc:
+        return {}, str(exc)
+    result = {}
+    batches = []
+    prefix = ["--literal-pathspecs", "ls-tree", "-z", "--end-of-options", tree_or_rev, "--"]
+    for group in groups.values():
+        batch = {}
+        size = 0
+        for raw, path in group.items():
+            cost = len(raw) + 1
+            if cost > git_records.MAX_GIT_ARG_BYTES:
+                return {}, "git ls-tree argument limit exceeded"
+            if len(batch) == 256 or size + cost > git_records.MAX_GIT_ARG_BYTES:
+                batches.append(batch)
+                batch = {}
+                size = 0
+            batch[raw] = path
+            size += cost
+        batches.append(batch)
+    for batch in batches:
+        entries, err = _read_tree_entries(repo, [*prefix, *batch.values()])
+        if err or entries.keys() - batch.keys():
+            return {}, err or "unexpected git ls-tree path"
+        result.update(entries)
+    return result, None
+
+
+@subprocess_deadline(120)
+def read_blobs_batch(
+    repo: Path, oids: list[str], *, max_bytes: int | None = None, max_total_bytes: int | None = None,
+) -> tuple[dict[str, bytes], str | None]:
     info, err = cat_file_batch_check(repo, oids)
     if err is not None or not info:
         return {}, err
     if any(kind != "blob" for kind, _ in info.values()):
         return {}, "git batch contains a non-blob object"
     total = sum(size for _, size in info.values())
-    if total > _MAX_SOURCE:
+    individual = _MAX_SOURCE if max_bytes is None else min(_MAX_SOURCE, max_bytes)
+    aggregate = _MAX_SOURCE if max_total_bytes is None else min(_MAX_SOURCE, max_total_bytes)
+    if total > aggregate or any(size > individual for _, size in info.values()):
         return {}, "git batch source byte limit exceeded"
     headers = {oid: f"{oid} blob {size}\n".encode("ascii") for oid, (_, size) in info.items()}
     payload = ("\n".join(info) + "\n").encode("ascii")
@@ -633,6 +654,10 @@ def read_blobs_batch(repo: Path, oids: list[str]) -> tuple[dict[str, bytes], str
     rc, out, stderr = _git(repo, ["cat-file", "--batch"], input_data=payload, limit=limit)
     if rc != 0:
         return {}, stderr.decode(errors="replace").strip() or "git cat-file --batch failed"
+    try:
+        git_records.check_diagnostics(stderr)
+    except git_records.GitRecordError as exc:
+        return {}, str(exc)
     result = {}
     pos = 0
     for oid, header in headers.items():
@@ -648,21 +673,39 @@ def read_blobs_batch(repo: Path, oids: list[str]) -> tuple[dict[str, bytes], str
 def read_git_file(repo: Path, rev: str, rel_path: str) -> tuple[str | None, str | None]:
     while rel_path.startswith("./"):
         rel_path = rel_path[2:]
-    args = ["--literal-pathspecs", "ls-tree", "-z", "--end-of-options", rev, "--", rel_path]
-    rc, output, err = run_git_bytes(repo, args)
-    if rc != 0:
-        return None, err.decode(errors="replace").strip() or f"git ls-tree failed for {rev}:{rel_path}"
-    if not output:
-        return None, None
-    meta, _, path = output.partition(b"\t")
-    fields = meta.decode(errors="replace").split()
-    if len(fields) != 3 or path != os.fsencode(rel_path) + b"\0":
-        return None, f"malformed git ls-tree response for {rev}:{rel_path}"
-    mode, obj_type, oid = fields
+    entries, err = ls_tree_literal(repo, rev, (rel_path,))
+    if err or not entries:
+        return None, err
+    mode, obj_type, oid = entries[os.fsencode(rel_path)]
     if obj_type != "blob" or mode not in ("100644", "100755"):
         return None, f"{rel_path} at `{rev}` is not a regular file (mode={mode}, type={obj_type})"
     blobs, err = read_blobs_batch(repo, [oid])
     return (blobs[oid].decode(errors="replace"), None) if err is None else (None, err)
+
+
+def _with_untracked(repo: Path, args: list[str], worktree: bool):
+    if not worktree:
+        return run_git_bytes(repo, args), None
+    from concurrent.futures import ThreadPoolExecutor
+    others = ["ls-files", "-z", "--others", "--exclude-standard", "--"]
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            listing = pool.submit(copy_context().run, run_git_bytes, repo, others)
+        except RuntimeError:
+            first = run_git_bytes(repo, args)
+            return first, run_git_bytes(repo, others)
+        first = run_git_bytes(repo, args)
+        return first, listing.result()
+
+
+def _untracked(result, *, changed=0):
+    if result is None:
+        return frozenset()
+    rc, raw, stderr = result
+    if rc:
+        raise ValueError(stderr.decode(errors="replace").strip() or "git ls-files failed")
+    git_records.check_diagnostics(stderr)
+    return git_records.decode_untracked(raw, max_entries=_MAX_ENTRIES - changed)
 
 
 def git_diff_name_status_z(
@@ -673,119 +716,42 @@ def git_diff_name_status_z(
     rename_threshold: int = 90,
 ) -> tuple[list[tuple[str, str, str]], str | None]:
     args = ["diff", "--name-status", "-z", "--no-ext-diff", "--no-textconv", f"-M{rename_threshold}%"]
-    args += [rev_a, rev_b] if rev_b is not None else ["--ignore-submodules=dirty", rev_a]
-    rc, out_b, err_b = run_git_bytes(repo, args)
-    if rc != 0:
-        return [], err_b.decode("utf-8", errors="replace").strip() or f"git diff failed against {rev_a}"
-    if out_b and (not out_b.endswith(b"\0") or out_b.count(b"\0") > 3 * _MAX_ENTRIES):
-        return [], "invalid or excessive git name-status records"
-    tokens = out_b.split(b"\0")
-    entries: list[tuple[str, str, str]] = []
-    seen_new: set[str] = set()
-    i = 0
-    while i < len(tokens):
-        raw_st = tokens[i].decode("ascii", errors="replace")
-        i += 1
-        if not raw_st:
-            continue
-        if raw_st.startswith(("R", "C")):
-            if i + 1 >= len(tokens) or not tokens[i] or not tokens[i + 1]:
-                return [], "truncated git rename record"
-            old_p = os.fsdecode(tokens[i])
-            new_p = os.fsdecode(tokens[i + 1])
-            i += 2
-            entries.append((raw_st, old_p, new_p))
-            seen_new.add(new_p)
-        else:
-            if i >= len(tokens) or not tokens[i]:
-                return [], "truncated git name-status record"
-            path = os.fsdecode(tokens[i])
-            i += 1
-            entries.append((raw_st, path, path))
-            seen_new.add(path)
-
-    if rev_b is None:
-        rc_u, out_u, err_u = run_git_bytes(repo, ["ls-files", "-z", "--others", "--exclude-standard"])
-        if rc_u != 0:
-            return [], err_u.decode("utf-8", errors="replace").strip() or "git ls-files failed"
-        if dir_err := _ls_files_dir_error(err_u):
-            return [], dir_err
-        for rec in out_u.split(b"\x00"):
-            rel = os.fsdecode(rec)
-            if rel and rel not in seen_new:
-                entries.append(("A", rel, rel))
-                seen_new.add(rel)
-        if (tracked := _worktree_reads.get()) is not None:
-            root_res = repo.resolve()
-            try:
-                for st, _, new_p in entries:
-                    if st != "D":
-                        _record_worktree_path(tracked, root_res / new_p, new_p)
-            except ValueError as exc:
-                return [], str(exc)
-    return entries, None
+    args += ["--ignore-submodules=none", rev_a, rev_b] if rev_b is not None else ["--ignore-submodules=dirty", rev_a]
+    (rc, out, err), listing = _with_untracked(repo, [*args, "--"], rev_b is None)
+    if rc:
+        return [], err.decode(errors="replace").strip() or f"git diff failed against {rev_a}"
+    try:
+        git_records.check_diagnostics(err)
+        changes = git_records.decode_name_status(out, max_entries=_MAX_ENTRIES)
+        others = _untracked(listing, changed=len(changes))
+        comparison = git_records.Comparison(rev_a, rev_b, changes, (), others)
+        entries = git_records.structural_entries(comparison)
+        if rev_b is None and (tracked := _worktree_reads.get()) is not None:
+            root = repo.resolve()
+            for status, _, path in entries:
+                if status != "D":
+                    _record_worktree_path(tracked, root / path, path)
+        return entries, None
+    except ValueError as exc:
+        return [], str(exc)
 
 
 def git_added_lines_by_file(
-    repo: Path, base_rev: str, *, head_tree: str | None = None,
+    repo: Path, base_rev: str, *, head_tree: str | None = None, exclude_paths: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, list[tuple[int, str]]], str | None]:
     args = [
         "-c", "core.quotePath=false", "diff", "--text", "--unified=0",
         "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/",
     ]
     args += [base_rev, head_tree] if head_tree is not None else ["--ignore-submodules=dirty", base_rev]
-    rc, out_b, err_b = run_git_bytes(repo, args)
+    args.append("--")
+    args.extend(f":(top,literal,exclude){path}" for path in sorted(exclude_paths))
+    (rc, out_b, err_b), untracked = _with_untracked(repo, args, head_tree is None)
     if rc != 0:
         return {}, err_b.decode("utf-8", errors="replace").strip() or f"git diff failed against {base_rev}"
-    added: dict[str, list[tuple[int, str]]] = {}
-    diff_paths: set[str] = set()
-    cur_file: str | None = None
-    cur_line = rem_old = rem_new = 0
-    for segment in BytesIO(out_b):
-        line = segment.removesuffix(b"\n")
-        raw_line = os.fsdecode(line)
-        if rem_old > 0 or rem_new > 0:
-            if raw_line.startswith("+") and rem_new > 0:
-                if cur_file is not None:
-                    added.setdefault(cur_file, []).append((cur_line, line[1:].decode(errors="replace")))
-                cur_line += 1
-                rem_new -= 1
-                continue
-            if raw_line.startswith("-") and rem_old > 0:
-                rem_old -= 1
-                continue
-            if raw_line.startswith(" ") and rem_old > 0 and rem_new > 0:
-                cur_line += 1
-                rem_old -= 1
-                rem_new -= 1
-                continue
-            if raw_line.startswith("\\ No newline at end of file"):
-                continue
-            rem_old = rem_new = 0
-
-        if raw_line.startswith("diff --git "):
-            cur_file = None
-            continue
-        if raw_line.startswith("Binary files ") and raw_line.endswith(" differ"):
-            return {}, f"git diff reported binary difference (cannot inspect added lines): {raw_line}"
-        if raw_line.startswith("+++ "):
-            rest = raw_line[4:]
-            if rest in ("/dev/null", "/dev/null\t"):
-                cur_file = None
-                continue
-            cur_file = rest[2:].removesuffix("\t") if rest.startswith("b/") else _unquote_git_c_path(rest)
-            if cur_file is not None:
-                diff_paths.add(cur_file)
-                continue
-            return {}, f"unparseable git diff header: {raw_line!r}"
-        if raw_line.startswith("@@ "):
-            m = _HUNK_RE.match(raw_line)
-            if m is None:
-                return {}, f"unparseable hunk header: {raw_line!r}"
-            rem_old = int(m.group(2)) if m.group(2) is not None else 1
-            cur_line = int(m.group(3))
-            rem_new = int(m.group(4)) if m.group(4) is not None else 1
-            continue
+    added, diff_paths, err = parse_added_lines(out_b)
+    if err is not None:
+        return {}, err
 
     if head_tree is None:
         root_res = repo.resolve()
@@ -795,16 +761,12 @@ def git_added_lines_by_file(
                     _record_worktree_path(tracked, root_res / rel, rel)
             except ValueError as exc:
                 return {}, str(exc)
-        rc_u, out_u, err_u = run_git_bytes(repo, ["ls-files", "-z", "--others", "--exclude-standard"])
-        if rc_u != 0:
-            return {}, err_u.decode("utf-8", errors="replace").strip() or "git ls-files failed"
-        if dir_err := _ls_files_dir_error(err_u):
-            return {}, dir_err
+        try:
+            paths = _untracked(untracked)
+        except ValueError as exc:
+            return {}, str(exc)
         remaining = _MAX_SOURCE
-        for rec in filter(None, out_u.split(b"\0")):
-            rel = os.fsdecode(rec)
-            if rel in added:
-                continue
+        for rel in sorted(paths - exclude_paths - added.keys()):
             try:
                 source = _read_source(root_res, rel, remaining)
             except (FileNotFoundError, NotADirectoryError):
@@ -831,6 +793,7 @@ def walk_tree_files(
     repo: Path, tree_or_rev: str, extensions: frozenset[str], *,
     exclude_dirs: tuple[str, ...] | frozenset[str] | None = None,
     generated_globs: tuple[str, ...] = (), vendor_globs: tuple[str, ...] = (),
+    raw_blobs: dict[str, RawBlob] | None = None,
 ) -> tuple[dict[str, str], str | None]:
     entries, err = list_tree_entries(repo, tree_or_rev)
     if err is not None:
@@ -857,15 +820,16 @@ def walk_tree_files(
     for rel, oid in sorted(wanted):
         if oid not in blobs:
             return {}, f"missing git blob `{oid}` for `{rel}`"
-        sources[rel] = blobs[oid].decode("utf-8", errors="replace")
+        sources[rel] = decode_legacy_source(blobs[oid], rel, tree=True, raw_blobs=raw_blobs)
     return sources, None
 
 
 def _ls_files_dir_error(err: bytes) -> str | None:
-    if b"could not open directory" not in err:
-        return None
-    lines = err.decode("utf-8", errors="replace").splitlines()
-    return next((ln.strip() for ln in lines if "could not open directory" in ln), "git ls-files could not open directory")
+    try:
+        git_records.check_diagnostics(err)
+    except git_records.GitRecordError as exc:
+        return str(exc)
+    return None
 
 
 def list_worktree_paths_raw(repo: Path) -> tuple[dict[bytes, str] | None, str | None]:
@@ -874,10 +838,8 @@ def list_worktree_paths_raw(repo: Path) -> tuple[dict[bytes, str] | None, str | 
     if err or toplevel is None:
         return None, err
     paths: dict[bytes, str] = {}
-    for staged, options in (
-        (True, ["--cached", "--stage"]), (False, ["--others", "--exclude-standard"]),
-    ):
-        rc, output, stderr = run_git_bytes(repo, ["ls-files", "-z", *options])
+    tracked, others = _with_untracked(repo, ["ls-files", "-z", "--cached", "--stage"], True)
+    for staged, (rc, output, stderr) in ((True, tracked), (False, others)):
         if rc:
             return None, stderr.decode(errors="replace").strip() or "git ls-files failed"
         if dir_error := _ls_files_dir_error(stderr):
@@ -902,20 +864,29 @@ def list_worktree_paths_raw(repo: Path) -> tuple[dict[bytes, str] | None, str | 
             paths.setdefault(path, "")
         if len(paths) > _MAX_ENTRIES:
             return None, f"git ls-files exceeds {_MAX_ENTRIES} entries"
+    try:
+        git_records.validate_portable_paths(paths)
+        _audit_attributes(repo, paths)
+    except ValueError as exc:
+        return None, str(exc)
     return paths, None
 
 
-def _read_source(repo: Path, rel: str, remaining: int, seen: _ReadMap | None = None) -> tuple[str, int] | None:
+def _read_source(
+    repo: Path, rel: str, remaining: int, seen: _ReadMap | None = None, *, raw_blobs: dict[str, RawBlob] | None = None,
+) -> tuple[str, int] | None:
     data = read_worktree_source_bytes(repo, rel, remaining, max_source=_MAX_SOURCE, seen=seen)
     if data is None:
         return None
-    return data.decode(errors="replace").replace("\r\n", "\n").replace("\r", "\n"), len(data)
+    text = decode_legacy_source(data, rel, tree=False, raw_blobs=raw_blobs)
+    return text, len(data)
 
 
 def walk_repo_files(
     repo: Path, extensions: frozenset[str], *,
     exclude_dirs: tuple[str, ...] | frozenset[str] | None = None,
     generated_globs: tuple[str, ...] = (), vendor_globs: tuple[str, ...] = (),
+    raw_blobs: dict[str, RawBlob] | None = None,
 ) -> dict[str, str]:
     sources: dict[str, str] = {}
     seen: _ReadMap = {}
@@ -949,11 +920,14 @@ def walk_repo_files(
                 dirs.remove(".goodfence")
             dirs[:] = sorted(d for d in dirs if d not in excluded)
             paths.extend((parent / name).relative_to(root).as_posix() for name in sorted(files))
+    git_records.validate_portable_paths(paths)
+    if toplevel is not None:
+        _audit_attributes(root, paths)
     for rel in paths:
         if posixpath.splitext(rel)[1].lower() not in extensions or _path_is_excluded(rel, excluded, skip_globs):
             continue
         try:
-            source = _read_source(root, rel, remaining, seen=seen)
+            source = _read_source(root, rel, remaining, seen=seen, raw_blobs=raw_blobs)
         except (FileNotFoundError, NotADirectoryError):
             continue
         except OSError as exc:
@@ -963,3 +937,14 @@ def walk_repo_files(
             remaining -= size
     verify_worktree_reads(seen)
     return sources
+
+
+def _after_sticky_boundary(ancestors, device: int) -> None:
+    for parent in ancestors:
+        if (info := parent.stat()).st_dev != device:
+            return
+        with suppress(FileNotFoundError, NotADirectoryError, ValueError):
+            git, marker = (parent / ".git").lstat(), parent / ".git"
+            if sticky_temp(info) and (git.st_uid not in (0, os.geteuid()) or not (_admin_hint(marker, b"gitdir: ") or (marker / "HEAD").lstat())):
+                continue
+            raise PermissionError("Git repository discovery crossed a sticky world-writable directory")

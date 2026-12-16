@@ -1,5 +1,4 @@
 .venv/
-uv.lock
 dist/
 build/
 *.egg-info/
@@ -10,3 +9,4 @@ __pycache__/
 .ruff_cache/
 .DS_Store
 ._*
+/rust/target/

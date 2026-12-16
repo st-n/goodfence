@@ -5,24 +5,32 @@ from __future__ import annotations
 import posixpath
 import re
 from collections import defaultdict
+from collections.abc import Sequence
+from functools import partial
 
-from goodfence.langs._cfamily import Tok, _JSTS_TYPE_PREFIX, _find_function_body, match_delim, scan_brace_corpus
+from goodfence.blob_facts import RawBlobs
+from goodfence.langs._cfamily import (
+    BraceReplay, Tok, _find_function_body, _jsts_decl_start, _jsts_type_brace, brace_facts, brace_tokens,
+    get_brace_blob, is_test_path, match_delim,
+)
 from goodfence.langs._cfamily_lex import TYPESCRIPT_EXTS
 from goodfence.langs._cfamily_expr import (
-    delim_ends, js_angle_ends, js_callee_span, js_field_ended, js_in_case_label,
+    delim_ends, js_after_ternary, js_angle_ends, js_angle_opens, js_callee_span, js_field_ended, js_in_case_label,
+    js_assertion_body, js_function_header, js_type_position,
 )
 from goodfence.langs._cfamily_literals import js_identifier
-from goodfence.langs._manifests import (
-    LOCAL_UNKNOWN_PATH, UNKNOWN, compact_json, emit, external_candidate, frontend_index, guarded, local_path,
-    nearest_config, nearest_package, path_candidate, snapshot_context, snapshot_paths, source_rules,
+from goodfence.langs._jsts_resolve import (
+    JSTS_EXTS as JSTS_EXTS, _DECL_EXTS as _DECL_EXTS, _JS_PACKAGE as _JS_PACKAGE,
+    _NODE_NEXT_EXTS as _NODE_NEXT_EXTS, _JSResolutionCap as _JSResolutionCap, _JSResolver,
+    _js_candidates as _js_candidates, _js_mapping as _js_mapping,
 )
-from goodfence.model import FuncInfo, GraphBuilder, LayerInputError, LayerSink, ManifestIndex, PackageGraph, SuppressionHit
+from goodfence.langs._manifests import compact_json
+from goodfence.model import (
+    BlobFacts, BlobOpFact, ErrorFact, FuncInfo, GraphBuilder, JsSiteFact, LayerSink, ManifestIndex, PackageGraph,
+    SuppressionFact, SuppressionHit,
+)
 
-JSTS_EXTS: frozenset[str] = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"})
 JSX_EXTS: frozenset[str] = frozenset({".jsx", ".tsx", ".js", ".mjs", ".cjs"})
-_NODE_NEXT_EXTS = {".js": (".ts", ".tsx"), ".mjs": (".mts",), ".cjs": (".cts",)}
-_DECL_EXTS = {".js": ".d.ts", ".mjs": ".d.mts", ".cjs": ".d.cts"}
-
 _DECL_KW = frozenset({"import", "export", "type", "interface", "enum", "class", "namespace", "declare"})
 _CTRL_KW = frozenset({"if", "else", "for", "while", "do", "switch", "try", "catch", "const", "let", "var"})
 _KEPT_KW = frozenset({
@@ -57,7 +65,8 @@ def _all_brace_specifiers_type_only(inner: list[Tok]) -> bool:
     if not items:
         return False
     return all(
-        len(it) >= 2 and it[0].kind == "IDENT" and it[0].raw == "type" and (it[1].raw != "as" or len(it) >= 4)
+        # `{ type as }` imports `as` type-only; `{ type as X }` aliases the value `type`.
+        len(it) >= 2 and it[0].kind == "IDENT" and it[0].raw == "type" and (it[1].raw != "as" or len(it) != 3)
         for it in items
     )
 
@@ -168,7 +177,7 @@ def _extract_jsts_import_specs(code_toks: list[Tok]) -> list[tuple[str, int]]:
                         i = m + 2
                         continue
 
-        elif tok.kind == "IDENT" and tok.raw == "require" and prev_raw not in (".", "?."):
+        elif tok.kind == "IDENT" and js_identifier(tok.raw) == "require" and prev_raw not in (".", "?."):
             if i + 3 < n and code_toks[i + 1].raw == "(" and code_toks[i + 2].kind == "STR" and code_toks[i + 3].raw == ")":
                 spec = _unquote_js_str(code_toks[i + 2].raw)
                 if spec:
@@ -205,18 +214,25 @@ def _resolve_rel_import(rel: str, spec: str, known: set[str]) -> str | None:
     return None
 
 
-def scan_jsts(
-    files: dict[str, str], *, layer_sink: LayerSink | None = None, manifest_index: ManifestIndex | None = None,
-) -> tuple[list[FuncInfo], dict[str, int], dict[str, int], dict[str, PackageGraph], list[SuppressionHit]]:
-    """Scans JS/TS/JSX/TSX source files."""
-    layer = _JSLayer(files, layer_sink, manifest_index) if layer_sink is not None else None
-    prod_files, toks_by_file, funcs, tok_counts = scan_brace_corpus(
-        files,
-        lang="jsts",
-        lex_kwargs={"template_strings": True, "single_quote_string": True, "js_regex_literals": True},
-        jsx_exts=JSX_EXTS,
-        layer_scan=layer.extract if layer else None,
-        layer_guard=layer.guarded if layer else None,
+def _jsts_facts(src: str, suffix: str, production: bool, guarded: bool) -> BlobFacts:
+    sites: list[JsSiteFact] = []
+    errors: list[ErrorFact] = []
+
+    def collect(normalized, code, holes):
+        _js_sites(normalized, code, holes, suffix, sites, errors)
+
+    options = dict(template_strings=True, single_quote_string=True, js_regex_literals=True,
+                   jsx=suffix in JSX_EXTS, typescript=suffix in TYPESCRIPT_EXTS)
+    toks, code = brace_tokens(src, options, layer_scan=collect if guarded else None, production=production)
+    hits = []
+    for tok in toks:
+        if tok.kind == "COMMENT":
+            for m in _SUPP_RE.finditer(tok.raw):
+                line = tok.line + tok.raw.count("\n", 0, m.start())
+                hits.append(SuppressionFact(line, m.group(1), m.group(2).strip() or m.group(1)))
+    return brace_facts(
+        "jsts", code, suppressions=tuple(hits), layer_ops=tuple(sites), errors=tuple(errors),
+        graph_ops=tuple(BlobOpFact("js-import", spec) for spec in _extract_jsts_import_specs(code)),
         extract_kwargs={
             "decl_kw": _DECL_KW,
             "ctrl_kw": _CTRL_KW,
@@ -228,24 +244,39 @@ def scan_jsts(
             "member_ops": frozenset({".", "?."}),
         },
     )
-    known = set(prod_files)
-    suppressions: list[SuppressionHit] = []
+
+
+def scan_jsts(
+    files: dict[str, str], *, layer_sink: LayerSink | None = None, manifest_index: ManifestIndex | None = None,
+    raw_blobs: RawBlobs | None = None,
+) -> tuple[list[FuncInfo], dict[str, int], dict[str, int], dict[str, PackageGraph], list[SuppressionHit]]:
+    """Scans JS/TS/JSX/TSX source files."""
+    layer = _JSResolver(files, layer_sink, manifest_index) if layer_sink is not None else None
+    production = sorted(rel for rel in files if not is_test_path(rel))
+    known = set(production)
+    replay = BraceReplay()
     gb = GraphBuilder("jsts")
-
-    for rel, _src in prod_files.items():
+    # Guarded test sources contribute layer sites only, after all production files.
+    for rel in (*production, *sorted(files.keys() - known)):
+        guarded = layer is not None and layer.guarded(rel)
+        if rel not in known and not guarded:
+            continue
+        suffix = posixpath.splitext(rel)[1].lower()
+        dialect = "ts" if suffix in TYPESCRIPT_EXTS else "js"
+        profile = "production+layer" if guarded and rel in known else "layer" if guarded else "production"
+        facts = get_brace_blob(
+            rel, files[rel], raw_blobs, "jsts", dialect,
+            partial(_jsts_facts, files[rel], suffix, rel in known, guarded), profile=profile,
+        )
+        if guarded:
+            layer.replay(rel, facts)
+        if rel not in known:
+            continue
         pkg = _pkg_of(rel)
+        replay.add(rel, "jsts", pkg, facts)
         gb.add_node(pkg, rel)
-        toks = toks_by_file[rel]
-        code_toks: list[Tok] = []
-        for tok in toks:
-            if tok.kind == "COMMENT":
-                for m in _SUPP_RE.finditer(tok.raw):
-                    line = tok.line + tok.raw.count("\n", 0, m.start())
-                    suppressions.append(SuppressionHit(rel, pkg, "jsts", line, m.group(1), m.group(2).strip() or m.group(1)))
-            else:
-                code_toks.append(tok)
-
-        for spec, line in _extract_jsts_import_specs(code_toks):
+        for op in facts.graph_ops:
+            spec, line = op.args
             if spec.startswith("."):
                 tgt = _resolve_rel_import(rel, spec, known)
                 if tgt is not None:
@@ -255,282 +286,152 @@ def scan_jsts(
             elif spec.startswith("@/"):
                 gb.add_unresolved(pkg)
 
-    macro_counts = {rel: 0 for rel in prod_files}
-    return funcs, tok_counts, macro_counts, gb.build(), suppressions
+    return replay.result(gb.build())
 
 
-_JS_PACKAGE = re.compile(r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*")
-_JS_ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\n)|([\s\S]))")
+_JS_ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|([0-3][0-7]{0,2}|[4-7][0-7]?)|(\r\n|[\r\n\u2028\u2029])|([\s\S])|$)")
 _JS_ESCAPE_CHARS = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "0": "\0"}
+_JS_INTERP_RE = re.compile(r"(?<!\\)(?:\\\\)*\$\{")
 _JS_BINDINGS = {"module", "require"}
+_UNCERTAIN = object()
 
 
-def _js_literal(tok: Tok) -> str | None:
+def _js_literal(tok: Tok, *, fail_closed: bool = False) -> str | object | None:
     raw = tok.raw
-    if tok.kind != "STR" or len(raw) < 2 or raw[0] != raw[-1] or raw[0] not in "\"'`":
+    if tok.kind != "STR" or not raw:
         return None
+    bad = _UNCERTAIN if fail_closed else None
+    if len(raw) < 2 or raw[0] != raw[-1] or raw[0] not in "\"'`":
+        return bad
     inner = raw[1:-1]
-    if raw[0] == "`" and re.search(r"(?<!\\)(?:\\\\)*\$\{", inner):
+    if raw[0] == "`" and _JS_INTERP_RE.search(inner):
         return None
 
-    def replace(match):
+    def replace(match: re.Match[str]) -> str:
         if number := (match[1] or match[2] or match[3]):
-            return chr(int(number, 16))
-        return "" if match[4] else _JS_ESCAPE_CHARS.get(match[5], match[5])
+            if len(number.lstrip("0")) > 6 or (code := int(number, 16)) > 0x10FFFF:
+                raise ValueError
+            return chr(code)
+        if oct_s := match[4]:
+            if raw[0] == "`" and oct_s != "0":
+                raise ValueError
+            return chr(int(oct_s, 8))
+        if match[5] or (ch := match[6]) is not None and ch not in ("u", "x"):
+            return "" if match[5] else _JS_ESCAPE_CHARS.get(ch, ch)
+        raise ValueError
 
     try:
-        decoded = _JS_ESCAPE.sub(replace, inner)
-        return decoded.encode("utf-16-le", "surrogatepass").decode("utf-16-le")
-    except (UnicodeError, ValueError):
+        return _JS_ESCAPE.sub(replace, inner).encode("utf-16-le", "surrogatepass").decode("utf-16-le")
+    except (UnicodeError, ValueError, OverflowError):
+        return bad
+
+
+def _jsts_eval_key(toks: Sequence[Tok], *, limit: int = 64) -> str | object | None:
+    if limit <= 0:
+        return _UNCERTAIN
+    while len(toks) >= 2 and toks[0].raw == "(" and toks[-1].raw == ")" and match_delim(toks, 0) == len(toks) - 1:
+        toks = toks[1:-1]
+    if len(toks) <= 1:
+        return _js_literal(toks[0], fail_closed=True) if toks else None
+    parts, start, depth = [], 0, 0
+    for idx, tok in enumerate(toks):
+        depth += (tok.raw in ("(", "[", "{")) - (tok.raw in (")", "]", "}") and depth > 0)
+        if tok.raw == "+" and depth == 0:
+            parts.append(toks[start:idx])
+            start = idx + 1
+    if not parts:
         return None
+    folded = [_jsts_eval_key(part, limit=limit - 1) for part in (*parts, toks[start:])]
+    return _UNCERTAIN if any(v is _UNCERTAIN for v in folded) else ("".join(folded) if all(isinstance(v, str) for v in folded) else None)
 
 
-def _js_candidates(base, paths, files, type_only=False):
-    stem, suffix = posixpath.splitext(base)
-    if suffix and base in paths and suffix not in _NODE_NEXT_EXTS:
-        return [path_candidate(base, files)]
-    owners = [base]
-    owners.extend(stem + ext for ext in _NODE_NEXT_EXTS.get(suffix, ()))
-    if type_only and suffix in _DECL_EXTS:
-        owners.append(stem + _DECL_EXTS[suffix])
-    if suffix not in JSTS_EXTS:
-        extensions = sorted(JSTS_EXTS | set(_DECL_EXTS.values()) if type_only else JSTS_EXTS)
-        owners.extend(base + ext for ext in extensions)
-        owners.extend(posixpath.join(base, "index" + ext) for ext in extensions)
-    return [path_candidate(path, files) for path in owners if path in paths]
+def jsts_computed_members(code: Sequence[Tok], br: int, cb: int, skip_names: Sequence[str], expressions: Sequence[Sequence[Tok]] = ()) -> list[str]:
+    """Resolve a constant computed JS member key, or report skip/uncertain literals inside a non-constant key."""
+    inner = code[br + 1 : cb]
+    if (val := _jsts_eval_key(inner)) is not None:
+        return [skip_names[0]] if val is _UNCERTAIN else [val]
+    lo, hi = code[br].start, (code[cb].end if code[cb].raw == "]" else None)
+    out: list[str] = []
+    for seq in (inner, *(e for e in expressions if e and e[0].start > lo and (hi is None or e[-1].end <= hi))):
+        vals = [sub] if seq is not inner and (sub := _jsts_eval_key(seq)) is not None else [_js_literal(t, fail_closed=True) for t in seq]
+        out.extend(skip_names[0] if v is _UNCERTAIN else v for v in vals if v is _UNCERTAIN or (isinstance(v, str) and v in skip_names))
+    return out
 
 
-def _js_mapping(mappings, operand):
-    if operand in mappings:
-        return [(mappings[operand], "")]
-    results, best, unsupported = [], (-1, -1), False
-    for pattern, value in mappings.items():
-        if "*" not in pattern:
-            continue
-        prefix, _, end = pattern.partition("*")
-        suffix = end.rsplit("*", 1)[-1]
-        if not operand.startswith(prefix) or not operand.endswith(suffix) or len(operand) < len(prefix) + len(suffix):
-            continue
-        if "*" in end:
-            unsupported = True
-            continue
-        rank = len(prefix), len(suffix)
-        if rank > best:
-            results, best = [], rank
-        if rank == best:
-            results.append((value, operand[len(prefix):len(operand) - len(suffix)]))
-    if unsupported:
-        results.append((None, ""))
-    return results
-
-
-class _JSResolutionCap(ValueError):
-    pass
-
-
-class _JSLayer:
-    def __init__(self, files, sink, index):
-        index = frontend_index(files, sink, "jsts", index)
-        self.files, self.sink, self.index = files, sink, index
-        self.paths, self.rules = snapshot_paths(index, files), source_rules(index, "jsts")
-        context = snapshot_context(index)
-        self.packages = context.get("packages", {})
-        self.workspace_unknown = context.get("workspace_unknown", False)
-        self.settings = {}
-
-    def guarded(self, path):
-        return guarded(path, self.rules)
-
-    def _bounded_extend(self, candidates, more):
-        if len(candidates) + len(more) > 256:
-            raise _JSResolutionCap("layer-candidate-cap")
-        candidates.extend(more)
-
-    def _local(self, directory, operand, type_only):
-        path = local_path(directory, operand)
-        return _js_candidates(path, self.paths, self.files, type_only) if path is not None else []
-
-    def _package_targets(self, directory, value, wildcard, depth, *, imports, type_only):
-        if depth > 16:
-            raise _JSResolutionCap("layer-redirect-cap")
-        if isinstance(value, str):
-            operand = value.replace("*", wildcard)
-            if operand.startswith("./"):
-                target = local_path(directory, operand)
-                prefix = directory + "/" if directory else ""
-                if target is None or not target.startswith(prefix) or "/node_modules/" in "/" + target:
-                    return [UNKNOWN]
-                return _js_candidates(target, self.paths, self.files, type_only) or [LOCAL_UNKNOWN_PATH]
-            if imports and not operand.startswith((".", "/")):
-                return self._bare(directory, operand, depth + 1, type_only)
-            return [UNKNOWN]
-        if isinstance(value, (list, dict)):
-            result = []
-            for item in value if isinstance(value, list) else value.values():
-                self._bounded_extend(result, self._package_targets(directory, item, wildcard, depth,
-                                                                   imports=imports, type_only=type_only))
-            return result or [UNKNOWN]
-        return [UNKNOWN]
-
-    def _package_entry(self, directory, leaf, depth, type_only):
-        document = self.packages.get(directory, {})
-        if "exports" in document:
-            exports = document["exports"]
-            subpath = "./" + leaf if leaf else "."
-            if isinstance(exports, dict) and any(key.startswith(".") for key in exports):
-                entries = _js_mapping(exports, subpath)
-            else:
-                entries = [(exports, "")] if not leaf else []
-            result = []
-            for value, wildcard in entries:
-                self._bounded_extend(result, self._package_targets(directory, value, wildcard, depth,
-                                                                   imports=False, type_only=type_only))
-            return result or [UNKNOWN]
-        if leaf:
-            return self._package_targets(directory, "./" + leaf, "", depth, imports=False, type_only=type_only)
-        result = _js_candidates(directory or ".", self.paths, self.files, type_only)
-        if not directory:
-            result = [path_candidate("index" + ext, self.files) for ext in sorted(JSTS_EXTS) if "index" + ext in self.paths]
-        for key in ("types", "module", "main"):
-            if key in document:
-                value = document[key]
-                endpoint = "./" + value.removeprefix("./") if isinstance(value, str) and not value.startswith("/") else None
-                self._bounded_extend(result, self._package_targets(directory, endpoint, "", depth,
-                                                                   imports=False, type_only=type_only))
-        return result or [LOCAL_UNKNOWN_PATH]
-
-    def _bare(self, directory, operand, depth=0, type_only=False):
-        if depth > 16:
-            raise _JSResolutionCap("layer-redirect-cap")
-        if operand.startswith("#"):
-            package = nearest_package(directory, self.packages)
-            mappings = self.packages.get(package, {}).get("imports", {})
-            if not isinstance(mappings, dict):
-                return [UNKNOWN]
-            result = []
-            for value, wildcard in _js_mapping(mappings, operand):
-                self._bounded_extend(result, self._package_targets(package, value, wildcard, depth,
-                                                                   imports=True, type_only=type_only))
-            return result or [UNKNOWN]
-        if operand.startswith("node:"):
-            name = operand[5:].split("/", 1)[0]
-            return [external_candidate(name)] if _JS_PACKAGE.fullmatch(name) else [UNKNOWN]
-        parts = operand.split("/")
-        count = 2 if operand.startswith("@") else 1
-        name = "/".join(parts[:count])
-        if not _JS_PACKAGE.fullmatch(name) or any(not part or part in (".", "..") for part in parts[count:]):
-            return [UNKNOWN]
-        leaf = "/".join(parts[count:])
-        package = nearest_package(directory, self.packages)
-        own = self.packages.get(package, {})
-        if own.get("name") == name and "exports" in own:
-            return self._package_entry(package, leaf, depth, type_only)
-        workspaces = self.index.jsts_workspaces.get(name)
-        if not workspaces:
-            return [UNKNOWN] if self.workspace_unknown else [external_candidate(name)]
-        candidates = [UNKNOWN] if self.workspace_unknown else []
-        for workspace in workspaces:
-            self._bounded_extend(candidates, self._package_entry(workspace, leaf, depth, type_only))
-        return candidates
-
-    def resolve(self, directory, operand, type_only=False):
-        if operand.startswith(("./", "../")) or operand in (".", ".."):
-            target = local_path(directory, operand)
-            if target is None:
-                return [UNKNOWN]
-            missing = UNKNOWN if "node_modules" in target.split("/") else LOCAL_UNKNOWN_PATH
-            return _js_candidates(target, self.paths, self.files, type_only) or [missing]
-        if operand.startswith(("node:", "#", "/")):
-            return self._bare(directory, operand, type_only=type_only)
-        if directory not in self.settings:
-            config = nearest_config(directory, self.index.jsts_tsconfigs)
-            self.settings[directory] = self.index.jsts_tsconfigs.get(config, {})
-        settings = self.settings[directory]
-        mappings = _js_mapping(settings.get("paths", {}), operand)
-        candidates = []
-        uncertain = settings.get("unknown", False)
-        for replacements, wildcard in mappings:
-            if replacements is None:
-                uncertain = True
+def jsts_direct_str_literals(arg_toks: Sequence[Tok]) -> list[str]:
+    """Return decoded string/no-sub template literals that are direct call arguments."""
+    out: list[str] = []
+    start = depth = 0
+    for idx in range(len(arg_toks) + 1):
+        if idx < len(arg_toks):
+            r = arg_toks[idx].raw
+            depth += (r in ("(", "[", "{")) - (r in (")", "]", "}") and depth > 0)
+            if r != "," or depth:
                 continue
-            for replacement in replacements:
-                if replacement.count("*") > 1:
-                    uncertain = True
-                    continue
-                target = replacement.replace("*", wildcard)
-                self._bounded_extend(candidates, self._local(settings["paths_base"], target, type_only))
-        if not candidates and "base_url" in settings:
-            candidates = self._local(settings["base_url"], operand, type_only)
-        if uncertain:
-            self._bounded_extend(candidates, [UNKNOWN])
-        if candidates or mappings:
-            return candidates or [UNKNOWN]
-        return self._bare(directory, operand, type_only=type_only)
+        if idx - start == 1 and arg_toks[start].kind == "STR" and (lit := _js_literal(arg_toks[start])) is not None:
+            out.append(lit)
+        start = idx + 1
+    return out
 
-    def extract(self, path, toks, holes):
-        self.sink.note_source("jsts", path)
-        directory = posixpath.dirname(path)
-        src = self.files[path].removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
 
-        def record(site, form, literal, operand, provenance, uncertain=False):
-            candidates = [UNKNOWN]
-            if literal is not None and not uncertain:
-                try:
-                    candidates = self.resolve(directory, literal, type_only=provenance == "type-only")
-                except _JSResolutionCap as exc:
-                    self.sink.record_error(LayerInputError("", "jsts", path, str(exc), site.line))
-                    return
-            if literal is not None and literal.startswith("node:") and not uncertain:
-                provenance = "node-builtin"
-            emit(self.sink, "jsts", path, site.line, site.start, form, operand, candidates, provenance)
+def _js_sites(src, toks, holes, suffix, sites, errors):
+    def record(site, form, literal, operand, provenance, uncertain=False):
+        sites.append(JsSiteFact(site.line, site.start, form, literal, operand, provenance, uncertain))
 
-        typescript = posixpath.splitext(path)[1].lower() in TYPESCRIPT_EXTS
-        inherited = {}
-        for code, template in _js_streams(toks, holes, src):
-            ends = delim_ends(code)
-            angles = js_angle_ends(code, ends) if typescript else {}
-            outer = inherited.get(template, frozenset())
-            shadowed, declarations, captures = _js_bindings(code, ends, angles, outer, typescript)
-            inherited.update(captures)
-            for i, tok in enumerate(code):
-                if tok.kind != "IDENT":
+    typescript = suffix in TYPESCRIPT_EXTS
+    assertions = typescript and suffix not in JSX_EXTS  # `<T>expr` is JSX in .tsx.
+    inherited = {}
+    for code, template in _js_streams(toks, holes, src):
+        ends = delim_ends(code)
+        angles = js_angle_ends(code, ends) if typescript else {}
+        groups = (ends, angles, {end: idx for idx, end in enumerate(ends) if end >= 0}, js_angle_opens(angles))
+        outer = inherited.get(template, frozenset())
+        shadowed, declarations, captures = _js_bindings(code, ends, angles, outer, typescript)
+        inherited.update(captures)
+        for i, tok in enumerate(code):
+            if tok.kind != "IDENT":
+                continue
+            raw = js_identifier(tok.raw)
+            if raw not in ("import", "export", "require", "module"):
+                continue
+            if i in declarations or i and code[i - 1].raw in (".", "?.", "#"):
+                continue
+            literal = _js_import_type_literal(code, ends, i) if raw == "import" and typescript else None
+            # Only a literal import type is erased; anything else stays a fail-closed runtime load.
+            if literal is not None and js_type_position(code, groups, i, True):
+                record(tok, "js-import", literal, literal, "type-only")
+                continue
+            call = _js_loader_call(code, ends, angles, i, raw, typescript, assertions)
+            if call is not None:
+                loader, opening = call
+                close = ends[opening]
+                if close < 0:
+                    errors.append(ErrorFact("jsts-loader-syntax", tok.line))
                     continue
-                raw = js_identifier(tok.raw)
-                if raw not in ("import", "export", "require", "module"):
-                    continue
-                if i in declarations or i and code[i - 1].raw in (".", "?.", "#"):
-                    continue
-                call = _js_loader_call(code, ends, angles, i, raw, typescript)
-                if call is not None:
-                    loader, opening = call
-                    close = ends[opening]
-                    if close < 0:
-                        self.sink.record_error(LayerInputError("", "jsts", path, "jsts-loader-syntax", tok.line))
-                        continue
-                    j = opening + 1
-                    stop = close
-                    while j < close:
-                        if code[j].raw == ",":
-                            stop = j
-                            break
-                        j = max(j, ends[j]) + 1
-                    args = code[opening + 1:stop]
-                    literal = None
-                    if len(args) == 1:
-                        arg = args[0]
-                        if not arg.raw and arg.kind == "STR":
-                            arg = Tok(arg.kind, src[arg.start:arg.end], arg.line, arg.start, arg.end)
-                        literal = _js_literal(arg)
-                    operand = literal if literal is not None else _js_computed(args, holes, src)
-                    record(tok, "js-load", literal, compact_json([loader, operand]), loader, i in shadowed)
-                elif raw in ("import", "export"):
-                    result = _js_static(code, ends, i, importing=raw == "import")
-                    if result is not None:
-                        arg, type_only = result
-                        literal = _js_literal(arg)
-                        record(tok, "js-import" if raw == "import" else "js-export", literal,
-                               literal if literal is not None else compact_json([(arg.kind, arg.raw)]),
-                               "type-only" if type_only else "value")
+                j = opening + 1
+                stop = close
+                while j < close:
+                    if code[j].raw == ",":
+                        stop = j
+                        break
+                    j = max(j, ends[j]) + 1
+                args = code[opening + 1:stop]
+                literal = None
+                if len(args) == 1:
+                    arg = args[0]
+                    if not arg.raw and arg.kind == "STR":
+                        arg = Tok(arg.kind, src[arg.start:arg.end], arg.line, arg.start, arg.end)
+                    literal = _js_literal(arg)
+                operand = literal if literal is not None else _js_computed(args, holes, src)
+                record(tok, "js-load", literal, compact_json([loader, operand]), loader, i in shadowed)
+            elif raw in ("import", "export"):
+                result = _js_static(code, ends, i, importing=raw == "import")
+                if result is not None:
+                    arg, type_only = result
+                    literal = _js_literal(arg)
+                    record(tok, "js-import" if raw == "import" else "js-export", literal,
+                           literal if literal is not None else compact_json([(arg.kind, arg.raw)]),
+                           "type-only" if type_only else "value")
 
 
 def _js_streams(toks, holes, src):
@@ -555,21 +456,33 @@ def _js_streams(toks, holes, src):
         yield code, nested[-1][0] if nested else None
 
 
-def _js_loader_call(toks, ends, angles, i, name, typescript):
+def _js_loader_call(toks, ends, angles, i, name, typescript, assertions=False):
     start, opening = i, i + 1
     if name in ("import", "export"):
         return (name, opening) if name == "import" and opening < len(toks) and toks[opening].raw == "(" else None
     if name == "module":
-        start, opening = js_callee_span(toks, ends, angles, start, opening, typescript)
+        start, opening = js_callee_span(toks, ends, angles, start, opening, typescript, assertions)
         if (opening + 1 >= len(toks) or toks[opening].raw not in (".", "?.")
                 or js_identifier(toks[opening + 1].raw) != "require"):
             return None
         name, opening = "module.require", opening + 2
-    _, opening = js_callee_span(toks, ends, angles, start, opening, typescript)
+    # `new require(...)` still evaluates the module body: Node's require is an ordinary constructible function.
+    _, opening = js_callee_span(toks, ends, angles, start, opening, typescript, assertions)
     if opening < len(toks) and toks[opening].raw == "?.":
         opening += 1
     opening = angles.get(opening, opening)
     return (name, opening) if opening < len(toks) and toks[opening].raw == "(" else None
+
+
+def _js_import_type_literal(toks, ends, i):
+    """Literal of `import("x")` or TS 5.3 `import("x", { with: {...} })`, else None."""
+    if i + 3 >= len(toks) or toks[i + 1].raw != "(" or (literal := _js_literal(toks[i + 2])) is None:
+        return None
+    j = i + 3
+    if toks[j].raw == "," and j + 1 < len(toks) and toks[j + 1].raw == "{" and ends[j + 1] > j:
+        j = ends[j + 1] + 1
+        j += j < len(toks) and toks[j].raw == ","
+    return literal if ends[i + 1] == j else None
 
 
 def _js_static(toks, ends, i, *, importing):
@@ -628,15 +541,122 @@ _MEMBER_MODIFIERS = {"abstract", "async", "declare", "get", "override", "private
                      "public", "readonly", "set", "static", "*"}
 
 
-def _js_type_braces(toks, ends, angles, start, types):
-    """Mark object types in an annotation or a type alias."""
-    i = start
-    while i < len(toks):
-        if toks[i].raw == "{" and (i == start or toks[i - 1].raw in _JSTS_TYPE_PREFIX):
-            types.add(i)
-        elif toks[i].raw not in ("&", "|", ".", "?", ":", "=>", "(", "[", "<") and toks[i].kind != "IDENT":
+def _js_type_braces(toks, ends, angles, start, types, stop=None, arrow=False):
+    """Mark object types in an annotation or a type alias, never past `stop` (a function body).
+
+    An `arrow` return type is complete only before the arrow's own `=>`: `(): (A) => { ... };` ends in a body."""
+    i, paren, stop = start, -1, len(toks) if stop is None else stop
+    pending = set()
+    destination = types
+    while i < stop:
+        raw = toks[i].raw
+        if raw == "=>":
+            # Only a later arrow in this annotation can prove the previous one was a type signature.
+            types.update(pending)
+            pending.clear()
+            if paren < 0 or ends[paren] != i - 1 or not _js_param_list(toks, ends, angles, paren):
+                break
+            if arrow:
+                destination = pending
+        elif raw == "{" and (i == start or _jsts_type_brace(toks, i)):
+            destination.add(i)
+        elif raw not in ("&", "|", ".", "?", ":", "(", "[", "<") and toks[i].kind not in ("IDENT", "STR", "NUM"):
             break
+        elif arrow and i > start and toks[i].line > toks[i - 1].line and (
+                _jsts_decl_start(raw, toks[i - 1].raw) or toks[i - 1].raw in ("}", "]") and raw not in ("|", "&", "[")):
+            break
+        paren = i if raw == "(" else paren
         i = angles.get(i, max(i, ends[i]) + 1)
+
+
+_JS_PARAM_MODIFIERS = frozenset({"public", "private", "protected", "readonly", "override"})
+_JS_RESERVED = frozenset(
+    "break case catch class const continue debugger default delete do else enum export extends false finally "
+    "for function if import in instanceof new null return super switch this throw true try typeof var void "
+    "while with".split()
+)
+
+
+def _js_param_tail(toks, ends, angles, i, close, annotation):
+    """Skip a nonempty annotation or initializer, distinguishing generic commas from comparisons."""
+    start = i
+    while i < close and toks[i].raw != "," and not (annotation and toks[i].raw == "="):
+        if toks[i].raw in (";", ")", "]", "}") or toks[i].raw in ("(", "[", "{") and ends[i] < 0:
+            return -1
+        end = angles.get(i)
+        if end and (annotation or end < close and toks[end].raw == "("):
+            i = end
+        else:
+            i = max(i, ends[i]) + 1
+    return i if start < i <= close else -1
+
+
+def _js_param_list(toks, ends, angles, opening, typed=False):
+    """Validate binding positions iteratively. Only outer parameter annotations satisfy `typed`."""
+    if opening < 0 or ends[opening] <= opening:
+        return False
+    groups = [opening]
+    while groups:
+        group = groups.pop()
+        outer, obj = group == opening, toks[group].raw == "{"
+        i, close = group + 1, ends[group]
+        while i < close:
+            if not outer and not obj and toks[i].raw == ",":  # Array elision.
+                i += 1
+                continue
+            while outer and toks[i].raw in _JS_PARAM_MODIFIERS and toks[i + 1].kind == "IDENT":
+                i += 1
+            rest = toks[i].raw == "..."
+            i += rest
+            if obj and not rest:
+                key = i
+                if toks[i].raw == "[":
+                    if not i + 1 < ends[i] < close:
+                        return False
+                    key = ends[i]
+                elif toks[i].kind not in ("IDENT", "NUM", "STR"):
+                    return False
+                if toks[key + 1].raw == ":":
+                    i = key + 2
+                elif key != i:  # A computed key cannot be shorthand.
+                    return False
+            if toks[i].raw in ("{", "[") and not (obj and rest):
+                if not i < ends[i] < close:
+                    return False
+                groups.append(i)
+                i = ends[i] + 1
+            elif toks[i].kind == "IDENT":
+                name = js_identifier(toks[i].raw)
+                if name in _JS_RESERVED and not (
+                        outer and i == opening + 1 and name == "this" and toks[i + 1].raw == ":"):
+                    return False
+                i += 1
+            else:
+                return False
+            if outer and not rest and toks[i].raw == "?":
+                i += 1
+            if outer and toks[i].raw == ":":
+                typed = False
+                i = _js_param_tail(toks, ends, angles, i + 1, close, True)
+                if i < 0:
+                    return False
+            if not rest and toks[i].raw == "=":
+                i = _js_param_tail(toks, ends, angles, i + 1, close, False)
+                if i < 0:
+                    return False
+            if i != close and (rest or toks[i].raw != ","):
+                return False
+            i += 1
+    return not typed
+
+
+def _js_function_body(toks, ends, start):
+    # Bound the forward scan at the same body as the backward case/ternary
+    # walk, before an enclosing expression's colon can look like a type.
+    opening = start + 4
+    if opening < len(toks) and js_assertion_body(toks, opening, ends[opening]):
+        return opening, ends[opening]
+    return _find_function_body(toks, ends, start, len(toks), "jsts", False, set())
 
 
 def _js_member_blocks(toks, ends, angles, typescript):
@@ -644,6 +664,7 @@ def _js_member_blocks(toks, ends, angles, typescript):
     blocks, classes, types = set(), set(), set()
     groups = []
     close_to_open = {end: idx for idx, end in enumerate(ends) if end >= 0 and toks[idx].raw in ("(", "[", "{")}
+    ternary = (ends, angles, close_to_open, js_angle_opens(angles))
     for i, tok in enumerate(toks[:-1]):
         while groups and ends[groups[-1]] <= i:
             groups.pop()
@@ -653,11 +674,18 @@ def _js_member_blocks(toks, ends, angles, typescript):
             group = groups[-1] if groups else -1
             if ((tok.js_role != "expr-colon" or optional) and (
                     before.raw == ")" and before.js_role != "control-close"
-                    and (group in blocks or group in types or not js_in_case_label(toks, i - 1, close_to_open))
+                    and (group in blocks or group in types or not js_in_case_label(toks, i - 1, close_to_open, ternary[3]))
                     or before.kind == "IDENT" and (group in classes or group in types
                         or group >= 0 and toks[group].raw == "("
-                        or i > 1 and toks[i - 2].raw in ("let", "const", "var")))):
-                _js_type_braces(toks, ends, angles, i + 1, types)
+                        or i > 1 and toks[i - 2].raw in ("let", "const", "var")))
+                    # `c ? (): T => (1) : { a: ... }` and `f(c ? x : { ... })`: a ternary's `:` is no annotation.
+                    and (group in types or not js_after_ternary(toks, ternary, i))):
+                region = None
+                if before.raw == ")":  # A return type ends at its function body.
+                    region = _js_function_body(toks, ends, i)
+                arrow = (before.raw == ")" and group not in types and region is None
+                         and not js_function_header(toks, ternary[3], close_to_open.get(i - 1, 0), group in classes))
+                _js_type_braces(toks, ends, angles, i + 1, types, region and region[0], arrow)
         if ends[i] >= 0:
             groups.append(i)
         if tok.raw == "{" and tok.js_role == "object":
@@ -700,6 +728,8 @@ def _js_bindings(toks, ends, angles, inherited, typescript):
     functions = {0}
     parameter_ranges = []
     close_to_open = {end: i for i, end in enumerate(ends) if end >= 0 and toks[i].raw == "("}
+    group_opens = {end: i for i, end in enumerate(ends) if end >= 0}
+    ternary = (ends, angles, group_opens, js_angle_opens(angles))
     annotations = {}
     import_end, import_scope = -1, 0
     for i, tok in enumerate(toks):
@@ -712,12 +742,13 @@ def _js_bindings(toks, ends, angles, inherited, typescript):
             end = ends[i]
             after = end + 1
             if (after < len(toks) and toks[after].raw == ":" and toks[end].js_role != "control-close"
-                    and (member or scope - 1 in type_blocks or not js_in_case_label(toks, i, close_to_open))
-                    and (member or toks[after].js_role != "expr-colon")):
-                region = _find_function_body(toks, ends, after, len(toks), "jsts", False, set())
+                    and (member or scope - 1 in type_blocks or not js_in_case_label(toks, i, group_opens, ternary[3]))
+                    and (member or toks[after].js_role != "expr-colon")
+                    and (scope - 1 in type_blocks or not js_after_ternary(toks, ternary, after))):
+                region = _js_function_body(toks, ends, after)
                 if region is not None:
                     annotations[region[0]] = end
-                    _js_type_braces(toks, ends, angles, after + 1, type_blocks)
+                    _js_type_braces(toks, ends, angles, after + 1, type_blocks, region[0])
         if member:
             if i in angles:
                 member_group_ends[scope] = angles[i]
@@ -774,7 +805,7 @@ def _js_bindings(toks, ends, angles, inherited, typescript):
             body = ends[i + 1] + 1 if nxt == "(" and ends[i + 1] >= 0 else i + 1
             expression = start and toks[start - 1].raw in ("=", "(", "[", ",", ":", "return", "=>")
             if expression and toks[keyword].raw == "function":
-                region = _find_function_body(toks, ends, body, len(toks), "jsts", False, set())
+                region = _js_function_body(toks, ends, body)
                 if region is not None:
                     opening = region[0]
                     functions.add(opening + 1)
@@ -788,9 +819,12 @@ def _js_bindings(toks, ends, angles, inherited, typescript):
                 bindings[scope].add(name)
         elif ((opening := angles.get(i + 1, i + 1)) < len(toks) and toks[opening].raw == "("
               and (member or scope - 1 in type_blocks) and ends[opening] >= 0):
-            if opening + 1 < ends[opening] and toks[opening + 1].kind in ("STR", "NUM", "REGEX"):
-                continue
             first, after = _js_member_start(toks, scope, i), ends[opening] + 1
+            # `require(("x"))`, `import(a + b)`: only a parameter list declares, and a bare `import(Y);` is a load.
+            if not _js_param_list(toks, ends, angles, opening) or name == "import" and (
+                    after >= len(toks) or toks[after].raw not in ("{", ":")) and not _js_param_list(
+                    toks, ends, angles, opening, typed=True):
+                continue
             if scope - 1 in class_blocks:
                 first = _js_decorator_start(toks, scope, first, close_to_open)
             if scope in initializers:
@@ -863,28 +897,30 @@ def _js_decorator_start(toks, scope, first, close_to_open):
 def _js_binding_names(toks, ends, lo, hi):
     """Read names at parameter starts and within destructuring patterns."""
     names = set()
-    i = lo
-    while i < hi:
-        raw = js_identifier(toks[i].raw)
-        if raw == "...":
-            i += 1
-            continue
-        if raw in ("{", "[") and ends[i] >= 0:
-            end = ends[i]
-            # Object pattern keys preceding ':' do not bind their own name.
-            if raw == "{":
-                for j in range(i + 1, end):
-                    name = js_identifier(toks[j].raw)
-                    if name in _JS_BINDINGS and toks[j + 1].raw in (",", "}", "="):
-                        names.add(name)
+    pending = [(lo, hi)]
+    while pending:
+        i, hi = pending.pop()
+        while i < hi:
+            raw = js_identifier(toks[i].raw)
+            if raw == "...":
+                i += 1
+                continue
+            if raw in ("{", "[") and ends[i] >= 0:
+                end = ends[i]
+                # Object pattern keys preceding ':' do not bind their own name.
+                if raw == "{":
+                    for j in range(i + 1, end):
+                        name = js_identifier(toks[j].raw)
+                        if name in _JS_BINDINGS and toks[j + 1].raw in (",", "}", "="):
+                            names.add(name)
+                else:
+                    pending.append((i + 1, end))
+                i = end + 1
             else:
-                names.update(_js_binding_names(toks, ends, i + 1, end))
-            i = end + 1
-        else:
-            if raw in _JS_BINDINGS:
-                names.add(raw)
+                if raw in _JS_BINDINGS:
+                    names.add(raw)
+                i += 1
+            while i < hi and toks[i].raw != ",":
+                i = max(i, ends[i]) + 1
             i += 1
-        while i < hi and toks[i].raw != ",":
-            i = max(i, ends[i]) + 1
-        i += 1
     return names

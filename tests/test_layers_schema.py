@@ -96,7 +96,7 @@ def test_optional_layer_table(text):
 
 @pytest.mark.parametrize("field,value", [
     ("id", "BAD"), ("id", "x" * 65), ("id", "dog\n"), ("langs", []), ("langs", ["py"]),
-    ("langs", ["python", "python"]), ("langs", ["cpp"]), ("from", []), ("from", ["a", "a"]),
+    ("langs", ["python", "python"]), ("langs", ["mobile"]), ("from", []), ("from", ["a", "a"]),
     ("from", [f"d/{n}" for n in range(257)]), ("from", ["é" * 513]), ("to", []),
     ("except_from", "src/**"), ("dev", True), ("waivable", 1), ("reason", " "), ("reason", "a\rb"),
     ("reason", "a\u202eb"), ("reason", "a\u2028"), ("to_external", ["requests"]), ("form", ["a"]),
@@ -191,7 +191,7 @@ def test_exact_key_serialization_round_trip_and_order():
     ({"count": 1}, "count"), ({"ordinal": 0}, "ordinal"), ({"source": "./a.py"}, "source"),
     ({"source": "z/../a.py"}, "source"), ({"source": "a\\b.py"}, "source"),
     ({"source": "D:a.py"}, "source"), ({"source": "a\u202eb.py"}, "source"),
-    ({"lang": "cpp"}, "lang"), ({"kind": "name"}, "kind"), ({"target": "/private/x"}, "target"),
+    ({"lang": "mobile"}, "lang"), ({"kind": "name"}, "kind"), ({"target": "/private/x"}, "target"),
     ({"kind": "external", "target": "pkg.sub"}, "target"),
     ({"kind": "unresolved", "target": '["py-import", "a"]'}, "canonical JSON"),
     ({"kind": "unresolved", "target": '["rust-use","a"]'}, "target"),
@@ -292,3 +292,11 @@ def test_waiver_bundle_rejects_overlap_duplicates_and_nonwaivable_rules():
     unresolved = waiver(UNRESOLVED, rule="goodfence-layer-unresolved")
     assert validate_layer_bundle(waivable, empty, [unresolved]) == []
     assert validate_layer_bundle((), empty, [waiver()])
+
+
+def test_compiled_glob_alternatives_and_general_patterns_match_together():
+    from goodfence.config import _match_glob_pattern
+
+    patterns = ("./out/**", "**/*.py", "lib/**/test?.ts", "a/[bc]", "out/**")
+    for path in ("out", "out/file", "./out/d/file", "foo.py", "x/foo.py", "lib/a/test1.ts", "a/b", "a/d", "x.ts"):
+        assert matches_any_glob(path, patterns) == any(_match_glob_pattern(path, g) for g in patterns)

@@ -1,0 +1,83 @@
+use super::*;
+
+#[test]
+fn system_owned_profile_accepts_full_control_for_process_user() {
+    // Model the profile ACL in memory so the test never needs to set SYSTEM ownership.
+    let mut token = null_mut();
+    let mut user = [0u64; 32];
+    let mut system = [0u32; 17];
+    let mut acl = [0u32; 32];
+    let mut len = 0;
+    let owner = system.as_mut_ptr().cast();
+    let dacl = acl.as_mut_ptr().cast();
+    // The aligned buffers hold the token data, owner SID and ACL until eval_sd returns.
+    unsafe {
+        assert_ne!(
+            OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token),
+            0
+        );
+        let ok = GetTokenInformation(
+            token,
+            TokenUser,
+            user.as_mut_ptr().cast(),
+            size_of_val(&user) as u32,
+            &mut len,
+        );
+        CloseHandle(token);
+        assert_ne!(ok, 0);
+        let sid = (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid;
+        len = size_of_val(&system) as u32;
+        assert_ne!(
+            CreateWellKnownSid(WinLocalSystemSid, null_mut(), owner, &mut len),
+            0
+        );
+        assert_ne!(
+            InitializeAcl(dacl, size_of_val(&acl) as u32, ACL_REVISION),
+            0
+        );
+        assert_ne!(
+            AddAccessAllowedAce(dacl, ACL_REVISION, FILE_ALL_ACCESS, sid),
+            0
+        );
+    }
+    eval_sd(owner, dacl, DIR_MASK)
+        .unwrap()
+        .verify(false)
+        .unwrap();
+}
+
+#[test]
+fn authenticated_users_can_add_subdirectories_only_on_state_parents() {
+    let path = std::env::temp_dir().join(crate::sys::temp::next_temp_name());
+    let sddl = wide(OsStr::new("D:P(A;;FA;;;OW)(A;;0x00000004;;;AU)"));
+    let mut sd = null_mut();
+    // Both strings are terminated and the descriptor is held until creation finishes.
+    unsafe {
+        assert_ne!(
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl.as_ptr(),
+                1,
+                &mut sd,
+                null_mut()
+            ),
+            0
+        );
+        let attrs = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: sd,
+            bInheritHandle: 0,
+        };
+        let created = CreateDirectoryW(wide(path.as_os_str()).as_ptr(), &attrs);
+        LocalFree(sd.cast());
+        assert_ne!(created, 0);
+    }
+    let dir = SafeDirHandle::open_root(&path).unwrap();
+    let parent = crate::sys::verify_state_parent(&path);
+    let handle = inspect_win_acl_handle(&dir).and_then(|info| info.verify(false));
+    let leaf = verify_private_state_dir(&dir);
+    drop(dir);
+    std::fs::remove_dir(path).unwrap();
+    parent.unwrap();
+    handle.unwrap();
+    assert_eq!(leaf.unwrap_err().kind, ErrorKind::UnsafeAcl);
+}

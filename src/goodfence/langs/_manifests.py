@@ -7,88 +7,22 @@ import posixpath
 import re
 import tomllib
 from collections import defaultdict
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
 from goodfence.config import matches_any_glob
+from goodfence.langs._cargo_layout import _cargo_layouts, _cargo_roots, _cargo_targets, ancestors, cargo_owner
 from goodfence.model import (
     LayerCandidate, LayerInputError, LayerRef, LayerRule, LayerSink, LayerSite, ManifestIndex,
 )
 
-_MAX_MANIFEST = 1 << 20
-_MAX_INPUT = 128 << 20
-_MAX_ENTRIES = 100_000
-_MAX_DEPTH = 64
-_MAX_EXTENDS = 8
-_MAX_CANDIDATES = 256
-_MAX_OPERAND = 8192
+_MAX_MANIFEST, _MAX_INPUT, _MAX_ENTRIES = 1 << 20, 128 << 20, 100_000
+_MAX_DEPTH, _MAX_EXTENDS = 64, 8
+_MAX_CANDIDATES, _MAX_OPERAND = 256, 8192
 _DEP_TABLES = ("dependencies", "dev-dependencies", "build-dependencies", "dev_dependencies", "build_dependencies")
 _CARGO_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
 UNKNOWN = LayerCandidate("unresolved", "", "unresolved", "")
 LOCAL_UNKNOWN_PATH = LayerCandidate("unresolved", "", "local_unknown_path", "")
-
-
-def _cargo_layouts(files: dict[str, str]) -> dict[str, dict[str, str]]:
-    """Map manifest directories to their explicit target paths."""
-    layouts: dict[str, dict[str, str]] = {}
-    for rel, src in files.items():
-        if posixpath.basename(rel) != "Cargo.toml":
-            continue
-        targets: dict[str, str] = {}
-        layouts[posixpath.dirname(rel)] = targets
-        try:
-            manifest = tomllib.loads(src)
-        except (tomllib.TOMLDecodeError, RecursionError):
-            continue
-        lib = manifest.get("lib")
-        if isinstance(lib, dict) and isinstance(path := lib.get("path"), str) and path:
-            targets["lib"] = posixpath.normpath(path)
-        bins = manifest.get("bin")
-        if isinstance(bins, list):
-            for bin_target in bins:
-                if not isinstance(bin_target, dict) or not isinstance(path := bin_target.get("path"), str) or not path:
-                    continue
-                name = bin_target.get("name")
-                tag = name if isinstance(name, str) and name else Path(path).stem
-                targets[f"bin/{tag}"] = posixpath.normpath(path)
-    return layouts
-
-
-def _cargo_roots(file_toks: Mapping[str, object], targets: dict[str, str]) -> list[tuple[str, str]]:
-    """Discovers every independent Cargo target root (`lib.rs`, `main.rs`, `bin/*.rs`, `bin/*/main.rs`)."""
-    prefix = "src/" if targets else ""
-    explicit_paths = set(targets.values())
-    inferred = [("lib", prefix + "lib.rs"), ("main", prefix + "main.rs")]
-    for path in sorted(file_toks):
-        if not path.startswith(prefix):
-            continue
-        rel = path.removeprefix(prefix)
-        parts = rel.split("/")
-        if len(parts) == 2 and parts[0] == "bin" and parts[1].endswith(".rs"):
-            inferred.append((f"bin/{parts[1][:-3]}", path))
-        elif len(parts) == 3 and parts[0] == "bin" and parts[2] == "main.rs":
-            inferred.append((f"bin/{parts[1]}", path))
-    roots = [(tag, path) for tag, path in targets.items() if path in file_toks]
-    roots.extend(
-        (tag, path) for tag, path in inferred
-        if path in file_toks and tag not in targets and path not in explicit_paths
-    )
-    return roots
-
-
-def _cargo_targets(
-    crate: str, file_toks: Mapping[str, object], targets: dict[str, str],
-) -> Iterator[tuple[str, str]]:
-    """Walks every Cargo root independently (`lib.rs`, `main.rs`, `src/bin/**`) so `lib.rs` never shadows binary cycles."""
-    roots = _cargo_roots(file_toks, targets)
-    multi = len(roots) > 1
-    for rtag, rfile in roots:
-        if not multi or rtag == "lib":
-            pkg_key = f"rust:{crate}"
-        else:
-            pkg_key = f"rust:{crate}::{rtag}"
-        yield pkg_key, rfile
 
 
 def compact_json(value: object) -> str:
@@ -391,13 +325,6 @@ def _cargo_workspace(path: str, manifests: Mapping[str, dict]) -> str | None:
     return None
 
 
-def ancestors(directory: str):
-    while directory:
-        yield directory
-        directory = posixpath.dirname(directory)
-    yield ""
-
-
 def _cargo_endpoint(
     declaring: str, alias: str, dep: object, manifests: Mapping[str, dict],
 ) -> tuple[str, str]:
@@ -468,6 +395,53 @@ def _cargo_roots_strict(path: str, doc: dict, rust_by_directory: Mapping[str, li
             key = kind + "/" + name
             roots[key] = local_path(directory, explicit) if explicit else conventional.get(name, roots.get(key))
     return tuple(sorted((kind, rel) for kind, rel in roots.items() if rel in paths))
+
+
+_CFG_TOKEN = re.compile(r' *(?:(?P<str>"[^"]*")|(?P<ident>(?:r#)?[A-Za-z_][A-Za-z0-9_]*)|(?P<punct>[(),=]))')
+
+
+def cargo_target_scope(name: str) -> str:
+    """Spell a `cfg(...)` target key the way `cargo metadata` reports it: `, ` between predicates and ` = `
+    in key pairs, string literals untouched. Target triples and malformed predicates stay verbatim."""
+    if not (name.startswith("cfg(") and name.endswith(")")):
+        return name
+    inner, pos, toks = name[4:-1].rstrip(" "), 0, []
+    while pos < len(inner):
+        if (match := _CFG_TOKEN.match(inner, pos)) is None:
+            return name
+        toks.append((match.lastgroup, match[match.lastgroup]))
+        pos = match.end()
+    toks.append(("end", ""))
+
+    def expr(i: int, depth: int) -> tuple[str, int]:
+        kind, text = toks[i]
+        if kind != "ident" or depth > _MAX_DEPTH:
+            raise _MetadataError("cargo-cfg")
+        if text in ("all", "any", "not"):  # Cargo requires a predicate list after these operators.
+            if toks[i + 1][1] != "(":
+                raise _MetadataError("cargo-cfg")
+            parts, i = [], i + 2
+            while toks[i] != ("punct", ")"):
+                part, i = expr(i, depth + 1)
+                parts.append(part)
+                if toks[i] == ("punct", ",") and text != "not":
+                    i += 1
+                elif toks[i] != ("punct", ")"):
+                    raise _MetadataError("cargo-cfg")
+            if text == "not" and len(parts) != 1:
+                raise _MetadataError("cargo-cfg")
+            return f"{text}({', '.join(parts)})", i + 1
+        if toks[i + 1] == ("punct", "="):
+            if toks[i + 2][0] != "str":
+                raise _MetadataError("cargo-cfg")
+            return f"{text} = {toks[i + 2][1]}", i + 3
+        return text, i + 1
+
+    try:
+        body, end = expr(0, 0)
+    except _MetadataError:
+        return name
+    return f"cfg({body})" if end == len(toks) - 1 else name
 
 
 @dataclass(frozen=True, slots=True)
@@ -582,8 +556,8 @@ def _index_cargo(paths: frozenset[str], reader: _Reader, rules: Sequence[LayerRu
                                 endpoints.update(replacements)
                 endpoints.discard(("path", path))
                 unrenamed_path = endpoint[1] if endpoint[0] == "path" and "package" not in dep else None
-                dependencies.append(CargoDependency(alias, context[:-1], line, offset, tuple(sorted(endpoints)),
-                                                    unrenamed_path))
+                table = context[:-1] if context[0] != "target" else ("target", cargo_target_scope(context[1]), context[2])
+                dependencies.append(CargoDependency(alias, table, line, offset, tuple(sorted(endpoints)), unrenamed_path))
             except _MetadataError as exc:
                 reader.error("rust", path, exc.cause, line, alias)
         packages[path] = {
@@ -633,14 +607,6 @@ def _cargo_granularity(packages: Mapping[str, dict], paths: frozenset[str],
                     f"from selector {selector!r} selects package {packages[pkg]['name']} "
                     f"without selecting {pkg}. {correction}",
                 ))
-
-
-def cargo_owner(packages: Mapping[str, Mapping[str, object]], path: str) -> str | None:
-    for parent in ancestors(posixpath.dirname(path)):
-        candidate = posixpath.join(parent, "Cargo.toml")
-        if candidate in packages:
-            return candidate
-    return None
 
 
 _JSON_STRING = r'"(?:\\[\s\S]|[^"\\])*"'

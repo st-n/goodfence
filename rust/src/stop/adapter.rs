@@ -1,0 +1,224 @@
+#![forbid(unsafe_code)]
+
+//! Claude Code & Codex Stop host transport (`QA-M5-2` strict write guard, `QA-M6-3` host timeout coupling).
+
+use super::gate::{self, CheckerRunner, StopArgs, StopOutcome, safe_display_text, supervise_stop_with_state_base};
+use crate::supervisor::{DEFAULT_STOP_DEADLINE_MS, verified_current_exe, verify_exe_path};
+use crate::types::{ErrorKind, FenceError, FenceResult};
+use serde_json::{Value, json};
+use std::io::Write;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+pub const DEFAULT_STOP_TIMEOUT_S: u64 = DEFAULT_STOP_DEADLINE_MS / 1000;
+pub const HOST_KILL_TREE_MARGIN_S: u64 = 10;
+pub const MIN_HOST_STOP_TIMEOUT_S: u64 = DEFAULT_STOP_TIMEOUT_S + HOST_KILL_TREE_MARGIN_S;
+const MAX_CAUSE_CHARS: usize = 1024;
+const MAX_HALT_BYTES: usize = 4096;
+
+fn err(kind: ErrorKind, code: &'static str, msg: impl Into<String>) -> FenceError { FenceError::new(kind, code, msg) }
+
+pub fn validate_transport_host(host: &str) -> FenceResult<&'static str> {
+    match host {
+        "claude-code" => Ok("claude-code"),
+        "claude" => Ok("claude"),
+        "codex" => Ok("codex"),
+        _ => Err(err(ErrorKind::UnsafeConfig, "goodfence-stop-host", format!("unsupported Stop host `{host}`"))),
+    }
+}
+
+pub fn validate_config_host(host: &str) -> FenceResult<&'static str> {
+    match host {
+        "claude-code" => Ok("claude-code"),
+        "codex" => Ok("codex"),
+        _ => Err(err(ErrorKind::UnsafeConfig, "goodfence-stop-host", format!("unsupported Stop host `{host}`"))),
+    }
+}
+
+const HALT_PREFIX: &str = "{\"continue\":false,\"stopReason\":";
+const HALT_SUFFIX: &str = "}\n";
+
+/// Encode `s` as a strictly-ASCII JSON string literal truncated cleanly at a valid character/surrogate boundary
+/// so the returned literal (including surrounding quotes) never exceeds `max_bytes`.
+fn encode_ascii_json_string_bounded(s: &str, max_bytes: usize) -> String {
+    let mut out = String::with_capacity(s.len().min(max_bytes) + 2);
+    out.push('"');
+    let mut unit_buf = String::with_capacity(12);
+    for ch in s.chars() {
+        unit_buf.clear();
+        match ch {
+            '"' => unit_buf.push_str("\\\""),
+            '\\' => unit_buf.push_str("\\\\"),
+            '\u{08}' => unit_buf.push_str("\\b"),
+            '\u{0C}' => unit_buf.push_str("\\f"),
+            '\n' => unit_buf.push_str("\\n"),
+            '\r' => unit_buf.push_str("\\r"),
+            '\t' => unit_buf.push_str("\\t"),
+            c if (c as u32) < 0x20 || c == '\u{7F}' => {
+                use std::fmt::Write;
+                let _ = write!(&mut unit_buf, "\\u{:04x}", c as u32);
+            }
+            c if c.is_ascii() => unit_buf.push(c),
+            c => {
+                let mut units = [0u16; 2];
+                for u in c.encode_utf16(&mut units) {
+                    use std::fmt::Write;
+                    let _ = write!(&mut unit_buf, "\\u{u:04x}");
+                }
+            }
+        }
+        if out.len() + unit_buf.len() + 1 > max_bytes {
+            break;
+        }
+        out.push_str(&unit_buf);
+    }
+    out.push('"');
+    out
+}
+
+/// Format a strictly complete, pure-ASCII halt record ending in `\n` guaranteed `<= MAX_HALT_BYTES`.
+pub fn format_halt_json(cause: &str) -> FenceResult<String> {
+    let clean: String = safe_display_text(cause).chars().take(MAX_CAUSE_CHARS).collect();
+    let reason = if clean.trim().is_empty() { "Owner required: Stop hook failed".into() } else { format!("Owner required: {clean}") };
+    let max_literal_bytes = MAX_HALT_BYTES - HALT_PREFIX.len() - HALT_SUFFIX.len();
+    let payload = format!("{HALT_PREFIX}{}{HALT_SUFFIX}", encode_ascii_json_string_bounded(&reason, max_literal_bytes));
+    if !payload.is_ascii() || payload.len() > MAX_HALT_BYTES {
+        return Err(err(ErrorKind::IoRefusal, "goodfence-halt-encode", "halt JSON exceeded ASCII/size bounds"));
+    }
+    let parsed: Value = serde_json::from_str(&payload)
+        .map_err(|_| err(ErrorKind::IoRefusal, "goodfence-halt-encode", "halt JSON self-check failed"))?;
+    let valid = parsed.as_object().is_some_and(|m| {
+        m.len() == 2
+            && m.get("continue") == Some(&Value::Bool(false))
+            && m.get("stopReason").and_then(Value::as_str).is_some_and(|s| s.starts_with("Owner required: "))
+    });
+    if !valid { return Err(err(ErrorKind::IoRefusal, "goodfence-halt-encode", "halt JSON schema mismatch")); }
+    Ok(payload)
+}
+
+/// Write and flush the complete ASCII JSON halt record in one unbuffered write (`QA-M5-2`).
+/// Any partial write, `BrokenPipe`/EPIPE, closed fd, `/dev/full`, or flush error returns `Err` (caller MUST exit 2).
+pub fn write_halt_record<W: Write>(writer: &mut W, cause: &str) -> FenceResult<()> {
+    let payload = format_halt_json(cause)?;
+    let bytes = payload.as_bytes();
+    let written = loop {
+        match writer.write(bytes) {
+            Ok(n) => break n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(err(ErrorKind::IoRefusal, "goodfence-halt-write", format!("stdout write failed: {e}"))),
+        }
+    };
+    if written != bytes.len() {
+        return Err(err(ErrorKind::IoRefusal, "goodfence-halt-short-write", format!("truncated halt write: {written}/{}", bytes.len())));
+    }
+    writer.flush().map_err(|e| err(ErrorKind::IoRefusal, "goodfence-halt-flush", format!("stdout flush failed: {e}")))
+}
+
+#[cfg(unix)]
+fn reject_null_or_closed_stdout() -> FenceResult<()> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let stdout_meta = std::fs::metadata("/dev/fd/1")
+        .map_err(|e| err(ErrorKind::IoRefusal, "goodfence-stdout-closed", format!("stdout unavailable: {e}")))?;
+    if let Ok(null_meta) = std::fs::metadata("/dev/null")
+        && stdout_meta.file_type().is_char_device()
+        && stdout_meta.rdev() == null_meta.rdev()
+    {
+        return Err(err(ErrorKind::IoRefusal, "goodfence-stdout-devnull", "stdout is /dev/null or closed before exec"));
+    }
+    Ok(())
+}
+
+/// Write and flush the halt record directly to process stdout (`QA-M5-2`: rejects closed/`/dev/null` stdout too).
+pub fn write_halt_to_stdout(cause: &str) -> FenceResult<()> {
+    #[cfg(unix)]
+    reject_null_or_closed_stdout()?;
+    let mut stdout = std::io::stdout().lock();
+    write_halt_record(&mut stdout, cause)
+}
+
+pub fn stop_transport_with_io<W: Write>(
+    host: &str, args: &StopArgs, runner: &dyn CheckerRunner, stdin_payload: Option<&[u8]>, out: &mut W,
+) -> FenceResult<i32> {
+    stop_transport_with_io_and_state(host, args, runner, stdin_payload, None, out)
+}
+
+pub fn stop_transport_with_io_and_state<W: Write>(
+    host: &str, args: &StopArgs, runner: &dyn CheckerRunner, stdin_payload: Option<&[u8]>, state_base_override: Option<&Path>, out: &mut W,
+) -> FenceResult<i32> {
+    validate_transport_host(host)?;
+    let outcome = supervise_stop_with_state_base(args, runner, stdin_payload, state_base_override);
+    Ok(deliver_with(outcome, true, |cause| write_halt_record(out, &cause).is_ok()))
+}
+
+pub(crate) fn diagnostic(message: String) {
+    if !message.is_empty() {
+        gate::bounded(Instant::now() + Duration::from_millis(200), move || {
+            let _ = writeln!(std::io::stderr(), "{message}");
+        });
+    }
+}
+
+fn deliver_with(outcome: StopOutcome, host: bool, halt: impl FnOnce(String) -> bool) -> i32 {
+    // Ordinary correction blocks keep rc=2. Only a flushed owner halt changes it to 0.
+    let code = match outcome.halt_cause {
+        Some(cause) if host => if halt(cause) { 0 } else { 2 },
+        _ => outcome.exit_code,
+    };
+    diagnostic(outcome.stderr_summary);
+    code
+}
+
+pub(super) fn deliver(outcome: StopOutcome, host: bool) -> i32 {
+    deliver_with(outcome, host, |cause| {
+        gate::bounded(Instant::now() + Duration::from_millis(300), move || {
+            write_halt_to_stdout(&cause).is_ok()
+        }) == Some(true)
+    })
+}
+
+pub fn stop_transport(host: &str, args: &StopArgs) -> FenceResult<i32> {
+    validate_transport_host(host)?;
+    Ok(deliver(gate::run_worker(args, false), true))
+}
+
+#[cfg(any(windows, test))]
+pub(super) fn windows_exe(exe: &str) -> FenceResult<String> {
+    // canonicalize emits a verbatim path. Only a verified drive path has a
+    // conventional spelling that the host can execute without the '?' prefix.
+    let path = exe.strip_prefix(r"\\?\").unwrap_or(exe);
+    if !matches!(path.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
+        || !path.bytes().all(|b| b.is_ascii_alphanumeric() || b" \\/:.-_()".contains(&b))
+    {
+        return Err(err(ErrorKind::UnsafePathName, "goodfence-exe-unsafe", "unsafe Windows hook executable path"));
+    }
+    Ok(format!("\"{path}\""))
+}
+
+#[cfg(not(windows))]
+fn shell_quote_exe(exe: &str) -> String {
+    if !exe.is_empty() && exe.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'.' | b'-' | b'_' | b'@' | b':' | b'+' | b'=')) {
+        exe.to_owned()
+    } else {
+        format!("'{}'", exe.replace('\'', "'\"'\"'"))
+    }
+}
+
+/// Emit host Stop hook configuration for a specific verified executable (`QA-M6-3`: timeout >= 30 s).
+pub fn stop_config_for_exe(host: &str, exe: &Path) -> FenceResult<String> {
+    let canonical_host = validate_config_host(host)?;
+    let verified = verify_exe_path(exe, false)?;
+    let exe_str = verified.to_str().ok_or_else(|| err(ErrorKind::UnsafePathName, "goodfence-exe-utf8", "non-UTF-8 exe path"))?;
+    if safe_display_text(exe_str) != exe_str {
+        return Err(err(ErrorKind::UnsafePathName, "goodfence-exe-unsafe", "unsafe characters in executable path"));
+    }
+    #[cfg(windows)]
+    let quoted = windows_exe(exe_str)?;
+    #[cfg(not(windows))]
+    let quoted = shell_quote_exe(exe_str);
+    let command = format!("{quoted} hook stop --host {canonical_host}");
+    let doc = json!({ "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": command, "timeout": MIN_HOST_STOP_TIMEOUT_S }] }] } });
+    serde_json::to_string(&doc).map_err(|e| err(ErrorKind::IoRefusal, "goodfence-config-json", e.to_string()))
+}
+
+/// Emit `hook stop-config --host claude-code|codex` using the verified current native binary (`QA-M6-3`).
+pub fn stop_config(host: &str) -> FenceResult<String> { stop_config_for_exe(host, &verified_current_exe()?) }

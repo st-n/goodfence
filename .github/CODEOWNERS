@@ -2,7 +2,9 @@
 /.goodfence/ @st-n
 /.github/CODEOWNERS @st-n
 /.github/workflows/ @st-n
+/.github/release/ @st-n
 /scripts/verify_export.py @st-n
 /export/INVENTORY.txt @st-n
 /src/goodfence/ @st-n
 /pyproject.toml @st-n
+/uv.lock @st-n

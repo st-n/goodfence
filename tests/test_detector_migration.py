@@ -16,7 +16,7 @@ from goodfence.baseline import (
 from goodfence.cli import main as cli_main
 from goodfence.clones import detect_clones, evaluate_clones, migration_rows
 from goodfence.config import CONFIG_REL, DEFAULT_EXCLUDE_DIRS, format_config
-from goodfence.langs import scan_files
+from goodfence.langs.registry import scan_files
 from goodfence.model import DETECTOR_VERSION, LEGACY_DETECTOR, CloneFamily
 from goodfence.policy import verify_local_policy_pin
 from goodfence.ratchet import NON_WAIVABLE_RULES

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 import hashlib
 import re
@@ -20,6 +20,7 @@ _FINDING_RE = re.compile(r"^FINDING (MUST_CHANGE|SHOULD_CHANGE|NIT) (E[0-9]{4}) 
 _RESULT_FINDINGS_RE = re.compile(r"^RESULT: FINDINGS ([1-9][0-9]{0,8})$")
 _CHECKED_RE = re.compile(r"^CHECKED (E[0-9]{4})$")
 _FORBIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
+_ENTRY_ID_RE = re.compile(r"E[0-9]{4}")  # Always `fullmatch`: `$` would admit a trailing newline.
 _INVISIBLE_RE = re.compile(
     r"[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\u180f\u2800\u3164\uffa0\ufe00-\ufe0f\U000e0100-\U000e01ef]"
 )
@@ -44,6 +45,80 @@ REVIEW_SYSTEM_PROMPT = (
     "   no duplicates, no unknown IDs):\n"
     "   CHECKED <E0001>\n"
 )
+
+
+CHAPTERS = ("trust-boundary", "core", "tests", "peripheral", "context")
+SEVERITY_RANK = {"MUST_CHANGE": 0, "SHOULD_CHANGE": 1, "NIT": 2}
+REVIEW_ORDER_HEADER = (
+    "REVIEW ORDER (advisory; output grammar unchanged; never emit CHAPTER lines): emit FINDING blocks chapter by "
+    "chapter; within a chapter MUST_CHANGE, SHOULD_CHANGE, NIT.\n"
+)
+_TRUST_DIRS = frozenset({".goodfence", ".github"})
+_TRUST_NAMES = frozenset({
+    "CODEOWNERS", "SECURITY.md", "pyproject.toml", "setup.py", "setup.cfg", "package.json", "Cargo.toml", "go.mod",
+    "uv.lock", "Cargo.lock", "package-lock.json", "bun.lock", "bun.lockb", "yarn.lock", "pnpm-lock.yaml", "go.sum",
+})
+_TEST_DIRS = frozenset({"test", "tests", "testing", "__tests__", "spec", "specs"})
+_TEST_NAME_RE = re.compile(r"(?:test_.*|.*_test|.*[._-](?:test|spec)|conftest)\.[A-Za-z0-9]+")
+_PERIPHERAL_DIRS = frozenset({"doc", "docs", "script", "scripts", "tool", "tools", "example", "examples"})
+_SOURCE_EXTS = frozenset({
+    "py", "pyi", "rs", "go", "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "c", "h", "cc", "cpp", "cxx", "hpp",
+    "hh", "java", "kt", "kts", "scala", "swift", "m", "mm", "cs", "rb", "php", "lua", "sh", "bash", "zsh", "sql", "zig",
+})
+
+
+@dataclass(frozen=True)
+class ReviewChapter:
+    """One advisory review chapter: canonical 1-based `rank`, fixed `name`, and host-minted entry IDs only."""
+
+    rank: int
+    name: str
+    entry_ids: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.rank) is not int:
+            raise ValueError("review chapter rank must be an integer")
+
+
+def chapter_rank(entry: Mapping[str, Any]) -> int:
+    """Ranks one manifest entry 1..5 (see `CHAPTERS`) from its host-encoded path and `required` flag."""
+    if entry.get("required") is not True:
+        return 5
+    parts = str(entry.get("path", "")).split("/")
+    name, dirs = parts[-1], parts[:-1]
+    if (dirs and dirs[0] in _TRUST_DIRS) or name in _TRUST_NAMES:
+        return 1
+    if _TEST_DIRS.intersection(dirs) or _TEST_NAME_RE.fullmatch(name):
+        return 3
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name.lstrip(".") else ""
+    return 2 if ext in _SOURCE_EXTS and not _PERIPHERAL_DIRS.intersection(dirs) else 4
+
+
+def review_chapters(entries: Mapping[str, Any] | Iterable[Mapping[str, Any]]) -> tuple[ReviewChapter, ...]:
+    """Pure, deterministic chapters for a pack manifest (or its `entries`), sorted by `(rank, path, id)`.
+
+    Empty chapters are omitted; ranks keep their canonical numbers so prompts stay comparable across packs.
+    """
+    items = entries.get("entries", ()) if isinstance(entries, Mapping) else entries
+    ranked = sorted(
+        (chapter_rank(e), str(e.get("path", "")), str(e["id"])) for e in items if isinstance(e, Mapping) and "id" in e
+    )
+    grouped: dict[int, list[str]] = {}
+    for rank, _path, eid in ranked:
+        grouped.setdefault(rank, []).append(eid)
+    return tuple(ReviewChapter(rank, CHAPTERS[rank - 1], tuple(ids)) for rank, ids in grouped.items())
+
+
+def review_order_block(chapters: Iterable[ReviewChapter]) -> str:
+    """Advisory order block (`""` without chapters); rejects anything but canonical names and `E[0-9]{4}` IDs."""
+    lines = [REVIEW_ORDER_HEADER]
+    for ch in chapters:
+        if type(ch.rank) is not int or not 1 <= ch.rank <= len(CHAPTERS) or ch.name != CHAPTERS[ch.rank - 1]:
+            raise ValueError("review chapter must use a canonical rank and name")
+        if not ch.entry_ids or not all(isinstance(e, str) and _ENTRY_ID_RE.fullmatch(e) for e in ch.entry_ids):
+            raise ValueError("review chapters may list only host-minted entry IDs (E0000-E9999)")
+        lines.append(f"CHAPTER {ch.rank} {ch.name}: {' '.join(ch.entry_ids)}\n")
+    return "".join(lines + ["\n"]) if len(lines) > 1 else ""
 
 
 @dataclass(frozen=True)
@@ -79,9 +154,14 @@ class ContractResult:
     violations: tuple[str, ...]
 
 
-def build_review_prompt(pack_digest: str) -> str:
-    """Returns the deterministic untrusted-data review prompt pinned to `pack_digest`."""
+def build_review_prompt(pack_digest: str, chapters: Iterable[ReviewChapter] = ()) -> str:
+    """Returns the deterministic untrusted-data review prompt pinned to `pack_digest`.
+
+    `chapters` prefixes `review_order_block(chapters)`, which names only fixed chapter names and `E[0-9]{4}` IDs,
+    never attacker-controlled paths. With no chapters the prompt is byte-identical to v0.7.1.
+    """
     return (
+        f"{review_order_block(chapters)}"
         f"{REVIEW_SYSTEM_PROMPT}\n"
         f"Inspect MANIFEST.json, patch (if present), and b/* in the sealed Evidence Pack.\n"
         f"Begin your response immediately with:\n"

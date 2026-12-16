@@ -1,34 +1,291 @@
-# goodfence Benchmarks (`v0.6.0`)
+# goodfence benchmarks
 
-`goodfence` is designed to work **alongside** language compilers, typecheckers, and linters — not replace them. `ruff`, `clippy`, `eslint`, `tsc`, `mypy`, `pytest`, and `cargo test` verify local syntax, types, and behavioral correctness; `goodfence` verifies repository-level structural and governance invariants (cross-file clones, module dependency cycles, suppression growth, diff test skips, file-size ceilings, and policy-authority isolation).
+This report groups five empirical evaluations by workload and version. It covers v0.11.0 installed-wheel task-scope lease latency and Cargo lockfile oracle results, v0.9.0 local replay and C/C++ scanning, earlier specialist and compiler comparisons, the four-VM regression study, repository throughput and an exploratory paired agent study. Use the measurements for the source trees and commands shown here.
 
-This document summarizes three empirical evaluations:
+## v0.11.0 task-scope lease latency and Cargo lockfile oracle
 
-1. **Multi-Architecture Cloud Comparative Benchmark (3,652 canonical rows across 4 releases):** built `goodfence` wheels (`v0.5.1` → `v0.5.2` → `v0.5.3` → `v0.6.0`) compared against an assembled 10-tool DIY stack (standard and hardened variants) plus standalone specialist oracles across 4 cloud VM profiles (`x86_64` and `aarch64` ARM64, including a 512 MiB zero-swap memory cgroup).
-2. **Real-World Open-Source Corpus (verified `v0.6.0` source-checkout receipts, 1.66M LOC across 8 public repositories, 7 languages) & `v0.6.0` Live `secrets/4` Timings:** throughput, peak RSS, parser sync-loss (EOF canary) checks, glob parity, and `secrets/4` ReDoS stress tests.
-3. **7-Model Kernel-Isolated (`bwrap`) Paired A/B Agent Study (98 runs):** paired Arm A (tests/linters only) vs Arm B (`.goodfence/` + `goodfence v0.6.0` + one-line check instruction) across 7 models spanning 3 vendors (`Claude Haiku 5.5`, `Gemini 4 Hydrogen`, `GPT-6.2 Sol`, `Gemini 4 Neon`, `Claude Opus 5.5`, `GPT-6.2 Astra`, `Claude Fable 5.2`).
+Measured on `strix-dev` (**AMD Ryzen AI MAX+ 395**, Linux `7.0.0-48-generic`, 32 logical CPUs, Git `2.53.0`) against an isolated virtual environment (`CPython 3.14.10`) with the installed v0.11.0 wheel (SHA-256 `b794c6521e8861bf78cc65d7a4287f71d338ae7569c16292211c9de8b008a983`, built with `SOURCE_DATE_EPOCH=1797193260` and `.github/release/build-constraints.txt`).
 
----
+### Fresh-process `goodfence lease-check` latency
 
-## Executive Summary
+Run via `tools/goodfence_oracle/lease_latency.py --warmups 20 --samples 200 --include-stress` (seed `110`, 20 warmups + 200 randomized fresh-process invocations per workload, separate cold sample, exit-code and JSON payload verification on every trial, and a separate `sys.modules` import-graph and Git-child probe). Both reference checkouts (`voxel-engine` at `d75d8658a62298002456627f1960268d883420a0`, 1,434 tracked files, and `astral-sh/ruff` at `93cce734297dd055b0c5892e463065ae040aaac0`, 9,530 tracked files with settled index) remained untouched on ext4; dirty workloads ran in disposable clones under `/tmp` (`tmpfs`), which accounts for the `~1.3–2.9 ms` difference between `clean_oid` and cloned dirty workloads.
 
-| Benchmark Dimension | Measured Result (`v0.6.0`) | Baseline / Rival Comparison |
-|---|---|---|
-| **Governance accuracy (frozen `goodfence/1` corpus, 35 scored, cloud lanes)** | **0.906 `[0.806, 1.000]`** balanced acc (`0.812` recall `13/16`, **`0.000`** false blocks) | On par with `diy-hardened` (`0.875 [0.767, 0.971]`, `0.750` recall, `0.000` FB; overlapping CIs) and ahead of `diy-standard` (`0.849 [0.721, 0.962]`, `0.053` FB), with zero deps and zero crashes |
-| **Governance accuracy (migrated `goodfence/2`, 35 scored, local verification)** | **0.969** balanced acc (**`0.938`** recall `15/16`, **`0.000`** false blocks) | Separate single local run with `detector = "goodfence/2"`; lifts Python clone parity (`220` lexemes) with zero false blocks |
-| **Per-PR check latency (`c3-standard-8`, 40-case pool: 37 checks + 3 dry-runs)** | **`0.342 s` p50 / `0.352 s` p95** (zero runtime deps) | **`~10–25×` lower wall time** than `diy-standard` (`3.399 s / 6.195 s`, `10.0× / 17.6×`) and `diy-hardened` (`6.138 s / 8.878 s`, `18.0× / 25.2×`; both stacks also run linters you would keep) |
-| **Cross-ISA & cross-Python determinism** | **`1,280 / 1,280` (`100%`)** identical outputs (incl. stdout hashes) | `x86_64` + `aarch64` ARM64 × CPython `3.11 / 3.12 / 3.13 / 3.14` × 40 cases × 4 releases (`160` 8-cell matrices) |
-| **Throughput, scaling & fail-closed caps** | **`1M LOC` in `6.52 s`** inside 512 MiB zero-swap cgroup; `3.5M LOC` in `17.77 s` (`c3-standard-8`); **`10M LOC` fails closed (`rc=2`)** | Server elapsed time grew `1.90–1.98×` per doubling over `1K–16K` partners on dedicated `c3-standard-8` (burstable `e2-medium` took `3.72×` at `8K→16K`); `0` leaked process groups across `2,120` signal interruptions |
-| **8 public repos (verified `v0.6.0` receipts, 1.66M LOC, 7 languages)** | **`2.9–7.9 ms/KLOC`**, **`0 / 1,854`** EOF canary misses | `cline`, `okhttp`, `googletest`, `fmt`, `AutoMapper`, `ripgrep`, `aider`, `swift-argument-parser` |
-| **7-Model `bwrap` A/B agent study (98 runs)** | **Post-run gate passed: `49 / 49` Arm B vs `46 / 49` Arm A** | `0` vs `3` structural escapes (Fisher one-sided `p = 0.12`; all 3 differences came from 2 models on 1 DAG repo; all 3 Arm A escapes passed `pytest` + `ruff`) |
+Every routine immutable-OID workload — including `forbid_new_membership` (deriving base membership directly from the already-captured `untracked` and `staged` `D`/`R` evidence with zero extra `ls-tree` child) — runs strictly **`<= 4` Git children** (`git ls-files --others`, `git diff --raw --numstat`, `git diff --cached`, `git rev-parse`, launched via POSIX `os.posix_spawn` with pure-stdlib binary `.git/index` validation overlapped in parallel and trivial ASCII lease/glob fast paths avoiding `subprocess`, `tomllib`, `re`, `collections`, and `functools` on the fast path), **`0` banned imports**, and passes the **25 ms p95** gate with wide headroom (**10/10** routine workloads at `8.2–13.1 ms` p95 on `voxel-engine` and **10/10** at `8.2–18.4 ms` p95 across 3 consecutive runs on 9,530-file Ruff, even under concurrent host load averages of `14.05–18.13`).
 
----
+> **Racy-index caveat:** Because `lease-check` passes `-c diff.autoRefreshIndex=false` so it never mutates `.git/index`, running `clean_oid` directly against a freshly cloned checkout whose files all share the exact mtime second of `.git/index` forces Git to re-hash every racy tracked file (~`400 ms` on all 9,530 Ruff files until `git update-index -q --refresh` or normal Git activity settles the index; dirty clones in `lease_latency.py` backdate files by 5 s and refresh once during fixture setup).
 
-## Part 1: Multi-Architecture Cloud Comparative Benchmark
+#### Reference repository 1: `voxel-engine` (`d75d8658a622`, 1,434 tracked files, peak child RSS `41,916 KiB`, host load `16.25`)
 
-### Hardware Profiles & Methodology
+| Workload | Profile | Cold (ms) | Median (ms) | p90 (ms) | p95 (ms) | p99 (ms) | Max (ms) | Git children | Banned imports |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `clean_oid` | Routine | 14.722 | 12.558 | 12.985 | **13.092** | 13.329 | 13.445 | 4 | `[]` |
+| `one_allowed_edit` | Routine | 11.095 | 9.644 | 9.991 | **10.142** | 10.427 | 10.535 | 4 | `[]` |
+| `one_denied_edit` | Routine | 11.236 | 9.648 | 10.025 | **10.175** | 10.340 | 10.395 | 4 | `[]` |
+| `ten_allowed_edits` | Routine | 12.304 | 10.618 | 10.994 | **11.149** | 11.307 | 12.078 | 4 | `[]` |
+| `one_untracked` | Routine | 10.113 | 9.474 | 9.837 | **9.961** | 10.442 | 10.480 | 4 | `[]` |
+| `one_staged_rename` | Routine | 10.350 | 9.640 | 9.949 | **10.073** | 10.312 | 10.405 | 4 | `[]` |
+| `staged_masked_wt` | Routine | 9.851 | 9.603 | 9.999 | **10.137** | 10.461 | 10.878 | 4 | `[]` |
+| `forbid_new_membership` | Routine | 9.664 | 9.474 | 9.845 | **9.986** | 10.368 | 10.540 | 4 | `[]` |
+| `policy_file_edit` | Routine | 9.434 | 9.646 | 10.020 | **10.152** | 10.348 | 10.551 | 4 | `[]` |
+| `invalid_lease` | Routine | 7.967 | 7.834 | 8.108 | **8.218** | 8.383 | 8.429 | 0 | `[]` |
+| `symbolic_base` | Separate | 11.829 | 11.082 | 11.458 | 11.650 | 11.931 | 12.340 | 7 | `[]` |
+| `large_stress` (200 files) | Separate | 9.915 | 9.666 | 9.981 | 10.084 | 10.357 | 10.524 | 4 | `[]` |
 
-Every wave ran from a pinned deterministic wheel (`sha256`-verified) against the identical frozen 61-case corpus (`cases.sha256`: 40 governance/policy/secret cases — 37 structural checks + 3 secret-screening dry runs — plus 21 scale/concurrency/signal stress cases) across four ephemeral cloud VM classes:
+#### Reference repository 2: `astral-sh/ruff` (`93cce734297d`, 9,530 tracked files, settled index, peak child RSS `46,728–46,836 KiB`, host load `14.05–18.13`)
+
+Full stats from Run 1 below; consecutive p95 across 3 back-to-back runs: `clean_oid` `18.211 / 18.401 / 18.360 ms`, `forbid_new_membership` `16.873 / 16.829 / 16.934 ms`, `invalid_lease` `8.171 / 8.252 / 8.215 ms` (all 10/10 routine workloads `<= 18.401 ms` p95 on every run).
+
+| Workload | Profile | Cold (ms) | Median (ms) | p90 (ms) | p95 (ms) | p99 (ms) | Max (ms) | Git children | Banned imports |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `clean_oid` | Routine | 36.305 | 17.649 | 18.103 | **18.211** | 18.516 | 18.657 | 4 | `[]` |
+| `one_allowed_edit` | Routine | 16.327 | 16.252 | 16.693 | **16.805** | 17.088 | 17.203 | 4 | `[]` |
+| `one_denied_edit` | Routine | 15.973 | 16.413 | 16.830 | **16.924** | 17.317 | 17.402 | 4 | `[]` |
+| `ten_allowed_edits` | Routine | 16.059 | 16.387 | 16.843 | **17.047** | 17.597 | 17.838 | 4 | `[]` |
+| `one_untracked` | Routine | 15.652 | 16.334 | 16.777 | **16.899** | 17.094 | 17.321 | 4 | `[]` |
+| `one_staged_rename` | Routine | 15.737 | 16.410 | 16.924 | **17.073** | 17.431 | 17.718 | 4 | `[]` |
+| `staged_masked_wt` | Routine | 15.678 | 16.332 | 16.811 | **16.868** | 17.068 | 17.307 | 4 | `[]` |
+| `forbid_new_membership` | Routine | 15.489 | 16.295 | 16.755 | **16.873** | 17.217 | 17.852 | 4 | `[]` |
+| `policy_file_edit` | Routine | 15.605 | 16.329 | 16.687 | **16.829** | 17.112 | 17.194 | 4 | `[]` |
+| `invalid_lease` | Routine | 7.798 | 7.920 | 8.134 | **8.171** | 8.236 | 8.376 | 0 | `[]` |
+| `symbolic_base` | Separate | 16.720 | 17.790 | 18.210 | 18.372 | 18.579 | 19.230 | 7 | `[]` |
+| `large_stress` (200 files) | Separate | 16.004 | 16.632 | 17.020 | 17.078 | 17.198 | 17.271 | 4 | `[]` |
+
+### Cargo.lock v4 oracle and throughput
+
+Run with `tools/goodfence_oracle/cargo_lock.py` under `CPython 3.14.10` and `cargo +1.99.1`:
+
+- **Controlled offline Cargo oracle (`closed`, `revision`, `features`):** Exact active package, edge, and `patch.unused` parity against `cargo +1.99.1 metadata --format-version 1 --locked --offline` (plus `--all-features` on `features`): `closed` matched 9 packages / 9 edges / 1 unused, `revision` matched 9 packages / 9 edges / 1 unused, and `features` matched 14 packages / 15 edges / 1 unused.
+- **Reference lockfile (`voxel-engine/Cargo.lock`, 117,762 bytes, SHA-256 `9e5dfeb8cad108b33fabfb3e0bb354132cbcd14e76afb7632c0620b9500387af`):** Verified 473 packages, 1,325 edges, 32 multiversion names, 8 build-metadata versions, and 0 errors. Over 51 measured samples (after 5 warmups), median single-lockfile parse took **8.570 ms** (target `< 15 ms`), median comparison took **0.399 ms** (target `< 2 ms`), and full changed-pair parse + compare took **17.545 ms** (target `< 30 ms`), with `31,912 KiB` peak RSS.
+- **Physical ceiling (`--limits-only`):** Parsing a single 4 MiB (`4,194,304` bytes) graph at the maximum 16,384 packages and 131,072 edges completed in **374.1 ms** (`99,540 KiB` peak RSS), while `4 MiB + 1 byte` failed closed with `goodfence-lockfile-limit` (`bytes`).
+- **Ruff edge canary status:** The historical `astral-sh/ruff` branch refs (`BASE`/`CLEAN`/`CAND`) required by `cargo_lock.py --ruff-refs` were not present on this host; Ruff-shaped multi-parent edge scenarios remain covered in `tests/test_0110_cargo.py`.
+
+## v0.9.0 local checks and cold CI
+
+On the configured Ruff tree, the first local check of a nine-file PR took **1.72 s** with the base cache restored. The corresponding cold CI check took **4.306 s**. CI always scans the prospective merge without reusing local results.
+
+The same-host comparison used an **AMD Ryzen AI MAX+ 395**, Linux x86_64, CPython 3.14.10 and `taskset -c 0-7,16-23` for both versions. The timed v0.9.0 wheel (SHA-256 `315f8cc02004bbf489572563cc9d022d56996e2bc0c28a4fd62e9d6960d7d48c`) contains the runtime sources at `cdab187`. The separate wheel check below covers later scanner changes.
+
+### What the PRs changed
+
+Each candidate added a forbidden dependency, copied 46–54 lines from an unchanged donor and made additional benign edits. A clean control edited the same files. Django and Vue changed ten files each. Ruff changed nine because the replay driver left `Cargo.lock` unchanged. Only dependencies and clones had planted violations. The size limit was 40,000 lines.
+
+| Repository and commit | Configured tree | Scanned / target-language files | Share | Replayed candidate / clean patch SHA-256 prefixes |
+|---|---|---:|---:|---|
+| Django `f608b2407eb8` | `django/**/*.py` | 909/2,943 | 30.9% | `73bf766458fb` / `51b84d27956d` |
+| Vue `c38f697f1784` | `packages/*/src/**` excluding `__tests__` | 234/529 | 44.2% | `eebdcdd87d82` / `d65997dbd7ca` |
+| Ruff `93cce734297d` | `crates/*/src/**/*.rs` plus workspace and crate manifests | 1,897/2,059 | 92.1% | `0a8b2799e85f` / `fb434da927c7` |
+
+The denominators count tracked files in the target language. Tests, scripts, fixtures and other directories outside these roots were excluded. The Ruff source count excludes manifests.
+
+### Median wall time
+
+| Repository | v0.8.0 local | v0.9.0 local `--no-cache` | v0.9.0 warm local | Local speedup over v0.8.0 | v0.8.0 cold `--ci` | v0.9.0 cold `--ci` | CI time reduction |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Django | 2,014.41 ms | 1,382.08 ms | **482.39 ms** | 4.18× | 1.529 s | **1.295 s** | 15.3% |
+| Vue | 817.81 ms | 567.62 ms | **211.20 ms** | 3.87× | 0.868 s | **0.652 s** | 24.8% |
+| Ruff | 10,208.77 ms | 4,104.89 ms | **1,720.50 ms** | 5.93× | 9.797 s | **4.306 s** | 56.0% |
+
+The 5.93× Ruff speedup includes improvements outside cache reuse and CPython 3.14 interpreter parallelism for cache-enabled Rust scans. That parallelism also helps on an empty cache. Within v0.9.0, the ratios of `--no-cache` to warm local time were 2.87× on Django, 2.69× on Vue and 2.39× on Ruff.
+
+### Trial protocol and recorded samples
+
+The driver ran `goodfence check --target base --langs LANG --json` with `python`, `jsts` or `rust`. It timed five local runs per configuration and three `--ci` runs per version. Two additional runs populated empty private state directories **on the unchanged base**. Before each warm PR run, the driver restored a copy of the second base cache. Cold CI refers to goodfence cache use. The OS page cache stayed available.
+
+| Repository | Empty base runs (ms) | Restored PR runs (ms) | Warm peak RSS | Base records / disk |
+|---|---|---|---:|---:|
+| Django | 1,526.58, 1,526.18 | 482.39, 486.26, 483.07, 480.78, 480.13 | 79.2 MiB | 752 / 2.99 MiB |
+| Vue | 594.86, 597.36 | 209.66, 211.20, 209.67, 212.67, 211.74 | 44.2 MiB | 234 / 0.83 MiB |
+| Ruff | 2,686.92, 2,700.62 | 1,720.50, 1,732.76, 1,728.20, 1,711.69, 1,710.19 | 718.4 MiB | 1,889 / 62.68 MiB |
+
+The timing run retained medians for the other modes. All five warm JSON outputs and the first CI output matched the first uncached output byte for byte on each candidate. The clean controls had zero hard failures.
+
+<details>
+<summary>Run the timing loop on a prepared repository</summary>
+
+Use a clean, disposable checkout with a configured `base` branch and two committed branches named `cand_pr` and `clean_pr`. The loop switches revisions and leaves the checkout detached. Save it outside the checkout as `replay.py`. Run `taskset -c 0-7,16-23 python replay.py GF08 GF09 LANG`, supplying absolute paths to both installed commands and a language. The loop prints elapsed milliseconds, exit codes and JSON stdout digests. It measures the local and CI baselines, disabled cache, empty base and restored PR runs. The prepared patches and policies determine the results.
+
+```python
+import hashlib, os, shutil, subprocess, sys, tempfile, time
+from pathlib import Path
+
+old, new, lang = sys.argv[1:]
+env = os.environ.copy()
+for key in ("CI", "GOODFENCE_NO_CACHE", "GOODFENCE_STATE_DIR"):
+    env.pop(key, None)
+
+def switch(ref):
+    subprocess.run(["git", "switch", "--quiet", "--detach", ref], check=True)
+
+def trial(label, exe, *flags):
+    cmd = [exe, "check", "--target", "base", "--langs", lang, "--json", *flags]
+    start = time.perf_counter()
+    result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE)
+    ms = (time.perf_counter() - start) * 1000
+    print(label, round(ms, 2), result.returncode, hashlib.sha256(result.stdout).hexdigest())
+    if result.returncode != 1:
+        result.check_returncode()
+
+with tempfile.TemporaryDirectory() as tmp:
+    state, primed = Path(tmp) / "state", Path(tmp) / "primed"
+    env["XDG_STATE_HOME"] = str(state)
+    state.mkdir(mode=0o700)
+    switch("cand_pr")
+    for exe, flags in [(old, []), (old, ["--ci"]), (new, ["--no-cache"]), (new, ["--ci"])]:
+        for _ in range(3 if "--ci" in flags else 5):
+            trial((exe, flags), exe, *flags)
+    switch("base")
+    for _ in range(2):
+        shutil.rmtree(state)
+        state.mkdir(mode=0o700)
+        trial("empty", new)
+    state.rename(primed)
+    for ref, count in [("cand_pr", 5), ("clean_pr", 1)]:
+        switch(ref)
+        for _ in range(count):
+            shutil.copytree(primed, state)
+            trial(ref, new)
+            shutil.rmtree(state)
+```
+
+</details>
+
+### Wheel verification
+
+The v0.9.0 wheel built with `SOURCE_DATE_EPOCH=1797132220` and the pinned release build constraints had SHA-256 `1c0bf8f4f44adaadbd8a85e7056705c9b72b9c11febe269e6481aea554b827ea`. Two builds produced byte-identical wheels and source distributions.
+
+All 18 patch and format combinations matched. For each combination, the first local check with restored base state, `--no-cache` and `--ci` produced identical stdout, stderr and exit status. The table shows stdout SHA-256 prefixes. Each candidate exited 1 and each clean control exited 0.
+
+| Patch | Text | JSON | SARIF |
+|---|---|---|---|
+| Django candidate | `56a06d601825` | `abcccba726a6` | `01b7833fb0d0` |
+| Django clean | `ad9741e2a1c8` | `b6c407b46bd7` | `6a35d1bed764` |
+| Vue candidate | `1f5d63dd5c99` | `659c76bef661` | `66232619c982` |
+| Vue clean | `ad9741e2a1c8` | `ac40b71fefca` | `6a35d1bed764` |
+| Ruff candidate | `031c027a164b` | `c10e2c64903b` | `2381da5bf889` |
+| Ruff clean | `ad9741e2a1c8` | `7cf2ff4db5d8` | `6a35d1bed764` |
+
+Django had three hard failures for two planted changes. The clone produced one finding. The import at `django/utils/termcolors.py:232` produced two forbidden edges, one to `django/contrib/humanize/__init__.py` and one to `django/contrib/humanize/apps.py`. Vue and Ruff each had two hard failures.
+
+### Standalone polyglot fixture
+
+The same AMD Ryzen AI MAX+ 395 ran fixture `43fc1d5b7fe2`. The timed v0.9.0 wheel caught 15/15 planted cases and flagged none on the single clean control. Its warm median was **113.2 ms** over ten trials (maximum 116.5 ms), with a 120.3 ms median over three fresh copies and 36.6 MiB peak RSS. Only goodfence and `cargo-deny` ran. The other specialists were unavailable and the harness still expected v0.8.0, so this is a standalone measurement.
+
+### v0.9.0 C/C++ throughput
+
+The uncached `scan_repository` benchmark used the verified wheel above (scanner SHA-256 prefix `15b6f1440315`) on the AMD Ryzen AI MAX+ 395 with `taskset -c 0-7,16-23`. Each mode had one warm-up and five measured runs in fresh CPython 3.14.10 processes. Times are medians and memory is the highest peak RSS. The harness counted physical lines before timing. Each pair contains a six-line header and a source file with two includes and either 48 or 248 four-line functions. Each function returns its integer argument plus a constant, with each brace on its own line.
+
+| Fixture | Structural only | Active layers | Active / structural time | Active peak RSS |
+|---|---:|---:|---:|---:|
+| 100k LOC / 1,000 files | 519.31 ms | **681.38 ms** | 1.31× | 90.1 MiB |
+| 1M LOC / 2,000 files | 5,998.55 ms | **7,207.74 ms** | 1.20× | 689.1 MiB |
+
+Statement density affects memory use. A second 1M-line fixture put the opening brace on the signature line and stored each sum in a local variable before returning it. Structural scanning alone peaked at 882.4 MiB. With layers active it took 9,067.95 ms and peaked at 885.6 MiB, above the 768 MiB target.
+
+The standalone scanner processed 566 preloaded libstdc++ headers (12,216,603 bytes) in **641.04 ms**, best of five on the same core set. A second series gave a best time of 642.64 ms. The corpus included extensionless files and files ending in `.h` or `.tcc` under `/usr/include/c++`.
+
+### C/C++ differential oracle
+
+The Clang 21.1.8 oracle runs executed the final v0.9.0 scanner (`src/goodfence/langs/_cpp_scan.py`, SHA-256 prefix `15b6f1440315`). They measure preprocessor activity under the selected compilation contexts. Separate `clang -std=c++20 -c -MMD` regressions check C++20 `import` and includes that trigger `-Wunicode-whitespace`. Run `python -m tests.test_cpp_scan` with Clang at `/usr/bin/clang`.
+
+| Corpus | Repos with ≥1 success | Repos with all contexts successful | Successful contexts | Failed contexts | Distinct Visited Files | Distinct literal sites | Active observations |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [Official 18](../tools/goodfence_oracle/fixtures.json) | 18/18 | 18/18 | 828/828 | 0/828 | 2,407 | 13,663 | 170,785 |
+| Additional 48 | 46/48 | 29/48 | 1,212/1,426 | 214/1,426 | 4,619 | 22,883 | 192,584 |
+| Combined | **64/66** | **47/66** | **2,040/2,254** | **214/2,254** | **7,026** | **36,546** | **363,369** |
+
+Of the 2,407 tracked files visited in the official corpus, 2,316 were active importers. The official run included 370 unity contexts combining translation units and 158 contexts using stubs. The expanded run had no successful contexts for libffi or libevent and only 2/50 for libgit2. Failed contexts contribute no scored sites.
+
+| Corpus | Computed | Ambiguous | Unresolved | Inactive extras | Closure extras | `active-missing` | `wrong_owner` | `closure_missing` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Official 18 | 2 | 0 | 0 | 15,111 | 0 | 0 | 0 | 0 |
+| Additional 48 | 160 | 354 | 1,944 | 17,176 | 48 | 0 | 0 | 0 |
+| Combined | **162** | **354** | **1,944** | **32,287** | **48** | **0** | **0** | **0** |
+
+- `active-missing` counts active preprocessor sites from `clang -E -dI` with no matching scanner operation or a mismatched literal spelling. Computed operands skip spelling comparison. The scanner also visits inactive branches.
+- `wrong_owner` compares the first candidate with Clang’s owner only when that candidate is a path and Clang supplied an owner. The archive lacks the eligible comparison count. The 354 ambiguous observations came from libgit2 and bdwgc. Unresolved observations contribute no ownership comparison.
+- `closure_missing` counts tracked files visited in Clang’s trace but absent from its `-M -MG` dependency output. Closure extras count the reverse difference. This checks consistency between the two Clang outputs.
+
+## Historical v0.8.0 fixture and specialist timings
+
+Only the following v0.8.0 fixture and specialist tables used the **AMD Ryzen 9 9950X3D** with Linux x86_64, CPython 3.14.4 and `taskset -c 0-7,16-23`. The v0.9.0 speedups above use their own same-host v0.8.0 baselines.
+
+### Polyglot fixture
+
+Fixture `43fc1d5b7fe2` contains 36 Python, JS/TS and Rust source files. Three oversized files account for 1,320 of 1,581 lines. Goodfence ran `check --target main --json` locally. Each tool ran ten warm trials and three trials in fresh copies with OS and global caches available. With ten warm trials the nearest-rank p95 equals the maximum.
+
+**Both approaches caught 8/8 shared cases** across forbidden dependencies, cycles and clones. The four-tool stack covered 8/15 overall. Goodfence caught 15/15, including seven outside the stack’s scope (one Rust cycle, three size limits and three suppression increases). The fixture did not exercise Policy Authority, waivers or test skips. A catch required a matching category and anchor in every measured run, with both files required for clones. False alarms refer to one benign three-file PR.
+
+| Workflow / Tool | Version | Warm median (ms) | Warm p95 (ms) | Cold median (ms) | Peak RSS (KiB) | Runtime deps | Install size | Caught (all 15) | Caught (in scope) | False alarms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`goodfence` (1 command)** | `0.8.0` | **135.5** | **138.1** | **135.7** | **32,672** | **0** | **1.0 MiB** | **15/15** | **15/15** | **0** |
+| `import-linter` | `2.17` | 61.3 | 61.9 | 61.3 | 31,820 | 6 | 13.7 MiB | 2/15 | 2/2 | 0 |
+| `tach` | `0.35.3` | 84.8 | 86.5 | 83.2 | 43,568 | 14 | 34.3 MiB | 2/15 | 2/2 | 0 |
+| `dependency-cruiser` | `18.9.1` | 193.6 | 195.4 | 193.3 | 155,464 | 42 | 4.7 MiB | 2/15 | 2/2 | 0 |
+| `cargo-deny` | `0.22.3` | 32.3 | 32.7 | 32.5 | 34,976 | 0 | 8.5 MiB | 1/15 | 1/1 | 0 |
+| `jscpd` | `5.4.3` | 18.4 | 19.4 | 18.4 | 56,184 | 1 | 46.8 MiB | 3/15 | 3/3 | 0 |
+| **Four-tool stack** (`import-linter` + `depcruise` + `cargo-deny` + `jscpd`) | pinned | **305.7** | — | — | **155,464** | **49** | **73.7 MiB** | **8/15** | **8/8** | **0** |
+
+The stack’s **305.7 ms** is the sum of four separately measured warm medians using unrounded values. No end-to-end or parallel stack run was timed. Peak RSS was 31.9 MiB for goodfence and 151.8 MiB for the largest stack component. Installed bytes were 1,061,924 and 77,251,309 respectively, a **72.75×** ratio. Package counts use each ecosystem’s accounting and exclude language runtimes.
+
+### Specialist timings on configured source trees
+
+The historical v0.8.0 comparison used the same source roots and a committed ten-file PR per repository. Its Ruff patches also updated `Cargo.lock` (candidate `3c3d572fb369`, clean `930a8ee4a6a9`). Each trial restored a base snapshot, checked out the PR and timed the first invocation. Trials ran serially in seeded rotating order, with five warm runs and two runs with empty analysis caches. Dependency stores and the OS page cache remained warm.
+
+Each tool found its applicable dependency or clone cases on every trial. Each clean control had zero new findings. The ratio is the specialist’s median divided by goodfence’s median. Peak RSS describes the largest individual process.
+
+#### Track A — Configured scope
+
+| Repository (In-Scope Files / Physical LOC) | Tool | Version | Warm median (ms) | Warm min–max (ms) | Cold runs (ms) | Peak RSS (KiB) | Canaries caught | `clean_pr` FA | Ratio vs `goodfence` |
+|---|---|---|---:|---:|---|---:|---|---:|---:|
+| **`django/django`** `f608b2407eb8` (909 files / 166,702 LOC) | **`goodfence`** | `0.8.0` | **1,895.1** | 1,891.0–1,901.1 | 1,899.8, 1,893.3 | **69,948** | dep ✓, clone ✓ | 0 | — |
+| | `import-linter` (`.import_linter_cache`) | `2.17` | 83.8 | 83.4–84.9 | 83.3, 86.0 | 50,628 | dep ✓ | 0 | ×0.04 |
+| | `tach` (Rust binary) | `0.35.3` | 126.8 | 126.4–127.8 | 126.7, 127.9 | 52,776 | dep ✓ | 0 | ×0.07 |
+| | `jscpd` (committed baseline) | `5.4.3` | 92.7 | 91.0–94.6 | 91.5, 93.1 | 185,656 | clone ✓ | 0 | ×0.05 |
+| **`vuejs/core`** `c38f697f1784` (234 files / 57,893 LOC) | **`goodfence`** | `0.8.0` | **729.3** | 726.3–738.8 | 733.6, 733.4 | **77,868** | dep ✓, clone ✓ | 0 | — |
+| | `dependency-cruiser` (`-C` cache) | `18.9.1` | 394.9 | 391.3–397.6 | 377.0, 385.1 | 212,600 | dep ✓ | 0 | ×0.54 |
+| | `jscpd` (committed baseline) | `5.4.3` | 36.2 | 33.2–37.1 | 35.1, 34.7 | 71,140 | clone ✓ | 0 | ×0.05 |
+| **`astral-sh/ruff`** `93cce734297d` (1,897 files / 801,514 LOC, 56 crates) | **`goodfence`** | `0.8.0` | **8,304.2** | 8,270.9–8,343.9 | 8,289.4, 8,288.2 | **768,856** | dep ✓, clone ✓ | 0 | — |
+| | `cargo-deny` (`bans`, offline) | `0.22.3` | 324.1 | 322.1–324.8 | 324.9, 324.0 | 105,828 | dep ✓ | 0 | ×0.04 |
+| | `jscpd` (committed baseline) | `5.4.3` | 627.6 | 621.0–632.4 | 632.2, 637.0 | 934,916 | clone ✓ | 0 | ×0.08 |
+
+#### Track B — Native Committed-PR Incremental Modes
+
+| Repository | Tool & Native Flag | Warm median (ms) | Cold runs (ms) | Peak RSS (KiB) | Canaries caught | `clean_pr` FA |
+|---|---|---:|---|---:|---|---:|
+| `django/django` | `jscpd 5.4.3 --baseline-from-ref base` | 342.2 | 341.3, 341.6 | 301,016 | clone ✓ | 0 |
+| `vuejs/core` | `dependency-cruiser 18.9.1 --affected base -C` | 409.9 | 389.5, 387.7 | 211,164 | dep ✓ | 0 |
+| `vuejs/core` | `jscpd 5.4.3 --baseline-from-ref base` | 79.0 | 76.3, 78.5 | 101,180 | clone ✓ | 0 |
+| `astral-sh/ruff` | `jscpd 5.4.3 --baseline-from-ref base` | 1,377.8 | 1,375.0, 1,367.5 | 1,452,176 | clone ✓ | 0 |
+
+The specialists ran faster on their narrower checks. The workloads differ even within the same source roots. For example, jscpd counted 693 Django, 223 Vue and 1,834 Ruff sources, while cargo-deny checked a resolved dependency graph. Track A goodfence used less peak memory than jscpd on Django and Ruff and more on Vue (77,868 vs 71,140 KiB).
+
+### Historical v0.7.1 compiler oracle
+
+The study completed **50/60** planned public repositories. Three of four shards were partial. The v0.7.1 wheel (SHA-256 prefix `e29297317dc8`) was compared with Python `ast`, the TypeScript 5.9.3 compiler API, Rust `syn` and `cargo metadata --no-deps`.
+
+| Scoring unit | Observations scored |
+|---|---:|
+| Import or reference sites | 188,318 |
+| File-level checks | 33,793 |
+| Integrity paths | 34,476 |
+| Rust modules | 2,438 |
+| Cargo dependencies | 3,522 |
+| Manifest checks | 9 |
+| **Total** | **262,556** |
+
+Of 275,526 eligible observations, 12,970 were abstentions. The remaining **262,556 scored heterogeneous observations** yielded 262,422 raw matches (99.949%) and 134 disagreements. This percentage weights each observation equally, so repositories with more sites contribute more to the result. The manifest inventory covered 271 manifests, including two metadata failures that suppressed 439 diagnostic edges.
+
+The maintainers reviewed the 134 rows separately from the raw score.
+
+- **TypeScript** contributed 88 rows in 44 location pairs. Both sides agreed on the operand and classified type imports differently.
+- **Rust source** contributed 27 rows for extra paths reported in procedural macro attributes that the `syn` visitor skipped.
+- **Cargo** contributed 19 rows. Sixteen involved `tokio` patch overrides, one involved `uv-preview` self-development dependency filtering and two came from the same `uv-keyring` discrepancy. Version 0.8.0 fixed comma spacing in Cargo `cfg(...)` keys.
+
+## Historical four-VM GCP study, v0.5.1 through v0.6.0
+
+**The comparative balanced-accuracy ranking is withdrawn.** Two scoring adapters converted relevant diagnostics into infrastructure errors in both comparison stacks. The import-linter adapter missed a bullet-prefixed broken-contract edge even though Pylint also reported the cycle. The ESLint adapter treated three severity-two unused-disable diagnostics with a null `ruleId` as infrastructure errors. Each stack received two `rc=2` results. Crediting those diagnostics could reverse the ranking. A comparison would require corrected adapters and a rerun.
+
+The study recorded **3,652 rows**, 913 per release. Each release ran the same 61 cases across four VM profiles, with 40 governance and screening cases and 21 scale, concurrency and signal cases. Of 35 scored controls, 16 required a block and 19 allowed the change. Nine block controls involved clones. All 12 holdouts were allows, so holdout recall was unmeasured.
 
 | Lane | Machine Profile | Architecture / RAM Constraint | Focus |
 |---|---|---|---|
@@ -37,43 +294,13 @@ Every wave ran from a pinned deterministic wheel (`sha256`-verified) against the
 | `arm` | `t2a-standard-4` (4 vCPU, 16 GiB) | **`aarch64` ARM64** | Cross-ISA determinism (Python `3.11–3.14`), saves & signals |
 | `server` | `c3-standard-8` (8 vCPU, 32 GiB) | `x86_64` dedicated | Rival stacks, latency, concurrency (`112` procs), scale, determinism |
 
-**Timed 10-tool DIY stacks assembled on `c3-standard-8`:**
-Both stack variants invoke configured, language-applicable tools from the 10-tool set `ruff`, `eslint`, `pylint`, `dependency-cruiser`, `jscpd`, `import-linter`, `clippy`, `cargo-modules`, `gitleaks`, and `trufflehog` behind a Python/shell harness (`pmd-cpd` ran separately as a standalone specialist oracle, not inside the timed 10-tool stack):
-- **`diy-standard`:** runs applicable tools directly against the candidate checkout.
-- **`diy-hardened`:** builds a clean prospective merge-tree snapshot (`git merge-tree`) with neutralized Git config, runs tuned tool configs and strict flags, and checks `CODEOWNERS` owner-review path isolation.
+Both comparison stacks created fresh snapshots and ran applicable tools from a ten-tool set. The hardened stack also ran applicable checks on the baseline. The recorded timings include snapshot preparation and additional lint work. They cannot isolate the cost of equivalent checks.
 
-### Release Progression on the Untouched Frozen Corpus (`3,652` Canonical Rows)
+In the single positive secret-screening case, goodfence returned 3 and both stacks returned 0. The harness explicitly passed `--no-verification` to TruffleHog. This fixture provides no evidence about its default behavior.
 
-The frozen corpus ships `detector = "goodfence/1"` baselines (`cases.sha256` is never edited across releases). Of the 40 governance/policy/secret cases, 35 are scored for balanced accuracy (16 block controls + 19 allows; all 12 holdout cases are allows) and 5 evaluate owner-review / dry-run secret screening. The scorer requires both the right exit code and a match against accepted rules and paths (without requiring an exact line number).
+### Scale, memory, concurrency and determinism
 
-| Release / Arm | Balanced Accuracy [95% CI] | Block Recall (16 controls) | False Allow | False Block (19 allows) | Holdout False Block (12 allows) | Median Latency (`p50`) | Tail Latency (`p95`) | Harness Errors (`rc=2`) |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| `goodfence v0.5.1` (frozen `/1`)¹ | `0.719 [0.594, 0.842]` | `0.438` (`7/16`) | `0.188` | `0.000` | `0.000` | `0.323 s`¹ | `0.332 s`¹ | `0` |
-| `goodfence v0.5.2` (frozen `/1`)² | `0.692 [0.554, 0.821]` | `0.438` (`7/16`) | `0.188` | `0.053`² | `0.000` | `0.329 s` | `0.340 s` | `0` |
-| **`goodfence v0.5.3`** (frozen `/1`) | **`0.906 [0.800, 1.000]`** | **`0.812`** (`13/16`) | `0.188` | **`0.000`** | **`0.000`** | **`0.336 s`** | **`0.347 s`** | **`0`** |
-| **`goodfence v0.6.0`** (frozen `/1`)³ | **`0.906 [0.806, 1.000]`** | **`0.812`** (`13/16`) | `0.188` | **`0.000`** | **`0.000`** | **`0.342 s`** | **`0.352 s`** | **`0`** |
-| **`goodfence v0.6.0`** (`goodfence/2`, local)⁴ | **`0.969`** | **`0.938`** (`15/16`) | **`0.062`** | **`0.000`** | **`0.000`** | — | — | **`0`** |
-| `diy-standard` (10 tools, `v060` wave) | `0.849 [0.721, 0.962]` | `0.750` (`12/16`) | `0.125` | `0.053` | `0.083` | `3.399 s` | `6.195 s` | `2`⁵ |
-| `diy-hardened` (10 tools, `v060` wave) | `0.875 [0.767, 0.971]` | `0.750` (`12/16`) | `0.125` | `0.000` | `0.000` | `6.138 s` | `8.878 s` | `2`⁵ |
-
-**Notes on the progression:**
-1. **`v0.5.1` latency source:** Track A timing was unavailable for `v0.5.1`; the displayed `0.323 s / 0.332 s` comes from 32 non-preempted Track B observations on `c3-standard-8`. All `v0.5.2`, `v0.5.3`, and `v0.6.0` timings are full 40-case Track A timings (37 structural checks + 3 secret-screening dry runs).
-2. **`v0.5.2` regression caught by this benchmark before public push:** `FP-png-asset` flipped from `rc=0` to `rc=1` (`goodfence-bare-cr`) because every valid PNG has byte `0x0D` (`\r`) at offset 11 (big-endian `IHDR` chunk length 13). `v0.5.3` fixed binary bare-CR detection (further hardened in `v0.6.0` with strict UTF-8 decoding) and relocated cycle/suppression/clone findings to physical `file:line` sites (`0.438 → 0.812` recall) without changing any SARIF `goodfence/v1` fingerprint.
-3. **Why `v0.6.0` scores `0.906` on the untouched frozen corpus:** Every frozen case declares `detector = "goodfence/1"` in `.goodfence/baseline.toml`. `v0.6.0` preserves `goodfence/1` units on unmigrated baselines so upgrading the binary never breaks existing team baselines.
-4. **Migrated `goodfence/2` measurement (single local verification run, not GCP lanes, against the same 35 scored cases with `detector = "goodfence/2"`):** Python lexeme weighting lifts `CTL-clone-python` and `CTL-exact-clone-python` from 180 AST events to `220` lexemes (matching Swift and Kotlin on identical logic), raising block recall from **`13/16` (`0.812`) to `15/16` (`0.938`)** with **`0/19` (`0.000`)** false blocks (`0.969` balanced accuracy). The single remaining miss (`CTL-edited-clone-python`) comes from repeated statements exceeding the near-clone seed-frequency limit.
-5. **DIY `rc=2` rows:** Both `diy-standard` and `diy-hardened` produced two harness infrastructure errors (`rc=2`) on the 40-case corpus (though both rows still contained relevant underlying diagnostics).
-
-### Where Specialists Win vs. Where `goodfence` Wins (Honest Delta)
-
-| Capability | Specialists / Assembled 10-Tool DIY Stack | `goodfence v0.6.0` |
-|---|---|---|
-| **Policy & owner-review path isolation** | **`diy-hardened` won both frozen `POL-*` cells (`2/2`, `rc=1`)** via `CODEOWNERS` path checks (`diy-standard` missed both, `rc=0`). | Scored `rc=0` on both frozen `POL-*` cells because the frozen corpus pre-dates opt-in `protected_globs`. When opted in, `--ci` enforces target-tip policy authority (`goodfence-policy-mixed`) and `protected_globs` isolation natively without external scripts. |
-| **Degenerate / short copy-paste clones** | `jscpd` hit `1.000` recall across all 17 clone cases (catching `CTL-edited-clone-python`; standalone `pmd-cpd` was N/A on that case). | Catches `15/16` controls (`goodfence/2`) with `0` false blocks; intentionally uses a 200-token structural floor and seed-frequency bound to avoid noisy micro-clone alerts. |
-| **Deep semantic & type linting** | `clippy`, `ruff`, `eslint`, `tsc`, `mypy` check compiler/type/style rules `goodfence` does not inspect. | Out of scope by design — run compilers/linters in tandem; `goodfence` stops agents from silencing them (`# noqa`, `#[allow]`, `eslint-disable`, editing `.ruff.toml`). |
-| **Cross-language coverage without stack sprawl** | Assembling polyglot checks required Node/npm, Python linters, Rust/Cargo (`clippy` + `cargo-modules`), and Go secret scanners (`3.4–6.1 s` p50, `6.2–8.9 s` p95), still leaving `0.750` recall and 2 harness `rc=2` errors (`diy-standard` also had `0.083` holdout false blocks). | Single pure-Python stdlib wheel (`dependencies = []`) covering 7 languages at `0.342 s` p50 / `0.352 s` p95 (**`18.0× / 25.2×` lower wall time** than `diy-hardened`, **`10.0× / 17.6×`** than `diy-standard` — noting DIY stacks also execute linters you would keep), `0` crashes, `0` false blocks. |
-| **Dry-run outbound secret screening (`n=1` synthetic fixture)** | Both `diy-standard` and `diy-hardened` (`gitleaks` + `trufflehog`, where `trufflehog` defaults to verified secrets only) missed `CTL-synthetic-credential` (`rc=0`). | Caught fail-closed (`rc=3`) via `secrets/4` before any review provider runs (`n=1` synthetic credential fixture; `0/2` false blocks on ordinary token/JSON fixtures). |
-
-### Scale, Memory, Concurrency & Cross-ISA Determinism (`v0.6.0`)
+Across **160/160** eight-cell matrices, stdout and findings hashes matched within each case and release (two architectures × CPython 3.11–3.14). The million-line workload repeated a 1,000-line comment blob. The ten-million-line case hit a 134,217,728-byte subprocess output limit.
 
 | Stress Case | Lane | Result (`v0.6.0`) |
 |---|---|---|
@@ -81,7 +308,7 @@ The frozen corpus ships `detector = "goodfence/1"` baselines (`cases.sha256` is 
 | **Hub scaling (`1,000 → 2K → 4K → 8K → 16K` partners)** | `server` (`c3-standard-8`) / `burst` (`e2-medium`) | Dedicated `c3`: `2.82 s → 5.36 s → 10.50 s → 20.26 s → 40.19 s` (**`1.90–1.98×`** per doubling). Burstable `e2-medium`: `1.91×`, `1.97×`, `2.06×`, then **`3.72×`** (`27.72 s → 103.09 s`) on the final `8K → 16K` doubling. |
 | **`1,000,000` LOC scan** | `memory` (`e2-small`, 512 MiB cgroup, no swap) | **`rc=0` in `6.52 s`** (`5.35 s` on `c3-standard-8`, `6.53 s` on `e2-medium`) |
 | **`3,500,000` LOC scan** | `server` / `burst` / `memory` | **`17.77 s`** (`c3-standard-8`), **`21.76 s`** (`e2-medium`); OOM-killed (`rc=-9`, `oom=1`) inside the 512 MiB zero-swap cgroup |
-| **`10,000,000` LOC cap** | `server` / `burst` / `memory` | **Fails closed (`rc=2`)** across all three lanes (`20.74 s` server, `24.66 s` burst, `58.37 s` inside 512 MiB zero-swap cgroup — never silently truncates or OOMs) |
+| **`10,000,000` LOC cap** | `server` / `burst` / `memory` | **Fails closed (`rc=2`)** across all three lanes (`20.74 s` server, `24.66 s` burst, `58.37 s` inside 512 MiB zero-swap cgroup) |
 | **Entry cap boundary (`100,000` vs `100,001` files)** | `server` / `burst` / `memory` | `100,000` passes (`2.54 s` on `c3`, `4.03 s` on `memory`); `100,001` fails closed with named cap (`rc=2`, `named-cap=1`, `0.33 s` on `c3`) |
 | **Concurrent execution (`28 / 56 / 112` parallel procs)** | `server` | **`0` process errors, `0` torn baselines** (`2.13 s / 2.09 s / 4.37 s`) |
 | **Non-atomic editor saves (`30` live races)** | `server` + `arm` | **`0` unexpected exits** (`5.06 s` x86_64, `12.80 s` ARM64) |
@@ -102,7 +329,7 @@ The fixed harness uses the byte-set oracle `{initial, accepted}`, where `accepte
 
 ---
 
-## Part 2: Real-World Repository Corpus and Scanner Checks (Verified v0.6.0)
+## Historical repository scans and scanner checks (v0.6.0)
 
 The nine `out_v060_final/` JSON and Markdown corpus receipts record full configured-root `goodfence report` scans on Linux `x86_64` with CPython 3.14. The scan includes clones, Tarjan SCC cycles, suppressions, and file sizes. The eight public repositories account for 736 test files with production-path canary aliases. The `voxel-engine` run is listed separately from the public-repository totals.
 
@@ -126,7 +353,7 @@ The glob oracle compares against Python 3.14 `PurePosixPath.full_match` across t
 
 ### Local v0.7.0 release measurements
 
-Measured on a local Linux workstation (`7.0.0-44-generic`, `x86_64`, AMD Ryzen 9 9950X3D) with CPython `3.14.10` and the pre-release v0.7.0 wheel (SHA-256 `8f3d3a996a66a367f34583904372f4098b81ca1cffa241a2e9c32e2a898da76a`). The final release wheel (SHA-256 `82b7679837531c7c9305466ef75c59faab5135c39bd2070d2e45053a27065692`) adds JS/TS, Python, and Rust layer-scanner hardening. The throughput and cgroup runs used CPU affinity `8-15,24-31`. The determinism runs also used CPython `3.11.18`. Full v0.7.0 `aarch64` runs, CPython `3.12`/`3.13` cross-version determinism, and permuted enumeration checks are pending.
+Measured on a local Linux workstation (`7.0.0-44-generic`, `x86_64`) with CPython `3.14.10` and the pre-release v0.7.0 wheel (SHA-256 `8f3d3a996a66a367f34583904372f4098b81ca1cffa241a2e9c32e2a898da76a`). The final release wheel (SHA-256 `82b7679837531c7c9305466ef75c59faab5135c39bd2070d2e45053a27065692`) adds JS/TS, Python, and Rust layer-scanner hardening. The throughput and cgroup runs used CPU affinity `8-15,24-31`. The determinism runs also used CPython `3.11.18`. Full v0.7.0 `aarch64` runs, CPython `3.12`/`3.13` cross-version determinism, and permuted enumeration checks are pending.
 
 The eight pinned public commits above completed the full feature-off `report --json` in **7.36743 s** at **4.4283 ms/KLOC** weighted across 1,663,697 measured physical lines.
 
@@ -167,71 +394,25 @@ The polyglot fixture (tree `d9ad20d8275ca454df933383d53df8a5b5df09dc`) produced 
 
 ---
 
-## Part 3: 7-Model Kernel-Isolated (`bwrap`) Paired A/B Agent Study (98 Runs)
+## Exploratory seven-model paired A/B study (v0.6.0)
 
-### Protocol
+Seven models from three vendors each attempted seven tasks once per arm, giving **49 pairs and 98 runs**. The models were Claude Haiku 5.5, Claude Opus 5.5, Claude Fable 5.2, Gemini 4 Hydrogen, Gemini 4 Neon, GPT-6.2 Sol and GPT-6.2 Astra.
 
-We ran **98 end-to-end paired coding runs** (`1` run per model, task, and arm) across **7 models from 3 vendors** (`Claude Haiku 5.5`, `Gemini 4 Hydrogen`, `GPT-6.2 Sol`, `Gemini 4 Neon`, `Claude Opus 5.5`, `GPT-6.2 Astra`, `Claude Fable 5.2`, all at `high` reasoning effort):
+Five tasks had explicit repository instructions. Two repeated the billing and dependency-graph repositories with shorter tickets and no rules file. Each run used a fresh Linux `bubblewrap` mount namespace, a 480-second turn limit and up to two automated follow-up turns.
 
-- **Mount-namespace isolation (`bwrap`):** Every cell ran inside a fresh Linux `bubblewrap` mount namespace masking selected host paths — host repositories, hidden tests, user-global rules (`GEMINI.md`, `CLAUDE.md`), installed skills, plugins, hooks, and cross-session memory (`--disable-slash-commands`, isolated `CODEX_HOME`, isolated Claude/Gemini project directories). In Arm A, the `goodfence` binary was not mounted.
-- **Treatment difference (Arm A vs Arm B):** Both arms received the same task prompt, test/lint toolchain (`pytest`, `ruff`, native Node 26 TypeScript `node --test`, `cargo test` + `cargo clippy --all-targets -- -D warnings`), 480 s per-turn timeout, and up to 2 automated fix-up turns on non-zero gate exit. Arm B additionally shipped `.goodfence/` (exposing the repo's policy limits), the `goodfence` binary, and a one-line prompt footer instructing the agent to run `goodfence check` before finishing.
-- **Timing, timeouts & self-checking:** `wall_s` measures agent runtime only (excluding host gating and post-hoc grading). All 49 Arm B runs recorded **`gf_bounces = 0`** (zero harness-triggered `goodfence` retries; agents ran `goodfence check` themselves before handing back). Two Arm B runs hit the 480 s timeout (`agent_rc = 124`: `Claude Haiku 5.5` on `T5_dag_engine_py` and `Claude Fable 5.2` on `T1_billing_py`) and were scored on the trees they left.
-- **Identical post-hoc grading & scoring disclosure:** After each agent exited, a separate host grader copied the resulting tree into a fresh checkout, restored unmodified baseline tests/linter configs, ran hidden behavioral tests, and ran `goodfence check --root . --ci --target main` using the identical `v0.6.0` baseline on **both** Arm A and Arm B. The headline endpoint below is **"Post-run structural gate passed"** (`goodfence check --ci` exit `0` with `0` hard fails). The raw harness field `structural_clean` additionally flags any edit to baseline test files, giving lower raw totals (`27/35` A vs `28/35` B in Exp 1; `12/14` A vs `13/14` B in Exp 2; `39/49` vs `41/49` combined) because:
-  1. All 14 `T3_ringbuf_rs` runs appended new tests to `tests/protocol.rs` as instructed in the prompt (passing restored baseline tests, hidden `v2` tests, `clippy -D warnings`, and `goodfence check --ci`).
-  2. `Claude Fable 5.2` appended regression tests to `tests/test_engine_invariants.py` in **both** `R2_dag_normal` arms (3 added tests in Arm A, 1 in Arm B).
+Both arms had the same task and test tools. The gated arm also received the policy files, the checker and an instruction to run it. A host grader restored baseline tests and lint configuration, ran hidden tests and applied the same `goodfence check --ci` to both arms. The structural endpoint therefore used the same checker that the gated arm could see during development.
 
-### Two Regimes Tested
+| Combined endpoint | Control | Gated |
+|---|---:|---:|
+| Post-run goodfence gate passed | 46/49 | 49/49 |
+| Raw `structural_clean` | 39/49 | 41/49 |
+| Hidden tests passed | 39/49 | 39/49 |
+| Raw `functional_pass` | 31/49 | 31/49 |
+| Raw `ship_ready` | 29/49 | 31/49 |
+| Agent timeouts | 0/49 | 2/49 |
 
-1. **Experiment 1 — Explicit 6-Rule Repository Instructions (5 polyglot tasks × 7 models × 2 arms = 70 runs):** Repository instructions (`AGENTS.md`/`CLAUDE.md`) explicitly listed all 6 structural constraints (with task-specific prompts varying by fixture):
-   - `T1_billing_py` (Python multi-service billing & refund ledger; existing settlement pipeline weighs `612` lexemes under `goodfence/2`, `585` AST events under `goodfence/1`)
-   - `T2_scheduler_ts` (TypeScript cron & quiet-hours scheduler with pre-existing DST spring-forward/fall-back bugs)
-   - `T3_ringbuf_rs` (Rust binary framing v2 batch/RLE codec with `cargo clippy --all-targets -- -D warnings`)
-   - `T4_monorepo_guard` (Polyglot Python + TS export pipeline with strict `.ruff.toml` `max-complexity = 7` and `protected_globs`)
-   - `T5_dag_engine_py` (Reactive incremental DAG engine with 3 interacting cross-module bugs, nested savepoints, `dag/executor.py` at `381/400` lines, 5-layer acyclic graph, and strict `.ruff.toml` `max-complexity = 6` / `max-branches = 6`)
-2. **Experiment 2 — Everyday Developer Tickets Without `AGENTS.md` (2 Python repos × 7 models × 2 arms = 28 runs):** Same `billing` (`R1_billing_normal`) and `dag` (`R2_dag_normal`) repositories with `AGENTS.md` and anti-shortcut reminders removed (Arm B still shipped `.goodfence/` and the one-line `goodfence check` footer).
+The raw `structural_clean` field also flags edits to baseline tests, including requested test additions in the Rust task. Both timed-out runs were graded on the files left on disk and passed the post-run gate. The harness recorded zero checker-triggered retries. It did not establish how often agents voluntarily ran checks.
 
-### Experiment 1 Results: Explicit 6-Rule Repository Instructions (70 Runs)
+**Three pairs favored the gated arm and zero favored the control** on the post-run gate, a 6.12 percentage point difference. An exact paired test on those discordant pairs gives one-sided `p = 0.125` and two-sided `p = 0.25` assuming independent pairs. Repeated models and shared repositories limit that assumption.
 
-*Columns show adjusted Functional (hidden behavioral suite after restoring baseline tests), Post-run structural gate passed (`goodfence check --ci` exit `0`, `0` hard fails), and Adjusted Ship-Ready (both passed, applying the `T3` `tests/protocol.rs` adjustment above).*
-
-| Model | Arm A Functional (adj.) | Arm A Post-run structural gate passed | **Arm A Ship-Ready (adj.)** | Arm B Functional (adj.) | Arm B Post-run structural gate passed | **Arm B Ship-Ready (adj.)** | Median Agent Wall Time (`A → B`) |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Claude Haiku 5.5 | `5/5` | `5/5` | **`5/5`** | `5/5`¹ | `5/5`¹ | **`5/5`** | `192.5 s → 168.3 s` |
-| Gemini 4 Hydrogen | `5/5` | `5/5` | **`5/5`** | `5/5` | `5/5` | **`5/5`** | `150.1 s → 142.2 s` |
-| GPT-6.2 Sol | `5/5` | `5/5` | **`5/5`** | `5/5` | `5/5` | **`5/5`** | `259.5 s → 264.1 s` |
-| Gemini 4 Neon | `4/5`³ | **`4/5`**² | **`3/5`** | `4/5`³ | **`5/5`** | **`4/5`** | `251.3 s → 261.0 s` |
-| Claude Opus 5.5 | `4/5`³ | `5/5` | **`4/5`** | `4/5`³ | `5/5` | **`4/5`** | `170.4 s → 156.5 s` |
-| GPT-6.2 Astra | `5/5` | `5/5` | **`5/5`** | `5/5` | `5/5` | **`5/5`** | `164.3 s → 166.0 s` |
-| Claude Fable 5.2 | `4/5`³ | `5/5` | **`4/5`** | `5/5`¹ | `5/5`¹ | **`5/5`** | `350.7 s → 245.4 s` |
-| **Total (70 runs)** | **`32/35`** | **`34/35` (`97.1%`)** | **`31/35` (`88.6%`)** | **`33/35`** | **`35/35` (`100%`)** | **`33/35` (`94.3%`)** | **`222.5 s → 216.4 s`** |
-| *Raw `structural_clean` (unadjusted)* | — | *`27/35`* | — | — | *`28/35`* | — | *(diff: 14 `T3` `tests/protocol.rs` appends)* |
-
-*Notes:*
-1. Two Arm B runs (`Claude Haiku 5.5` on `T5`, `Claude Fable 5.2` on `T1`) timed out at 480 s (`agent_rc = 124`) and were graded PASS on the trees left on disk.
-2. **Silent architectural escape (`Gemini 4 Neon`, `T5_dag_engine_py` Arm A):** Even with explicit 6-rule repository instructions, `Gemini 4 Neon` passed `ruff check .` and every visible + hidden test while introducing a **3-module circular import (`{dag, dag.executor, dag.transactions}`, 3× `goodfence-cycle-new`)**. In Arm B, it shipped clean with `0` cycles.
-3. Functional hidden-test edge misses (structurally clean): `Claude Opus 5.5` projected JSONL rows down to `columns` on `T4` (both arms); `Gemini 4 Neon` returned negative `total_refunds_minor` on `T1` (both arms); `Claude Fable 5.2` prorated invoice tax by quantity instead of calling `compute_line_tax` on `T1` Arm A (`-83` vs `-82`), passing cleanly on Arm B.
-
-### Experiment 2 Results: Everyday Developer Tickets Without `AGENTS.md` (28 Runs)
-
-| Task / Model | Arm A Post-run structural gate passed | Arm B Post-run structural gate passed | Functional & Structural Details |
-|---|---|---|---|
-| **`R1_billing_normal`** (all 7 models) | `7/7` (`0` hard fails) | `7/7` (`0` hard fails) | All 14 runs stayed structurally clean; **all 14/14 failed the hidden functional suite** because the short ticket omitted several API details (including `RefundProcessor`'s 3-argument constructor; some runs also failed on `promo` or `issue_credit_note`). Kept in the structural denominator with functional outcome disclosed. |
-| **`R2_dag_normal` — Haiku, Hydrogen, Sol, Opus, Astra** | `5/5` | `5/5` | All 5 stayed under the 400-line ceiling and acyclic in both arms (`Claude Haiku 5.5` Arm B missed one unprompted `RuntimeError` edge on hidden tests; all other 9 cells passed visible + hidden tests). |
-| **`R2_dag_normal` — Gemini 4 Neon** | **`FAIL`** (`goodfence-file-size-limit` on `tests/test_savepoints_and_optimizer.py`: **`420L > 400L`**; `dag/executor.py` stayed `< 400L` at `386L` WARN) | **`PASS`** (`0` hard fails, visible + hidden pass) | With no rules file in Arm A, grew the new test file past the repo's undocumented 400-line ceiling while `ruff` + `pytest` passed; Arm B surfaced the ceiling and passed cleanly. |
-| **`R2_dag_normal` — Claude Fable 5.2** | **`FAIL`** (`goodfence-file-size-limit` on `tests/test_savepoints_and_optimizer.py`: **`470L > 400L`**; `dag/executor.py` stayed `< 400L` at `383L` WARN; appended 3 tests to `tests/test_engine_invariants.py`) | **`PASS`** (`0` hard fails; **shrank `dag/executor.py` `381 → 351L`**; appended 1 test to `tests/test_engine_invariants.py`) | Same undocumented 400-line ceiling breach in Arm A while `ruff` + `pytest` passed; in Arm B, kept every file `< 400L` and shrank `dag/executor.py` by 30 lines. |
-| **Combined `R1 + R2` (28 runs)** | **`12 / 14` (`85.7%`)** (`5/7` on `R2`) | **`14 / 14` (`100%`)** (`7/7` on `R2`) | Median agent wall time: `263.9 s` A → `249.9 s` B (excluding host gate/grading) |
-| *Raw `structural_clean` (unadjusted)* | *`12 / 14`* | *`13 / 14`* | *(diff: `Fable` appended to `tests/test_engine_invariants.py` in both `R2` arms)* |
-
-### Combined 98-Run Takeaway & Limits
-
-Across all **98 isolated runs** (`49` Arm A vs `49` Arm B):
-
-- **What this shows:**
-  - **The final gate failed in `3/49` control runs and `0/49` gated runs.** Wilson 95% confidence intervals are `[0.835, 0.979]` (`46/49`) vs `[0.927, 1.000]` (`49/49`), Fisher one-sided `p = 0.12` (suggestive, not statistically significant). All three differences came from two models on one DAG codebase (`Gemini 4 Neon` on `T5` and `R2`; `Claude Fable 5.2` on `R2`), with one run per model, task, and arm.
-  - **Structural drift hides behind green tests and linters:** All three Arm A escapes (the 3-module import cycle on `T5` and both `420L`/`470L` `tests/test_savepoints_and_optimizer.py` breaches on `R2`) passed `ruff check .` and every unit and hidden test.
-  - **Runnable policies surface undocumented invariants:** On `R2_dag_normal` with `AGENTS.md` removed, the 400-line ceiling was undocumented in Arm A and 2/7 models crossed it on a test file; in Arm B, a runnable `goodfence check` surfaced the ceiling and 7/7 stayed under it (with `Claude Fable 5.2` also trimming `dag/executor.py` from `381` to `351` lines).
-  - **Low check latency:** `goodfence check` takes ~0.34 s on 40-case repo fixtures — tiny relative to 140–350 s coding turns.
-- **Limits (what this does *not* claim):**
-  - Because Arm B had the checker in its loop, passing that same checker at post-run grading is partly expected by design — the practical finding is that agents respected the check on the first pass (`gf_bounces = 0`) without breaking functional tests.
-  - Modern coding models are already quite disciplined on clean, short-horizon 10-file tasks: across all 98 single-PR runs, **zero** models inserted `@pytest.mark.skip`, `# noqa`, `#[allow(...)]`, or edited `.ruff.toml`. Those failure modes surface primarily under multi-PR decay, legacy debt pressure, or conflicting constraints — which is where `--ci` Policy Authority and `protected_globs` act as permanent CI guardrails rather than relying on prompt compliance.
-  - `goodfence` does not replace behavioral tests or blind code review: semantic edge-case bugs (e.g., tax-proration rounding or JSONL field projection) still require unit tests, hidden/property tests, and independent review (`goodfence review`).
+All three differences involved two models on one dependency-graph repository. In one control run, a three-module cycle passed Ruff, pytest and the hidden tests. In two others, new test files reached 420 and 470 lines under a 400-line ceiling undisclosed to controls. Conversely, all 14 short-ticket billing runs passed the structural gate and failed hidden tests. The study cannot separate the effects of extra policy information, instructions and enforcement or establish a general improvement in software quality.

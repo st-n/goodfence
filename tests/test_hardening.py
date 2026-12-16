@@ -23,7 +23,7 @@ from goodfence.cycles import compute_all_cycles
 from goodfence.langs.python import scan_python
 from goodfence.langs.rust import _rust_module_info, scan_rust
 from goodfence.model import CloneFamily
-from goodfence.policy import _anchored_non_ci_target
+from goodfence.policy import _anchored_non_ci_target, rekey_preview
 from goodfence.policy_diff import POLICY_FILES, load_policy_from_worktree
 from tests._kit import git_commit_all, git_init_and_commit, git_run, run_check_json
 
@@ -422,7 +422,7 @@ def test_git_c_quoted_paths_unquoted_and_unparseable_header_fails_closed(monkeyp
     from tests._kit import git_run
 
     quoted_names = (
-        'tests/test_back\\slash.py',
+        'tests/test_line\nbreak.py',
         'tests/test_tab\there.py',
         'tests/test_dq"x.py',
     )
@@ -465,7 +465,7 @@ def test_git_c_quoted_paths_unquoted_and_unparseable_header_fails_closed(monkeyp
         assert rc_wt == 1, f"Uncommitted edit to tracked quoted path escaped local check: {data_wt}"
         assert any(f["rule"] == "goodfence-test-skip-added" and f["file"] == tracked_dq for f in data_wt["findings"]), data_wt
 
-        # Reproducer 2: committed skips in backslash, tab, and double-quote test files caught in BOTH --ci & local!
+        # Reproducer 2: committed skips in newline, tab, and double-quote test files caught in BOTH --ci & local!
         for rel in quoted_names:
             (root / rel).write_text(
                 "import pytest\n@pytest.mark.skip(reason='flaky')\ndef test_ok():\n    assert True\n",
@@ -597,11 +597,13 @@ def test_worktree_non_utf8_source_file_caught_by_local_check_report_and_hook(cap
         with open(raw_path_fe, "wb") as fh:
             fh.write(b"y = 2  # noqa: E501\n")
         (root / "pkg/supp_\\xff.py").write_text("z = 3  # noqa: E501\n", encoding="utf-8")
+        with pytest.raises(ValueError, match="nonportable Git path"):
+            walk_repo_files(root, frozenset({".py"}))
+        (root / "pkg/supp_\\xff.py").unlink()
         sources_all = walk_repo_files(root, frozenset({".py"}))
-        assert len(sources_all) == 4, f"Distinct invalid-UTF-8 and literal backslash files collided: {sorted(sources_all)}"
+        assert len(sources_all) == 3
         assert os.fsdecode(b"pkg/supp_\xfe.py") in sources_all
         assert os.fsdecode(b"pkg/supp_\xff.py") in sources_all
-        assert "pkg/supp_\\xff.py" in sources_all
 
 
 def _init_team_repo(root: Path, files: dict[str, str], capsys, *, target: str = "main", waiver: str = "") -> None:
@@ -670,11 +672,11 @@ def test_rust_rename_across_cargo_targets_and_new_cycle(tmp_path, capsys):
     for name in ("lib", "main", "b"):
         _replace_in_file(root / f"src/{name}.rs", "a;", "a_new;")
     git_commit_all(root, "rename Rust file module in both targets")
-    _check_rename(root, capsys)
+    _check_rename(root, capsys, "goodfence-cycle-new")
     baseline = root / ".goodfence/baseline.toml"
     for pkg in ("rust:root", "rust:root::main"):
         assert set(tomllib.loads(baseline.read_text())["cycles"][pkg]["cyclic"]) == {"a", "b"}
-    _replace_in_file(baseline, '"a"', '"a_new"')
+    baseline.write_bytes(rekey_preview(root, "main"))
     git_commit_all(root, "record renamed modules in baseline")
     _check_rename(root, capsys)
     (root / "src/b.rs").write_text("use crate::{a_new, c};\n")
@@ -713,8 +715,12 @@ def test_csharp_namespace_or_path_rename_and_split(tmp_path, capsys, namespace, 
         _replace_in_file(root / "app/Moved.cs", old, new)
     _replace_in_file(root / "app/B.cs", old, new)
     git_commit_all(root, "rename C# cycle member")
-    _check_rename(root, capsys, *(("goodfence-cycle-new",) if shared else ()))
-    _replace_in_file(root / ".goodfence/baseline.toml", f'"{old}"', f'"{new}"')
+    _check_rename(root, capsys, "goodfence-cycle-new")
+    baseline = root / ".goodfence/baseline.toml"
+    if shared:
+        _replace_in_file(baseline, f'"{old}"', f'"{new}"')
+    else:
+        baseline.write_bytes(rekey_preview(root, "main"))
     git_commit_all(root, "update namespace in baseline")
     _check_rename(root, capsys, *(("goodfence-policy-mixed",) if shared else ()))
 
@@ -764,6 +770,9 @@ def test_swift_workspace_cycle_module_move(tmp_path, capsys):
     assert set(tomllib.loads(baseline.read_text())["cycles"]["swift:workspace"]["cyclic"]) == {"Legacy", "Peer"}
     _replace_in_file(baseline, '"Legacy"', '"Renamed"')
     git_commit_all(tmp_path, "rename Swift module in cycle")
+    _check_rename(tmp_path, capsys, "goodfence-policy-mixed")
+    baseline.write_bytes(rekey_preview(tmp_path, "main"))
+    git_commit_all(tmp_path, "persist canonical cycle order")
     _check_rename(tmp_path, capsys)
 
 
@@ -809,6 +818,9 @@ def test_rust_binary_rename_preserves_target_cycle(tmp_path, capsys):
     assert tomllib.loads(baseline.read_text())["cycles"]["rust:root::bin/tool"]["in_cycle"] == 2
     _replace_in_file(baseline, "rust:root::bin/tool", "rust:root::bin/renamed")
     git_commit_all(tmp_path, "rename Cargo binary target")
+    _check_rename(tmp_path, capsys, "goodfence-policy-mixed")
+    baseline.write_bytes(rekey_preview(tmp_path, "main"))
+    git_commit_all(tmp_path, "persist canonical cycle order")
     _check_rename(tmp_path, capsys)
 
 
@@ -882,6 +894,9 @@ def test_nested_directory_move_preserves_cycle_and_suppression_budget(tmp_path, 
     git_run(tmp_path, "mv", "src/oldp", "src/newp")
     _replace_in_file(tmp_path / "src/newp/__init__.py", "oldp", "newp")
     git_commit_all(tmp_path, "relocate package under src")
+    _check_rename(tmp_path, capsys, "goodfence-cycle-new", "goodfence-suppression-grown")
+    (tmp_path / ".goodfence/baseline.toml").write_bytes(rekey_preview(tmp_path, "main"))
+    git_commit_all(tmp_path, "persist renamed cycle and suppression limits")
     _check_rename(tmp_path, capsys)
 
 

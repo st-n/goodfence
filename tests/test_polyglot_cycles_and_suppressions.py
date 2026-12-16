@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import gc
 import tempfile
 from pathlib import Path
 from time import perf_counter
@@ -15,7 +16,7 @@ from goodfence.cli import main as cli_main
 from goodfence.config import matches_any_glob
 from goodfence.cycles import compute_all_cycles, compute_sccs, evaluate_cycles
 from goodfence.git_io import walk_tree_files
-from goodfence.langs import LANG_REGISTRY, resolve_langs, scan_files, scan_repository
+from goodfence.langs.registry import LANG_REGISTRY, resolve_langs, scan_files, scan_repository
 from goodfence.langs.python import scan_python
 from goodfence.model import GraphBuilder, PackageGraph, ScanSnapshot, SuppressionHit
 from goodfence.policy_rename import _remap_suppression_caps
@@ -155,9 +156,16 @@ def test_large_scc_site_lookup() -> None:
     edges[nodes[0]] += ("outside",)
     sites[nodes[0], "outside"] = ("earlier.py", 1)
     graph = PackageGraph("python:p", "python", (*nodes, "outside"), edges, edge_sites=sites)
-    start = perf_counter()
-    summary = compute_sccs(graph)
-    elapsed = perf_counter() - start
+    was_enabled = gc.isenabled()
+    gc.collect()
+    gc.disable()
+    try:
+        start = perf_counter()
+        summary = compute_sccs(graph)
+        elapsed = perf_counter() - start
+    finally:
+        if was_enabled:
+            gc.enable()
     assert summary.sccs == (nodes,)
     assert summary.sites == {src: sites[src, dst] for src, dst in ring.items()}
     assert elapsed < 0.080, f"SCC site lookup took {elapsed:.3f}s"
@@ -302,15 +310,14 @@ def test_partial_move_transfers_only_existing_file_suppressions(tmp_path: Path, 
     git_run(tmp_path, "mv", old, new)
     git_commit_all(tmp_path, "move suppressed file to sdk")
     rc, data = run_check_json(tmp_path, "--ci", "--target", "main", capsys=capsys)
-    assert rc == 0, data
+    assert rc == 1 and any(f["rule"] == "goodfence-suppression-grown" for f in data["findings"]), data
 
+    from goodfence.policy import rekey_preview
     baseline = tmp_path / ".goodfence/baseline.toml"
     before = baseline.read_text(encoding="utf-8")
     assert '"jsts:apps" = 1' in before and '"jsts:sdk" = 0' in before
-    baseline.write_text(
-        before.replace('"jsts:apps" = 1', '"jsts:apps" = 0').replace('"jsts:sdk" = 0', '"jsts:sdk" = 1'),
-        encoding="utf-8",
-    )
+    baseline.write_bytes(rekey_preview(tmp_path, "main"))
+    assert '"jsts:apps" = 0' in baseline.read_text() and '"jsts:sdk" = 1' in baseline.read_text()
     git_commit_all(tmp_path, "transfer one suppression in the baseline")
     rc, data = run_check_json(tmp_path, "--ci", "--target", "main", capsys=capsys)
     assert rc == 0, data
@@ -866,3 +873,59 @@ pub fn f() {}
         (3, "#[expect]", "unused_variables"),
         (5, "#[allow]", "unused_mut"),
     ]
+
+
+@pytest.mark.parametrize(("lang", "rel", "src", "expected"), [
+    ("csharp", "src/A.cs", 'class A { [@SuppressMessage("Cat", "Rule")] void M() {} }\n', [("[SuppressMessage]", 1)]),
+    ("csharp", "src/A.cs", 'class A { [\\u0053uppressMessage("Cat", "Rule")] void M() {} }\n', [("[SuppressMessage]", 1)]),
+    ("csharp", "src/A.cs", 'class A { [\\U00000053uppressMessage("Cat", "Rule")] void M() {} }\n', [("[SuppressMessage]", 1)]),
+    ("mobile", "src/A.kt", '@`Suppress`("UNUSED")\nfun f() {}\n', [("@Suppress", 1)]),
+    ("rust", "src/lib.rs", "#[r#allow(dead_code)]\n#![r#expect(unused)]\nfn f() {}\n", [("#[allow]", 1), ("#![expect]", 2)]),
+])
+def test_canonical_suppressions_across_csharp_kotlin_and_rust(
+    lang: str, rel: str, src: str, expected: list[tuple[str, int]],
+) -> None:
+    snap = scan_files({rel: src}, [lang])
+    assert [(h.kind, h.line) for h in snap.suppressions] == expected
+
+
+@pytest.mark.parametrize("inc_a", [
+    '#include \\\n"b.h"\n',
+    '#include \\\r\n"b.h"\n',
+    '#inc\\\nlude "b.h"\n',
+    '#inc\\\r\nlude "b.h"\n',
+    '#include"b.h"\n',
+    '#include "b\\\n.h"\n',
+])
+@pytest.mark.parametrize("ext", [".h", ".c"])
+def test_cpp_spliced_include_and_no_space_quote_cycles(inc_a: str, ext: str) -> None:
+    a_rel = f"pkg/a{ext}"
+    b_rel = "pkg/b.h"
+    files = {a_rel: inc_a, b_rel: f'#include"a{ext}"\n'}
+    snap = scan_files(files, ["cpp"])
+    graph = snap.graphs["cpp:pkg"]
+    assert graph.edges[a_rel] == (b_rel,)
+    assert graph.edges[b_rel] == (a_rel,)
+    assert compute_all_cycles(snap.graphs)["cpp:pkg"].cyclic == (a_rel, b_rel)
+
+
+@pytest.mark.parametrize("inc_a", [
+    '#include /* \\\n */ "b.h"\n',
+    '#include /* \\\r\n */ "b.h"\n',
+    '#/* \\\n */include "b.h"\n',
+    '#/* \\\r\n */include "b.h"\n',
+    '#include \\ \n"b.h"\n',
+    '#include \\\t\r\n"b.h"\n',
+    '#include /\\\n* c *\\\n/ "b.h"\n',
+    '#include "b\\ \n.h"\n',
+])
+@pytest.mark.parametrize("ext", [".c", ".h", ".hpp", ".cpp"])
+def test_cpp_spliced_directive_comments_and_whitespace_across_dialects(inc_a: str, ext: str) -> None:
+    a_rel = f"pkg/a{ext}"
+    b_rel = "pkg/b.h"
+    files = {a_rel: inc_a, b_rel: f'#include "a{ext}"\n'}
+    snap = scan_files(files, ["cpp"])
+    graph = snap.graphs["cpp:pkg"]
+    assert graph.edges[a_rel] == (b_rel,)
+    assert graph.edges[b_rel] == (a_rel,)
+    assert compute_all_cycles(snap.graphs)["cpp:pkg"].cyclic == (a_rel, b_rel)

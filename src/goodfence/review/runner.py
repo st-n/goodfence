@@ -19,7 +19,9 @@ from typing import Any
 from goodfence import __version__
 from goodfence.agent.safeio import _write_temp_in_dir_fd, state_dir_path
 from goodfence.git_io import resolve_git_worktree_paths
-from goodfence.review.contract import build_review_prompt, verify_report
+from goodfence.review.contract import (
+    SEVERITY_RANK, build_review_prompt, review_chapters, review_order_block, verify_report,
+)
 from goodfence.review.egress_policy import ReviewEgressPolicy, load_policy, open_storage_dir
 from goodfence.review.pack import (
     EvidencePack, PackGitError, PackScopeRefusal, build_evidence_pack, compute_pack_digest, pack_inventory,
@@ -276,7 +278,12 @@ def _evaluate_provider_result(
                     else:
                         cleared_rep = cleared_cand
                         report_sha256 = cleared_cand.sha256
-                        findings_out = [f.to_summary_dict() for f in cres.findings]
+                        ranks = {eid: ch.rank for ch in review_chapters(pack.manifest) for eid in ch.entry_ids}
+                        # Chapter-ordered receipt; raw report bytes stay verbatim (ordering is advisory).
+                        findings_out = [f.to_summary_dict() for f in sorted(cres.findings, key=lambda f: (
+                            ranks.get(f.entry_id, 6), SEVERITY_RANK[f.severity], f.entry_id, f.side, f.start_line,
+                            f.end_line, f.title, f.body,
+                        ))]
                         has_must = any(f.severity == "MUST_CHANGE" for f in cres.findings)
 
     entry: dict[str, Any] = {
@@ -452,7 +459,9 @@ def run_review_cli(
                 print(f"goodfence review: nothing to review (0 required entries, {len(pack.non_text)} non-text) pack={pack.digest}")
                 return 0
 
-            prompt = clear(build_review_prompt(pack.digest).encode("utf-8"), "prompt", allowlist=allowlist)
+            # Equals `build_review_prompt(pack.digest, chapters)`; the order block holds only host-minted IDs.
+            prompt_text = review_order_block(review_chapters(pack.manifest)) + build_review_prompt(pack.digest)
+            prompt = clear(prompt_text.encode("utf-8"), "prompt", allowlist=allowlist)
             bodies = _prepare_outbound(specs, pack, prompt, configured_secrets, allowlist)
             if dry_run:
                 if any(setting.gateway_missing for setting in settings.values()):

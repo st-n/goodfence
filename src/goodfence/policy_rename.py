@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict, deque
 from dataclasses import replace
-import hashlib
 import os
 import posixpath
 from pathlib import Path
@@ -13,9 +12,12 @@ import stat
 from typing import Any
 
 from goodfence.agent.safeio import UnsafePathError, layer_worktree_stat
+from goodfence.clones import content_moves, detect_clones, family_id
+from goodfence.cycles import compute_all_cycles
+from goodfence.config_values import SHADER_LANGS
 from goodfence.git_io import run_git_bytes
 from goodfence.layer_config import is_layer_path, parse_layer_waivers
-from goodfence.langs import scan_files
+from goodfence.langs.registry import _ext_to_lang, scan_files
 from goodfence.langs._cfamily import is_test_path
 from goodfence.langs.cpp import _pkg_of as _cpp_pkg_of
 from goodfence.langs.csharp import _csharp_module_info
@@ -29,6 +31,8 @@ from goodfence.policy_diff import REGULAR_MODES, PolicyBundle, is_layer_waiver
 
 _RENAME_SCORE = re.compile(rb"R(?:09[0-9]|100)")
 _JS_EXTS = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"})
+_SHADER_EXTS = _ext_to_lang(SHADER_LANGS)
+_ENGINE_ROLES = _SHADER_EXTS.keys() | {".cs", ".asmdef", ".asmref", ".asmdef.meta"}
 
 
 def _layer_path_role(path: str) -> str:
@@ -38,7 +42,18 @@ def _layer_path_role(path: str) -> str:
         return "cargo"
     if name == "__init__.py":
         return "python-package"
+    if name.lower().endswith(".asmdef.meta"):
+        return ".asmdef.meta"
     return "jsts" if ext in _JS_EXTS else ext or name
+
+
+def _engine_compatible_pairs(pairs: dict[str, str]) -> dict[str, str]:
+    # Keep explicit legacy endpoint mappings intact, including extensionless C++ headers.
+    def role(path):
+        value = _layer_path_role(path)
+        return value if value in _ENGINE_ROLES else None
+    destinations = Counter(pairs.values())
+    return {a: b for a, b in pairs.items() if destinations[b] == 1 and role(a) == role(b)}
 
 
 def _layer_diff_records(
@@ -179,6 +194,7 @@ def transport_layer_policy(
     bundle: PolicyBundle, pairs: dict[str, str],
 ) -> tuple[PolicyBundle, dict[LayerKey, LayerKey]]:
     """Transport target permissions, retaining original keys when transport would collide."""
+    pairs = _engine_compatible_pairs(pairs)
     if not pairs:
         return bundle, {}
     from goodfence.layers import transport_layer_key
@@ -217,36 +233,12 @@ def has_legacy_rename_policy(bundle: PolicyBundle) -> bool:
     )
 
 
-def use_legacy_proposed_renames(old: PolicyBundle, new: PolicyBundle, remapped: PolicyBundle) -> PolicyBundle:
-    """Keep unchanged legacy projections aligned with the renamed target."""
-    if new.baseline_doc and remapped.baseline_doc and (
-        new.baseline_text == old.baseline_text or (
-            (new.layer_edges or old.layer_edges) and old.baseline_doc is not None
-            and {k: v for k, v in new.baseline_doc.items() if k != "layer_edge"}
-            == {k: v for k, v in old.baseline_doc.items() if k != "layer_edge"}
-        )
-    ):
-        new = replace(new, baseline_doc={
-            **new.baseline_doc,
-            "cycles": remapped.baseline_doc["cycles"],
-            "suppressions": remapped.baseline_doc["suppressions"],
-        }, baseline_families=remapped.baseline_families)
-    if new.variants_text == old.variants_text:
-        new = replace(new, variants=remapped.variants)
-    if new.waivers_text == old.waivers_text:
-        new = replace(new, waivers_raw=remapped.waivers_raw)
-    elif any(is_layer_waiver(r) for r in (*old.waivers_raw, *new.waivers_raw)) and (
-        [r for r in new.waivers_raw if not is_layer_waiver(r)] == [r for r in old.waivers_raw if not is_layer_waiver(r)]
-    ):
-        legacy = iter(r for r in remapped.waivers_raw if not is_layer_waiver(r))
-        new = replace(new, waivers_raw=[r if is_layer_waiver(r) else next(legacy) for r in new.waivers_raw])
-    return new
-
-
 def _file_pkg_mod(rel: str, src: str, modules: dict[str, tuple[str, str]]) -> tuple[str | None, str | None]:
     ext = posixpath.splitext(rel)[1].lower()
     if ext in (".py", ".cs"):
         return modules.get(rel, (None, None))
+    if ext in _SHADER_EXTS:
+        return f"{_SHADER_EXTS[ext]}:workspace", rel
     if ext == ".rs" and not _is_test_rs(rel):
         crate, _ = _crate_of(rel)
         return f"rust:{crate}", None
@@ -288,7 +280,8 @@ def _cycle_packages(
     graphs = {p: n for p, n in packages.items() if not p.startswith(("swift:", "kotlin:", "rust:"))}
     # A Rust graph belongs to a Cargo root. Its key may change on a crate or binary rename.
     def rust_roots(nodes: dict[str, list[_Module]]) -> dict[str, str]:
-        return {path: pkg for path, ids in nodes.items() for pkg, mod in ids if mod == "crate" and pkg.startswith("rust:")}
+        return {path: pkg for path, ids in nodes.items() for pkg, mod in ids
+                if mod == "crate" and pkg.startswith("rust:")}
 
     before, after = rust_roots(old), rust_roots(new)
     old_keys, new_keys = set(before.values()), set(after.values())
@@ -392,8 +385,17 @@ def remap_policy_for_renames(
     rename_map: dict[str, str],
     files_old: dict[str, str],
     files_new: dict[str, str],
+    *, snapshots=None,
 ) -> PolicyBundle:
-    """Applies a `git diff -M90%` file rename map to `pT` keys before comparing or evaluating."""
+    """Transport protected keys, requiring content proof for clone members."""
+    rename_map = _engine_compatible_pairs(rename_map)
+    verified = {}
+    if bundle.baseline_families or bundle.variants:
+        before, after = snapshots or (scan_files(files_old), scan_files(files_new))
+        verified, stable = content_moves(before.functions, after.functions, files_old, files_new, _layer_path_role)
+        # A similarity match must never preempt a content-proven destination.
+        destinations = set(verified.values())
+        rename_map = {a: b for a, b in rename_map.items() if b not in destinations} | verified
     if not rename_map or not bundle.present:
         return bundle
 
@@ -441,21 +443,37 @@ def remap_policy_for_renames(
                 for f in old_files:
                     if f not in rename_map and f.startswith(old_pref):
                         module_moves[f] = new_pref + f[len(old_pref) :]
+    rename_map = _engine_compatible_pairs(module_moves)
     graph_rename = _cycle_packages(old_nodes, new_nodes, module_moves, pkg_rename)
     mod_rename = _module_renames(old_nodes, new_nodes, module_moves, graph_rename)
     for opkg, npkg in pkg_rename.items():
         if opkg.startswith("python:") and npkg.startswith("python:"):
             mod_rename.setdefault((opkg, opkg.split(":", 1)[1]), (npkg, npkg.split(":", 1)[1]))
 
+    if verified:
+        def components(snapshot, moves):
+            return {frozenset(moves.get((pkg, node), (pkg, node)) for node in scc)
+                    for pkg, summary in compute_all_cycles(snapshot.graphs).items() for scc in summary.sccs}
+        if components(before, mod_rename) != components(after, {}):
+            verified = {}
+
+    proven = {f.members for f in detect_clones(before.functions, detector=bundle.detector)} if verified else set()
     fam_id_map: dict[str, str] = {}
     new_fams: list[CloneFamily] = []
+    unproven_clone_move = False
     for fam in bundle.baseline_families:
-        remapped_members = tuple(sorted(_remap_member(m, rename_map) for m in fam.members))
-        if remapped_members != fam.members:
-            new_id = "cf-" + hashlib.blake2s("\n".join(remapped_members).encode("utf-8", errors="surrogateescape"), digest_size=4).hexdigest()
+        remapped_members = tuple(sorted(_remap_member(m, verified) for m in fam.members))
+        if (remapped_members != fam.members and fam.members in proven
+                and all(m in stable or m.split("::", 1)[0] in verified for m in fam.members)):
+            new_id = family_id(remapped_members)
             fam_id_map[fam.id] = new_id
             new_fams.append(CloneFamily(new_id, fam.tokens, remapped_members))
         else:
+            # Pre-existing stale rows are unrelated. A newly displaced member needs proof.
+            for member in fam.members:
+                path = member.partition("::")[0]
+                if path in files_old and path not in files_new:
+                    unproven_clone_move = True
             new_fams.append(fam)
 
     new_bl_doc: dict[str, Any] | None = None
@@ -507,7 +525,7 @@ def remap_policy_for_renames(
     new_vars = []
     for vr in bundle.variants:
         nvr = dict(vr)
-        nvr["members"] = [_remap_member(m, rename_map) for m in vr["members"]]
+        nvr["members"] = [_remap_member(m, verified) for m in vr["members"]]
         if isinstance(vr.get("parity"), str) and vr["parity"] in rename_map:
             nvr["parity"] = rename_map[vr["parity"]]
         new_vars.append(nvr)
@@ -537,6 +555,7 @@ def remap_policy_for_renames(
         bundle,
         baseline_doc=new_bl_doc,
         baseline_families=new_fams,
+        unproven_clone_move=unproven_clone_move,
         variants=new_vars,
         waivers_raw=new_waivers,
     )

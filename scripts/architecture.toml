@@ -1,0 +1,140 @@
+# Every Python path under src/goodfence must appear in exactly one rank.
+[ranks]
+00 = [
+    "__init__.py",
+    "agent/__init__.py",
+    "agent/launch.py",
+    "cache_fields.py",
+    "config_values.py",
+    "git_diff_parse.py",
+    "git_records.py",
+    "langs/__init__.py",
+    "langs/_cargo_layout.py",
+    "langs/_cfamily_literals.py",
+    "model.py",
+    "review/__init__.py",
+    "review/contract.py",
+    "review/http_child.py",
+    "review/secrets.py",
+    "source_io.py",
+    "terminal.py",
+]
+01 = [
+    "blob_facts.py",
+    "cache_ir.py",
+    "clones.py",
+    "cycles.py",
+    "engine_config.py",
+    "langs/_cfamily_lex.py",
+    "langs/_rust_syntax.py",
+    "layer_config.py",
+    "lockfile_config.py",
+    "review/egress_policy.py",
+    "suppressions.py",
+]
+02 = [
+    "config.py",
+    "langs/_cpp_scan.py",
+    "langs/_kotlin_expr.py",
+    "layer_match.py",
+    "lease.py",
+    "lockfile_cargo.py",
+]
+03 = [
+    "git_io.py",
+    "langs/_cfamily_expr.py",
+    "langs/_manifests.py",
+    "langs/_wgsl_ops.py",
+    "policy_layers.py",
+]
+04 = [
+    "agent/safeio.py",
+    "cache_store.py",
+    "langs/_cfamily.py",
+    "langs/_csharp_layers.py",
+    "langs/_csharp_ops.py",
+    "langs/_include_layers.py",
+    "langs/_jsts_resolve.py",
+    "langs/_python_layers.py",
+    "langs/_rust_layers.py",
+    "langs/_unity_index.py",
+    "langs/_wgsl_layers.py",
+    "lease_git.py",
+    "lockfile_snapshot.py",
+]
+05 = [
+    "baseline.py",
+    "langs/cpp.py",
+    "langs/csharp.py",
+    "langs/jsts.py",
+    "langs/mobile.py",
+    "langs/python.py",
+    "langs/rust.py",
+    "langs/shaders.py",
+    "waivers.py",
+]
+06 = [
+    "cli_parser.py",
+    "compression_streams.py",
+    "langs/_cpp_resolve.py",
+    "langs/_engine_scan.py",
+    "layers.py",
+    "policy_paths.py",
+    "ratchet.py",
+]
+07 = [
+    "compdb.py",
+    "compression.py",
+    "langs/registry.py",
+    "sarif.py",
+]
+08 = [
+    "agent/doctor.py",
+    "agent/skills.py",
+    "policy_diff.py",
+    "review/pack.py",
+    "ue.py",
+]
+09 = [
+    "impact.py",
+    "policy_changes.py",
+    "policy_eval.py",
+    "policy_pins.py",
+    "policy_rename.py",
+    "review/providers.py",
+]
+10 = [
+    "import_session.py",
+    "policy.py",
+    "review/runner.py",
+]
+11 = [
+    "bootstrap.py",
+    "cpp_import.py",
+    "facts.py",
+    "unity_import.py",
+]
+12 = [
+    "agent/attach.py",
+]
+13 = [
+    "agent/hook.py",
+    "cli_full.py",
+]
+14 = [
+    "cli.py",
+]
+15 = [
+    "__main__.py",
+]
+
+[test_suites]
+G0 = "tests/ng/G0"
+O = "tests/ng/O"
+
+[defense]
+gf-separate-agent-langs = ["src/goodfence/agent/**", "src/goodfence/langs/**"]
+gf-separate-langs-agent = ["src/goodfence/langs/**", "src/goodfence/agent/**"]
+gf-separate-langs-cli = ["src/goodfence/langs/**", "src/goodfence/cli*.py"]
+gf-separate-langs-policy = ["src/goodfence/langs/**", "src/goodfence/policy*.py"]
+gf-separate-langs-ratchet = ["src/goodfence/langs/**", "src/goodfence/ratchet.py"]

@@ -1,0 +1,22 @@
+//! Goodfence Next-Gen native engine (`P1`: custody, zero-spawn Git, witness lease-check).
+
+#![deny(unsafe_code)]
+
+mod cache;
+pub mod cli;
+pub mod custody;
+pub mod failpoints;
+pub mod git;
+pub mod lease;
+pub mod sys;
+pub mod types;
+pub mod authority;
+pub mod cfamily;
+pub mod check;
+pub mod facts_types;
+pub mod graph;
+pub mod python;
+pub mod resolvers;
+pub mod stop;
+#[path = "supervisor/runtime.rs"]
+pub mod supervisor;

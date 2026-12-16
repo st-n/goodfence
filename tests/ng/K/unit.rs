@@ -1,0 +1,72 @@
+use super::*;
+use FileRole::{Production, Test};
+use LangDialect::{Python2, Tsx, TypeScript};
+
+#[test]
+fn keys_separate_storage_roles_dialects_and_raw_transforms() {
+    let storage = Some(&[1; 32]);
+    let k = key(b"test", storage, TypeScript, Production);
+    assert_ne!(k, key(b"test", Some(&[2; 32]), TypeScript, Production));
+    assert_ne!(k, key(b"test", storage, Tsx, Production));
+    assert_ne!(k, key(b"test", storage, TypeScript, Test));
+    assert_ne!(k, key(b"test", None, TypeScript, Production));
+}
+
+#[test]
+fn both_storage_timestamps_must_strictly_precede_the_index() {
+    let mut cache = Cache::default();
+    cache.old.idx_mtime_ns = 10;
+    cache.old.idx_change_time_ns = 20;
+    assert!(cache.is_settled(9, 19));
+    assert!(!cache.is_settled(10, 19));
+    assert!(!cache.is_settled(9, 20));
+    assert!(!cache.is_settled(11, 21));
+}
+
+#[test]
+fn normalized_stream_round_trip_and_bounded_decode() {
+    let mut raw = b"import sys\ndef twice(a):\n    b = a + a\n    return b\n".to_vec();
+    let src = PaddedSource::from_vec("", Python2, Production, &mut raw);
+    let facts = crate::python::extract_python_v2(&src).unwrap();
+    assert!(!facts.bodies[0].statements.is_empty());
+    let (offsets, declarations) = crate::resolvers::lexical(&facts, src.data);
+    let entry = Entry {
+        digest: *blake3::hash(src.data).as_bytes(),
+        size: src.data.len() as u32,
+        facts,
+        offsets,
+        declarations,
+    };
+    let bytes = encode(&entry);
+    assert_eq!(decode(&bytes, Python2, Production).unwrap().facts, entry.facts);
+    assert!(decode(&bytes, Python2, Test).is_none());
+    for i in 0..bytes.len() {
+        assert!(decode(&bytes[..i], Python2, Production).is_none());
+    }
+    let mut malformed = bytes;
+    malformed[38..42].fill(255);
+    assert!(decode(&malformed, Python2, Production).is_none());
+}
+
+#[test]
+fn import_scopes_survive_binary_replay() {
+    let mut raw =
+        b"import first\ndef f(): import local\nif TYPE_CHECKING: import types\n__import__('lazy')\n".to_vec();
+    let src = PaddedSource::from_vec("src/a.py", Python2, Production, &mut raw);
+    let facts = crate::python::extract_python_v2(&src).unwrap();
+    assert_eq!(facts.imports.len(), 4);
+    let mut bytes = Vec::new();
+    facts.imports.put(&mut bytes);
+    let replay = Vec::<ImportFact>::read(&mut bytes.as_slice()).unwrap();
+    assert_eq!(replay, facts.imports);
+    let scopes: std::collections::BTreeSet<_> = replay
+        .iter()
+        .map(|i| serde_json::json!(i)["scope"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        scopes,
+        ["Module", "Function", "TypeChecking", "Dynamic"]
+            .map(String::from)
+            .into()
+    );
+}

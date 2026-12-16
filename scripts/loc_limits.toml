@@ -1,0 +1,160 @@
+# Physical lines, including a final unterminated line. Frozen at cf2f80c.
+runtime_max = 950
+safeio_max = 935
+verify_export_max = 400
+repo_py_max = 999
+new_test_max = 850
+checker_max = 350
+
+# Keep the new-test rule independent of checkout depth and moving HEAD.
+existing_tests = [
+    "tests/__init__.py",
+    "tests/_kit.py",
+    "tests/conftest.py",
+    "tests/test_agent_and_packaging.py",
+    "tests/test_appsec_git_hooks_supply.py",
+    "tests/test_cache_cli.py",
+    "tests/test_cache_concurrency.py",
+    "tests/test_cache_frontends.py",
+    "tests/test_cache_identity.py",
+    "tests/test_cache_layers.py",
+    "tests/test_cache_roundtrip.py",
+    "tests/test_cache_tamper.py",
+    "tests/test_cpp_layers.py",
+    "tests/test_cpp_policy.py",
+    "tests/test_cpp_scan.py",
+    "tests/test_detector_migration.py",
+    "tests/test_export_verifier.py",
+    "tests/test_hardening.py",
+    "tests/test_hermetic_hygiene.py",
+    "tests/test_impact_history.py",
+    "tests/test_impact_local.py",
+    "tests/test_jsts_v090.py",
+    "tests/test_layer_listing_stack.py",
+    "tests/test_layers_authority.py",
+    "tests/test_layers_cli.py",
+    "tests/test_layers_inputs.py",
+    "tests/test_layers_jsts.py",
+    "tests/test_layers_manifests.py",
+    "tests/test_layers_output.py",
+    "tests/test_layers_python.py",
+    "tests/test_layers_rust.py",
+    "tests/test_layers_schema.py",
+    "tests/test_policy_authority_v2.py",
+    "tests/test_policy_skip_dedup.py",
+    "tests/test_polyglot_clones.py",
+    "tests/test_polyglot_cycles_and_suppressions.py",
+    "tests/test_ratchet_and_cli.py",
+    "tests/test_release_supply_chain.py",
+    "tests/test_review_appsec_data.py",
+    "tests/test_review_appsec_egress.py",
+    "tests/test_review_contract.py",
+    "tests/test_review_pack.py",
+    "tests/test_review_providers.py",
+    "tests/test_review_runner.py",
+    "tests/test_review_secrets.py",
+    "tests/test_safe_launch_safeio_hooks.py",
+    "tests/test_sarif.py",
+    "tests/test_skip_lexer_and_parser_fixes.py",
+]
+
+[test_suite_max]
+G0 = 400
+O = 600
+
+[runtime]
+"__init__.py" = 25
+"__main__.py" = 28
+"agent/__init__.py" = 23
+"agent/attach.py" = 260
+"agent/doctor.py" = 156
+"agent/hook.py" = 538
+"agent/launch.py" = 184
+"agent/safeio.py" = 535
+"agent/skills.py" = 226
+"baseline.py" = 448
+"blob_facts.py" = 232
+"bootstrap.py" = 275
+"cache_fields.py" = 230
+"cache_ir.py" = 450
+"cache_store.py" = 410
+"cli.py" = 135
+"cli_full.py" = 820
+"cli_parser.py" = 180
+"clones.py" = 583
+"compdb.py" = 575
+"compression.py" = 395
+"compression_streams.py" = 285
+"config.py" = 438
+"config_values.py" = 235
+"cpp_import.py" = 375
+"cycles.py" = 326
+"engine_config.py" = 440
+"facts.py" = 400
+"git_diff_parse.py" = 125
+"git_io.py" = 950
+"git_records.py" = 360
+"impact.py" = 521
+"import_session.py" = 275
+"langs/__init__.py" = 0
+"langs/_cargo_layout.py" = 100
+"langs/_cfamily.py" = 910
+"langs/_cfamily_expr.py" = 900
+"langs/_cfamily_lex.py" = 950
+"langs/_cfamily_literals.py" = 474
+"langs/_cpp_resolve.py" = 570
+"langs/_cpp_scan.py" = 620
+"langs/_csharp_layers.py" = 500
+"langs/_csharp_ops.py" = 700
+"langs/_engine_scan.py" = 620
+"langs/_include_layers.py" = 640
+"langs/_jsts_resolve.py" = 239
+"langs/_kotlin_expr.py" = 151
+"langs/_manifests.py" = 920
+"langs/_python_layers.py" = 638
+"langs/_rust_layers.py" = 450
+"langs/_rust_syntax.py" = 160
+"langs/_unity_index.py" = 750
+"langs/_wgsl_layers.py" = 405
+"langs/_wgsl_ops.py" = 460
+"langs/cpp.py" = 290
+"langs/csharp.py" = 200
+"langs/jsts.py" = 930
+"langs/mobile.py" = 240
+"langs/python.py" = 568
+"langs/registry.py" = 390
+"langs/rust.py" = 925
+"langs/shaders.py" = 640
+"layer_config.py" = 650
+"layer_match.py" = 450
+"layers.py" = 875
+"lease.py" = 450
+"lease_git.py" = 875
+"lockfile_cargo.py" = 830
+"lockfile_config.py" = 200
+"lockfile_snapshot.py" = 490
+"model.py" = 540
+"policy.py" = 925
+"policy_changes.py" = 520
+"policy_diff.py" = 940
+"policy_eval.py" = 330
+"policy_layers.py" = 320
+"policy_paths.py" = 155
+"policy_pins.py" = 171
+"policy_rename.py" = 562
+"ratchet.py" = 860
+"review/__init__.py" = 23
+"review/contract.py" = 381
+"review/egress_policy.py" = 238
+"review/http_child.py" = 275
+"review/pack.py" = 820
+"review/providers.py" = 792
+"review/runner.py" = 527
+"review/secrets.py" = 596
+"sarif.py" = 476
+"source_io.py" = 585
+"suppressions.py" = 102
+"terminal.py" = 55
+"ue.py" = 445
+"unity_import.py" = 480
+"waivers.py" = 270

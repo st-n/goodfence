@@ -14,14 +14,14 @@ from pathlib import Path
 
 import pytest
 
-from goodfence import cli, policy
+from goodfence import bootstrap, cli, cli_full, policy
 from goodfence.baseline import (
     BASELINE_REL, DETECTOR_VERSION, VARIANTS_REL, WAIVERS_REL,
     format_baseline_toml, parse_baseline_toml, parse_variants_toml, toml_str,
 )
 from goodfence.cli import main as cli_main
 from goodfence.config import CONFIG_REL, format_config, parse_config
-from goodfence.langs import scan_files
+from goodfence.langs.registry import scan_files
 from goodfence.model import CloneFamily
 from goodfence.ratchet import scan_diff_test_skips
 from goodfence.sarif import safe_display_text
@@ -352,7 +352,7 @@ def test_toml_policy_writes_round_trip_unicode(tmp_path, monkeypatch) -> None:
     assert err is None and families == [family]
     assert doc["cycles"] == cycles and doc["suppressions"] == {value: 0}
 
-    monkeypatch.setattr(cli, "_require_interactive_tty", lambda _: True)
+    monkeypatch.setattr(cli_full, "_require_interactive_tty", lambda _: True)
     reason = "compatible 😀 behavior"
     assert cli.cmd_waive(tmp_path, waiver_id="W-😀", rule="goodfence-clone-new", symbol="😀",
                          reason=reason, expires="2099-01-01") == 0
@@ -519,8 +519,8 @@ def test_single_file_edit_exits_two_when_pin_update_fails(tmp_path, monkeypatch,
         baseline = root / BASELINE_REL
         baseline.write_bytes(baseline.read_bytes() + b"\n# noncanonical\n")
         assert policy.write_local_policy_pin(root)
-    monkeypatch.setattr(cli, "_require_interactive_tty", lambda _: True)
-    monkeypatch.setattr(cli, "update_local_policy_pin_file", lambda *_: None)
+    monkeypatch.setattr(cli_full, "_require_interactive_tty", lambda _: True)
+    monkeypatch.setattr(cli_full, "update_local_policy_pin_file", lambda *_: None)
     assert cli_main([*args, "--root", str(root)]) == 2
     assert "failed to update local policy pin" in capsys.readouterr().err
 
@@ -528,7 +528,7 @@ def test_single_file_edit_exits_two_when_pin_update_fails(tmp_path, monkeypatch,
 def test_init_exits_two_when_pin_write_fails(tmp_path, monkeypatch, capsys) -> None:
     root = tmp_path / "repo"
     git_init_and_commit(root, {CONFIG_REL: format_config(mode="local")})
-    monkeypatch.setattr(cli, "write_local_policy_pin", lambda _: None)
+    monkeypatch.setattr(bootstrap, "write_local_policy_pin", lambda _: None)
     assert cli_main(["init", "--root", str(root)]) == 2
     assert "failed to write local policy pin" in capsys.readouterr().err
 
@@ -718,7 +718,7 @@ def test_nested_and_workflow_paths_mix_with_code(guard_root, capsys, path, glob,
 
 
 @pytest.mark.parametrize("with_lowercase", [False, True])
-def test_protected_paths_use_git_case(guard_root, capsys, with_lowercase) -> None:
+def test_protected_paths_fold_case_and_reject_collisions(guard_root, capsys, with_lowercase) -> None:
     _guard_repo(guard_root, capsys, (".ruff.toml",))
     (guard_root / ".RUFF.toml").write_text("[lint]\n", encoding="utf-8")
     git_run(guard_root, "add", ".RUFF.toml")
@@ -728,8 +728,14 @@ def test_protected_paths_use_git_case(guard_root, capsys, with_lowercase) -> Non
         git_run(guard_root, "update-index", "--add", "--cacheinfo", f"100644,{blob},.ruff.toml")
     git_run(guard_root, "commit", "-m", "add settings files")
     rc, data = run_check_json(guard_root, "--ci", "--target", "main", capsys=capsys)
-    assert rc == int(with_lowercase) and data["notices"] == []
-    assert _finding_sites(data) == ([("goodfence-policy-mixed", "protected-path", ".ruff.toml")] if with_lowercase else [])
+    if with_lowercase:
+        assert rc == 2 and "Git path collision" in data["error"]
+    else:
+        assert rc == 0 and data["notices"] == ["[OWNER REVIEW REQUIRED] protected path changed: .RUFF.toml"]
+        (guard_root / "new.py").write_text("x = 1")
+        git_commit_all(guard_root, "mix protected path with code")
+        rc, data = run_check_json(guard_root, "--ci", "--target", "main", capsys=capsys)
+        assert rc == 1 and _finding_sites(data) == [("goodfence-policy-mixed", "protected-path", ".RUFF.toml")]
 
 
 @pytest.mark.parametrize("extra", ["", "tests", "policy", "both"])
