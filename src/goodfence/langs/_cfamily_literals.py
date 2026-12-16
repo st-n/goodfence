@@ -9,9 +9,13 @@ Body = Callable[[str, int, int], tuple[int, int, str]]
 
 
 def block_comment_end(src: str, i: int, *, nested: bool) -> int:
+    return block_comment_span(src, i, nested=nested)[0]
+
+
+def block_comment_span(src: str, i: int, *, nested: bool) -> tuple[int, bool]:
     if not nested:
         end = src.find("*/", i + 2)
-        return len(src) if end == -1 else end + 2
+        return (len(src), False) if end == -1 else (end + 2, True)
     j = i + 2
     depth = 1
     while j < len(src) and depth:
@@ -23,23 +27,28 @@ def block_comment_end(src: str, i: int, *, nested: bool) -> int:
             j += 2
         else:
             j += 1
-    return j
+    return j, depth == 0
 
 
 def scan_quoted(
-    src: str, quote_idx: int, quote_ch: str, line: int, *, stop_at_newline: bool = True
+    src: str, quote_idx: int, quote_ch: str, line: int, *, stop_at_newline: bool = True, splice: bool = False,
 ) -> tuple[int, int]:
     n = len(src)
     j = quote_idx + 1
     while j < n:
         ch = src[j]
         if ch == "\\":
-            if src.startswith("\r\n", j + 1):
+            k = j + 1
+            while splice and k < n and src[k] in " \t":
+                k += 1
+            if src.startswith("\r\n", k):
                 line += 1
-                j += 3
+                j = k + 2
                 continue
-            if src.startswith("\n", j + 1):
+            if src.startswith("\n", k):
                 line += 1
+                j = k + 1
+                continue
             j = min(n, j + 2)
             continue
         if ch == quote_ch:
@@ -260,11 +269,12 @@ def csharp_body(src: str, i: int) -> tuple[Body | None, int]:
 
 
 _JS_UNICODE_ESCAPE = re.compile(r"\\u(?:([a-fA-F0-9]{4})|\{([a-fA-F0-9]+)\})")
+_CS_UNICODE_ESCAPE = re.compile(r"\\(?:u([a-fA-F0-9]{4})|U([a-fA-F0-9]{8}))")
 
 
 def _js_escape_character(match: re.Match[str]) -> str:
-    code = int(match[1] or match[2], 16)
-    return chr(code) if code <= 0x10FFFF else ""
+    digits = (match[1] or match[2]).lstrip("0")
+    return chr(code) if len(digits) <= 6 and (code := int(digits or "0", 16)) <= 0x10FFFF else ""
 
 
 def js_identifier(raw: str) -> str:
@@ -272,11 +282,21 @@ def js_identifier(raw: str) -> str:
     return _JS_UNICODE_ESCAPE.sub(_js_escape_character, raw) if "\\" in raw else raw
 
 
+def csharp_identifier(raw: str) -> str:
+    """Decode C# Unicode escapes and strip a leading verbatim `@`."""
+    raw = raw[1:] if raw.startswith("@") else raw
+    return _CS_UNICODE_ESCAPE.sub(_js_escape_character, raw) if "\\" in raw else raw
+
+
 def js_ident_start(ch: str) -> bool:
     return ch in ("_", "$", "\u309b", "\u309c") or ch.isalpha() or ch.isidentifier()
 
 
+_JS_ASCII_TAIL = re.compile(r"[a-zA-Z0-9_$]*")
+
+
 def js_ident_continue_end(src: str, i: int) -> int:
+    i = _JS_ASCII_TAIL.match(src, i).end()
     while i < len(src):
         ch = src[i]
         end = i + 1
@@ -403,3 +423,48 @@ def scan_cpp_raw_string(src: str, i: int) -> int:
     close = ")" + delim + '"'
     end = src.find(close, paren + 1)
     return len(src) if end == -1 else end + len(close)
+
+
+def _scan_number(src: str, i: int, *, strict_dot: bool, cpp_sep: bool) -> int:
+    n = len(src)
+    j = i
+    digits = "0123456789"
+    exponent = "eE"
+    prefix = src[i + 1] if src[i] == "0" and i + 1 < n else ""
+    is_hex = prefix in ("x", "X")
+    if prefix and prefix in "xXbBoO":
+        j += 2
+        if is_hex:
+            digits += "abcdefABCDEF"
+            exponent = "pP"
+        else:
+            digits = "01" if prefix in "bB" else "01234567"
+            exponent = ""
+    dot = False
+    while j < n:
+        ch = src[j]
+        if ch in digits or ch == "_" or (ch.isdigit() and exponent == "eE"):
+            j += 1
+        elif ch == "." and not dot and (
+            not strict_dot or (j + 1 < n and (src[j + 1] in digits if is_hex else src[j + 1].isdigit()))
+        ):
+            dot = True
+            j += 1
+        elif cpp_sep and ch == "'" and j + 1 < n and src[j + 1].isalnum():
+            j += 2
+        else:
+            break
+    if j < n and src[j] in exponent:
+        digit = j + 1
+        if digit < n and src[digit] in "+-":
+            digit += 1
+        if digit < n and src[digit].isdigit():
+            j = digit + 1
+    while j < n:
+        if src[j].isalnum() or src[j] == "_":
+            j += 1
+        elif cpp_sep and src[j] == "'" and j + 1 < n and src[j + 1].isalnum():
+            j += 2
+        else:
+            break
+    return j

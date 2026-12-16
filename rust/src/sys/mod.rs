@@ -1,0 +1,163 @@
+#![allow(unsafe_code)]
+//! Sole module permitted `unsafe` (`<= 250` LOC/target OS handle/ACL primitives — owned by Lane I).
+mod private_dir;
+pub use private_dir::create_private_dir;
+#[cfg(windows)]
+pub(crate) use private_dir::verify_state_parent;
+#[cfg(unix)]
+pub(crate) use private_dir::{verify_lease_file_handle, verify_lease_parent};
+mod temp;
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+mod windows;
+#[cfg(unix)]
+pub(crate) use unix::{
+    PosixStatInfo, current_euid, lstat_posix, verify_private_file_handle, verify_private_state_dir,
+};
+#[cfg(unix)]
+pub use unix::{SafeDirHandle, SafeFileHandle, atomic_write_private};
+#[cfg(windows)]
+pub use windows::{SafeDirHandle, SafeFileHandle, atomic_write_private};
+#[cfg(windows)]
+pub(crate) use windows::{
+    inspect_win_acl_handle, inspect_win_acl_path, verify_lease_file_handle, verify_private_file_handle,
+    verify_private_state_dir,
+};
+pub mod proc;
+
+// SAFETY: these own kernel handles, never pointers to Rust data. Shared
+// callers use positional reads and parent-relative opens. Closing requires
+// exclusive ownership. Directory enumeration still has a single walker.
+#[cfg(windows)]
+unsafe impl Sync for SafeDirHandle {}
+#[cfg(windows)]
+unsafe impl Sync for SafeFileHandle {}
+
+#[cfg(target_os = "linux")]
+mod accounts {
+    use std::ffi::CStr;
+    use std::ptr::null_mut;
+
+    // Copy NSS strings while the caller-owned lookup buffer is still live.
+    unsafe fn name(ptr: *const libc::c_char) -> Option<String> {
+        if ptr.is_null() {
+            return None;
+        }
+        let s = unsafe { CStr::from_ptr(ptr) }.to_str().ok()?;
+        (!s.is_empty()).then(|| s.to_owned())
+    }
+
+    fn user(uid: u32) -> Option<(String, u32)> {
+        let mut buf = [0; 16384];
+        let mut entry = unsafe { std::mem::zeroed::<libc::passwd>() };
+        let mut found = null_mut();
+        // Both an error (including ERANGE) and a successful miss refuse relief.
+        let rc = unsafe { libc::getpwuid_r(uid, &mut entry, buf.as_mut_ptr(), buf.len(), &mut found) };
+        if rc != 0 || found.is_null() || entry.pw_uid != uid {
+            return None;
+        }
+        Some((unsafe { name(entry.pw_name) }?, entry.pw_gid))
+    }
+
+    fn group(gid: u32) -> Option<(String, Vec<String>)> {
+        let mut buf = [0; 16384];
+        let mut entry = unsafe { std::mem::zeroed::<libc::group>() };
+        let mut found = null_mut();
+        let rc = unsafe { libc::getgrgid_r(gid, &mut entry, buf.as_mut_ptr(), buf.len(), &mut found) };
+        if rc != 0 || found.is_null() || entry.gr_gid != gid || entry.gr_mem.is_null() {
+            return None;
+        }
+        let mut members = Vec::new();
+        // getgrgid_r returns a null-terminated array of member names.
+        let mut p = entry.gr_mem;
+        unsafe {
+            while !(*p).is_null() {
+                members.push(name(*p)?);
+                p = p.add(1);
+            }
+            Some((name(entry.gr_name)?, members))
+        }
+    }
+
+    fn verified(
+        uid: u32,
+        gid: u32,
+        user: impl FnOnce(u32) -> Option<(String, u32)>,
+        group: impl FnOnce(u32) -> Option<(String, Vec<String>)>,
+        passwd: impl FnOnce() -> Option<String>,
+    ) -> bool {
+        let Some((owner, primary)) = user(uid) else {
+            return false;
+        };
+        let Some((name, members)) = group(gid) else {
+            return false;
+        };
+        if primary != gid || owner != name || members.iter().any(|m| m != &owner) {
+            return false;
+        }
+        // A local scan cannot establish exclusivity for an NSS-only account.
+        let Some(entries) = passwd() else { return false };
+        let mut found = false;
+        for line in entries.lines().filter(|s| !s.is_empty() && !s.starts_with('#')) {
+            let mut fields = line.split(':');
+            let Some(login) = fields.next() else { return false };
+            let Some(u) = fields.nth(1).and_then(|s| s.parse::<u32>().ok()) else {
+                return false;
+            };
+            let Some(g) = fields.next().and_then(|s| s.parse::<u32>().ok()) else {
+                return false;
+            };
+            if fields.count() != 3 || login.is_empty() {
+                return false;
+            }
+            if u == uid || g == gid || login == owner {
+                if found || u != uid || g != gid || login != owner {
+                    return false;
+                }
+                found = true;
+            }
+        }
+        found
+    }
+
+    pub(crate) fn is_upg_group(uid: u32, gid: u32) -> bool {
+        verified(uid, gid, user, group, || std::fs::read_to_string("/etc/passwd").ok())
+    }
+
+    #[test]
+    fn private_group_requires_both_lookups_and_a_unique_local_owner() {
+        let user = |_| Some(("pat".into(), 42));
+        let group = |_| Some(("pat".into(), vec!["pat".into()]));
+        let local = || Some("pat:x:42:42::/:/bin/sh".into());
+        assert!(verified(42, 42, user, group, local));
+        assert!(verified(7, 42, user, group, || Some("pat:x:7:42::/:/bin/sh".into())));
+        assert!(!verified(42, 42, |_| None, group, local));
+        assert!(!verified(42, 42, user, |_| None, local));
+        assert!(!verified(42, 42, user, group, || None));
+        assert!(!verified(42, 42, user, group, || Some(String::new())));
+        assert!(!verified(42, 42, |_| Some(("pat".into(), 7)), group, local));
+        assert!(!verified(42, 42, user, |_| Some(("dev".into(), vec![])), local));
+        assert!(!verified(
+            42,
+            42,
+            user,
+            |_| Some(("pat".into(), vec!["bob".into()])),
+            local
+        ));
+        for extra in ["bob:x:8:42::/:/bin/sh", "bob:x:42:42::/:/bin/sh", "malformed"] {
+            assert!(!verified(42, 42, user, group, || Some(format!(
+                "{}\n{extra}",
+                local().unwrap()
+            ))));
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) use accounts::is_upg_group;
+
+#[cfg(all(unix, not(target_os = "linux")))]
+pub(crate) fn is_upg_group(_: u32, _: u32) -> bool {
+    false
+}

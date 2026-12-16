@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from goodfence import cli, layers
+from goodfence import cli, cli_full, layers
 from goodfence.baseline import BASELINE_REL, VARIANTS_REL, WAIVERS_REL
 from goodfence.config import CONFIG_REL
 from goodfence.layer_config import format_layer_edges, parse_layer_edges
@@ -239,14 +239,14 @@ def test_accept_revalidates_measurement_and_policy_inside_lock(tmp_path, capsys,
     baseline = root / BASELINE_REL
     _put(root, PY_EDGE.source, "pass\n")
     before = baseline.read_bytes()
-    real_rmw = cli.safe_rmw_repo_file
+    real_rmw = cli_full.safe_rmw_repo_file
 
     def race(repo, rel, transform, **kwargs):
         path = repo / change
         path.write_bytes((path.read_bytes() if path.exists() else b"") + b"# concurrent edit\n")
         return real_rmw(repo, rel, transform, **kwargs)
 
-    monkeypatch.setattr(cli, "safe_rmw_repo_file", race)
+    monkeypatch.setattr(cli_full, "safe_rmw_repo_file", race)
     assert _cli(root, "accept") == 2
     assert "changed" in capsys.readouterr().err or change == PY_EDGE.source
     assert baseline.read_bytes() == before + (b"# concurrent edit\n" if change == BASELINE_REL else b"")

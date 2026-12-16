@@ -20,6 +20,7 @@ from goodfence.agent.safeio import (
     validate_git_admin_paths,
 )
 from goodfence.baseline import BASELINE_REL
+from goodfence.cli_parser import DEFAULT_STOP_TIMEOUT_S
 from goodfence.config import CONFIG_REL, format_config, parse_config
 from goodfence.git_io import (
     discover_git_toplevel, git_hooks_path, git_revision_snapshot, is_default_hooks_path,
@@ -90,6 +91,13 @@ def _hook_interpreter() -> tuple[str | None, str]:
     return (exe, "") if proc.returncode == 0 else (None, "Python cannot import goodfence with -E -P")
 
 
+def stop_config(host: str) -> str:
+    """Print-ready host configuration. Never edit the user's agent settings."""
+    command = shlex.join([os.path.abspath(sys.executable), "-I", "-m", "goodfence", "hook", "stop", "--host", host])
+    hook = {"type": "command", "command": command, "timeout": DEFAULT_STOP_TIMEOUT_S + 10}
+    return json.dumps({"hooks": {"Stop": [{"hooks": [hook]}]}})
+
+
 def _install_pre_push_hook(repo: Path, admin: GitAdminPaths) -> str:
     if not admin.can_write_hooks:
         return "skipped pre-push hook (linked worktree gitfile; shared hooks untouched)"
@@ -158,7 +166,7 @@ def run_attach_cli(
 
 
 def _attach(repo: Path, target: str | None, mode: str, pre_push: bool) -> int:
-    from goodfence.cli import cmd_init
+    from goodfence.bootstrap import cmd_init
 
     toplevel, err = discover_git_toplevel(repo)
     if toplevel is None:

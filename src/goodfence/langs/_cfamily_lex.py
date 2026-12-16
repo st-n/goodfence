@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Collection
 
 from goodfence.langs._cfamily_literals import (
+    _CS_UNICODE_ESCAPE,
+    _js_escape_character,
     Body,
+    _scan_number as _scan_number,
     block_comment_end,
     csharp_body,
     js_escaped_ident_end,
@@ -26,37 +30,9 @@ from goodfence.langs._cfamily_literals import (
 )
 
 DEFAULT_MULTI_OPS: tuple[str, ...] = (
-    "===",
-    "!==",
-    ">>>",
-    "<<=",
-    ">>=",
-    "..=",
-    "...",
-    "..",
-    "<=",
-    ">=",
-    "==",
-    "!=",
-    "&&",
-    "||",
-    "::",
-    "->",
-    "=>",
-    "??",
-    "?.",
-    "<<",
-    ">>",
-    "+=",
-    "-=",
-    "*=",
-    "/=",
-    "%=",
-    "&=",
-    "|=",
-    "^=",
-    "++",
-    "--",
+    "===", "!==", ">>>", "<<=", ">>=", "..=", "...", "..", "<=", ">=", "==",
+    "!=", "&&", "||", "::", "->", "=>", "??", "?.", "<<", ">>", "+=",
+    "-=", "*=", "/=", "%=", "&=", "|=", "^=", "++", "--",
 )
 
 
@@ -73,28 +49,15 @@ _JS_CONTROL_PARENS = ("if", "while", "for", "with", "switch", "catch")
 _JS_MEMBER_ACCESS = (".", "?.", "#")
 TYPESCRIPT_EXTS = frozenset({".ts", ".tsx", ".mts", ".cts"})
 _LINE_COMMENT_BREAK = re.compile("[\n\u2028\u2029]")
+_CPP_SPLICE = re.compile(r"\\[ \t\v\f]*\r?\n")
+_WGSL_BREAK = re.compile("[\n\r\v\f\u0085\u2028\u2029]")
 _JS_LINE_BREAK = re.compile("[\r\n\u2028\u2029]")
 _CS_LINE_COMMENT_BREAK = re.compile("[\n\u0085\u2028\u2029]")
 
-_JS_REGEX_PREV_KW: frozenset[str] = frozenset(
-    {
-        "return",
-        "throw",
-        "case",
-        "in",
-        "instanceof",
-        "typeof",
-        "void",
-        "delete",
-        "yield",
-        "await",
-        "new",
-        "else",
-        "do",
-        "export",
-        "default",
-    }
-)
+_JS_REGEX_PREV_KW: frozenset[str] = frozenset({
+    "return", "throw", "case", "in", "instanceof", "typeof", "void", "delete",
+    "yield", "await", "new", "else", "do", "export", "default",
+})
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +70,36 @@ class Tok:
     start: int
     end: int
     js_role: str = ""
+
+
+def after_generic_params(
+    toks: list[Tok], j: int, hi: int, *, strict: bool = True, failed: set[int] | None = None,
+) -> int:
+    """Return the next token, or hi when '<' cannot introduce this parameter list."""
+    depth = 0
+    pending: list[int] = []
+    while j < hi:
+        raw = toks[j].raw
+        if strict and raw in (";", "{", "}", "=", "&&", "||", "(", ")"):
+            break
+        if raw == "<" and failed is not None:
+            if j in failed:
+                break
+            pending.append(j)
+        j += 1
+        if raw == "<":
+            depth += 1
+        elif raw in (">", ">>", ">>>"):
+            depth -= len(raw)
+            if depth == 0:
+                return j
+            if depth < 0:
+                return hi if strict else j
+            if failed is not None:
+                del pending[depth:]
+    if failed is not None:
+        failed.update(pending)
+    return hi
 
 
 @dataclass
@@ -253,7 +246,8 @@ def _can_start_js_regex(
 def _update_js_parens(src: str, ch: str, prev: Tok | None, prev2: Tok | None, parens: list[str]) -> bool:
     if ch == "(":
         control = ""
-        if prev is not None and _token_is(src, prev, _JS_CONTROL_PARENS) and not _token_is(src, prev2, _JS_MEMBER_ACCESS):
+        if (prev is not None and _token_is(src, prev, _JS_CONTROL_PARENS)
+                and not _token_is(src, prev2, _JS_MEMBER_ACCESS)):
             control = src[prev.start:prev.end]
         elif _token_is(src, prev, ("await",)) and _token_is(src, prev2, ("for",)):
             control = "for"
@@ -439,18 +433,38 @@ def _looks_like_ts_generic_sig_after_gt(
     )
 
 
-def _ident_end(src: str, j: int, dollar_string_openers: tuple[str, ...] = ()) -> int:
-    while j < len(src) and (src[j].isalnum() or src[j] in "_$"):
-        if src[j] == "$" and dollar_string_openers:
+def _ident_end(
+    src: str, j: int, dollar_string_openers: tuple[str, ...] = (), *, csharp_escapes: bool = False,
+) -> int:
+    while j < len(src):
+        ch = src[j]
+        if ch == "$" and dollar_string_openers:
             end = j + 1
             while src.startswith("$", end):
                 end += 1
             if src.startswith(dollar_string_openers, end):
                 break
             j = end
-        else:
+        elif csharp_escapes and ch == "\\" and (m := _CS_UNICODE_ESCAPE.match(src, j)):
+            dec = _js_escape_character(m)
+            if not dec or not (dec.isalnum() or dec == "_" or unicodedata.category(dec) in ("Mn", "Mc", "Pc", "Cf")):
+                break
+            j = m.end()
+        elif ch.isalnum() or ch in "_$":
             j += 1
+        else:
+            break
     return j
+
+
+def _cs_ident_start_end(src: str, i: int, dollar_openers: tuple[str, ...]) -> int:
+    j = i + 1 if src.startswith("@", i) else i
+    if j >= len(src):
+        return i
+    if src[j] == "\\" and (m := _CS_UNICODE_ESCAPE.match(src, j)):
+        dec = _js_escape_character(m)
+        return _ident_end(src, m.end(), dollar_openers, csharp_escapes=True) if dec and (dec.isalpha() or dec == "_") else i
+    return _ident_end(src, j + 1, dollar_openers, csharp_escapes=True) if i != j and (src[j].isalpha() or src[j] == "_") else i
 
 
 def _tag_name_end(src: str, j: int) -> int:
@@ -512,111 +526,73 @@ def _is_jsx_open_tag(
     return c.isalpha() or c in "_${<" or src.startswith("/>", j)
 
 
-def _scan_number(src: str, i: int, *, strict_dot: bool, cpp_sep: bool) -> int:
-    n = len(src)
-    j = i
-    digits = "0123456789"
-    exponent = "eE"
-    prefix = src[i + 1] if src[i] == "0" and i + 1 < n else ""
-    is_hex = prefix in ("x", "X")
-    if prefix and prefix in "xXbBoO":
-        j += 2
-        if is_hex:
-            digits += "abcdefABCDEF"
-            exponent = "pP"
-        else:
-            digits = "01" if prefix in "bB" else "01234567"
-            exponent = ""
-    dot = False
-    while j < n:
-        ch = src[j]
-        if ch in digits or ch == "_" or (ch.isdigit() and exponent == "eE"):
-            j += 1
-        elif ch == "." and not dot and (
-            not strict_dot or (j + 1 < n and (src[j + 1] in digits if is_hex else src[j + 1].isdigit()))
-        ):
-            dot = True
-            j += 1
-        elif cpp_sep and ch == "'" and j + 1 < n and src[j + 1].isalnum():
-            j += 2
-        else:
-            break
-    if j < n and src[j] in exponent:
-        digit = j + 1
-        if digit < n and src[digit] in "+-":
-            digit += 1
-        if digit < n and src[digit].isdigit():
-            j = digit + 1
-    while j < n:
-        if src[j].isalnum() or src[j] == "_":
-            j += 1
-        elif cpp_sep and src[j] == "'" and j + 1 < n and src[j + 1].isalnum():
-            j += 2
-        else:
-            break
+def _skip_splices(src: str, j: int) -> int:
+    while src.startswith("\\", j) and (m := _CPP_SPLICE.match(src, j)):
+        j = m.end()
     return j
 
 
 def _line_end(src: str, j: int, *, splice: bool, comment_break: re.Pattern[str] | None = None) -> int:
     while True:
-        if comment_break is None:
-            nl = src.find("\n", j)
-        else:
-            match = comment_break.search(src, j)
-            nl = match.start() if match else -1
+        nl = src.find("\n", j) if comment_break is None else (m.start() if (m := comment_break.search(src, j)) else -1)
         if nl == -1:
             return len(src)
-        if not splice or src[nl] != "\n" or not (src.endswith("\\", j, nl) or src.endswith("\\\r", j, nl)):
+        k = nl - 1 - int(nl > j and src[nl - 1] == "\r")
+        while splice and k >= j and src[k] in " \t\v\f":
+            k -= 1
+        if not splice or src[nl] != "\n" or k < j or src[k] != "\\":
             return nl
         j = nl + 1
 
 
 def _scan_preproc_line(src: str, i: int, line: int, *, splice: bool, cpp: bool) -> tuple[int, int]:
-    if not cpp:
-        end = _line_end(src, i + 1, splice=splice)
+    if not splice:
+        end = _line_end(src, i + 1, splice=False)
         return end, line + src.count("\n", i, end)
-
-    j = i + 1
-    n = len(src)
-    while j < n and src[j] != "\n":
-        ch = src[j]
-        if splice and src.startswith(("\\\n", "\\\r\n"), j):
-            j += 3 if src[j + 1] == "\r" else 2
-            continue
-        if src.startswith("//", j):
-            j = _line_end(src, j + 2, splice=splice, comment_break=_LINE_COMMENT_BREAK)
+    j, n, head = i + 1, len(src), 0
+    while j < n:
+        j = _skip_splices(src, j)
+        if j >= n or src[j] == "\n":
             break
-        if src.startswith("/*", j):
-            end = src.find("*/", j + 2)
-            if end == -1 or src.find("\n", j + 2, end) != -1:
+        ch = src[j]
+        if ch == "/":
+            nxt = _skip_splices(src, j + 1)
+            if nxt < n and src[nxt] == "/":
+                j = _line_end(src, nxt + 1, splice=True, comment_break=_LINE_COMMENT_BREAK)
                 break
-            j = end + 2
-            continue
+            if nxt < n and src[nxt] == "*":
+                k, allow_nl = nxt + 1, head in (0, 7)
+                while (k := _skip_splices(src, k)) < n and (allow_nl or src[k] != "\n"):
+                    if src[k] == "*" and (after := _skip_splices(src, k + 1)) < n and src[after] == "/":
+                        j = after + 1
+                        break
+                    k += 1
+                if j <= nxt:
+                    break
+                head = head if allow_nl else -1
+                continue
         at_word_start = not (src[j - 1].isalnum() or src[j - 1] == "_")
         if at_word_start and ch in "uUL":
             if ch == "u" and src.startswith("8'", j + 1):
-                j += 2
-                ch = "'"
+                j, ch = j + 2, "'"
             elif src.startswith("'", j + 1):
-                j += 1
-                ch = "'"
+                j, ch = j + 1, "'"
         if ch == '"' or (ch == "'" and at_word_start):
-            end, end_line = scan_quoted(src, j, ch, 0)
+            end, end_line = scan_quoted(src, j, ch, 0, splice=True)
             if ch == '"':
-                j = end
+                j, head = end, -1
                 continue
             if end_line == 0 and end > j + 1 and src[end - 1] == "'":
                 escape = end - 2
                 while src[escape] == "\\":
                     escape -= 1
                 if (end - escape) % 2 == 0:
-                    j = end
+                    j, head = end, -1
                     continue
-        if ch in "RuUL" and at_word_start:
-            end = scan_cpp_raw_string(src, j)
-            if end != -1:
-                j = end
-                continue
+        if cpp and ch in "RuUL" and at_word_start and (end := scan_cpp_raw_string(src, j)) != -1:
+            j, head = end, -1
+            continue
+        head = head if head in (0, 7) and ch.isspace() else head + 1 if 0 <= head < 7 and ch == "include"[head] else -1
         j += 1
     return j, line + src.count("\n", i, j)
 
@@ -625,6 +601,8 @@ def lex_cfamily(
     src: str,
     *,
     nested_block_comments: bool = False,
+    wgsl: bool = False,
+    shader_numbers: bool = False,
     cpp_raw_strings: bool = False,
     csharp_strings: bool = False,
     template_strings: bool = False,
@@ -675,7 +653,9 @@ def lex_cfamily(
             return
         keep_raw = not tmpl_starts or (hole_tokens and capture and not interpolated)
         raw = src[start:end] if keep_raw else ""
-        role = "jsx-close" if jsx_end else ""
+        role = "jsx-attr" if jsx_tag and kind == "STR" else ""
+        if jsx_end:
+            role = "jsx-close"
         if js_regex_literals:
             js_control_close = False
             if not (jsx_tag or jsx_end):
@@ -775,6 +755,10 @@ def lex_cfamily(
             at_line_start = False
             continue
 
+        if wgsl and ch in "\r\v\f\u0085\u2028\u2029":
+            at_line_start = True
+            i += 1
+            continue
         if ch in " \t\r\u2028\u2029" or (csharp_strings and ch == "\u0085"):
             i += 1
             continue
@@ -787,23 +771,25 @@ def lex_cfamily(
             at_line_start = False
             continue
         if ch == "/" and src.startswith("/*", i):
-            i = block_comment_end(src, i, nested=nested_block_comments)
+            i = block_comment_end(src, i, nested=wgsl or nested_block_comments)
             line += src.count("\n", start, i)
-            at_line_start |= line != start_line
+            at_line_start |= line != start_line or (wgsl and bool(_WGSL_BREAK.search(src, start, i)))
             _emit("COMMENT", start, i, start_line)
             continue
 
         at_line_start = False
         if ch == "/" and src.startswith("//", i):
             comment_break = _CS_LINE_COMMENT_BREAK if csharp_strings else _LINE_COMMENT_BREAK
-            i = _line_end(src, i + 2, splice=cpp_raw_strings, comment_break=comment_break)
+            if wgsl:
+                comment_break = _WGSL_BREAK
+            i = _line_end(src, i + 2, splice=cpp_raw_strings or (preproc_lines and not csharp_strings), comment_break=comment_break)
             line += src.count("\n", start, i)
             _emit("COMMENT", start, i, start_line)
             continue
 
         if in_jsx_tag:
             angle_depth = top.depth
-            if ch in "'\"" and _token_is(src, prev, ("=",)):
+            if angle_depth == 0 and ch in "'\"" and _token_is(src, prev, ("=",)):
                 i = _jsx_attr_end(src, i)
                 line += src.count("\n", start, i)
                 _emit("STR", start, i, start_line, jsx_tag=True)
@@ -848,7 +834,8 @@ def lex_cfamily(
         one_line = False
         resumed = False
         j = i + 1
-        if top is not None and top.kind == "TMPL" and csharp_strings and ch == ":" and top.depth == 1 and not top.cs_group_depth:
+        if (top is not None and top.kind == "TMPL" and csharp_strings and ch == ":"
+                and top.depth == 1 and not top.cs_group_depth):
             if not src.startswith("::", i):
                 end = src.find(top.close, i + 1)
                 end = n if end == -1 else end
@@ -899,31 +886,37 @@ def lex_cfamily(
                 i = end
                 continue
 
-        if kotlin_strings:
-            if ch == "`":
-                i = kotlin_ident_end(src, i)
-                _emit("IDENT", start, i, start_line)
+        if (kotlin_strings or swift_strings) and ch == "`":
+            i = kotlin_ident_end(src, i)
+            _emit("IDENT", start, i, start_line)
+            continue
+        if kotlin_strings and ch in '"$':
+            end, end_line = scan_kotlin_string(src, i, line, _emit)
+            if end != i:
+                i, line = end, end_line
+                _emit("STR", start, i, start_line)
                 continue
-            if ch in '"$':
-                end, end_line = scan_kotlin_string(src, i, line, _emit)
-                if end != i:
-                    i, line = end, end_line
-                    _emit("STR", start, i, start_line)
-                    continue
 
         if ch in "\"'":
             i, line = scan_quoted(src, i, ch, line)
             _emit("STR" if ch == '"' or single_quote_string else "CHAR", start, i, start_line)
             continue
         if ch.isalpha() or ch in "_$" or (js_regex_literals and not ch.isascii() and js_ident_start(ch)):
-            i = js_ident_continue_end(src, i + 1) if js_regex_literals else _ident_end(src, i + 1, dollar_string_openers)
+            if js_regex_literals:
+                i = js_ident_continue_end(src, i + 1)
+            else:
+                i = _ident_end(src, i + 1, dollar_string_openers, csharp_escapes=csharp_strings)
             _emit("IDENT", start, i, start_line, jsx_tag=in_jsx_tag)
             continue
         if js_regex_literals and ch == "\\" and (end := js_escaped_ident_end(src, i)) > i:
             i = end
             _emit("IDENT", start, i, start_line, jsx_tag=in_jsx_tag)
             continue
-        if ch.isdigit():
+        if csharp_strings and ch in "@\\" and (end := _cs_ident_start_end(src, i, dollar_string_openers)) > i:
+            i = end
+            _emit("IDENT", start, i, start_line)
+            continue
+        if ch.isdigit() or (shader_numbers and ch == "." and i + 1 < n and src[i + 1].isdigit()):
             i = _scan_number(src, i, strict_dot=strict_dot, cpp_sep=cpp_raw_strings)
             _emit("NUM", start, i, start_line)
             continue

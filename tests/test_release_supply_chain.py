@@ -1,0 +1,558 @@
+"""Supply-chain lint for `.github/workflows/*.yml` and the deterministic release SBOM (stdlib only).
+
+A strict indentation-aware reader parses the workflow YAML subset (block mappings, `- ` items, `|` scalars,
+raw inline values that keep `# vX.Y.Z` pin comments); unplaceable lines and duplicate keys fail the lint.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+WORKFLOWS = ROOT / ".github" / "workflows"
+CONSTRAINTS = ROOT / ".github" / "release" / "build-constraints.txt"
+GEN_SBOM = ROOT / "scripts" / "gen_sbom.py"
+PIN = re.compile(r"[\w.-]+/[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+")
+LOCAL_CALL = "./.github/workflows/ci.yml"
+EXPECTED_PINS = {
+    "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
+    "astral-sh/setup-uv": "36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2",
+    "actions/upload-artifact": "cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
+    "actions/download-artifact": "9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2",
+    "actions/setup-python": "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0",
+    "actions/attest": "1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2",
+    "azure/login": "a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0",
+    "azure/artifact-signing-action": "c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0",
+}
+TOP_PERMISSIONS = {"ci.yml": {"contents": "read"}, "release.yml": {}}
+RELEASE_PERMISSIONS = {"verify-tag": {"contents": "read"}, "ci": {"contents": "read"}, "build": {"contents": "read"},
+                       "build-native-win": {"contents": "read"},
+                       "sign-windows": {"contents": "read", "id-token": "write"},
+                       "attest": {"contents": "read", "id-token": "write", "attestations": "write"},
+                       "publish": {"contents": "write"}}
+WRITE_GRANTS = {("release.yml", "sign-windows", "id-token"),
+                ("release.yml", "attest", "id-token"), ("release.yml", "attest", "attestations"),
+                ("release.yml", "publish", "contents")}
+TAG_PUSH = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
+BUILD_GUARD = ("${{ !cancelled() && (github.event_name == 'workflow_dispatch' || "
+               "needs.verify-tag.result == 'success') }}")
+RELEASE_GUARDS = {
+    "verify-tag": ("github.event_name == 'push' && github.ref_type == 'tag'", None),
+    "ci": ("github.event_name == 'push' && github.ref_type == 'tag'", "verify-tag"),
+    "build": (BUILD_GUARD, "verify-tag"),
+    "build-native-win": (BUILD_GUARD, "verify-tag"),
+    "sign-windows": (TAG_PUSH, "[build-native-win, ci]"),
+    "attest": (TAG_PUSH, "[build, ci, sign-windows]"),
+    "publish": (TAG_PUSH, "attest"),
+}
+RELEASE_ENV_JOBS = {"sign-windows", "attest"}
+NO_REPO_CODE = re.compile(r"actions/checkout|\b(?:uv|uvx|python3?|pip|git)\b|scripts/|packaging/")
+CONSTRAINED_BUILD = "--no-create-gitignore --build-constraints .github/release/build-constraints.txt --require-hashes"
+
+
+class WorkflowSyntaxError(ValueError):
+    """The workflow text leaves the supported YAML subset."""
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _skip(lines: list[str], i: int) -> int:
+    while i < len(lines) and (not lines[i].strip() or lines[i].lstrip().startswith("#")):
+        i += 1
+    return i
+
+
+def _parse(lines: list[str], i: int, indent: int) -> tuple[object, int]:
+    i = _skip(lines, i)
+    if i < len(lines) and lines[i][indent:].startswith("- "):
+        seq = []
+        while i < len(lines) and _indent(lines[i]) == indent and lines[i][indent:].startswith("- "):
+            lines[i] = lines[i][:indent] + "  " + lines[i][indent + 2:]
+            node, i = _parse(lines, i, indent + 2)
+            seq.append(node)
+            i = _skip(lines, i)
+        return seq, i
+    mapping: dict[str, object] = {}
+    while i < len(lines) and _indent(lines[i]) == indent:
+        key, colon, value = lines[i].strip().partition(":")
+        if not colon or not re.fullmatch(r"[\w-]+", key) or key in mapping:
+            raise WorkflowSyntaxError(f"line {i + 1}: unsupported or duplicate key {key!r}")
+        value, i = value.strip(), i + 1
+        if value in ("|", "|-", ">", ">-"):
+            body = []
+            while i < len(lines) and (not lines[i].strip() or _indent(lines[i]) > indent):
+                body.append(lines[i])
+                i += 1
+            mapping[key] = textwrap.dedent("\n".join(body)).strip("\n") + "\n"
+        elif value:
+            mapping[key] = value
+        elif (j := _skip(lines, i)) < len(lines) and _indent(lines[j]) > indent:
+            mapping[key], i = _parse(lines, j, _indent(lines[j]))
+        else:
+            mapping[key] = None
+        i = _skip(lines, i)
+    return mapping, i
+
+
+def parse_workflow(text: str) -> dict:
+    lines = text.splitlines()
+    doc, end = _parse(lines, 0, 0)
+    if end != len(lines) or not isinstance(doc, dict) or not isinstance(doc.get("jobs"), dict):
+        raise WorkflowSyntaxError(f"unparsed content at line {end + 1}")
+    raw_uses = len(re.findall(r"^\s*(?:- )?uses:", text, re.M))
+    raw_runs = len(re.findall(r"^\s*(?:- )?run:[ \t]*\S", text, re.M))
+    jobs = doc["jobs"].values()
+    steps = [s for job in jobs for s in (job.get("steps") or [])]
+    if raw_uses != sum("uses" in s for s in steps) + sum("uses" in j for j in jobs) or raw_runs != sum("run" in s for s in steps):
+        raise WorkflowSyntaxError("a uses:/run: key sits outside a job step")
+    return doc
+
+
+def _permissions(value: object) -> dict | None:
+    if value is None or isinstance(value, dict):
+        return value
+    return {} if value == "{}" else {"*": value}
+
+
+def lint(texts: dict[str, str]) -> list[str]:
+    """Return human-readable supply-chain violations for a {file name: workflow text} map."""
+    errors: list[str] = []
+    docs = {}
+    for name, text in texts.items():
+        try:
+            docs[name] = parse_workflow(text)
+        except WorkflowSyntaxError as exc:
+            errors.append(f"{name}: parse: {exc}")
+    for name, doc in docs.items():
+        on = doc.get("on")
+        if not isinstance(on, dict) or {"pull_request_target", "workflow_run"} & set(on):
+            errors.append(f"{name}: forbidden or malformed trigger")
+        if name in TOP_PERMISSIONS and _permissions(doc.get("permissions")) != TOP_PERMISSIONS[name]:
+            errors.append(f"{name}: top-level permissions must be {TOP_PERMISSIONS[name]}")
+        for job_id, job in doc["jobs"].items():
+            for scope, level in (_permissions(job.get("permissions")) or {}).items():
+                if level not in ("read", "none") and (name, job_id, scope) not in WRITE_GRANTS:
+                    errors.append(f"{name}:{job_id}: permission {scope}: {level} is not allowed here")
+            if "uses" in job and job["uses"] != LOCAL_CALL:
+                errors.append(f"{name}:{job_id}: reusable workflow must be {LOCAL_CALL}")
+            for step in job.get("steps") or []:
+                errors.extend(f"{name}:{job_id}: {e}" for e in _lint_step(step))
+                if (name, job_id) in {("release.yml", "sign-windows"), ("release.yml", "attest"), ("release.yml", "publish")} and NO_REPO_CODE.search(
+                        f"{step.get('uses', '')}\n{step.get('run', '')}"):
+                    errors.append(f"{name}:{job_id}: must not check out or run repository code")
+    if "release.yml" in docs:
+        errors.extend(_lint_release(docs["release.yml"]))
+    if "ci.yml" in docs:
+        errors.extend(_lint_ci(docs["ci.yml"]))
+    return errors
+
+
+def _lint_step(step: dict) -> list[str]:
+    errors, uses, run = [], step.get("uses"), step.get("run")
+    if uses is not None:
+        action, _, ref = str(uses).partition("@")
+        if not PIN.fullmatch(str(uses)) or EXPECTED_PINS.get(action) != ref:
+            errors.append(f"action {uses!r} is not SHA-pinned to the verified release")
+        if action == "actions/checkout" and (step.get("with") or {}).get("persist-credentials") != "false":
+            errors.append("actions/checkout must set persist-credentials: false")
+        if action == "astral-sh/setup-uv" and {k: (step.get("with") or {}).get(k) for k in (
+                "version", "require-checksums", "enable-cache")} != {
+                "version": '"0.13.10"', "require-checksums": '"true"', "enable-cache": "false"}:
+            errors.append("setup-uv must pin uv 0.13.10 with require-checksums and no cache")
+    if run is not None:
+        if "${{" in str(run):
+            errors.append("expression syntax inside a run: body (move it into env:)")
+        for build in re.findall(r"uv build[^\n]*", str(run)):
+            if CONSTRAINED_BUILD not in build:
+                errors.append("uv build must use the hashed build constraints")
+    return errors
+
+
+def _lint_release(doc: dict) -> list[str]:
+    errors = []
+    if doc.get("on") != {"push": {"tags": '["v*"]'}, "workflow_dispatch": None}:
+        errors.append("release.yml: triggers must be exactly push.tags [v*] and workflow_dispatch")
+    if set(doc["jobs"]) != set(RELEASE_PERMISSIONS):
+        errors.append(f"release.yml: unexpected job set {sorted(doc['jobs'])}")
+    for job_id, job in doc["jobs"].items():
+        if _permissions(job.get("permissions")) != RELEASE_PERMISSIONS.get(job_id):
+            errors.append(f"release.yml:{job_id}: permissions must be {RELEASE_PERMISSIONS.get(job_id)}")
+        if (job.get("if"), job.get("needs")) != RELEASE_GUARDS.get(job_id):
+            errors.append(f"release.yml:{job_id}: if/needs guard changed")
+        if ("environment" in job) != (job_id in RELEASE_ENV_JOBS) or job.get("environment", "release") != "release":
+            errors.append(f"release.yml:{job_id}: only sign-windows and attest run in environment release")
+    return errors
+
+
+def _lint_ci(doc: dict) -> list[str]:
+    errors = []
+    if not isinstance(doc.get("on"), dict) or set(doc["on"]) != {"push", "pull_request", "workflow_call"}:
+        errors.append("ci.yml: triggers must be push, pull_request and workflow_call")
+    runs = "\n".join(str(s.get("run")) for j in doc["jobs"].values() for s in j.get("steps") or [])
+    locked = ('uv sync --locked --python "$PYTHON_VERSION"', "uv run --locked --no-sync pytest -v")
+    errors.extend(f"ci.yml: missing locked environment step {n!r}" for n in locked if n not in runs)
+    return errors
+
+
+def _texts() -> dict[str, str]:
+    return {p.name: p.read_text(encoding="utf-8") for p in sorted(WORKFLOWS.glob("*.yml"))}
+
+
+def _step(name: str, job: str, title: str) -> dict:
+    steps = parse_workflow(_texts()[name])["jobs"][job]["steps"]
+    return next(s for s in steps if s["name"] == title)
+
+
+def test_real_workflows_pass_the_supply_chain_lint():
+    texts = _texts()
+    assert set(texts) == {"ci.yml", "release.yml"}
+    assert lint(texts) == []
+    uses = [u for t in texts.values() for u in re.findall(r"^\s*(?:- )?uses: (.+)$", t, re.M)]
+    assert uses.count(LOCAL_CALL) == 1 and {u.partition("@")[0] for u in uses if u != LOCAL_CALL} == set(EXPECTED_PINS)
+    release = parse_workflow(texts["release.yml"])
+    assert release["jobs"]["ci"]["uses"] == LOCAL_CALL
+    attest = [s.get("with", {}) for s in release["jobs"]["attest"]["steps"] if "actions/attest@" in s.get("uses", "")]
+    assert len(attest) == 2 and "sbom-path" not in attest[0] and attest[1]["sbom-path"] == "${{ steps.files.outputs.sbom }}"
+    assert all("goodfence-*-py3-none-any.whl" in a["subject-path"] and ".tar.gz" in a["subject-path"] for a in attest)
+    assert "native-win-signed/goodfence.exe" in attest[0]["subject-path"]
+    sign_steps = [s.get("with", {}) for s in release["jobs"]["sign-windows"]["steps"]
+                  if "azure/artifact-signing-action@" in s.get("uses", "")]
+    assert len(sign_steps) == 1
+    assert sign_steps[0]["timestamp-rfc3161"] == "http://timestamp.acs.microsoft.com"
+    assert sign_steps[0]["file-digest"] == "SHA256" and sign_steps[0]["timestamp-digest"] == "SHA256"
+
+
+def test_release_build_is_reproducible_and_publish_is_draft_only():
+    release = parse_workflow(_texts()["release.yml"])
+    build = "\n".join(s.get("run", "") for s in release["jobs"]["build"]["steps"])
+    for needle in ('SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"', 'for out in dist "$RUNNER_TEMP/dist2"',
+                   'cmp "$entry" "$RUNNER_TEMP/dist2/', "scripts/verify_export.py", "for n in 1 2",
+                   'cmp "$RUNNER_TEMP/sbom-1.cdx.json" "$RUNNER_TEMP/sbom-2.cdx.json"',
+                   "sha256sum goodfence-* | LC_ALL=C sort -k2 > SHA256SUMS.txt", "RELEASE_NOTES.md"):
+        assert needle in build, needle
+    uploads = {s["with"]["name"]: s["with"] for s in release["jobs"]["build"]["steps"] if "upload-artifact" in s.get("uses", "")}
+    assert set(uploads) == {"release-dist", "release-notes"} and all(u["retention-days"] == "7" for u in uploads.values())
+    publish = release["jobs"]["publish"]["steps"][-1]
+    assert publish["env"] == {"GH_TOKEN": "${{ github.token }}", "TAG": "${{ github.ref_name }}"}
+    assert 'gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft' in publish["run"]
+    assert "sha256sum -c --strict SHA256SUMS.txt" in publish["run"]
+
+
+def test_workflow_dispatch_is_a_build_only_dry_run():
+    jobs = parse_workflow(_texts()["release.yml"])["jobs"]
+    dry_run_jobs = {"build", "build-native-win"}
+    assert all(job["if"].startswith("github.event_name == 'push' && ") for k, job in jobs.items() if k not in dry_run_jobs)
+    for k in dry_run_jobs:
+        assert "github.event_name == 'workflow_dispatch'" in jobs[k]["if"] and "id-token" not in jobs[k]["permissions"]
+
+
+def test_lockfile_and_constraints_are_committed_and_owned():
+    assert "uv.lock" not in (ROOT / ".gitignore").read_text().split()
+    lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
+    assert re.search(r'^name = "pytest"$', lock, re.M) and 'name = "goodfence"' in lock
+    owners = (ROOT / ".github" / "CODEOWNERS").read_text().split("\n")
+    assert {"/uv.lock @st-n", "/pyproject.toml @st-n", "/.github/release/ @st-n"} <= set(owners)
+    entries = re.findall(r"^([a-z0-9-]+)==\S+ \\\n((?:    --hash=sha256:[0-9a-f]{64}(?: \\)?\n)+)", CONSTRAINTS.read_text(), re.M)
+    assert {e[0] for e in entries} == {"hatchling", "packaging", "pathspec", "pluggy", "tomlkit", "trove-classifiers"}
+
+
+def _mutate(name: str, old: str, new: str) -> dict[str, str]:
+    texts = _texts()
+    assert old in texts[name], old
+    return {**texts, name: texts[name].replace(old, new, 1)}
+
+
+CHECKOUT = "actions/checkout@" + EXPECTED_PINS["actions/checkout"]
+BUILD_PERMS = "    timeout-minutes: 20\n    permissions:\n      contents: read\n"
+NEGATIVE_CONTROLS = {
+    "sha-to-tag": ("release.yml", CHECKOUT, "actions/checkout@v4", "not SHA-pinned"),
+    "drop-version-comment": ("ci.yml", " # v10.4.2", "", "not SHA-pinned"),
+    "id-token-on-build": ("release.yml", BUILD_PERMS, BUILD_PERMS + "      id-token: write\n",
+                          "build: permission id-token: write"),
+    "checkout-in-attest": ("release.yml", "      attestations: write\n    steps:\n",
+                           "      attestations: write\n    steps:\n      - name: Checkout\n        uses: " + CHECKOUT
+                           + "\n        with:\n          persist-credentials: false\n", "attest: must not check out"),
+    "drop-persist-credentials": ("release.yml", "          fetch-depth: 0\n          persist-credentials: false\n",
+                                 "          fetch-depth: 0\n", "persist-credentials: false"),
+    "expression-in-run": ("release.yml", 'TAG="$GITHUB_REF_NAME"\n', 'TAG="${{ github.event.head_commit.message }}"\n',
+                          "expression syntax inside a run"),
+    "contents-write-on-attest": ("release.yml", "      contents: read\n      id-token: write\n      attestations: write",
+                                 "      contents: write\n      id-token: write\n      attestations: write", "attest: permission contents: write"),
+    "contents-write-on-sign-windows": ("release.yml", "      contents: read\n      id-token: write\n    steps:\n      - name: Download unsigned",
+                                       "      contents: write\n      id-token: write\n    steps:\n      - name: Download unsigned",
+                                       "sign-windows: permission contents: write"),
+    "dispatch-reaches-attest": ("release.yml", f"    needs: [build, ci, sign-windows]\n    if: {TAG_PUSH}",
+                                "    needs: [build, ci, sign-windows]\n    if: startsWith(github.ref, 'refs/tags/v')", "attest: if/needs"),
+    "dispatch-reaches-sign-windows": ("release.yml", f"    needs: [build-native-win, ci]\n    if: {TAG_PUSH}",
+                                      "    needs: [build-native-win, ci]\n    if: startsWith(github.ref, 'refs/tags/v')", "sign-windows: if/needs"),
+    "checkout-in-sign-windows": ("release.yml", "      id-token: write\n    steps:\n      - name: Download unsigned",
+                                 "      id-token: write\n    steps:\n      - name: Checkout\n        uses: " + CHECKOUT
+                                 + "\n        with:\n          persist-credentials: false\n      - name: Download unsigned",
+                                 "sign-windows: must not check out"),
+    "id-token-on-build-native-win": ("release.yml", "    timeout-minutes: 30\n    permissions:\n      contents: read\n",
+                                     "    timeout-minutes: 30\n    permissions:\n      contents: read\n      id-token: write\n",
+                                     "build-native-win: permission id-token: write"),
+    "pull-request-target": ("ci.yml", "  pull_request:\n", "  pull_request_target:\n", "forbidden or malformed trigger"),
+    "unhashed-ci-build": ("ci.yml", f"build {CONSTRAINED_BUILD}", "build --out-dir x", "hashed build constraints"),
+    "unlocked-sync": ("ci.yml", "uv sync --locked", "uv sync", "locked environment step"),
+    "no-uv-checksums": ("ci.yml", '          require-checksums: "true"\n', "", "require-checksums"),
+    "environment-on-publish": ("release.yml", "    timeout-minutes: 10\n    permissions:\n      contents: write\n",
+                               "    timeout-minutes: 10\n    environment: release\n    permissions:\n      contents: write\n",
+                               "only sign-windows and attest run in environment"),
+    "duplicate-permissions-key": ("release.yml", BUILD_PERMS, BUILD_PERMS + "    permissions: write-all\n", "duplicate key"),
+    "write-all-in-ci": ("ci.yml", "permissions:\n  contents: read\n", "permissions: write-all\n", "top-level permissions"),
+}
+
+
+@pytest.mark.parametrize("control", sorted(NEGATIVE_CONTROLS))
+def test_negative_controls_make_the_lint_fail(control):
+    name, old, new, expected = NEGATIVE_CONTROLS[control]
+    errors = lint(_mutate(name, old, new))
+    assert any(expected in e for e in errors), errors
+
+
+def _bash_env(tmp_path: Path, **extra: str) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
+    if shutil.which("sha256sum") is None:  # macOS runners ship Perl shasum, which accepts the same flags
+        (shim := tmp_path / "shim").mkdir()
+        (shim / "sha256sum").write_text('#!/bin/sh\nexec shasum -a 256 "$@"\n')
+        (shim / "sha256sum").chmod(0o755)
+        env["PATH"] = f"{shim}{os.pathsep}{env.get('PATH', '')}"
+    return {**env, "LC_ALL": "C", **extra}
+
+
+def _release_dir(tmp_path: Path, wheel: Path, sdist: Path) -> Path:
+    out = tmp_path / "release-dist"
+    out.mkdir()
+    for artifact in (wheel, sdist):
+        shutil.copyfile(artifact, out / artifact.name)
+    (out / f"{sdist.name[:-len('.tar.gz')]}.cdx.json").write_text("{}\n")
+    sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(out.iterdir())]
+    (out / "SHA256SUMS.txt").write_text("".join(sums))
+    return out
+
+
+def test_attest_artifact_set_check_runs_and_rejects_tampering(tmp_path, built_dist):
+    script = _step("release.yml", "attest", "Verify exact release artifact set and checksums")["run"]
+    out = _release_dir(tmp_path, *built_dist)
+    env = _bash_env(tmp_path, GITHUB_OUTPUT=str(tmp_path / "output"))
+    ok = subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert ok.returncode == 0, ok.stderr
+    assert (tmp_path / "output").read_text() == f"sbom=release-dist/goodfence-{built_dist[1].name[10:-7]}.cdx.json\n"
+    (out / ".extra").touch()
+    assert subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True).returncode == 1
+    (out / ".extra").unlink()
+    sbom = next(out.glob("*.cdx.json"))
+    sbom.write_text("{ }\n")
+    assert subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True).returncode != 0
+    sbom.write_text("{}\n")
+    sums = out / "SHA256SUMS.txt"
+    sums.write_text("".join(sums.read_text().splitlines(keepends=True)[:2]))
+    assert subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True).returncode == 1
+
+
+def test_attest_signed_windows_check_runs_and_rejects_tampering(tmp_path):
+    script = _step("release.yml", "attest", "Verify signed Windows binary and checksum")["run"]
+    win = tmp_path / "native-win-signed"
+    win.mkdir()
+    exe = win / "goodfence.exe"
+    exe.write_bytes(b"MZ-signed-test-payload")
+    digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+    (win / "SHA256SUMS-win.txt").write_text(f"{digest}  goodfence.exe\n", encoding="utf-8")
+    env = _bash_env(tmp_path)
+    ok = subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert ok.returncode == 0, ok.stderr
+    (win / ".extra").touch()
+    assert subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True).returncode == 1
+    (win / ".extra").unlink()
+    exe.write_bytes(b"MZ-tampered-payload")
+    assert subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True).returncode != 0
+
+
+def test_release_notes_extraction_selects_only_the_tagged_section(tmp_path):
+    script = _step("release.yml", "build", "Extract release notes from CHANGELOG.md")["run"]
+    (tmp_path / "CHANGELOG.md").write_text("# Changelog\n\n## [0.9.10]\n\n- later\n\n## [0.9.1] - 2026-12-11\n\n"
+                                           "- picked `one`\n- picked two\n\n## [0.9.0]\n\n- older\n")
+    notes = tmp_path / "runner" / "release-notes" / "RELEASE_NOTES.md"
+    env = _bash_env(tmp_path, RUNNER_TEMP=str(tmp_path / "runner"), RELEASE_VERSION="0.9.1")
+    assert subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True).returncode == 0
+    assert notes.read_text() == "\n- picked `one`\n- picked two\n\n"
+    env["RELEASE_VERSION"] = "0.9.2"
+    missing = subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert missing.returncode == 1 and "no notes for 0.9.2" in missing.stdout
+
+
+def _gen_sbom(tmp_path: Path, wheel: Path, sdist: Path, out: str, constraints: Path = CONSTRAINTS,
+              epoch: str | None = "1700000000") -> subprocess.CompletedProcess[str]:
+    env = {k: v for k, v in os.environ.items() if k != "SOURCE_DATE_EPOCH"}
+    env.update({"SOURCE_DATE_EPOCH": epoch} if epoch else {})
+    cmd = [sys.executable, "-I", "-S", "-B", str(GEN_SBOM), "--wheel", str(wheel), "--sdist", str(sdist),
+           "--constraints", str(constraints), "--out", str(tmp_path / out)]
+    return subprocess.run(cmd, env=env, capture_output=True, text=True)
+
+
+def test_gen_sbom_is_deterministic_cyclonedx_1_6(tmp_path, built_dist):
+    wheel, sdist = built_dist
+    assert [_gen_sbom(tmp_path, wheel, sdist, out).returncode for out in ("a.json", "b.json")] == [0, 0]
+    raw = (tmp_path / "a.json").read_bytes()
+    assert raw == (tmp_path / "b.json").read_bytes() and raw.endswith(b"}\n")
+    bom = json.loads(raw)
+    version = sdist.name[len("goodfence-"):-len(".tar.gz")]
+    assert (bom["bomFormat"], bom["specVersion"], bom["version"]) == ("CycloneDX", "1.6", 1)
+    assert re.fullmatch(r"urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", bom["serialNumber"])
+    assert (bom["metadata"]["timestamp"], bom["metadata"]["tools"]["components"][0]["name"]) == ("2023-11-14T22:13:20Z", "gen_sbom.py")
+    component = bom["metadata"]["component"]
+    assert component["purl"] == f"pkg:pypi/goodfence@{version}" and component["type"] == "application"
+    assert component["licenses"] == [{"license": {"id": "Apache-2.0"}}] and component["externalReferences"] == [
+        {"type": "vcs", "url": "https://github.com/st-n/goodfence"}]
+    assert bom["dependencies"] == [{"ref": "goodfence", "dependsOn": []}]
+    files = {c["name"]: c for c in bom["components"] if c["type"] == "file"}
+    for artifact in (wheel, sdist):
+        data = artifact.read_bytes()
+        assert files[artifact.name]["hashes"] == [{"alg": "SHA-256", "content": hashlib.sha256(data).hexdigest()},
+                                                  {"alg": "SHA-512", "content": hashlib.sha512(data).hexdigest()}]
+    libraries = [c for c in bom["components"] if c["type"] == "library"]
+    assert [c["name"] for c in libraries] == ["hatchling", "packaging", "pathspec", "pluggy", "tomlkit", "trove-classifiers"]
+    assert all(c["scope"] == "excluded" and len(c["hashes"]) >= 1 and c["purl"].startswith("pkg:pypi/") for c in libraries)
+    assert _gen_sbom(tmp_path, wheel, sdist, "a.json").returncode == 1  # never overwrites
+
+
+def test_gen_sbom_refuses_unhashed_constraints_and_inconsistent_inputs(tmp_path, built_dist):
+    wheel, sdist = built_dist
+    (unhashed := tmp_path / "unhashed.txt").write_text(CONSTRAINTS.read_text() + "extra-build-dep==1.0\n")
+    result = _gen_sbom(tmp_path, wheel, sdist, "x.json", constraints=unhashed)
+    assert result.returncode == 1 and "--hash=sha256" in result.stderr and not (tmp_path / "x.json").exists()
+    (loose := tmp_path / "loose.txt").write_text("hatchling>=1.25 \\\n    --hash=sha256:" + "0" * 64 + "\n")
+    assert _gen_sbom(tmp_path, wheel, sdist, "x.json", constraints=loose).returncode == 1
+    shutil.copyfile(wheel, renamed := tmp_path / "goodfence-9.9.9-py3-none-any.whl")
+    result = _gen_sbom(tmp_path, renamed, sdist, "x.json")
+    assert result.returncode == 1 and "inconsistent" in result.stderr
+    result = _gen_sbom(tmp_path, wheel, sdist, "x.json", epoch=None)
+    assert result.returncode == 1 and "SOURCE_DATE_EPOCH" in result.stderr
+    link = tmp_path / wheel.name
+    link.symlink_to(wheel)
+    assert _gen_sbom(tmp_path, link, sdist, "x.json").returncode == 1
+    assert not (tmp_path / "x.json").exists()
+
+
+CLEAN_DIST = ("goodfence-0.12.0-py3-none-any.whl", "goodfence-0.12.0.tar.gz")
+FORBIDDEN_WHEEL_SETS = {
+    "platform-cp314": ("goodfence-0.12.0-cp314-linux_x86_64.whl", "goodfence-0.12.0.tar.gz"),
+    "tricky-embedded-platform": ("goodfence-0.12.0-cp314-linux_x86_64-py3-none-any.whl", "goodfence-0.12.0.tar.gz"),
+    "tricky-matching-sdist": (
+        "goodfence-0.12.0-cp314-linux_x86_64-py3-none-any.whl",
+        "goodfence-0.12.0-cp314-linux_x86_64.tar.gz",
+    ),
+    "extra-abi3-wheel": (
+        "goodfence-0.12.0-py3-none-any.whl",
+        "goodfence-0.12.0-cp314-abi3-manylinux_2_17_x86_64.whl",
+        "goodfence-0.12.0.tar.gz",
+    ),
+    "build-tag-wheel": ("goodfence-0.12.0-1-py3-none-any.whl", "goodfence-0.12.0-1.tar.gz"),
+    "py2-py3-wheel": ("goodfence-0.12.0-py2.py3-none-any.whl", "goodfence-0.12.0.tar.gz"),
+    "foreign-dist-wheel": ("evil-1.0-py3-none-any.whl", "goodfence-0.12.0.tar.gz"),
+}
+
+
+def _stage_files(directory: Path, names: tuple[str, ...]) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (directory / name).write_bytes(f"fixture:{name}\n".encode())
+
+
+def _run_release_build_check(tmp_path: Path, files: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
+    script = _step("release.yml", "build", "Build twice from hashed build constraints and compare bytes")["run"]
+    repo, stage, trusted, runner, stub_bin = (tmp_path / n for n in ("repo", "stage", "trusted", "runner", "bin"))
+    for d in (repo, trusted, runner, stub_bin):
+        d.mkdir()
+    _stage_files(stage, files)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+         "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "init"],
+        cwd=repo, check=True, capture_output=True,
+    )
+    stub_uv = stub_bin / "uv"
+    stub_uv.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        'out=""\n'
+        'while [[ $# -gt 0 ]]; do\n'
+        '  if [[ "$1" == "--out-dir" ]]; then out="$2"; shift 2; else shift; fi\n'
+        "done\n"
+        '[[ -n "$out" ]] || { echo "stub uv: missing --out-dir" >&2; exit 2; }\n'
+        'mkdir -p "$out"\n'
+        'cp -f "$STUB_UV_STAGE"/* "$out"/\n',
+        encoding="utf-8",
+    )
+    stub_uv.chmod(0o755)
+    gh_env = tmp_path / "github_env"
+    gh_env.write_text("", encoding="utf-8")
+    env = _bash_env(
+        tmp_path,
+        RUNNER_TEMP=str(runner),
+        TRUSTED_RELEASE_DIR=str(trusted),
+        GITHUB_ENV=str(gh_env),
+        GITHUB_REF_TYPE="tag",
+        GITHUB_REF_NAME="v0.12.0",
+        STUB_UV_STAGE=str(stage),
+    )
+    env["PATH"] = f"{stub_bin}{os.pathsep}{env.get('PATH', '')}"
+    return subprocess.run(["bash", "-c", script], cwd=repo, env=env, capture_output=True, text=True)
+
+
+def _run_release_attest_check(tmp_path: Path, files: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
+    script = _step("release.yml", "attest", "Verify exact release artifact set and checksums")["run"]
+    out = tmp_path / "release-dist"
+    _stage_files(out, files)
+    sdist = next(name for name in files if name.endswith(".tar.gz"))
+    (out / f"{sdist[:-len('.tar.gz')]}.cdx.json").write_text("{}\n", encoding="utf-8")
+    sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(out.iterdir())]
+    (out / "SHA256SUMS.txt").write_text("".join(sums), encoding="utf-8")
+    env = _bash_env(tmp_path, GITHUB_OUTPUT=str(tmp_path / "output"))
+    return subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True, text=True)
+
+
+def _run_ci_validate_check(tmp_path: Path, files: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
+    script = _step("ci.yml", "build-artifacts", "Validate candidate artifact directory")["run"]
+    _stage_files(tmp_path / "dist", files)
+    return subprocess.run(["bash", "-c", script], cwd=tmp_path, env=_bash_env(tmp_path), capture_output=True, text=True)
+
+
+WORKFLOW_ARTIFACT_CHECKS = {
+    "release-build": _run_release_build_check,
+    "release-attest": _run_release_attest_check,
+    "ci-validate": _run_ci_validate_check,
+}
+
+
+@pytest.mark.parametrize("check", sorted(WORKFLOW_ARTIFACT_CHECKS))
+def test_workflow_artifact_checks_accept_clean_universal_wheel(tmp_path, check):
+    result = WORKFLOW_ARTIFACT_CHECKS[check](tmp_path, CLEAN_DIST)
+    assert result.returncode == 0, f"{check} rejected clean dist:\nstdout={result.stdout}\nstderr={result.stderr}"
+    if check == "release-build":
+        assert "RELEASE_VERSION=0.12.0\n" in (tmp_path / "github_env").read_text(encoding="utf-8")
+    elif check == "release-attest":
+        assert (tmp_path / "output").read_text(encoding="utf-8") == "sbom=release-dist/goodfence-0.12.0.cdx.json\n"
+
+
+@pytest.mark.parametrize("check", sorted(WORKFLOW_ARTIFACT_CHECKS))
+@pytest.mark.parametrize("case", sorted(FORBIDDEN_WHEEL_SETS))
+def test_workflow_artifact_checks_reject_forbidden_wheels(tmp_path, check, case):
+    result = WORKFLOW_ARTIFACT_CHECKS[check](tmp_path, FORBIDDEN_WHEEL_SETS[case])
+    assert result.returncode != 0, f"{check} accepted forbidden {case}:\nstdout={result.stdout}\nstderr={result.stderr}"
+    assert "Platform or non-universal wheel forbidden" in result.stdout, (
+        f"{check} failed {case} without wheel regex gate:\nstdout={result.stdout}\nstderr={result.stderr}"
+    )

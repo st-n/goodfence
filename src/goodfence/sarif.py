@@ -10,19 +10,31 @@ import os
 from pathlib import Path
 import sys
 from typing import Any
-import unicodedata
 from urllib.parse import quote_from_bytes
 
 from goodfence import __version__
-from goodfence.agent.safeio import UnsafePathError, safe_write_output_file
+from goodfence.agent.safeio import UnsafePathError, _replace_at, safe_write_output_file
 from goodfence.cycles import format_scc
 from goodfence.layers import evaluate_layers, layer_stale_keys
+from goodfence.lease import LEASE_RULES, LeaseInputError, LeasedOutput, serialize_lease_path
 from goodfence.model import CloneFamily, CycleSummary, Finding, LayerKey, LayerMeasurement, LayerRule, ScanSnapshot
+from goodfence.terminal import safe_display_text as safe_display_text
 
 SARIF_SCHEMA = "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json"
 SARIF_VERSION = "2.1.0"
 FINGERPRINT_KEY = "goodfence/v1"
 _FINGERPRINT_PREFIX = "goodfence-fp/1"
+_ADVISORIES = {
+    "goodfence-file-compression": "Changed file shows possible line compression",
+    "goodfence-compression-unavailable": "Compression comparison unavailable or incomplete",
+}
+
+
+def _rule_metadata(rule: str) -> dict[str, Any]:
+    if rule not in _ADVISORIES:
+        return {"id": rule}
+    return {"id": rule, "shortDescription": {"text": _ADVISORIES[rule]},
+            "defaultConfiguration": {"level": "warning"}}
 
 
 def effective_anchor(finding: Finding) -> str:
@@ -58,20 +70,11 @@ def _identity_bytes(text: str) -> bytes:
                         else ch.encode("utf-8", errors="surrogatepass") for ch in text)
 
 
-def safe_display_text(text: str) -> str:
-    """Render untrusted single-line fields with visible control, format, and surrogate escapes."""
-    parts = []
-    for ch in text:
-        code = ord(ch)
-        if 0xDC80 <= code <= 0xDCFF:
-            parts.append(f"\\x{code - 0xDC00:02x}")
-        elif code < 32 or 0x7F <= code <= 0x9F:
-            parts.append({"\r": r"\r", "\n": r"\n", "\t": r"\t"}.get(ch, f"\\x{code:02x}"))
-        elif 0xD800 <= code <= 0xDFFF or code in (0x2028, 0x2029) or unicodedata.category(ch) == "Cf":
-            parts.append(f"\\u{code:04x}" if code <= 0xFFFF else f"\\U{code:08x}")
-        else:
-            parts.append(ch)
-    return "".join(parts)
+def _json_finding(finding: Finding) -> dict[str, Any]:
+    row = finding.to_dict()
+    if finding.rule in LEASE_RULES:
+        row["file"] = serialize_lease_path(finding.file)
+    return row
 
 
 def _format_finding_message(f: Finding) -> str:
@@ -187,7 +190,7 @@ def build_sarif_log(
                     "driver": {
                         "name": "goodfence",
                         "version": tool_version,
-                        "rules": [{"id": rid} for rid in sorted(rule_ids)],
+                        "rules": [_rule_metadata(rid) for rid in sorted(rule_ids)],
                     }
                 },
                 "invocations": [invocation],
@@ -209,10 +212,24 @@ def format_sarif(
     return json.dumps(log, indent=2) + "\n"
 
 
-def _publish_output(text: str, output_path: Path | None) -> bool:
+def _publish_output(text: str, output_path: Path | LeasedOutput | None) -> bool:
     """Writes `text` to stdout or atomically to `output_path` (refusing symlinks/dirs/special files)."""
     if output_path is None:
         sys.stdout.write(text)
+        return True
+    if isinstance(output_path, LeasedOutput):
+        try:
+            output_path.verify()
+            _replace_at(
+                output_path.parent_fd,
+                output_path.name,
+                text.encode("utf-8"),
+                output_path.mode,
+                before_replace=output_path.verify,
+            )
+        except (LeaseInputError, UnsafePathError, OSError) as exc:
+            print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
+            return False
         return True
     try:
         safe_write_output_file(output_path, text)
@@ -279,7 +296,7 @@ def _emit_check_result(
             "waived": waived_notes,
             "notices": notice_list,
             "advisory": advisory_banner,
-            "findings": [f.to_dict() for f in findings],
+            "findings": [_json_finding(f) for f in findings],
         }
         if meta:
             payload.update(meta)
@@ -389,6 +406,7 @@ def _layer_report(
                  if measurement.input_errors else [])
     return {
         "status": measurement.status,
+        **({"notices": list(measurement.notices)} if measurement.notices else {}),
         "omitted_rules": sorted(measurement.omitted_rules),
         "integrity": [finding.to_dict() for finding in integrity],
         "rules": [
@@ -424,6 +442,8 @@ def _print_layer_report(layers: dict[str, Any], rules: Sequence[LayerRule]) -> N
     print(f"  Directed layer boundaries ({layers['status']}):")
     if layers["omitted_rules"]:
         print(f"    Omitted rules: {', '.join(layers['omitted_rules'])}")
+    for notice in layers.get("notices", ()):
+        print(f"    {safe_display_text(notice)}")
     for finding in layers["integrity"]:
         print(f"    Incomplete input at {safe_display_text(finding['file'])}:{finding['line']}: "
               f"{safe_display_text(finding['detail'])}")

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
-from goodfence.langs._manifests import build_manifest_index, snapshot_paths
+from goodfence.langs._manifests import ancestors, build_manifest_index, snapshot_paths
 from goodfence.model import LayerRule
 
 
@@ -255,3 +257,51 @@ def test_workspace_negated_class_in_braces_cannot_resolve_as_external():
     scan_jsts({"app/index.js": files["app/index.js"]}, layer_sink=sink, manifest_index=index)
     [ref] = sink.refs
     assert {candidate.kind for candidate in ref.candidates} == {"unresolved"}
+
+
+def test_ancestors_terminate_at_filesystem_root():
+    # Run in a child so a regression fails by timeout instead of hanging the suite.
+    import subprocess
+    import sys
+    from itertools import islice
+
+    assert list(islice(ancestors("/"), 8)) == ["/", ""]
+    assert list(islice(ancestors("/a/b"), 8)) == ["/a/b", "/a", "/", ""]
+    assert list(islice(ancestors("a/b"), 8)) == ["a/b", "a", ""]
+    result = subprocess.run([sys.executable, "-c", """
+from goodfence.langs.registry import scan_files
+scan_files({"/a.ts": "import './b';", "/b.ts": ""})
+"""], capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+
+
+# Real-world parity: uv-keyring's spacing must report the `cargo metadata` spelling of its target scope.
+CFG_SCOPES = [
+    ('cfg(any(target_os = "linux",target_os = "freebsd", target_os = "openbsd"))',
+     'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))'),
+    ('cfg( all( unix ,not(target_os="macos"), ) )', 'cfg(all(unix, not(target_os = "macos")))'),
+    ('cfg(feature  =  "a ,b=c ( d )")', 'cfg(feature = "a ,b=c ( d )")'),  # String literals stay verbatim.
+    ('cfg(unix)', 'cfg(unix)'),
+    ('x86_64-unknown-linux-gnu', 'x86_64-unknown-linux-gnu'),  # Plain target triples stay verbatim.
+    ('cfg(not(a,b))', 'cfg(not(a,b))'),  # Cargo rejects malformed predicates; never guess their spelling.
+    ('cfg(a b)', 'cfg(a b)'),
+    ('cfg(any(x = "y"', 'cfg(any(x = "y"'),
+]
+
+
+@pytest.mark.parametrize(("raw", "canonical"), CFG_SCOPES)
+def test_cargo_cfg_target_scope_matches_cargo_metadata_spelling(raw, canonical):
+    from goodfence.langs.rust import scan_rust
+
+    files = {"Cargo.toml": f"[package]\nname = \"keyring\"\n[target.'{raw}'.dependencies]\nlinux-keyutils = \"1\"\n",
+             "src/lib.rs": ""}
+    index = index_for(files, rule("rust"))
+    assert not index.input_errors
+    [dep] = index.rust_packages["Cargo.toml"]["dependencies"]
+    assert dep.table == ("target", canonical, "dependencies")
+    assert dep.offset == files["Cargo.toml"].index("linux-keyutils")
+    sink = Sink()
+    scan_rust(files, layer_sink=sink, manifest_index=index)
+    [ref] = [ref for ref in sink.refs if ref.site.form == "cargo-dep"]
+    assert ref.target_scope == canonical
+    assert ref.site.provenance == f'["target",{json.dumps(canonical)},"dependencies","linux-keyutils"]'

@@ -2,30 +2,34 @@
 
 from __future__ import annotations
 
+import errno
 import io
-import json
+import os
 import posixpath
 import stat
 import tokenize
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import date
-from fnmatch import fnmatchcase
-from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 from goodfence import git_io
-from goodfence.agent.safeio import (
+from goodfence.source_io import (
     LayerInputReadError as LayerInputReadError,
     UnsafePathError,
-    layer_worktree_stat,
+    _layer_listing,
+    _worktree_walk,
     list_nongit_layer_paths,
     read_layer_worktree_bytes,
+    snapshot_dirs,
     track_layer_listing,
     verify_worktree_reads,
 )
 from goodfence.baseline import BASELINE_REL, WAIVERS_REL
+from goodfence.blob_facts import RawBlob, classify_decode_profile
 from goodfence.config import GoodfenceConfig, matches_any_glob
 from goodfence.layer_config import (
     LAYER_ALL_RULE_IDS as LAYER_ALL_RULE_IDS,
@@ -41,9 +45,14 @@ from goodfence.layer_config import (
     layer_finding_rule,
     parse_layer_waivers,
 )
+from goodfence.layer_match import (
+    ENGINE_LANGS, EngineBudget, EngineContext, _could_match_below, _cpp_results, _engine_results,
+    _python_import_spelling,
+    _reference_evidence, _resolve, _site_order, _source_in_rule, _source_role, _to_path, _unmatched_selectors,
+)
 from goodfence.model import (
     Finding, LayerCandidate, LayerEdgeRecord, LayerInputError, LayerKey, LayerMeasurement,
-    LayerRef, LayerRule, LayerRuleReport, LayerSink, LayerSite,
+    LayerRef, LayerRule, LayerRuleReport, LayerSink, LayerSite, Roles,
 )
 
 MAX_MANIFEST_BYTES = 1024**2
@@ -52,6 +61,7 @@ _MAX_EDGE_SITES = 1_000_000
 _BLOB_BATCH_ENTRIES = 256
 _BLOB_BATCH_BYTES = 8 * 1024**2
 _FRONTEND_CAPS = frozenset({
+    "cpp-conditional-cap", "cpp-context-cap", "cpp-probe-cap", "cpp-site-cap",
     "layer-candidate-cap", "layer-operand-cap", "layer-redirect-cap",
     "layer-input-entry-cap", "layer-input-byte-cap", "manifest-byte-cap",
     "manifest-byte-limit", "manifest-depth-cap", "tsconfig-extends-cap", "python-parse-cap",
@@ -67,7 +77,9 @@ def _normalize_newlines(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
-def _decode_layer_text(raw: bytes, path: str = "", *, python: bool = False) -> str:
+def _decode_layer_text(
+    raw: bytes, path: str = "", *, python: bool = False, raw_blobs: dict[str, RawBlob] | None = None,
+) -> str:
     if b"\0" in raw:
         raise LayerInputReadError(path, "nul-byte")
     cause = "python-decode" if python else "invalid-utf8"
@@ -81,7 +93,11 @@ def _decode_layer_text(raw: bytes, path: str = "", *, python: bool = False) -> s
         raise LayerInputReadError(path, cause) from exc
     if "\0" in text:
         raise LayerInputReadError(path, "nul-byte")
-    return _normalize_newlines(text)
+    text = _normalize_newlines(text)
+    if raw_blobs is not None:
+        mode = "python-cookie" if python else "layer-strict"
+        raw_blobs[path] = raw, classify_decode_profile(raw, text, mode=mode, codec=encoding)
+    return text
 
 
 def normalize_layer_text(raw: bytes) -> tuple[str, list[int]]:
@@ -91,35 +107,11 @@ def normalize_layer_text(raw: bytes) -> tuple[str, list[int]]:
 
 
 def _outside_source_universe(path: str) -> bool:
-    return ".git" in path.split("/") or path.split("/", 1)[0] == ".goodfence"
+    return (path == ".goodfence" or path.startswith(".goodfence/")
+            or ".git" in path and ".git" in path.split("/"))
 
 
-def _source_in_rule(rule: LayerRule, lang: str, path: str) -> bool:
-    return lang in rule.langs and matches_any_glob(path, rule.from_globs) and not matches_any_glob(path, rule.except_from)
-
-
-def _could_match_below(path: str, selectors: Sequence[str]) -> bool:
-    """Check whether a blocked path could hide a descendant matching a selector."""
-    components = path.split("/")
-    for selector in selectors:
-        pattern = selector.split("/")
-        matched = [True] + [False] * len(components)
-        for index, part in enumerate(pattern):
-            if part == "**":
-                for pos in range(1, len(matched)):
-                    matched[pos] = matched[pos] or matched[pos - 1]
-            else:
-                matched = [False] + [
-                    prior and fnmatchcase(component, part)
-                    for prior, component in zip(matched, components)
-                ]
-            if matched[-1] and (index < len(pattern) - 1 or part == "**"):
-                return True
-    return False
-
-
-@dataclass(frozen=True, slots=True)
-class _SnapshotEntry:
+class _SnapshotEntry(NamedTuple):
     issue: str = ""
     oid: str = ""
     identity: tuple[int, int, int] | None = None
@@ -133,9 +125,19 @@ class LayerSnapshot:
         self.tree_oid = tree_oid
         self.excluded_dirs = frozenset(config.exclude_dirs) | {".git"}
         self.skip_globs = config.generated_globs + config.vendor_globs
+        if tree_oid is None:
+            try:
+                root = self.repo.lstat()
+            except OSError as exc:
+                raise LayerInputReadError(".", "worktree-listing", str(exc), fatal=True) from exc
+            self._root_identity = root.st_dev, root.st_ino
         self._entries = self._list_entries()
         self.all_repo_paths = frozenset(path for path, entry in self._entries.items() if not entry.issue)
+        self.dirs = snapshot_dirs(self.all_repo_paths)
         self.eligible_paths = frozenset(path for path in self.all_repo_paths if not self.excluded(path))
+        self.blocked = {path: entry.issue for path, entry in self._entries.items() if entry.issue}
+        engine = any(lang in ENGINE_LANGS for rule in config.layer_rules for lang in rule.langs)
+        self._manifest_bytes: dict[str, bytes] | None = {} if config.cpp or engine else None
         self.file_reads: dict[str, int] = {}
         self.fatal_error: LayerInputReadError | None = None
         self._remaining = git_io._MAX_SOURCE
@@ -149,29 +151,45 @@ class LayerSnapshot:
             tree, err = git_io.list_tree_entries_raw(self.repo, self.tree_oid)
             if err:
                 raise LayerInputReadError(".", "tree-listing", err, fatal=True)
-            paths = dict.fromkeys(tree, "")
-        else:
-            tree = {}
-            paths, err = git_io.list_worktree_paths_raw(self.repo)
-            if err:
-                raise LayerInputReadError(".", "worktree-listing", err, fatal=True)
-            if paths is None:
-                try:
-                    paths = list_nongit_layer_paths(self.repo, git_io._MAX_ENTRIES)
-                except LayerInputReadError:
-                    raise
-                except (OSError, RecursionError) as exc:
-                    raise LayerInputReadError(".", "worktree-listing", str(exc), fatal=True) from exc
+            return self._classify_entries(dict.fromkeys(tree, ""), tree)
+        for per_path in (False, True):
+            try:
+                with _layer_listing(self.repo, self._root_identity, per_path=per_path) as inspect:
+                    paths, err = git_io.list_worktree_paths_raw(self.repo)
+                    if err:
+                        raise LayerInputReadError(".", "worktree-listing", err, fatal=True)
+                    if paths is None:
+                        paths = list_nongit_layer_paths(self.repo, git_io._MAX_ENTRIES)
+                        git_io.git_records.validate_portable_paths(paths)
+                    return self._classify_entries(paths, {}, inspect, getattr(self, "_entries", None))
+            except LayerInputReadError:
+                raise
+            except (OSError, RecursionError, git_io.git_records.GitRecordError) as exc:
+                if not per_path and isinstance(exc, OSError) and exc.errno in (errno.EMFILE, errno.ENFILE):
+                    continue  # Discard partial results and enumerate the entire worktree again.
+                raise LayerInputReadError(".", "worktree-listing", str(exc), fatal=True) from exc
+        raise AssertionError("unreachable")
+
+    @staticmethod
+    def _classify_entries(
+        paths: Mapping[bytes, str], tree: Mapping[bytes, tuple[str, str, str]],
+        inspect: Callable[[str], os.stat_result | None] | None = None,
+        previous: Mapping[str, _SnapshotEntry] | None = None,
+    ) -> dict[str, _SnapshotEntry]:
         entries: dict[str, _SnapshotEntry] = {}
-        for raw, marker in sorted(paths.items()):
-            path = raw.decode("utf-8", errors="surrogateescape")
-            if _outside_source_universe(path):
+        for raw in sorted(paths):
+            marker = paths[raw]
+            path = raw.decode("utf-8", "surrogateescape")
+            # Only path grammar is invariant. Recheck every live binding,
+            # gitlink marker and mode, including previously blocked paths.
+            known = previous is not None and path in previous and not previous[path].issue
+            if not known and _outside_source_universe(path):
                 continue
-            if not is_layer_path(path):
+            if not known and not is_layer_path(path):
                 cause = "path-encoding" if any(0xDC80 <= ord(char) <= 0xDCFF for char in path) else "path-spelling"
                 entries[path] = _SnapshotEntry(cause)
                 continue
-            if self.tree_oid is not None:
+            if inspect is None:
                 mode, kind, oid = tree[raw]
                 issue = {"120000": "symlink", "160000": "gitlink"}.get(mode, "unsafe-path")
                 entries[path] = (
@@ -180,17 +198,19 @@ class LayerSnapshot:
                 )
                 continue
             try:
-                st = layer_worktree_stat(self.repo, path)
+                st = inspect(path)
             except UnsafePathError:
                 entries[path] = _SnapshotEntry("unsafe-ancestor")
                 continue
             except OSError as exc:
+                if isinstance(exc, LayerInputReadError) or exc.errno in (errno.EMFILE, errno.ENFILE):
+                    raise
                 raise LayerInputReadError(path, "worktree-listing", str(exc), fatal=True) from exc
             if st is None:
                 continue  # A tracked deletion is absent from the worktree snapshot.
             issue = ("symlink" if stat.S_ISLNK(st.st_mode) else "gitlink" if marker == "gitlink"
                      else "" if stat.S_ISREG(st.st_mode) else "unsafe-path")
-            entries[path] = _SnapshotEntry(issue, identity=(st.st_dev, st.st_ino, st.st_mode))
+            entries[path] = _SnapshotEntry(issue, "", (st.st_dev, st.st_ino, st.st_mode))
         return entries
 
     def _verify_listing(self) -> None:
@@ -205,9 +225,9 @@ class LayerSnapshot:
         if self.fatal_error is not None:
             raise self.fatal_error
         if self.tree_oid is None:
-            self._verify_listing()
-            verify_worktree_reads(self._seen)
-            track_layer_listing(self._verify_listing)
+            if not track_layer_listing(self._verify_listing):
+                self._verify_listing()
+            verify_worktree_reads(self._seen, strict=True)
 
     def record_listing_errors(
         self, sink: LayerSink, rules: Sequence[LayerRule], path_language: Callable[[str], str],
@@ -262,10 +282,11 @@ class LayerSnapshot:
             self.file_reads[path] = size
             self._remaining -= size
 
-    def _read_worktree(self, path: str, entry: _SnapshotEntry, file_limit: int | None) -> bytes:
+    def _read_worktree(self, path: str, entry: _SnapshotEntry, file_limit: int | None, inspect=None) -> bytes:
         assert entry.identity is not None
         limit, cause = self._limit(path, file_limit)
-        raw = read_layer_worktree_bytes(self.repo, path, limit, listed=entry.identity, seen=self._seen, limit_cause=cause)
+        raw = read_layer_worktree_bytes(self.repo, path, limit, listed=entry.identity, seen=self._seen,
+                                        limit_cause=cause, inspect=inspect)
         self._charge(path, len(raw), file_limit)
         return raw
 
@@ -291,6 +312,8 @@ class LayerSnapshot:
                 size = self._blob_sizes([entry.oid])[entry.oid]
                 self._charge(rel_path, size, MAX_MANIFEST_BYTES)
                 raw = self._blobs([entry.oid])[entry.oid]
+            if self._manifest_bytes is not None:
+                self._manifest_bytes[rel_path] = raw
             _decode_layer_text(raw, rel_path, python=rel_path.lower().endswith(".py"))
             return raw
         except LayerInputReadError as exc:
@@ -310,10 +333,51 @@ class LayerSnapshot:
             raise
 
     def _source_bytes(self, paths: Iterable[str]) -> Iterator[tuple[str, bytes]]:
-        wanted = [(path, self._entry(path)) for path in sorted(set(paths))]
+        ordered = sorted(set(paths))
+        cached = self._manifest_bytes or {}
+        if not cached:
+            yield from self._fresh_sources(ordered)
+            return
+        fresh = self._fresh_sources(p for p in ordered if p not in cached)
+        for path in ordered:
+            yield (path, cached[path]) if path in cached else next(fresh)
+
+    def _worktree_batch(self, entries: Sequence[tuple[str, _SnapshotEntry]]) -> list[tuple[str, bytes]]:
+        for per_path in (False, True):
+            batch = []
+            batch_bytes = 0
+            walk = nullcontext() if per_path else _worktree_walk(self.repo, self._root_identity)
+            try:
+                with walk as inspect:
+                    for path, entry in entries:
+                        raw = self._read_worktree(path, entry, _source_limit(path), inspect)
+                        batch.append((path, raw))
+                        batch_bytes += len(raw)
+                        if batch_bytes >= _BLOB_BATCH_BYTES:
+                            break
+                return batch
+            except OSError as exc:
+                if per_path or exc.errno not in (errno.EMFILE, errno.ENFILE):
+                    raise
+                # Retry the entire unexposed batch after closing the prefix stack.
+
+    def _fresh_sources(self, paths: Iterable[str]) -> Iterator[tuple[str, bytes]]:
+        wanted = [(path, self._entry(path)) for path in paths]
+        if not wanted:
+            return
         if self.tree_oid is None:
-            for path, entry in wanted:
-                yield path, self._read_worktree(path, entry, _source_limit(path))
+            try:
+                # Finalize all parent bindings before exposing bytes, even
+                # when a caller consumes only the first item of a batch.
+                offset = 0
+                while offset < len(wanted):
+                    batch = self._worktree_batch(wanted[offset:offset + _BLOB_BATCH_ENTRIES])
+                    offset += len(batch)
+                    yield from batch
+            except LayerInputReadError:
+                raise
+            except OSError as exc:
+                raise LayerInputReadError(".", "changed-during-read", str(exc), fatal=True) from exc
             return
 
         sizes = self._blob_sizes([entry.oid for _, entry in wanted])
@@ -337,18 +401,34 @@ class LayerSnapshot:
             yield path, blobs[oid]
 
 
+def engine_context(
+    snapshot: LayerSnapshot, cfg: GoodfenceConfig, rules: tuple[LayerRule, ...], *, validate: bool = True,
+) -> EngineContext:
+    if snapshot._manifest_bytes is None:
+        snapshot._manifest_bytes = {}
+    ctx = EngineContext(snapshot.all_repo_paths, snapshot.eligible_paths, snapshot.dirs, snapshot.blocked,
+                        rules, cfg.engine, snapshot.read_bytes, snapshot.source_bytes)
+    if validate:  # Dispatch validates each language separately to retain rule-specific errors.
+        ctx.validate_roots({lang for rule in rules for lang in rule.langs})
+    return ctx
+
+
 def _source_limit(path: str) -> int | None:
     return MAX_MANIFEST_BYTES if posixpath.basename(path) == "Cargo.toml" else None
 
 
-def decode_layer_source(raw: bytes, lang: str, path: str) -> str:
-    return _decode_layer_text(raw, path, python=lang == "python")
+def decode_layer_source(
+    raw: bytes, lang: str, path: str, *, raw_blobs: dict[str, RawBlob] | None = None,
+) -> str:
+    return _decode_layer_text(raw, path, python=lang == "python", raw_blobs=raw_blobs)
 
 
 @dataclass(slots=True)
 class _Reference:
     ref: LayerRef
     candidates: set[LayerCandidate]
+    groups: dict[tuple[str, int], list[LayerRef]] | None = None
+    engine_refs: list[LayerRef] | None = None
 
 
 @dataclass(slots=True)
@@ -372,7 +452,10 @@ class LayerCollector(LayerSink):
         uncovered_files: Iterable[str] = (),
     ) -> None:
         langs = frozenset(active_langs)
-        self.active_rules = tuple(sorted((rule for rule in rules if langs.intersection(rule.langs)), key=lambda rule: rule.id))
+        enabled = (rule for rule in rules if langs.intersection(rule.langs))
+        self.active_rules = tuple(sorted(enabled, key=lambda rule: rule.id))
+        self._roles: Mapping[str, Roles] = {}
+        self._engine_budget = EngineBudget()
         self.omitted_rules = tuple(sorted(rule.id for rule in rules if not set(rule.langs) <= langs))
         self._langs = langs
         self._rules_by_lang = {
@@ -381,22 +464,55 @@ class LayerCollector(LayerSink):
         self._paths = frozenset(all_repo_paths)
         self._excluded = frozenset(excluded_paths)
         self._uncovered = frozenset(uncovered_files)
+        self._shaderlab = frozenset(
+            p for p in self._paths - self._excluded if p.lower().endswith(".shader")
+        ) if "hlsl" in self._rules_by_lang else frozenset()
         self._sources: dict[tuple[str, str], tuple[LayerRule, ...]] = {}
         self._owners: dict[str, set[tuple[str, str]]] = defaultdict(set)
+        self._notices: set[str] = set()
         self._errors: set[LayerInputError] = set()
         self._references: dict[tuple[object, ...], _Reference] = {}
         self._measurement: LayerMeasurement | None = None
         self._fatal_error: LayerInputReadError | None = None
+
+        self._cpp_probes = None
+        self._grouped = False
+
+    def bind_engine(self, ctx: EngineContext) -> None:
+        """Share selector costs with the engine resolver before registering sources."""
+        self._engine_budget = ctx._budget
+
+    def bind_roles(self, roles: Mapping[str, Roles]) -> None:
+        self._roles = dict(roles)
+
+    def bind_cpp_search(self, probes):
+        """Keep rule tests on the resolver's measurement-wide probe budget."""
+        self._cpp_probes = probes
+        self._cpp_sources = probes.source_plan(self._rules_by_lang.get("cpp", ()))
 
     def _cap(self, path: str, cause: str, detail: str = "") -> LayerInputReadError:
         self._fatal_error = LayerInputReadError(path, cause, detail, fatal=True)
         return self._fatal_error
 
     def note_source(self, lang: str, path: str) -> None:
-        if (lang, path) not in self._sources and path not in self._excluded:
-            self._sources[lang, path] = tuple(
-                rule for rule in self._rules_by_lang.get(lang, ()) if _source_in_rule(rule, lang, path)
-            )
+        if path in self._excluded and lang != "cpp" and lang not in ENGINE_LANGS:
+            return
+        if (lang, path) not in self._sources:
+            if lang == "cpp" and self._cpp_probes is not None:
+                self._sources[lang, path] = tuple(self._cpp_sources(path))
+            elif lang in ENGINE_LANGS:
+                matches = self._engine_budget.matches
+                self._sources[lang, path] = tuple(
+                    rule for rule in self._rules_by_lang.get(lang, ())
+                    if matches(path, rule.from_globs) and not matches(path, rule.except_from)
+                )
+            else:
+                self._sources[lang, path] = tuple(
+                    rule for rule in self._rules_by_lang.get(lang, ()) if _source_in_rule(rule, lang, path)
+                )
+
+    def note_notice(self, notice: str) -> None:
+        self._notices.add(notice)
 
     def note_owner(self, lang: str, owner_kind: str, owner: str) -> None:
         self._owners[lang].add(self._owner(owner_kind, owner))
@@ -422,7 +538,7 @@ class LayerCollector(LayerSink):
         self.note_source(ref.lang, ref.source)
         if not self._sources.get((ref.lang, ref.source)):
             return
-        if len(ref.candidates) > _MAX_CANDIDATES:
+        if ref.cpp_context is None and len(ref.candidates) > _MAX_CANDIDATES:
             raise self._cap(ref.source, "candidate-limit")
         try:
             size = len(ref.raw_operand.encode("utf-8"))
@@ -438,14 +554,25 @@ class LayerCollector(LayerSink):
             ref.is_dev, ref.is_build, ref.target_scope,
         )
         candidates = ref.candidates or (LayerCandidate("unresolved", "", "unresolved", ""),)
+        if ref.lang in ENGINE_LANGS:
+            self._engine_budget.charge("contribution", len(candidates))
         prior = self._references.get(identity)
         if prior is None:
-            self._references[identity] = _Reference(ref, set(candidates))
-            return
+            prior = self._references[identity] = _Reference(ref, set())
         for candidate in candidates:
             if candidate not in prior.candidates and len(prior.candidates) == _MAX_CANDIDATES:
-                raise self._cap(ref.source, "candidate-limit")
+                raise self._cap(ref.source, "cpp-site-cap" if ref.cpp_context else "candidate-limit")
             prior.candidates.add(candidate)
+        if ref.lang in ENGINE_LANGS:
+            if prior.engine_refs is None:
+                prior.engine_refs = []
+            prior.engine_refs.append(ref)
+        elif ref.cpp_context is not None:
+            self._grouped = True
+            key, slot = ref.cpp_context
+            if prior.groups is None:
+                prior.groups = {}
+            prior.groups.setdefault((key, -1 if slot is None else slot), []).append(ref)
         if _site_order(ref.site) < _site_order(prior.ref.site):
             prior.ref = ref
 
@@ -459,13 +586,16 @@ class LayerCollector(LayerSink):
         for (lang, path), rules in self._sources.items():
             listed_by_lang[lang].add(path)
             for rule in rules:
-                inventory[rule.id].sources.add(path)
+                if _source_role(rule, self._roles.get(path), False):
+                    inventory[rule.id].sources.add(path)
 
         sites: dict[LayerKey, dict[tuple[str, int], tuple[LayerSite, str]]] = defaultdict(dict)
         remaining = _MAX_EDGE_SITES
         encountered: dict[str, set[tuple[str, str]]] = defaultdict(set)
+        cpp_match = self._cpp_probes.matches if self._cpp_probes else _to_path
+        identities = sorted(self._references, reverse=True) if self._grouped else None
         while self._references:
-            _, fact = self._references.popitem()
+            fact = self._references.pop(identities.pop()) if identities else self._references.popitem()[1]
             ref, candidates = fact.ref, fact.candidates
             owners = {self._owner(c.owner_kind, c.owner) for c in candidates if c.owner}
             encountered[ref.lang].update(owners)
@@ -473,27 +603,37 @@ class LayerCollector(LayerSink):
                 if ref.lang == "rust" and ref.is_dev and not rule.dev:
                     continue
                 report = inventory[rule.id]
+                if fact.engine_refs:
+                    results = _engine_results(rule, fact.engine_refs, self._roles, owners, self._engine_budget)
+                    if results is None:
+                        continue
+                    report.sources.add(ref.source)
+                elif fact.groups is not None:
+                    results = _cpp_results(rule, fact, cpp_match)
+                else:
+                    results = None
                 report.references += 1
                 report.owners.update(owners)
-                report.excluded.update(owner for kind, owner in owners if kind == "excluded_path"
-                                       and not matches_any_glob(owner, rule.to_globs))
-                endpoints, ambiguous = _resolve(rule, ref, candidates)
-                if ambiguous:
-                    report.unresolved += 1
-                    endpoints = {("unresolved", compact_json((ref.site.form, ref.raw_operand)))}
-                if not endpoints:
-                    continue
-                evidence = _reference_evidence(ref, owners, len(candidates) > 1)
-                for kind, target in endpoints:
+                if results is None:
+                    endpoints, ambiguous = _resolve(rule, ref, candidates)
+                    if ambiguous:
+                        endpoints = {("unresolved", compact_json((ref.site.form, ref.raw_operand)))}
+                    if not endpoints:
+                        continue
+                    evidence = _reference_evidence(ref, owners, len(candidates) > 1)
+                    results = dict.fromkeys(endpoints, (ref.site, evidence))
+                for (kind, target), (site, evidence) in results.items():
+                    if kind == "unresolved":
+                        report.unresolved += 1
                     key = LayerKey(rule.id, ref.lang, ref.source, kind, target)
-                    site_id = (ref.site.file, ref.site.offset)
-                    value = (ref.site, evidence)
+                    site_id = (site.file, site.offset)
+                    value = (site, evidence)
                     previous = sites[key].get(site_id)
                     if previous is None:
                         if remaining == 0:
-                            raise self._cap(ref.source, "edge-site-limit")
+                            raise self._cap(ref.source, "cpp-site-cap" if fact.groups else "edge-site-limit")
                         remaining -= 1
-                    elif (_site_order(previous[0]), previous[1]) <= (_site_order(ref.site), evidence):
+                    elif (_site_order(previous[0]), previous[1]) <= (_site_order(site), evidence):
                         continue
                     sites[key][site_id] = value
                     report.edges.add(key)
@@ -510,16 +650,23 @@ class LayerCollector(LayerSink):
                 # when all observed sources of that language are in this rule's scope.
                 if rule.dev and listed_by_lang[lang] and listed_by_lang[lang] <= report.sources:
                     report.owners.update(self._owners[lang] - encountered[lang])
-            report.excluded.update(owner for kind, owner in report.owners if kind == "excluded_path"
-                                   and not matches_any_glob(owner, rule.to_globs))
+            probes = self._cpp_probes if "cpp" in rule.langs else None
+            if probes is None and any(lang in ENGINE_LANGS for lang in rule.langs):
+                probes = self._engine_budget
+            match = probes.matches if probes else matches_any_glob
+            report.excluded.update(owner for kind, owner in sorted(report.owners) if kind == "excluded_path"
+                                   and not match(owner, rule.to_globs))
             source_paths = set().union(*(listed_by_lang[lang] for lang in rule.langs))
-            paths = self._paths or source_paths | {owner for kind, owner in report.owners if kind in {"path", "excluded_path"}}
-            unmatched = _unmatched_selectors(rule, source_paths, paths)
+            paths = self._paths or source_paths | {
+                owner for kind, owner in report.owners if kind in {"path", "excluded_path"}
+            }
+            unmatched = _unmatched_selectors(rule, source_paths, paths, probes)
+            uncovered = self._uncovered | self._shaderlab if "hlsl" in rule.langs else self._uncovered
             reports.append(LayerRuleReport(
                 rule.id, len(report.sources), report.references, report.unresolved,
                 tuple(sorted(report.owners)), unmatched, tuple(sorted(report.excluded)),
-                tuple(sorted(path for path in self._uncovered if matches_any_glob(path, rule.from_globs)
-                             and not matches_any_glob(path, rule.except_from))),
+                tuple(path for path in sorted(uncovered) if match(path, rule.from_globs)
+                      and not match(path, rule.except_from)),
                 tuple(records[key] for key in sorted(report.edges)),
             ))
 
@@ -529,73 +676,10 @@ class LayerCollector(LayerSink):
         status = "invalid" if errors else "partial" if self.omitted_rules else "complete"
         self._measurement = LayerMeasurement(
             status, self.omitted_rules, frozenset(records), records, errors, tuple(reports), self.active_rules,
+            tuple(sorted(self._notices)),
         )
+        self._cpp_probes = self._cpp_sources = None
         return self._measurement
-
-
-def _site_order(site: LayerSite) -> tuple[str, int, str, int, str]:
-    return (*site.site_key, site.line, site.provenance)
-
-
-def _unmatched_selectors(rule: LayerRule, sources: set[str], paths: Iterable[str]) -> tuple[str, ...]:
-    unmatched = set()
-    for selectors, listing in ((rule.from_globs + rule.except_from, sources), (rule.to_globs, paths)):
-        for selector in selectors:
-            hit = (any(matches_any_glob(path, (selector,)) for path in listing)
-                   if "*" in selector or "?" in selector else selector in listing)
-            if not hit:
-                unmatched.add(selector)
-    return tuple(sorted(unmatched))
-
-
-@lru_cache(maxsize=4096)
-def _to_path(target: str, selectors: tuple[str, ...]) -> bool:
-    return matches_any_glob(target, selectors)
-
-
-def _python_import_spelling(ref: LayerRef) -> str:
-    operand = ref.raw_operand
-    if ref.site.form == "py-load":
-        try:
-            _, operand = json.loads(operand)
-        except (TypeError, ValueError, RecursionError):
-            return ""
-    return operand.partition(".")[0] if isinstance(operand, str) else ""
-
-
-def _resolve(rule: LayerRule, ref: LayerRef, candidates: set[LayerCandidate]) -> tuple[set[tuple[str, str]], bool]:
-    if ref.lang == "python" and rule.to_external:
-        if ref.site.provenance == "python-import-name":
-            name = _python_import_spelling(ref)
-            if not is_external_name("python", name):
-                return set(), True
-            return ({("external", name)} if name in rule.to_external else set()), False
-    endpoints: set[tuple[str, str]] = set()
-    disjoint = False
-    for candidate in candidates:
-        kind, target = candidate.kind, candidate.target
-        if kind in {"unknown", "unresolved"}:
-            if candidate.owner_kind == "local_unknown_path" and rule.to_external:
-                disjoint = True
-            elif candidate.owner_kind in {"external", "unknown_external"} and rule.to_globs:
-                disjoint = True
-            else:
-                return set(), True
-        elif (kind == "path" and _to_path(target, rule.to_globs)) or (kind == "external" and target in rule.to_external):
-            endpoints.add((kind, target))
-        else:
-            disjoint = True
-    return endpoints, bool(endpoints and disjoint) or not candidates
-
-
-def _reference_evidence(ref: LayerRef, owners: set[tuple[str, str]], multiple: bool) -> str:
-    evidence = f"{ref.site.form} operand {ref.raw_operand!r}"
-    if owners:
-        label = "possible owners" if multiple else "owner"
-        evidence += f", {label}: " + ", ".join(f"{kind} {owner!r}" for kind, owner in sorted(owners))
-    if ref.site.provenance:
-        evidence += f" ({ref.site.provenance})"
-    return evidence
 
 
 def transport_layer_key(key: LayerKey, unique_rename_pairs: Mapping[str, str]) -> LayerKey:

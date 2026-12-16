@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import json
 import re
-import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 
-from goodfence.config import CONFIG_REL, matches_any_glob, toml_str
+from goodfence.config_values import (
+    CONFIG_REL, CppLayerConfig, CppSearch, SHADER_LANGS, matches_any_glob, toml_str,
+    _DRIVE, _MAX_ENTRIES, _MAX_LITERAL_BYTES, _ORDINARY_PATH, _RULE_ID, _array, _has_control,
+    _is_selector, _roots, _selectors, _strings, _valid_literal, is_layer_path,
+    assembly_name, dll_name, engine_path, namespace_name, package_name, shader_header,
+)
 from goodfence.model import LayerKey, LayerRule
 
-LAYER_SUPPORTED_LANGS = ("rust", "python", "jsts")
+LAYER_SUPPORTED_LANGS = ("rust", "python", "jsts", "cpp", *SHADER_LANGS, "csharp")
 LAYER_RULE_FORBIDDEN = "goodfence-layer-forbidden"
 LAYER_RULE_UNRESOLVED = "goodfence-layer-unresolved"
 LAYER_RULE_STALE = "goodfence-layer-debt-stale"
@@ -21,8 +25,6 @@ LAYER_ALL_RULE_IDS = frozenset({
     LAYER_RULE_FORBIDDEN, LAYER_RULE_UNRESOLVED, LAYER_RULE_STALE, LAYER_RULE_INTEGRITY,
 })
 
-_RULE_ID = re.compile(r"[a-z][a-z0-9-]{0,63}")
-_DRIVE = re.compile(r"[a-zA-Z]:")
 _JS_COMPONENT = r"[a-z0-9][a-z0-9._-]*"
 _EXTERNAL = {
     "rust": re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*"),
@@ -30,63 +32,167 @@ _EXTERNAL = {
     "jsts": re.compile(rf"(?:@{_JS_COMPONENT}/)?{_JS_COMPONENT}"),
 }
 _FORMS = {
+    "wgsl": frozenset({"wesl-import", "wesl-use", "oil-import"}),
+    "hlsl": frozenset({"hlsl-include"}),
+    "gdshader": frozenset({"gd-include"}),
+    "csharp": frozenset({"cs-import", "cs-static", "cs-alias", "cs-qualified",
+                         "cs-assembly", "cs-asmref", "cs-dll"}),
+    "cpp": frozenset({"cpp-include", "cpp-include-next", "cpp-import", "cpp-embed",
+                      "cpp-header-unit", "cpp-module-import", "cpp-module-impl"}),
     "rust": frozenset({"cargo-dep", "rust-use", "rust-mod", "rust-path", "rust-include"}),
     "python": frozenset({"py-import", "py-from", "py-load"}),
     "jsts": frozenset({"js-import", "js-export", "js-load"}),
 }
-_RULE_FIELDS = frozenset({"id", "langs", "from", "to", "to_external", "except_from", "dev", "waivable", "reason"})
+_RULE_FIELDS = frozenset({"id", "langs", "from", "to", "to_external", "except_from", "dev", "waivable", "reason",
+                          "from_role", "to_role"})
 _EDGE_FIELDS = ("rule", "lang", "source", "kind", "target")
 _WAIVER_FIELDS = frozenset({"id", "rule", "symbol", "reason", "expires"})
-_MAX_ENTRIES = 256
-_MAX_LITERAL_BYTES = 1024
 MAX_OPERAND_BYTES = 8192
+_SEARCH_REQUIRED = frozenset({"id", "from", "include_roots"})
+_SEARCH_FIELDS = _SEARCH_REQUIRED | {"quote_roots", "system_roots", "entry_root"}
+_CPP_FIELDS = frozenset({
+    "include_roots", "internal_headers", "external_headers", "generated_headers",
+    "uht_generated_headers", "search",
+})
+
+# Frozen RC5 names shared by schema validation and resolution.
+STANDARD_HEADERS = frozenset("""
+aio.h algorithm any arpa/inet.h array assert.h atomic barrier bit bitset
+cassert cctype cerrno cfenv cfloat charconv chrono cinttypes climits clocale
+cmath codecvt compare complex complex.h concepts condition_variable coroutine
+cpio.h csetjmp csignal cstdarg cstddef cstdint cstdio cstdlib cstring ctime
+ctype.h cuchar cwchar cwctype deque devctl.h dirent.h dlfcn.h endian.h
+errno.h exception execution expected fcntl.h fenv.h filesystem flat_map
+flat_set float.h fmtmsg.h fnmatch.h format forward_list fstream ftw.h
+functional future generator glob.h grp.h iconv.h initializer_list inttypes.h
+iomanip ios iosfwd iostream iso646.h istream iterator langinfo.h latch libgen.h
+libintl.h limits limits.h list locale locale.h map math.h mdspan memory
+memory_resource monetary.h mqueue.h mutex ndbm.h net/if.h netdb.h
+netinet/in.h netinet/tcp.h new nl_types.h numbers numeric optional ostream
+poll.h print pthread.h pwd.h queue random ranges ratio regex regex.h sched.h
+scoped_allocator search.h semaphore semaphore.h set setjmp.h shared_mutex
+signal.h source_location span spanstream spawn.h sstream stack stacktrace
+stdalign.h stdarg.h stdatomic.h stdbit.h stdbool.h stdckdint.h stddef.h
+stdexcept stdfloat stdint.h stdio.h stdlib.h stdnoreturn.h stop_token streambuf
+string string.h string_view strings.h strstream syncstream sys/ipc.h sys/mman.h
+sys/msg.h sys/resource.h sys/select.h sys/sem.h sys/shm.h sys/socket.h
+sys/stat.h sys/statvfs.h sys/time.h sys/times.h sys/types.h sys/uio.h sys/un.h
+sys/utsname.h sys/wait.h syslog.h system_error tar.h termios.h tgmath.h thread
+threads.h time.h tuple type_traits typeindex typeinfo uchar.h unistd.h
+unordered_map unordered_set utility utmpx.h valarray variant vector version
+wchar.h wctype.h wordexp.h
+""".split())
+_STANDARD_HEADERS = STANDARD_HEADERS  # Compatibility with the original schema API.
 
 
 def compact_json(value: object) -> str:
     return json.dumps(value, ensure_ascii=True, separators=(",", ":"))
 
 
-def _has_control(value: str) -> bool:
-    return any(unicodedata.category(char) in {"Cc", "Cf", "Cs"} for char in value)
-
-
-def is_layer_path(value: str) -> bool:
-    """Check concrete path spelling without interpreting filename characters as globs."""
-    return (
-        not _DRIVE.match(value) and "\\" not in value and not _has_control(value)
-        and all(part not in ("", ".", "..") and part == part.strip() for part in value.split("/"))
-    )
-
-
 def is_external_name(lang: str, value: str) -> bool:
+    if lang == "wgsl":
+        return package_name(value)
+    if lang == "hlsl":
+        return shader_header(value)
+    if lang == "gdshader":
+        return False
+    if lang == "csharp":
+        prefix, sep, name = value.partition(":")
+        valid = {"ns": namespace_name, "asm": assembly_name, "dll": dll_name}.get(prefix)
+        return bool(sep and valid and valid(name))
+    if lang == "cpp":
+        return all(part not in {".", ".."} and re.fullmatch(r"[A-Za-z0-9_+.-]+", part)
+                   for part in value.split("/"))
     return bool(_EXTERNAL[lang].fullmatch(value))
 
 
-def _is_selector(value: str) -> bool:
-    return (
-        is_layer_path(value) and not value.startswith("!") and "[" not in value and "]" not in value
-        and all("**" not in part or part == "**" for part in value.split("/"))
+def parse_layer_rules(
+    table: Mapping[str, object], enabled_languages: Sequence[str] | set[str],
+) -> tuple[LayerRule, ...]:
+    return parse_layers(table, enabled_languages)[0]
+
+
+def _cpp_search(rows: object, label: str) -> tuple[CppSearch, ...]:
+    if not isinstance(rows, list) or len(rows) > _MAX_ENTRIES:
+        raise ValueError(f"{label} must be an array of at most {_MAX_ENTRIES} search tables")
+    profiles: dict[str, CppSearch] = {}
+    for index, row in enumerate(rows, 1):
+        at = f"{label}[{index}]"
+        if not isinstance(row, Mapping):
+            raise ValueError(f"{at} must be a search table")
+        missing = _SEARCH_REQUIRED.difference(row)
+        unknown = set(row) - _SEARCH_FIELDS
+        if missing or unknown:
+            raise ValueError(f"{at} missing required fields {sorted(missing)}, unknown fields {sorted(unknown)}")
+        name = row["id"]
+        if not isinstance(name, str) or not _RULE_ID.fullmatch(name) or name in profiles:
+            raise ValueError(f"{at}.id invalid or duplicate profile ID: {name!r}")
+        at += f" ({name})"
+        sources = _selectors(row, "from", at)
+        quote = _roots(row, "quote_roots", at)
+        include = _roots(row, "include_roots", at)
+        system = _roots(row, "system_roots", at)
+        chain = quote + include + system
+        if len(set(chain)) != len(chain):
+            raise ValueError(f"{at} duplicate root across quote_roots, include_roots and system_roots")
+        entry = row.get("entry_root")
+        if "entry_root" in row and (not isinstance(entry, str) or entry not in chain):
+            raise ValueError(f"{at}.entry_root must name a root in this profile: {entry!r}")
+        profiles[name] = CppSearch(name, sources, include, quote, system, entry)
+    return tuple(profiles[name] for name in sorted(profiles))
+
+
+def _header_matches(name: str, selector: str) -> bool:
+    # Header selectors allow only exact names or a literal directory and descendants.
+    return name == selector or (selector.endswith("/**") and name.startswith(selector[:-2]))
+
+
+def _cpp_config(table: Mapping[str, object], required: bool) -> CppLayerConfig | None:
+    label = f"{CONFIG_REL}: layers.cpp"
+    if required != ("cpp" in table):
+        raise ValueError(f"{label} required exactly when cpp rules are present")
+    if not required:
+        return None
+    row = table["cpp"]
+    if not isinstance(row, Mapping) or "include_roots" not in row:
+        raise ValueError(f"{label} requires a table with include_roots")
+    if unknown := set(row) - _CPP_FIELDS:
+        raise ValueError(f"{label} unknown field {min(unknown)!r}")
+    flat = _roots(row, "include_roots", label)
+    uht = row.get("uht_generated_headers", False)
+    if type(uht) is not bool:
+        raise ValueError(f"{label}.uht_generated_headers must be a Boolean")
+    internal = _strings(row, "internal_headers", label, empty=True)
+    external = _strings(row, "external_headers", label, empty=True)
+    generated = _strings(row, "generated_headers", label, empty=True)
+    declarations = internal + external
+    for name in declarations:
+        if not is_external_name("cpp", name.removesuffix("/**")):
+            raise ValueError(f"{label} invalid header selector: {name!r}")
+        if uht and re.fullmatch(r"[^/]+\.generated\.h", name):
+            raise ValueError(f"{label} header conflicts with uht_generated_headers: {name!r}")
+    for left in internal:
+        for right in external:
+            if _header_matches(left, right) or _header_matches(right, left):
+                raise ValueError(f"{label} overlapping header declarations: {left!r}, {right!r}")
+    for name in generated:
+        if not is_external_name("cpp", name) or name in STANDARD_HEADERS:
+            raise ValueError(f"{label}.generated_headers requires exact nonstandard names: {name!r}")
+        if any(_header_matches(name, selector) for selector in declarations):
+            raise ValueError(f"{label}.generated_headers overlaps another header declaration: {name!r}")
+    return CppLayerConfig(
+        flat, internal, external, generated_headers=generated, uht_generated_headers=uht,
+        search=_cpp_search(row.get("search", []), f"{label}.search"),
     )
 
 
-def _strings(row: Mapping[str, object], field: str, label: str, *, empty: bool = False) -> tuple[str, ...]:
-    values = row.get(field, [] if empty else None)
-    if not isinstance(values, list) or (not empty and not values) or len(values) > _MAX_ENTRIES:
-        raise ValueError(f"{label}.{field} must be {'an' if empty else 'a nonempty'} array of at most {_MAX_ENTRIES} strings: {values!r}")
-    for item in values:
-        if not isinstance(item, str) or _has_control(item) or len(item.encode("utf-8")) > _MAX_LITERAL_BYTES:
-            raise ValueError(f"{label}.{field} invalid value: {item!r}")
-    if len(set(values)) != len(values):
-        raise ValueError(f"{label}.{field} contains duplicate values: {values!r}")
-    return tuple(sorted(values))
-
-
-def parse_layer_rules(table: Mapping[str, object], enabled_languages: Sequence[str] | set[str]) -> tuple[LayerRule, ...]:
-    """Validate a `[layers]` table and return rules in canonical order."""
+def parse_layers(table: Mapping[str, object], enabled_languages: Sequence[str] | set[str]
+                 ) -> tuple[tuple[LayerRule, ...], CppLayerConfig | None]:
+    """Validate the whole table before exposing either rules or ownership."""
     label = f"{CONFIG_REL}: layers"
     if not isinstance(table, Mapping):
         raise ValueError(f"{label} must be a table: {table!r}")
-    if unknown := set(table) - {"forbid"}:
+    if unknown := set(table) - {"forbid", "cpp"}:
         raise ValueError(f"{label} unknown field {min(unknown)!r}")
     rows = table.get("forbid", [])
     if not isinstance(rows, list) or len(rows) > _MAX_ENTRIES:
@@ -108,17 +214,13 @@ def parse_layer_rules(table: Mapping[str, object], enabled_languages: Sequence[s
                 raise ValueError(f"{at}.langs unsupported or disabled language: {lang!r}")
         if ("to" in row) == ("to_external" in row):
             raise ValueError(f"{at} requires exactly one of to or to_external")
-        from_globs = _strings(row, "from", at)
-        to_globs = _strings(row, "to", at) if "to" in row else ()
+        from_globs = _selectors(row, "from", at)
+        to_globs = _selectors(row, "to", at) if "to" in row else ()
         to_external = _strings(row, "to_external", at) if "to_external" in row else ()
-        exceptions = _strings(row, "except_from", at, empty=True)
-        for field, selectors in (("from", from_globs), ("to", to_globs), ("except_from", exceptions)):
-            for selector in selectors:
-                if not _is_selector(selector):
-                    raise ValueError(f"{at}.{field} invalid path selector: {selector!r}")
+        exceptions = _selectors(row, "except_from", at)
         for name in to_external:
             for lang in langs:
-                if not is_external_name(lang, name):
+                if not is_external_name(lang, name.removesuffix("/**") if lang in ("cpp", "hlsl") else name):
                     raise ValueError(f"{at}.to_external invalid {lang} name: {name!r}")
         dev, waivable = row.get("dev", True), row.get("waivable", False)
         if type(dev) is not bool or ("dev" in row and "rust" not in langs):
@@ -126,25 +228,61 @@ def parse_layer_rules(table: Mapping[str, object], enabled_languages: Sequence[s
         if type(waivable) is not bool:
             raise ValueError(f"{at}.waivable requires a Boolean: {waivable!r}")
         reason = row.get("reason")
-        if (not isinstance(reason, str) or not reason.strip() or _has_control(reason)
+        if (not _valid_literal(reason) or not reason.strip()
                 or "\u2028" in reason or "\u2029" in reason):
-            raise ValueError(f"{at}.reason must be a nonblank single line: {reason!r}")
-        rules[rule_id] = LayerRule(rule_id, langs, from_globs, to_globs, to_external, exceptions, dev, reason, waivable)
-    return tuple(rules[key] for key in sorted(rules))
+            raise ValueError(f"{at}.reason must be a nonblank single line of at most {_MAX_LITERAL_BYTES} bytes")
+        for field in ("from_role", "to_role"):
+            if field in row and row[field] not in ("runtime", "editor", "tests", "default"):
+                raise ValueError(f"{at}.{field} invalid Unity role")
+        if any(lang in (*SHADER_LANGS, "csharp") for lang in langs):
+            for glob in from_globs + to_globs + exceptions:
+                if not engine_path(glob):
+                    raise ValueError(f"{at} invalid engine selector: {glob!r}")
+        rules[rule_id] = LayerRule(
+            rule_id, langs, from_globs, to_globs, to_external, exceptions, dev, reason, waivable,
+            from_role=row.get("from_role"), to_role=row.get("to_role"),
+        )
+    ordered = tuple(rules[key] for key in sorted(rules))
+    return ordered, _cpp_config(table, any("cpp" in rule.langs for rule in ordered))
+
+
+def format_cpp_config(cpp: CppLayerConfig) -> str:
+    lines = [
+        "[layers.cpp]",
+        f"include_roots = {_array(cpp.include_roots, ordered=True)}",
+        f"internal_headers = {_array(cpp.internal_headers)}",
+        f"external_headers = {_array(cpp.external_headers)}",
+    ]
+    if cpp.generated_headers:
+        lines.append(f"generated_headers = {_array(cpp.generated_headers)}")
+    if cpp.uht_generated_headers:
+        lines.append("uht_generated_headers = true")
+    for profile in sorted(cpp.search, key=lambda item: item.id):
+        lines.extend(("", "[[layers.cpp.search]]", f"id = {toml_str(profile.id)}",
+                      f"from = {_array(profile.from_globs)}"))
+        if profile.quote_roots:
+            lines.append(f"quote_roots = {_array(profile.quote_roots, ordered=True)}")
+        lines.append(f"include_roots = {_array(profile.include_roots, ordered=True)}")
+        if profile.system_roots:
+            lines.append(f"system_roots = {_array(profile.system_roots, ordered=True)}")
+        if profile.entry_root is not None:
+            lines.append(f"entry_root = {toml_str(profile.entry_root)}")
+    return "\n".join(lines)
 
 
 def format_layer_rules(rules: Sequence[LayerRule]) -> str:
-    def array(values: Sequence[str]) -> str:
-        return "[" + ", ".join(toml_str(value) for value in sorted(values)) + "]"
-
     rows: list[str] = []
     for rule in sorted(rules, key=lambda rule: rule.id):
-        lines = ["[[layers.forbid]]", f"id = {toml_str(rule.id)}", f"langs = {array(rule.langs)}",
-                 f"from = {array(rule.from_globs)}"]
+        lines = ["[[layers.forbid]]", f"id = {toml_str(rule.id)}", f"langs = {_array(rule.langs)}",
+                 f"from = {_array(rule.from_globs)}"]
         field, values = ("to", rule.to_globs) if rule.to_globs else ("to_external", rule.to_external)
-        lines.append(f"{field} = {array(values)}")
+        lines.append(f"{field} = {_array(values)}")
+        if rule.from_role:
+            lines.append(f"from_role = {toml_str(rule.from_role)}")
+        if rule.to_role:
+            lines.append(f"to_role = {toml_str(rule.to_role)}")
         if rule.except_from:
-            lines.append(f"except_from = {array(rule.except_from)}")
+            lines.append(f"except_from = {_array(rule.except_from)}")
         if not rule.dev:
             lines.append("dev = false")
         if rule.waivable:
@@ -205,7 +343,8 @@ def _validate_key(key: LayerKey) -> None:
             size = len(operand.encode("utf-8"))
         except UnicodeError as exc:
             raise ValueError(f"invalid unresolved target: {key.target!r}") from exc
-        if form not in _FORMS[key.lang] or size > MAX_OPERAND_BYTES:
+        if (form not in _FORMS[key.lang] or size > MAX_OPERAND_BYTES
+                or key.lang in ("cpp", "csharp", *SHADER_LANGS) and not operand.strip()):
             raise ValueError(f"invalid unresolved target: {key.target!r}")
         if form in {"py-load", "js-load"}:
             loader, _ = _json_strings(operand, 2)
@@ -248,7 +387,8 @@ def parse_layer_edges(rows: Sequence[Mapping[str, object]]) -> frozenset[LayerKe
 
 def format_layer_edges(keys: Iterable[LayerKey]) -> str:
     return "\n".join(
-        "[[layer_edge]]\n" + "".join(f"{field} = {toml_str(value)}\n" for field, value in zip(_EDGE_FIELDS, key.as_tuple()))
+        "[[layer_edge]]\n" + "".join(f"{field} = {toml_str(value)}\n"
+                                        for field, value in zip(_EDGE_FIELDS, key.as_tuple()))
         for key in sorted(set(keys))
     )
 

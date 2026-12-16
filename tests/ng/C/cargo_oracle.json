@@ -1,0 +1,70 @@
+{
+  "config": "[[layers.forbid]]\nid=\"workspace\"\nlangs=[\"rust\"]\nfrom=[\"**\"]\nto=[\"**\"]\nreason=\"test\"\n",
+  "edges": [
+    [
+      "other/Cargo.toml",
+      "path",
+      "ws/dep/Cargo.toml",
+      [
+        [
+          5,
+          75,
+          "cargo-dep",
+          "[\"target\",\"cfg(unix)\",\"dependencies\",\"helper\"]"
+        ]
+      ]
+    ],
+    [
+      "ws/crates/app/Cargo.toml",
+      "path",
+      "ws/dep/Cargo.toml",
+      [
+        [
+          5,
+          43,
+          "cargo-dep",
+          "[\"dependencies\",\"helper\"]"
+        ],
+        [
+          8,
+          119,
+          "cargo-dep",
+          "[\"dev-dependencies\",\"direct\"]"
+        ]
+      ]
+    ],
+    [
+      "ws/crates/app/Cargo.toml",
+      "path",
+      "ws/implicit/Cargo.toml",
+      [
+        [
+          6,
+          67,
+          "cargo-dep",
+          "[\"dependencies\",\"implicit\"]"
+        ]
+      ]
+    ],
+    [
+      "ws/implicit/Cargo.toml",
+      "path",
+      "ws/dep/Cargo.toml",
+      [
+        [
+          4,
+          47,
+          "cargo-dep",
+          "[\"build-dependencies\",\"helper\"]"
+        ]
+      ]
+    ]
+  ],
+  "files": {
+    "other/Cargo.toml": "[package]\nname=\"other\"\nworkspace=\"../ws\"\n[target.'cfg(unix)'.dependencies]\nhelper={workspace=true}\n",
+    "ws/Cargo.toml": "[workspace]\nmembers=[\"crates/*\"]\n[workspace.dependencies]\nhelper={path=\"dep\"}\n",
+    "ws/crates/app/Cargo.toml": "[package]\nname=\"app\"\n# caf\u00e9\n[dependencies]\nhelper={workspace=true}\nimplicit={path=\"../../implicit\"}\n[dev-dependencies]\ndirect={package=\"helper\",path=\"../../dep\"}\n",
+    "ws/dep/Cargo.toml": "[package]\nname=\"helper\"\n",
+    "ws/implicit/Cargo.toml": "[package]\nname=\"implicit\"\n[build-dependencies]\nhelper.workspace=true\n"
+  }
+}

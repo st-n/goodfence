@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 import errno
 import fcntl
@@ -15,20 +14,41 @@ import stat
 import time
 from pathlib import Path
 
-
-class UnsafePathError(PermissionError):
-    """Raised when a target path violates symlink, ownership, or gitdir back-pointer invariants."""
-
-
-class LayerInputReadError(OSError):
-    """A stable input error, or a fatal failure of the entire snapshot."""
-
-    def __init__(self, path: str, cause: str, detail: str = "", *, fatal: bool = False) -> None:
-        self.path = path
-        self.cause = cause
-        self.detail = detail
-        self.fatal = fatal
-        super().__init__(f"{path!r}: {cause}" + (f" ({detail})" if detail else ""))
+from goodfence.source_io import (
+    LayerInputReadError,
+    UnsafePathError,
+    _DIR_FLAGS,
+    _FileId,
+    _READ_FLAGS,
+    _ReadMap,
+    _check_listing_dir,
+    _child_dir,
+    _identity,
+    _layer_listing,
+    _legacy_stat,
+    _path_handle,
+    _read_at,
+    _record_worktree_identity,
+    _record_worktree_path,
+    _source_identity,
+    _split_safe_rel,
+    _trusted,
+    sticky_temp,
+    _verify_sources,
+    _worktree_checks,
+    _worktree_reads,
+    _worktree_walk,
+    layer_worktree_stat,
+    list_nongit_layer_paths,
+    open_dir_nofollow,
+    private_leaf,
+    read_layer_worktree_bytes,
+    read_worktree_source_bytes,
+    safe_read_repo_file,
+    track_layer_listing,
+    track_worktree_reads,
+    verify_worktree_reads,
+)
 
 
 @dataclass(frozen=True)
@@ -43,120 +63,6 @@ class GitAdminPaths:
     identity: tuple[int, int]
 
 
-def _split_safe_rel(rel_path: str) -> list[str]:
-    norm = rel_path.replace("\\", "/")
-    if not norm or norm.startswith("/"):
-        raise UnsafePathError(f"path must be relative: {rel_path!r}")
-    parts = [p for p in norm.split("/") if p]
-    if not parts or any(p in (".", "..") for p in parts):
-        raise UnsafePathError(f"path contains forbidden traversal segment: {rel_path!r}")
-    return parts
-
-
-_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-_READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
-
-
-def _identity(st: os.stat_result) -> tuple[int, int]:
-    return st.st_dev, st.st_ino
-
-
-def _trusted(st: os.stat_result) -> bool:
-    return st.st_uid in (0, os.geteuid()) and not (st.st_mode & 0o002 and not st.st_mode & stat.S_ISVTX)
-
-
-def _child_dir(fd: int, name: str, *, create: bool, mode: int) -> int:
-    try:
-        child = os.open(name, _DIR_FLAGS, dir_fd=fd)
-    except FileNotFoundError:
-        if not create:
-            raise
-        try:
-            os.mkdir(name, mode, dir_fd=fd)
-        except FileExistsError:
-            pass
-        child = os.open(name, _DIR_FLAGS, dir_fd=fd)
-    if not _trusted(os.fstat(child)):
-        os.close(child)
-        raise UnsafePathError(f"untrusted directory component {name!r}")
-    return child
-
-
-def _path_handle(
-    path: Path, *, directory: bool, create: bool = False, mode: int = 0o755,
-    follow_links: bool = True, follow_leaf: bool = False, allow_missing: bool = False,
-    max_links: int = 16,
-) -> tuple[Path, int]:
-    """Walk from / using directory FDs and return the verified directory (or file parent) still open."""
-    path = Path(os.path.abspath(path)) if follow_links else path.absolute()
-    for _ in range(max_links + 1):
-        fd = os.open("/", _DIR_FLAGS)
-        parent = Path("/")
-        try:
-            parts = path.parts[1:]
-            for idx, name in enumerate(parts):
-                leaf = idx == len(parts) - 1 and not directory
-                try:
-                    st = os.stat(name, dir_fd=fd, follow_symlinks=False)
-                except FileNotFoundError:
-                    if allow_missing:
-                        keep_fd, fd = fd, -1
-                        return Path(os.path.abspath(path)), keep_fd
-                    st = None
-                if (st is not None and stat.S_ISLNK(st.st_mode) and follow_links
-                        and (not leaf or follow_leaf)):
-                    if st.st_uid not in (0, os.geteuid()):
-                        raise UnsafePathError(f"foreign-owned symlink {parent / name}")
-                    target = os.readlink(name, dir_fd=fd)
-                    path = Path(os.path.abspath(parent / target)).joinpath(*parts[idx + 1:])
-                    break
-                if leaf:
-                    if follow_leaf and st is not None and st.st_uid not in (0, os.geteuid()):
-                        raise UnsafePathError(f"foreign-owned file {path}")
-                    keep_fd, fd = fd, -1
-                    return Path(os.path.abspath(path)), keep_fd
-                nxt = _child_dir(fd, name, create=create, mode=mode)
-                os.close(fd)
-                fd = nxt
-                parent /= name
-            else:
-                keep_fd, fd = fd, -1
-                return Path(os.path.abspath(path)), keep_fd
-        finally:
-            if fd != -1:
-                os.close(fd)
-    raise UnsafePathError(f"too many symlinks resolving {path}")
-
-
-def open_dir_nofollow(
-    root: Path, rel_parts: Sequence[str], *, create: bool = False, mode: int = 0o755,
-    root_identity: tuple[int, int] | None = None,
-) -> int:
-    """Open the root and keep directory custody while walking below it without symlinks."""
-    try:
-        _, fd = _path_handle(root, directory=True)
-    except OSError as exc:
-        raise UnsafePathError(f"cannot open root directory {root}: {exc}") from exc
-    try:
-        if root_identity is not None and _identity(os.fstat(fd)) != root_identity:
-            raise UnsafePathError(f"directory changed since validation: {root}")
-        for part in rel_parts:
-            if not part or "/" in part or part in (".", ".."):
-                raise UnsafePathError(f"invalid path component: {part!r}")
-            try:
-                nxt = _child_dir(fd, part, create=create, mode=mode)
-            except FileNotFoundError:
-                raise
-            except OSError as exc:
-                raise UnsafePathError(f"refusing directory component {part!r}: {exc}") from exc
-            os.close(fd)
-            fd = nxt
-        return fd
-    except BaseException:
-        os.close(fd)
-        raise
-
-
 def _check_regular_or_absent_in_dir(dir_fd: int, name: str) -> int | None:
     try:
         st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
@@ -167,207 +73,12 @@ def _check_regular_or_absent_in_dir(dir_fd: int, name: str) -> int | None:
     return stat.S_IMODE(st.st_mode)
 
 
-def _read_at(fd: int, name: str, limit: int, *, private: bool = False, owned: bool = False) -> tuple[bytes, os.stat_result]:
-    file_fd = os.open(name, _READ_FLAGS, dir_fd=fd)
+def read_private_text(fd: int, name: str, limit: int) -> str | None:
+    """ASCII text of a private leaf in directory `fd`, or None when it is missing."""
     try:
-        st = os.fstat(file_fd)
-        if (not stat.S_ISREG(st.st_mode) or not _trusted(st)
-                or (owned and st.st_uid != os.geteuid())
-                or (private and (st.st_uid != os.geteuid() or st.st_mode & 0o077 or st.st_nlink != 1))):
-            raise UnsafePathError(f"refusing unsafe or non-regular file {name!r}")
-        if st.st_size > limit:
-            raise UnsafePathError(f"file exceeds {limit} bytes: {name!r}")
-        with os.fdopen(file_fd, "rb", closefd=False) as stream:
-            data = stream.read(limit + 1)
-        if len(data) > limit:
-            raise UnsafePathError(f"file exceeds {limit} bytes: {name!r}")
-        return data, st
-    finally:
-        os.close(file_fd)
-
-
-def safe_read_repo_file(
-    root: Path, rel_path: str, *, limit: int = 1024**2, root_identity: tuple[int, int] | None = None,
-) -> bytes:
-    parts = _split_safe_rel(rel_path)
-    fd = open_dir_nofollow(root, parts[:-1], root_identity=root_identity)
-    try:
-        return _read_at(fd, parts[-1], limit)[0]
-    finally:
-        os.close(fd)
-
-
-_FileId = tuple[int, int, int, int]
-_ReadMap = dict[Path, tuple[str, _FileId]]
-_worktree_reads: ContextVar[_ReadMap | None] = ContextVar("goodfence_worktree_reads", default=None)
-_worktree_checks: ContextVar[list[Callable[[], None]] | None] = ContextVar("goodfence_worktree_checks", default=None)
-
-
-def _source_identity(st: os.stat_result) -> _FileId:
-    return st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
-
-
-def _record_worktree_identity(seen: _ReadMap, path: Path, rel: str, ident: _FileId) -> None:
-    prev = seen.get(path)
-    if prev is not None and prev[1] != ident:
-        raise ValueError(f"cannot read worktree source `{rel}`: file modified during check")
-    seen[path] = (rel, ident)
-
-
-def _record_worktree_path(seen: _ReadMap, path: Path, rel: str) -> None:
-    try:
-        st = path.lstat()
-    except OSError:
-        return
-    if stat.S_ISREG(st.st_mode):
-        _record_worktree_identity(seen, path, rel, _source_identity(st))
-
-
-def verify_worktree_reads(seen: _ReadMap) -> None:
-    for path, (rel, ident) in seen.items():
-        try:
-            st = path.lstat()
-        except OSError as exc:
-            raise ValueError(f"cannot read worktree source `{rel}`: file modified during check ({exc})") from exc
-        if not stat.S_ISREG(st.st_mode) or _source_identity(st) != ident:
-            raise ValueError(f"cannot read worktree source `{rel}`: file modified during check")
-    if seen is _worktree_reads.get():
-        for verify in _worktree_checks.get() or ():
-            verify()
-
-
-@contextmanager
-def track_worktree_reads():
-    reads: _ReadMap = {}
-    token = _worktree_reads.set(reads)
-    checks_token = _worktree_checks.set([])
-    try:
-        yield reads
-    finally:
-        _worktree_checks.reset(checks_token)
-        _worktree_reads.reset(token)
-
-
-def track_layer_listing(verify: Callable[[], None]) -> None:
-    if (checks := _worktree_checks.get()) is not None:
-        checks.append(verify)
-
-
-def layer_worktree_stat(root: Path, rel: str) -> os.stat_result | None:
-    """Inspect a path relative to directory descriptors, including symlink leaves."""
-    parts = rel.split("/")
-    try:
-        parent = open_dir_nofollow(root, parts[:-1])
-        try:
-            return os.stat(parts[-1], dir_fd=parent, follow_symlinks=False)
-        finally:
-            os.close(parent)
+        return _read_at(fd, name, limit, private=True)[0].decode("ascii")
     except FileNotFoundError:
         return None
-
-
-def list_nongit_layer_paths(root: Path, max_entries: int) -> dict[bytes, str]:
-    """Enumerate regular and non-regular leaves without descending symlinks."""
-    def onerror(exc: OSError) -> None:
-        raise exc
-
-    paths: dict[bytes, str] = {}
-    for directory, dirs, files, fd in os.fwalk(root, follow_symlinks=False, onerror=onerror):
-        parent = Path(directory).relative_to(root)
-        for name in list(dirs):
-            if name == ".git" or (parent == Path(".") and name == ".goodfence"):
-                dirs.remove(name)
-            elif not stat.S_ISDIR(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
-                dirs.remove(name)
-                files.append(name)
-        for name in files:
-            paths[os.fsencode(parent / name)] = ""
-            if len(paths) > max_entries:
-                raise LayerInputReadError(".", "entry-limit", f"maximum {max_entries} worktree paths", fatal=True)
-    return paths
-
-
-def read_layer_worktree_bytes(
-    root: Path, rel: str, limit: int, *, listed: tuple[int, int, int], seen: _ReadMap,
-    limit_cause: str,
-) -> bytes:
-    """Read a listed file with no-follow custody and compare both descriptor and path identities."""
-    parts = rel.split("/")
-    try:
-        parent = open_dir_nofollow(root, parts[:-1])
-        try:
-            fd = os.open(parts[-1], _READ_FLAGS, dir_fd=parent)
-            try:
-                before = os.fstat(fd)
-                if (before.st_dev, before.st_ino, before.st_mode) != listed:
-                    raise LayerInputReadError(rel, "changed-during-read", fatal=True)
-                if not stat.S_ISREG(before.st_mode):
-                    raise LayerInputReadError(rel, "unsafe-path")
-                if before.st_size > limit:
-                    raise LayerInputReadError(rel, limit_cause, f"maximum {limit} bytes", fatal=True)
-                with os.fdopen(fd, "rb", closefd=False) as stream:
-                    data = stream.read(before.st_size + 1)
-                after = os.fstat(fd)
-            finally:
-                os.close(fd)
-        finally:
-            os.close(parent)
-        ident = _source_identity(before)
-        if len(data) != before.st_size or _source_identity(after) != ident:
-            raise LayerInputReadError(rel, "changed-during-read", fatal=True)
-        current = layer_worktree_stat(root, rel)
-        if current is None or (current.st_dev, current.st_ino, current.st_mode) != listed or _source_identity(current) != ident:
-            raise LayerInputReadError(rel, "changed-during-read", fatal=True)
-        _record_worktree_identity(seen, root / rel, rel, ident)
-        if (active := _worktree_reads.get()) is not None:
-            _record_worktree_identity(active, root / rel, rel, ident)
-        return data
-    except LayerInputReadError:
-        raise
-    except (UnsafePathError, FileNotFoundError, NotADirectoryError, ValueError) as exc:
-        raise LayerInputReadError(rel, "changed-during-read", fatal=True) from exc
-    except OSError as exc:
-        cause = "changed-during-read" if exc.errno == errno.ELOOP else "worktree-read"
-        raise LayerInputReadError(rel, cause, fatal=True) from exc
-
-
-def read_worktree_source_bytes(
-    repo: Path, rel: str, remaining: int, *, max_source: int, seen: _ReadMap | None = None,
-) -> bytes | None:
-    """Read legacy worktree source bytes under the live per-file and remaining scan limits."""
-    parent = repo
-    for part in rel.split("/")[:-1]:
-        parent = parent / part
-        if parent.is_symlink():
-            return None
-    path = repo / rel
-    limit = min(remaining, max_source)
-    limit_error = f"cannot read worktree source `{rel}`: worktree source exceeds read limit"
-    for _ in range(3):
-        if not stat.S_ISREG(path.lstat().st_mode):
-            return None
-        fd = os.open(path, _READ_FLAGS)
-        try:
-            before = os.fstat(fd)
-            if not stat.S_ISREG(before.st_mode):
-                return None
-            if before.st_size > limit:
-                raise ValueError(limit_error)
-            with os.fdopen(fd, "rb", closefd=False) as stream:
-                data = stream.read(before.st_size + 1)
-            after = os.fstat(fd)
-            if max(len(data), after.st_size) > limit:
-                raise ValueError(limit_error)
-        finally:
-            os.close(fd)
-        ident = _source_identity(before)
-        if ident == _source_identity(after) and len(data) == before.st_size:
-            if seen is not None:
-                _record_worktree_identity(seen, path, rel, ident)
-            if (active := _worktree_reads.get()) is not None:
-                _record_worktree_identity(active, path, rel, ident)
-            return data
-    raise ValueError(f"cannot read worktree source `{rel}`: file modified during read")
 
 
 def _write_temp_in_dir_fd(dir_fd: int, prefix: str, data: bytes, mode: int) -> str:
@@ -454,9 +165,11 @@ def safe_write_repo_file(
 def state_dir_path(*subdirs: str) -> Path:
     """Compute the external state directory without creating it."""
     explicit = os.environ.get("GOODFENCE_STATE_DIR")
-    xdg = os.environ.get("XDG_STATE_HOME")
+    xdg = os.environ.get("XDG_STATE_HOME") or ""  # Relative (including `~/...`) XDG values are ignored, never expanded.
+    if os.name == "nt":
+        xdg = os.environ.get("LOCALAPPDATA", "")
     base = Path(explicit).expanduser() if explicit else (
-        Path(xdg).expanduser() if xdg else Path.home() / ".local" / "state"
+        Path(xdg) if os.path.isabs(xdg) else Path.home() / ".local" / "state"
     ) / "goodfence"
     if not base.is_absolute() or not base.name or ".." in base.parts:
         raise UnsafePathError(f"invalid absolute state directory: {base}")
@@ -476,7 +189,15 @@ def _state_base(repo: Path | None) -> Path:
     for path in (base, resolved):
         for ancestor in (path, *path.parents):
             dot_git = ancestor / ".git"
-            if (dot_git.is_file() or (dot_git / "HEAD").is_file() or ancestor.name == ".git"
+            try:
+                if sticky_temp(ancestor.stat()):
+                    break
+                dot_git.lstat()
+            except FileNotFoundError:
+                marker = False
+            else:
+                marker = True
+            if (marker or ancestor.name == ".git"
                     or (ancestor / "HEAD").is_file() and ((ancestor / "objects").is_dir()
                                                          or (ancestor / "commondir").is_file())):
                 raise UnsafePathError(f"state directory is inside a Git worktree or admin directory: {path}")
@@ -533,9 +254,7 @@ def _open_state_lock(target_key: str, repo: Path | None) -> int:
     try:
         lock = os.open(lock_name, os.O_CREAT | os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC,
                        0o600, dir_fd=dir_fd)
-        st = os.fstat(lock)
-        if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid()
-                or st.st_mode & 0o077 or st.st_nlink != 1):
+        if not private_leaf(os.fstat(lock)):
             os.close(lock)
             raise UnsafePathError(f"unsafe external state lock: {lock_name}")
         return lock
@@ -573,10 +292,22 @@ def _flock(lock: int, deadline: float | None):
         fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-def _replace_at(fd: int, name: str, data: bytes, mode: int) -> None:
+def _replace_at(
+    fd: int,
+    name: str,
+    data: bytes,
+    mode: int,
+    *,
+    fsync_dir: bool = False,
+    before_replace: Callable[[], None] | None = None,
+) -> None:
     tmp = _write_temp_in_dir_fd(fd, name, data, mode)
     try:
+        if before_replace is not None:
+            before_replace()
         os.replace(tmp, name, src_dir_fd=fd, dst_dir_fd=fd)
+        if fsync_dir:
+            os.fsync(fd)
     finally:
         try:
             os.unlink(tmp, dir_fd=fd)
@@ -587,27 +318,40 @@ def _replace_at(fd: int, name: str, data: bytes, mode: int) -> None:
 def _locked_rmw_at(
     dir_fd: int, target: Path, lock_key: str, transform: Callable[[str], str], *,
     default_mode: int, deadline: float | None = None, max_bytes: int = 32 * 1024**2,
-    repo: Path | None = None, enforce_mode: bool = False, lock_parent: bool = False,
+    repo: Path | None = None, enforce_mode: bool = False, lock_parent: bool = False, private: bool = False,
 ) -> tuple[Path, bool]:
+    """Private mode reads owner-only single-link files, passes None for a missing target and fsyncs the directory."""
     try:
         lock = _flock(dir_fd, deadline) if lock_parent else locked_path(lock_key, deadline=deadline, repo=repo)
         with lock:
             try:
-                raw, st = _read_at(dir_fd, target.name, max_bytes)
+                raw, st = _read_at(dir_fd, target.name, max_bytes, private=private)
                 existing, mode = raw.decode("utf-8"), stat.S_IMODE(st.st_mode)
             except FileNotFoundError:
-                existing, mode = "", None
+                existing, mode = (None if private else ""), None
             updated = transform(existing)
-            target_mode = default_mode if enforce_mode or mode is None else mode
+            target_mode = default_mode if enforce_mode or private or mode is None else mode
             if updated == existing and mode == target_mode:
                 return target, False
             data = updated.encode("utf-8")
             if len(data) > max_bytes:
                 raise UnsafePathError(f"updated file exceeds {max_bytes} bytes: {target}")
-            _replace_at(dir_fd, target.name, data, target_mode)
+            _replace_at(dir_fd, target.name, data, target_mode, fsync_dir=private)
             return target, True
     finally:
         os.close(dir_fd)
+
+
+def mutate_private_state(root, name, identity, transform, *, deadline, max_bytes):
+    """Serialize a session update on its private directory, including durable replacement."""
+    if _split_safe_rel(name) != [name]:
+        raise UnsafePathError("invalid session state name")
+    fd = open_dir_nofollow(root, (), root_identity=identity)
+    if os.fstat(fd).st_mode & 0o077:
+        os.close(fd)
+        raise UnsafePathError("session directory lost privacy")
+    _locked_rmw_at(fd, root / name, name, transform, default_mode=0o600, deadline=deadline,
+                   max_bytes=max_bytes, lock_parent=True, private=True)
 
 
 def safe_rmw_repo_file(

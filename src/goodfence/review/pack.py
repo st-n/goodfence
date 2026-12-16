@@ -16,13 +16,13 @@ import struct
 from types import MappingProxyType
 from typing import Any
 
-from goodfence.config import CONFIG_REL, GoodfenceConfig, matches_any_glob, parse_config
+from goodfence.config import AUTO_LANGS, CONFIG_REL, GoodfenceConfig, matches_any_glob, parse_config
 from goodfence.git_io import (
     cat_file_batch_check, git_diff_literal_patch, git_diff_raw_z, git_grep_literal_word_z,
     is_git_repo, is_shallow_repo, list_tree_entries_raw, peek_blob_prefix, read_blobs_batch,
     resolve_commit, resolve_target_ref, run_git, run_git_bytes,
 )
-from goodfence.langs import LANG_REGISTRY
+from goodfence.langs.registry import LANG_REGISTRY
 from goodfence.review.secrets import MAX_USER_CONFIG_BYTES, Cleared, SecretRefusal, clear
 
 PACK_SCHEMA = "goodfence-pack/2"
@@ -51,7 +51,7 @@ _SENSITIVE_DATA_SUFFIXES = frozenset({
 })
 _LANG_BY_SUFFIX = {
     suffix: ("swift" if suffix == ".swift" else "kotlin") if lang == "mobile" else lang
-    for lang, (suffixes, _) in LANG_REGISTRY.items() for suffix in suffixes
+    for lang in AUTO_LANGS for suffix in LANG_REGISTRY[lang][0]
 }
 _DEF_LINE_RE = re.compile(
     r"^\s*(?:(?:pub(?:\([^)]*\))?|export|default|async|static|final|abstract|public|private|protected|"
@@ -138,7 +138,8 @@ class _Entry:
 
     def to_dict(self) -> dict[str, Any]:
         kb, kh = self.kind["base"], self.kind["head"]
-        req = self.status != "context" and (kb in ("text", "symlink", "omitted") or kh in ("text", "symlink", "omitted"))
+        required = ("text", "symlink", "omitted")
+        req = self.status != "context" and (kb in required or kh in required)
         return {
             "id": self.eid, "path": self.enc_path, "status": self.status,
             "required": req, "same_blob": self.same_blob,
@@ -400,7 +401,8 @@ def _fill_side_phase(
             if oid in blob_cache:
                 _apply(entries[idx], blob_cache[oid])
             elif size > budget.rem_bytes or budget.files_used >= budget.max_files:
-                _oversize_or_omit(entries[idx], size, oid, "budget-bytes" if size > budget.rem_bytes else "budget-files")
+                reason = "budget-bytes" if size > budget.rem_bytes else "budget-files"
+                _oversize_or_omit(entries[idx], size, oid, reason)
             elif batch_bytes + size <= budget.rem_bytes and len(batch) < (budget.max_files - budget.files_used):
                 batch.append(item)
                 batch_bytes += size
@@ -408,7 +410,8 @@ def _fill_side_phase(
                 next_pending.append(item)
         if not batch:
             for size, idx, oid in next_pending:
-                _oversize_or_omit(entries[idx], size, oid, "budget-files" if budget.files_used >= budget.max_files else "budget-bytes")
+                reason = "budget-files" if budget.files_used >= budget.max_files else "budget-bytes"
+                _oversize_or_omit(entries[idx], size, oid, reason)
             break
         blobs, berr = read_blobs_batch(repo, [it[2] for it in batch])
         if berr is not None:
@@ -690,18 +693,21 @@ def build_evidence_pack(
     omitted: list[dict[str, Any]] = []
     blob_cache: dict[str, bytes] = {}
     peek_kinds: dict[str, str] = {}
-    budget = _Budget(max_bytes, max_files, max_bytes, files_used=1, ctx_max_bytes=max_context_bytes, ctx_max_files=max_context_files)
+    budget = _Budget(max_bytes, max_files, max_bytes, files_used=1,
+                     ctx_max_bytes=max_context_bytes, ctx_max_files=max_context_files)
     _, floor_raw, _ = _serialize_manifest(base_oid, head_oid, budget, None, [], [], [], [], 0)
     budget.rem_bytes = max(0, max_bytes - len(floor_raw))
 
-    _fill_side_phase(root, entries, "head", sizes, blob_cache, peek_kinds, files, added_bodies, omitted, allowlist, budget)
-    _fill_side_phase(root, entries, "base", sizes, blob_cache, peek_kinds, files, added_bodies, omitted, allowlist, budget)
+    for side in ("head", "base"):
+        _fill_side_phase(root, entries, side, sizes, blob_cache, peek_kinds, files, added_bodies,
+                         omitted, allowlist, budget)
     for ent in entries:
         for side, other in (("head", "base"), ("base", "head")):
             if ent.kind[side] == "binary" and ent.kind[other] in ("text", "symlink"):
                 ent.kind[side] = "omitted"
                 omitted.append({
-                    "id": ent.eid, "path": ent.enc_path, "side": side, "bytes": ent.nbytes[side], "reason": "text-binary",
+                    "id": ent.eid, "path": ent.enc_path, "side": side,
+                    "bytes": ent.nbytes[side], "reason": "text-binary",
                 })
 
     def _pop_required_body() -> int | None:

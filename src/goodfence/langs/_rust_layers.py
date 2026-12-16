@@ -4,25 +4,43 @@ from __future__ import annotations
 
 import posixpath
 from collections import defaultdict
-from pathlib import Path
 
 from goodfence.langs._cfamily_expr import delim_ends
 from goodfence.langs._manifests import (
     LOCAL_UNKNOWN_PATH, UNKNOWN, compact_json, emit, external_candidate, frontend_index, guarded, local_path,
     path_candidate, snapshot_paths, source_rules,
 )
-from goodfence.langs.rust import _expand_use, _ident, _rust_string, lex_rust
+from goodfence.langs._rust_syntax import (
+    _add_path_attribute, _expand_use, _ident, _module_dirs, _path_attributes, _rust_string,
+)
 
 
 _LOCAL_TYPES = {"enum", "struct", "type", "union", "trait"}
 _PRELUDE_CRATES = {"std", "core", "alloc", "proc_macro"}
 
 
-def _path_attributes(toks, start, end):
-    for i in range(start, end - 2):
-        if _ident(toks[i]) == "path" and toks[i + 1].raw == "=":
-            if (name := _rust_string(toks[i + 2])) is not None:
-                yield name
+def _inline_dirs(path_dir, base, name, overrides):
+    """Keep an invalid directory as None so the region cannot inherit its parent's paths."""
+    if base is None:
+        return [None]
+    dirs = {local_path(path_dir, item or ".") for item, _ in overrides}
+    if all(conditional for _, conditional in overrides):
+        dirs.add(local_path(base, name))
+    if "." in dirs:
+        dirs.remove(".")
+        dirs.add("")
+    return sorted(dirs, key=lambda d: (d is None, d))
+
+
+def _module_files(path_dir, base, name, overrides, known):
+    """The same file can have two child directories under cfg_attr(path)."""
+    if base is None:
+        return []
+    candidates = {(local_path(path_dir, item), True) for item, _ in overrides}
+    if all(conditional for _, conditional in overrides):
+        candidates.add((posixpath.join(base, name + ".rs"), False))
+        candidates.add((posixpath.join(base, name, "mod.rs"), False))
+    return sorted(pair for pair in candidates if pair[0] in known)
 
 
 def _capture_end(toks, opening):
@@ -41,46 +59,32 @@ def _capture_end(toks, opening):
     return opening + 1
 
 
-def _layer_mods(root, known, code, contexts, package):
-    """Walk one target, preserving every physical layout for each module name."""
-    mods = defaultdict(set)
-    pending = [((), root, None, frozenset(), None)]
+def layer_code(toks, guarded):
+    """Index module declarations once per live token stream, before binding targets."""
+    ends = delim_ends(toks)
+    scopes = {}
+    pending = [None]
     while pending:
-        mid, path, inline, ancestors, region = pending.pop()
-        mods[mid].add(path)
-        if path not in code or (path in ancestors and region is None):
-            continue
-        toks, ends = code[path]
+        region = pending.pop()
         lo, hi = region or (0, len(toks))
-        folder, stem = posixpath.dirname(path), Path(path).stem
-        base = folder if path == root or stem == "mod" else posixpath.join(folder, stem)
-        if inline is not None:
-            base = inline
-        local_types = set()
-        contexts[path].append((mods, package, mid, lo, hi, base if inline is not None else folder, local_types, base))
+        local_types, children = set(), []
+        scopes[region] = local_types, children
         i, overrides = lo, []
         while i < hi:
             raw = toks[i].raw
             if raw == "#" and i + 1 < hi and toks[i + 1].raw == "[" and ends[i + 1] >= 0:
                 end = ends[i + 1]
-                overrides.extend((name, _ident(toks[i + 2]) == "cfg_attr")
-                                 for name in _path_attributes(toks, i + 2, end))
+                _add_path_attribute(overrides, toks, i + 2, end, ends)
                 i = end + 1
                 continue
             if raw == "mod" and i + 2 < hi and toks[i + 1].kind in ("IDENT", "RAW_IDENT"):
                 name, tail = _ident(toks[i + 1]), toks[i + 2].raw
                 if tail == "{" and ends[i + 2] >= 0:
-                    bases = {local_path(base, item) for item, _ in overrides}
-                    if all(conditional for _, conditional in overrides):
-                        bases.add(posixpath.join(base, name))
-                    for subdir in sorted(b for b in bases if b is not None):
-                        pending.append(((*mid, name), path, subdir, ancestors, (i + 3, ends[i + 2])))
+                    child = (i + 3, ends[i + 2])
+                    pending.append(child)
+                    children.append((name, overrides, child))
                 elif tail == ";":
-                    candidates = [local_path(base if inline is not None else folder, item) for item, _ in overrides]
-                    if not overrides or all(conditional for _, conditional in overrides):
-                        candidates.extend((posixpath.join(base, name + ".rs"), posixpath.join(base, name, "mod.rs")))
-                    for target in sorted({cand for cand in candidates if cand in known}):
-                        pending.append(((*mid, name), target, None, ancestors | {path}, None))
+                    children.append((name, overrides, None))
                 overrides = []
             elif raw not in ("pub", "(") and toks[i].kind == "IDENT":
                 if (raw in _LOCAL_TYPES and i + 1 < hi
@@ -88,6 +92,34 @@ def _layer_mods(root, known, code, contexts, package):
                     local_types.add(_ident(toks[i + 1]))
                 overrides = []
             i = max(i, ends[i]) + 1
+    return len(toks) if guarded else 0, scopes
+
+
+def _layer_mods(root, known, code, contexts, package):
+    """Walk one target, preserving every physical layout for each module name."""
+    mods = defaultdict(set)
+    pending = [((), root, None, frozenset(), None)]
+    while pending:
+        mid, path, base_override, ancestors, region = pending.pop()
+        if region is None and path in ancestors:
+            continue
+        path_dir, base = _module_dirs(path, root, base_override, inline=region is not None)
+        if base is not None:
+            mods[mid].add(path)
+        if path not in code:
+            continue
+        count, scopes = code[path]
+        lo, hi = region or (0, count)
+        local_types, children = scopes[region]
+        contexts[path].append((mods, package, mid, lo, hi, path_dir, local_types, base))
+        for name, overrides, child in children:
+            if child is not None:
+                for subdir in _inline_dirs(path_dir, base, name, overrides):
+                    pending.append(((*mid, name), path, subdir, ancestors, child))
+            else:
+                for target, via_path in _module_files(path_dir, base, name, overrides, known):
+                    child_base = posixpath.dirname(target) if via_path else None
+                    pending.append(((*mid, name), target, child_base, ancestors | {path}, None))
     return mods
 
 
@@ -114,32 +146,36 @@ def _macro_regions(toks, ends):
     return skips, expansions
 
 
+# Keep recursion outside the per-file frame. A self-referencing closure would
+# retain both arrays until cyclic GC runs, which can be after the whole scan.
+def _is_cfg(toks, ends, lo, hi):
+    if lo >= hi:
+        return False
+    head = _ident(toks[lo])
+    if head == "cfg":
+        return True
+    if head != "cfg_attr" or lo + 1 >= hi or toks[lo + 1].raw != "(":
+        return False
+    end, j = min(ends[lo + 1], hi), lo + 2
+    while j < end and toks[j].raw != ",":
+        j = max(j, ends[j]) + 1
+    while j + 1 < end:
+        j += 1
+        start = j
+        while j < end and toks[j].raw != ",":
+            j = max(j, ends[j]) + 1
+        if _is_cfg(toks, ends, start, j):
+            return True
+    return False
+
+
 def _rust_layers_for_file(path, toks, ends, contexts, libs, bindings, known, files, sink):
     skips, expansions = _macro_regions(toks, ends)
-    block_types, block_aliases = defaultdict(set), defaultdict(dict)
+    block_types = defaultdict(set)
+    block_aliases = defaultdict(dict)
     uses = {}
     groups = []
     close_to_open = {end: idx for idx, end in enumerate(ends) if end >= 0 and toks[idx].raw in ("(", "[")}
-
-    def is_cfg(lo, hi):
-        if lo >= hi:
-            return False
-        head = _ident(toks[lo])
-        if head == "cfg":
-            return True
-        if head != "cfg_attr" or lo + 1 >= hi or toks[lo + 1].raw != "(":
-            return False
-        end, j = min(ends[lo + 1], hi), lo + 2
-        while j < end and toks[j].raw != ",":
-            j = max(j, ends[j]) + 1
-        while j + 1 < end:
-            j += 1
-            start = j
-            while j < end and toks[j].raw != ",":
-                j = max(j, ends[j]) + 1
-            if is_cfg(start, j):
-                return True
-        return False
 
     def has_cfg_attr(idx):
         k = idx - 1
@@ -150,7 +186,7 @@ def _rust_layers_for_file(path, toks, ends, contexts, libs, bindings, known, fil
                 k = close_to_open[k] - 2
             elif toks[k].raw == "]" and k in close_to_open and close_to_open[k] > 0 and toks[close_to_open[k] - 1].raw == "#":
                 open_b = close_to_open[k]
-                if is_cfg(open_b + 1, k):
+                if _is_cfg(toks, ends, open_b + 1, k):
                     return True
                 k = open_b - 2
             else:
@@ -199,9 +235,10 @@ def _rust_layers_for_file(path, toks, ends, contexts, libs, bindings, known, fil
         for mods, pkg, mid, lo, hi, folder, local_types, base in contexts:
             if lo <= i < hi:
                 regions = deepest.setdefault(id(mods), [])
-                if regions and len(regions[0][2]) < len(mid):
+                # Physical nesting is independent of how deeply the file is mounted.
+                if regions and regions[0][5] < lo:
                     regions.clear()
-                if not regions or len(regions[0][2]) == len(mid):
+                if not regions or regions[0][5] == lo:
                     regions.append((mods, pkg, mid, folder, local_types, lo, base))
         return [region for regions in deepest.values() for region in regions]
 
@@ -277,7 +314,9 @@ def _rust_layers_for_file(path, toks, ends, contexts, libs, bindings, known, fil
             record(tok, "rust-use", operand, resolve(parts, i, qualified=True))
         return end
 
-    i, n, explicit = 0, len(toks), set()
+    i, n = 0, len(toks)
+    explicit = set()
+    conditional_paths = defaultdict(set)
     groups[:] = [-1]
     while i + 1 < n:
         while len(groups) > 1 and ends[groups[-1]] <= i:
@@ -295,15 +334,17 @@ def _rust_layers_for_file(path, toks, ends, contexts, libs, bindings, known, fil
                 j = end + 1
                 while j < n and toks[j].raw in ("#", "[", "pub", "("):
                     j = max(j, ends[j]) + 1
-                if j + 2 < n and toks[j].raw == "mod" and toks[j + 2].raw == ";":
-                    for literal in _path_attributes(toks, bracket + 1, end):
+                if j + 2 < n and toks[j].raw == "mod" and toks[j + 2].raw == ";" and j not in explicit:
+                    for literal in _path_attributes(toks, bracket + 1, end, ends):
                         folders = {ctx[3] for ctx in enclosing(j)} or {posixpath.dirname(path)}
-                        targets = {local_path(folder, literal) for folder in folders}
+                        targets = {local_path(folder, literal) if folder is not None else None for folder in folders}
                         owners = {path_candidate(t, files) for t in targets & known}
                         if None in targets:
                             owners.add(UNKNOWN)
                         record(toks[j], "rust-path", literal, owners or {LOCAL_UNKNOWN_PATH})
-                        if _ident(toks[bracket + 1]) != "cfg_attr":
+                        if _ident(toks[bracket + 1]) == "cfg_attr":
+                            conditional_paths[j].update(targets & known)
+                        else:
                             explicit.add(j)
             i = bracket + 1
             while i < end:
@@ -333,13 +374,12 @@ def _rust_layers_for_file(path, toks, ends, contexts, libs, bindings, known, fil
             record(tok, "rust-use", name, resolve([name] if name == "self" else ["::", name], i))
         elif tok.raw == "mod" and i not in explicit and i + 2 < n and toks[i + 2].raw == ";":
             name = _ident(nxt)
-            regions = enclosing(i)
-            targets = {target for mods, _, mid, _, _, _, _ in regions for target in mods.get((*mid, name), ())}
+            # Resolve this declaration in its own file, even when another cfg branch
+            # mounts a different file at the same logical name or this edge closes a cycle.
+            targets = conditional_paths.pop(i, set())
+            for _, _, _, folder, _, _, base in enclosing(i):
+                targets.update(t for t, _ in _module_files(folder, base, name, (), known))
             in_expansion = any(scope in expansions for scope in groups)
-            if in_expansion:
-                targets.update(target for *_, base in regions
-                               for target in (posixpath.join(base, name + ".rs"), posixpath.join(base, name, "mod.rs"))
-                               if target in known)
             record(tok, "rust-mod", nxt.raw, {path_candidate(t, files) for t in targets}
                    or (set() if in_expansion else {LOCAL_UNKNOWN_PATH}))
         elif (include + 2 < n and _ident(toks[include]) == "include" and toks[include + 1].raw == "!"
@@ -365,10 +405,11 @@ def _rust_layers_for_file(path, toks, ends, contexts, libs, bindings, known, fil
         i += 1
 
 
-def _scan_rust_layers(files, sink, index, raw_tokens):
+def _scan_rust_layers(files, sink, index, raw_tokens, *, replay=None):
     index = frontend_index(files, sink, "rust", index)
-    rules, known = source_rules(index, "rust"), snapshot_paths(index, files)
-    contexts, libs, bindings, code = defaultdict(list), {}, {}, {}
+    rules = source_rules(index, "rust")
+    known = snapshot_paths(index, files)
+    contexts, libs, bindings = defaultdict(list), {}, {}
     packages = index.rust_packages
     for path, package in packages.items():
         rows = package["dependencies"]
@@ -389,18 +430,19 @@ def _scan_rust_layers(files, sink, index, raw_tokens):
                  is_build=dep_kind == "build-dependencies", target_scope=row.table[1] if len(row.table) > 1 else "")
     if raw_tokens is None:
         return
-    for path in files:
-        if path.lower().endswith(".rs"):
-            toks = raw_tokens.get(path)
-            if toks is None:
-                text = files[path].removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
-                toks = [tok for tok in lex_rust(text) if tok.kind != "COMMENT"]
-            code[path] = toks, delim_ends(toks)
+    code = raw_tokens
     for package, meta in index.rust_packages.items():
         for tag, root in meta["roots"]:
             mods = _layer_mods(root, known, code, contexts, package)
             if tag == "lib":
                 libs[package] = (meta["lib_name"].replace("-", "_"), mods)
     for path in sorted(p for p in code if guarded(p, rules)):
+        count, scopes = code[path]
+        tokens, ends = replay(path)
+        if len(tokens) != count or len(ends) != count:
+            raise ValueError(f"Rust layer token count changed for {path}")
+        if any(region is not None and not 0 <= region[0] <= region[1] <= count for region in scopes):
+            raise ValueError(f"Invalid Rust layer region for {path}")
         sink.note_source("rust", path)
-        _rust_layers_for_file(path, *code[path], contexts[path], libs, bindings, known, files, sink)
+        _rust_layers_for_file(path, tokens, ends, contexts[path], libs, bindings, known, files, sink)
+        del tokens, ends

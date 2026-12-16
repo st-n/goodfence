@@ -228,9 +228,18 @@ def test_python_deep_cycle_warns_when_unguarded_and_fails_when_guarded(tmp_path,
 
 
 def test_python_deep_initializer_is_only_fatal_when_guarded():
-    files = {"other/__init__.py": "x = " + "+".join(["1"] * 3000), "app/main.py": "import fastapi"}
+    files = {"other/__init__.py": "x = " + "+".join(["1"] * 200_000), "app/main.py": "import fastapi"}
     assert not scan(files, ("app/**",)).errors
     assert [error.cause for error in scan(files, ("other/**",)).errors] == ["python-parse-cap"]
+
+    # Guarded 2000-term BinOp and 250-deep IfExp must traverse iteratively without python-parse-cap.
+    deep_ok = {
+        "p/binop.py": "def f():\n    __import__('fastapi')\n    return " + "+".join(["1"] * 2000) + "\n",
+        "p/ifexp.py": "def g():\n    __import__('fastapi')\n    return " + "1 if 1 else " * 250 + "1\n",
+    }
+    sink = scan(deep_ok, ("p/**",))
+    assert not sink.errors
+    assert sorted(ref.source for ref in sink.refs) == ["p/binop.py", "p/ifexp.py"]
 
 
 @pytest.mark.parametrize("source", [

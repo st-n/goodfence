@@ -6,12 +6,16 @@ import base64
 import csv
 import gzip
 import hashlib
+import importlib.util
 import io
 import json
+import struct
 import subprocess
 import sys
 import tarfile
+import tomllib
 import zipfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -35,7 +39,10 @@ def _run_verifier(*args: str) -> tuple[int, dict]:
 def test_verifier_size_and_independence() -> None:
     src = VERIFIER.read_text(encoding="utf-8")
     lines = src.splitlines()
-    assert len(lines) <= 360, f"verify_export.py must be <= 360 lines, got {len(lines)}"
+    max_lines = tomllib.loads((REPO_ROOT / "scripts" / "loc_limits.toml").read_text(encoding="utf-8"))[
+        "verify_export_max"
+    ]
+    assert len(lines) <= max_lines, f"verify_export.py must be <= {max_lines} lines, got {len(lines)}"
     assert max(map(len, lines)) <= 140
     assert "import goodfence" not in src and "from goodfence" not in src
 
@@ -207,7 +214,7 @@ def test_v4_all_six_scanner_fixtures_and_corrupt_archive_caught(tmp_path: Path) 
     rc2, d2 = _run_verifier("--scan", str(utf32), "--denylist", str(denylist))
     assert rc2 == 1 and any(f["kind"] == "denylist-leak" for f in d2["findings"]), d2
 
-    # 3. leak.tar.xz (magic-byte xz -> tar -> file recursion!)
+    # 3. leak.tar.xz (no recursive sniffing under P0 G0/G8: rejected as undecodable-text)
     leak_xz = tmp_path / "leak.tar.xz"
     with tarfile.open(leak_xz, "w:xz") as tf:
         payload = b"inside xz: ACME-INTERNAL-TOKEN\n"
@@ -215,16 +222,16 @@ def test_v4_all_six_scanner_fixtures_and_corrupt_archive_caught(tmp_path: Path) 
         ti.size = len(payload)
         tf.addfile(ti, io.BytesIO(payload))
     rc3, d3 = _run_verifier("--scan", str(leak_xz), "--denylist", str(denylist))
-    assert rc3 == 1 and any(f["kind"] == "denylist-leak" for f in d3["findings"]), d3
+    assert rc3 == 1 and any(f["kind"] == "undecodable-text" for f in d3["findings"]), d3
 
-    # 4. app.pyz (shebang-prefixed zipapp!)
+    # 4. app.pyz (no zipapp sniffing under P0 G0/G8: rejected as undecodable-text or nul-byte)
     zbuf = io.BytesIO()
     with zipfile.ZipFile(zbuf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("__main__.py", 'TOKEN = "ACME-INTERNAL-TOKEN"\n')
     app_pyz = tmp_path / "app.pyz"
     app_pyz.write_bytes(b"#!/usr/bin/env python3\n" + zbuf.getvalue())
     rc4, d4 = _run_verifier("--scan", str(app_pyz), "--denylist", str(denylist))
-    assert rc4 == 1 and any(f["kind"] == "denylist-leak" for f in d4["findings"]), d4
+    assert rc4 == 1 and any(f["kind"] in ("undecodable-text", "nul-byte") for f in d4["findings"]), d4
 
     # 5. dup.zip (duplicate ZIP member entries rejected!)
     import warnings
@@ -248,11 +255,11 @@ def test_v4_all_six_scanner_fixtures_and_corrupt_archive_caught(tmp_path: Path) 
     rc6, d6 = _run_verifier("--scan", str(bomb_zip), "--denylist", str(denylist))
     assert rc6 == 1 and any(f["kind"] == "cap-exceeded" for f in d6["findings"]), d6
 
-    # 7. Corrupt / undecodable compressed blob emits finding
+    # 7. Corrupt / undecodable non-container blob emits undecodable-text under P0 G8
     bad_xz = tmp_path / "corrupt.bin"
     bad_xz.write_bytes(b"\xfd7zXZ\x00CORRUPT_GARBAGE")
     rc7, d7 = _run_verifier("--scan", str(bad_xz), "--denylist", str(denylist))
-    assert rc7 == 1 and any(f["kind"] == "undecodable-archive" for f in d7["findings"]), d7
+    assert rc7 == 1 and any(f["kind"] == "undecodable-text" for f in d7["findings"]), d7
 
     # 8. UTF-8 file with NUL bytes before secret still scanned
     nul_txt = tmp_path / "nul.txt"
@@ -542,7 +549,7 @@ def test_export_verifier_rejects_dir_payload_mismatched_distinfo_and_raw_contain
     forged_dir_zip.write_bytes(bytes(forged_bytes))
     rc_fd, d_fd = _run_verifier("--scan", str(forged_dir_zip))
     kinds_fd = {f["kind"] for f in d_fd["findings"]}
-    assert rc_fd == 1 and {"non-regular-entry", "denylist-leak"} <= kinds_fd, d_fd
+    assert rc_fd == 1 and {"undecodable-archive", "denylist-leak"} <= kinds_fd, d_fd
 
     empty_dir_zip = tmp_path / "empty_dir.zip"
     with zipfile.ZipFile(empty_dir_zip, "w") as zf:
@@ -551,7 +558,7 @@ def test_export_verifier_rejects_dir_payload_mismatched_distinfo_and_raw_contain
         zf.writestr(zi_ok, b"")
         zf.writestr("goodfence/empty/ok.txt", "clean\n")
     rc_ed, d_ed = _run_verifier("--scan", str(empty_dir_zip))
-    assert rc_ed == 0 and d_ed["findings"] == [], d_ed
+    assert rc_ed == 1 and any(f["kind"] == "non-regular-entry" for f in d_ed["findings"]), d_ed
 
     # 2. Wheel filename goodfence-<old_ver>-*.whl containing goodfence-9.9.9.dist-info/ fails closed (invalid-metadata)
     mismatch_dir = tmp_path / "mismatch"
@@ -654,3 +661,307 @@ def test_export_verifier_rejects_dir_payload_mismatched_distinfo_and_raw_contain
     gz_comment_tar.write_bytes(bytes(fcomment_gz))
     rc_gc, d_gc = _run_verifier("--scan", str(gz_comment_tar))
     assert rc_gc == 1 and any(f["kind"] == "denylist-leak" for f in d_gc["findings"]), d_gc
+
+
+# --- P0 canonical re-emission negative controls (G0-G9, Fable §2/§4, Opus Probe A, Sol G0) ---
+
+def _load_verifier_mod():
+    spec = importlib.util.spec_from_file_location("verify_export_p0", VERIFIER)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+def _rd(data: bytes, level: int = 6) -> bytes:
+    comp = zlib.compressobj(level, 8, -15)
+    return comp.compress(data) + comp.flush()
+
+def _gz(tar_bytes: bytes, fname: bytes = b"", trail: bytes = b"") -> bytes:
+    flg, fn = (b"\x08", fname + b"\x00") if fname else (b"\x00", b"")
+    return b"\x1f\x8b\x08" + flg + bytes(4) + b"\x02\xff" + fn + _rd(tar_bytes, 9) + struct.pack("<2I", zlib.crc32(tar_bytes), len(tar_bytes)) + trail
+
+def _tar_hdr(name: bytes, *, kind: bytes = b"0", size: int = 0, link: bytes = b"",
+             magic: bytes = b"ustar\x0000", chk=None, mode: bytes = b"0000644\0", pfx: bytes = b"") -> bytes:
+    h = bytearray(512)
+    h[: len(name)], h[100:124] = name, mode + b"0000000\0" * 2
+    h[124:157] = (b"%011o\0" % size) + b"00000000000\0" + b" " * 8 + kind
+    h[157 : 157 + len(link)], h[257:265], h[345 : 345 + len(pfx)] = link, magic, pfx
+    h[148:156] = (chk or (lambda s: b"%06o\0 " % s))(sum(h))
+    return bytes(h)
+
+def _tar_mem(name: bytes, data: bytes = b"", **kw) -> bytes:
+    return _tar_hdr(name, size=len(data), **kw) + data + bytes(-len(data) % 512)
+
+def _tar_pad(body: bytes) -> bytes:
+    return body + bytes(1024 + -(len(body) + 1024) % 10240)
+
+def _pax_mem(**kv: str) -> bytes:
+    out = b""
+    for k, v in kv.items():
+        rec = f" {k}={v}\n".encode("utf-8")
+        n = len(rec) + 1
+        while len(str(n)) + len(rec) != n:
+            n += 1
+        out += str(n).encode("ascii") + rec
+    return _tar_mem(b"././@PaxHeader", out, kind=b"x")
+
+def _zip_ent(name: bytes, data: bytes, *, flags: int = 0, attr: int = 0o100644 << 16, comp: bytes | None = None,
+             lname: bytes | None = None, extra: bytes = b"", comment: bytes = b"", ver: int = 0x314, method: int = 8) -> dict:
+    return dict(n=name, d=data, flags=flags, attr=attr, method=method, lname=name if lname is None else lname,
+                comp=(data if method == 0 else _rd(data)) if comp is None else comp, extra=extra, comment=comment, ver=ver)
+
+def _mk_zip(entries: list[dict], *, base: int = 0, comment: bytes = b"", clen: int | None = None) -> bytes:
+    out, cd = b"", b""
+    for e in entries:
+        f = (20, e["flags"], e["method"], 0, 0x5B90, zlib.crc32(e["d"]), len(e["comp"]), len(e["d"]), len(e["n"]))
+        cd += struct.pack("<4s6H3I5H2I", b"PK\1\2", e["ver"], *f, len(e["extra"]), len(e["comment"]), 0, 0, e["attr"], base + len(out)) + e["n"] + e["extra"] + e["comment"]
+        out += struct.pack("<4s5H3I2H", b"PK\3\4", *f, 0) + e["lname"] + e["comp"]
+    return out + cd + struct.pack("<4s4H2IH", b"PK\5\6", 0, 0, len(entries), len(entries), len(cd), base + len(out), len(comment) if clen is None else clen) + comment
+
+def _huffman_eocd_gzip(sdist_bytes: bytes, secret: bytes) -> bytes:
+    """Embed a valid ZIP with PK\\5\\6 inside gzip DEFLATE padding while keeping decompressed tar identical."""
+    tar = gzip.decompress(sdist_bytes)
+    end = len(tar.rstrip(b"\0"))
+    end += -end % 512
+    lens_map = {0: 3, **{s: 3 for s in range(257, 263)}, 263: 4, 264: 5,
+                **{s: l for s, l in zip(range(265, 274), range(6, 15))}, 256: 15, 274: 15}
+    base_len = {**{s: s - 254 for s in range(257, 265)}, 265: 11, 266: 13, 267: 15, 268: 17,
+                269: 19, 270: 23, 271: 27, 272: 31, 273: 35, 274: 43}
+    def _codes(tbl: dict[int, int]) -> dict[int, str]:
+        c, prev, res = 0, 0, {}
+        for l, s in sorted((l, s) for s, l in tbl.items()):
+            c <<= l - prev
+            prev, res[s] = l, format(c, f"0{l}b")
+            c += 1
+        return res
+    le = lambda v, n: format(v, f"0{n}b")[::-1]
+    C, lens = _codes(lens_map), [lens_map.get(i, 0) for i in range(275)] + [1, 1]
+    D, others = {v: k for k, v in C.items()}, [s for s in set(lens) if s]
+    cl = {0: 1, **{s: (4 if i < 16 - len(others) else 5) for i, s in enumerate(others)}}
+    CC = _codes(cl)
+    order = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+    hdr_bits = ("101" + le(275 - 257, 5) + le(1, 5) + le(15, 4)
+                + "".join(le(cl.get(s, 0), 3) for s in order) + "".join(CC[l] for l in lens))
+    def _gadget(prefix: bytes, make_pl, total: int, slow: int) -> bytes:
+        bits, out = hdr_bits + C[0] * 2, 2
+        while len(bits) % 8:
+            bits, out = bits + C[0], out + 1
+        pl = make_pl(len(prefix) + len(bits) // 8)
+        i, bits = len(bits), bits + "".join(le(b, 8) for b in pl)
+        while i < len(bits):
+            j = i + 1
+            while bits[i:j] not in D:
+                if j >= len(bits):
+                    bits += "0"
+                j += 1
+            s = D[bits[i:j]]
+            assert s != 256
+            if s == 0:
+                out, i = out + 1, j
+            else:
+                x = 0 if s < 265 else (s - 261) // 4
+                bits += "0" * max(0, j + x + 1 - len(bits))
+                out, i = out + base_len[s] + (int(bits[j : j + x][::-1], 2) if x else 0), j + x + 1
+        assert out <= total
+        bits, out = bits + C[0] * (slow * 10), out + slow * 10
+        while total - out >= 13:
+            bits, out = bits + C[264] + "0", out + 10
+        bits += C[0] * (total - out) + C[256]
+        bits += "0" * (-len(bits) % 8)
+        return bytes(int(bits[k : k + 8][::-1], 2) for k in range(0, len(bits), 8))
+    comp = zlib.compressobj(9, 8, -15)
+    pre = sdist_bytes[:10] + comp.compress(tar[:end]) + comp.flush(zlib.Z_SYNC_FLUSH)
+    trl = struct.pack("<2I", zlib.crc32(tar), len(tar))
+    def _try(slack: int, slow: int) -> tuple[bytes, int]:
+        g = _gadget(pre, lambda off: _mk_zip([_zip_ent(b"../../evil.pth", secret)], base=off, clen=slack), len(tar) - end, slow)
+        r = pre + g + trl
+        return r, len(r) - (r.index(b"PK\5\6") + 22)
+    e0 = _try(0, 0)[1]
+    for slack in range(e0 + 8, e0 + 40):
+        for slow in range(16):
+            r, e = _try(slack, slow)
+            if e == slack:
+                assert gzip.decompress(r) == tar
+                return r
+    raise AssertionError("failed to build gzip EOCD fixpoint")
+
+def _mk_printable_zip_tar_polyglot(underscored: bool = False) -> bytes:
+    """Canonical stored ZIP whose first 512 bytes also carry a valid tar checksum (octal or Python tarfile.nti)."""
+    nm = bytearray(b"a" * 70 + b"0000644a" + b"0000000a" * 2 + b"00000001000a" + b"00000000000a" + b"0" * 8 + b"0")
+    base_body = b"#" * (512 - 30 - len(nm))
+    if underscored:
+        raw0 = _mk_zip([_zip_ent(bytes(nm), base_body + b"0000\n", method=0)])[:512]
+        q, r = divmod(0o64024 - (sum(raw0[:148]) + 256 + sum(raw0[156:])), 70)
+        tuned = bytearray(base_body)
+        for idx in range(q):
+            tuned[idx] += 70
+        tuned[q] += r
+        body = next(b for salt in range(5000)
+                    if (b := bytes(tuned) + f"{salt:04d}\n".encode())
+                    and (h := _mk_zip([_zip_ent(bytes(nm), b, method=0)])[:512])
+                    and sum(h[:148]) + 256 + sum(h[156:]) == 0o64024)
+        nm[118:126] = b"6_4_0_24"
+    else:
+        body = base_body + b"x=1\n"
+        h = _mk_zip([_zip_ent(bytes(nm), body, method=0)])[:512]
+        nm[118:126] = b"%08o" % (sum(h[:148]) + 256 + sum(h[156:]))
+    return _mk_zip([_zip_ent(bytes(nm), body, method=0)])
+
+def test_p0_text_nul_bom_controls_and_utf16_platform_binary(tmp_path: Path) -> None:
+    """P0 G2/G7: NUL/BOM/control rejection, UTF-16LE/BE even+odd scan in members & platform binaries."""
+    aws = "AKIA" + "0123456789ABCDEF"
+    for fname, raw in (
+        ("plain_nul.txt", b"hello\x00world\n"),
+        ("nul_member.zip", _mk_zip([_zip_ent(b"pkg/a.txt", b"hello\x00world\n")])),
+        ("nul_member.tar.gz", _gz(_tar_pad(_tar_mem(b"pkg/a.txt", b"hello\x00world\n")))),
+    ):
+        (p := tmp_path / fname).write_bytes(raw)
+        rc, res = _run_verifier("--scan", str(p))
+        assert rc == 1 and any(f["kind"] == "nul-byte" for f in res["findings"]), (fname, res)
+    for fname, payload in (
+        ("utf16le_bom.txt", "clean text\n".encode("utf-16-le")),
+        ("utf16be_bom.txt", b"\xfe\xff" + "clean text\n".encode("utf-16-be")),
+        ("utf16_bom.txt", "clean text\n".encode("utf-16")),
+        ("utf8_bom.txt", b"\xef\xbb\xbfclean text\n"),
+        ("esc_ctrl.txt", b"x\x1b[2K\n"),
+        ("del_ctrl.txt", b"x\x7fy\n"),
+    ):
+        (p := tmp_path / fname).write_bytes(payload)
+        rc, res = _run_verifier("--scan", str(p))
+        assert rc == 1 and any(f["kind"] in ("undecodable-text", "nul-byte") for f in res["findings"]), (fname, res)
+    elf_clean = b"\x7fELF\x02\x01" + bytes(12) + struct.pack("<H", 62) + bytes(44)
+    ver, plat = "0.12.0", "manylinux_2_17_x86_64"
+    dist, bin_path = f"goodfence-{ver}.dist-info", f"goodfence-{ver}.data/scripts/goodfence"
+    def _build_plat_wheel(bin_bytes: bytes, dest: Path) -> None:
+        rec = f"{dist}/RECORD"
+        members = {bin_path: bin_bytes, f"{dist}/LICENSE": b"Apache-2.0\n",
+                   f"{dist}/METADATA": f"Metadata-Version: 2.1\nName: goodfence\nVersion: {ver}\n".encode("utf-8"),
+                   f"{dist}/WHEEL": f"Wheel-Version: 1.0\nRoot-Is-Purelib: false\nTag: py3-none-{plat}\n".encode("utf-8")}
+        members[rec] = _wheel_record(members, rec)
+        dest.write_bytes(_mk_zip([_zip_ent(k.encode(), v, attr=(0o100755 if k == bin_path else 0o100644) << 16) for k, v in members.items()]))
+    clean_pw = tmp_path / f"goodfence-{ver}-py3-none-{plat}.whl"
+    _build_plat_wheel(elf_clean, clean_pw)
+    rc, res = _run_verifier("--wheel", str(clean_pw), "--platform-wheel")
+    assert rc == 0 and res["findings"] == [], res
+    for enc in ("utf-16le", "utf-16be"):
+        for pad in (b"", b"!"):
+            tok_bytes = pad + aws.encode(enc)
+            for fname, blob in ((f"m_{enc}_{len(pad)}.zip", _mk_zip([_zip_ent(b"pkg/a.txt", tok_bytes)])),
+                                (f"t_{enc}_{len(pad)}.tar.gz", _gz(_tar_pad(_tar_mem(b"pkg/a.txt", tok_bytes))))):
+                (p := tmp_path / fname).write_bytes(blob)
+                rc, res = _run_verifier("--scan", str(p))
+                assert rc == 1 and any(f["kind"] == "denylist-leak" for f in res["findings"]), (fname, res)
+            sub = tmp_path / f"pw_{enc}_{len(pad)}"
+            sub.mkdir()
+            _build_plat_wheel(elf_clean + tok_bytes, pw := sub / clean_pw.name)
+            rc, res = _run_verifier("--wheel", str(pw), "--platform-wheel")
+            assert rc == 1 and any(f["kind"] == "denylist-leak" for f in res["findings"]), (enc, len(pad), res)
+
+def test_p0_symlink_refusal_and_open_read_swap_immunity(tmp_path: Path) -> None:
+    """P0 G9: symlinked input refused via O_NOFOLLOW; swapping path to symlink after open cannot redirect read."""
+    clean, secret = tmp_path / "clean.txt", tmp_path / "secret.txt"
+    clean.write_text("clean content\n", encoding="utf-8")
+    secret.write_text("k = AKIA" + "0123456789ABCDEF\n", encoding="utf-8")
+    (link := tmp_path / "link.txt").symlink_to(clean)
+    rc, res = _run_verifier("--scan", str(link))
+    assert rc == 1 and any(f["kind"] == "non-regular-entry" for f in res["findings"]), res
+    mod = _load_verifier_mod()
+    (swapped := tmp_path / "swap.txt").write_text("clean content\n", encoding="utf-8")
+    orig_read_stream, did_swap = mod._Budget.read_stream, False
+    def _swap_during_read(self, fh, loc, comp_size=0, declared_size=None):
+        nonlocal did_swap
+        if loc == swapped.name and not did_swap:
+            did_swap = True
+            swapped.unlink()
+            swapped.symlink_to(secret)
+        return orig_read_stream(self, fh, loc, comp_size, declared_size)
+    mod._Budget.read_stream = _swap_during_read
+    try:
+        findings = mod.verify_artifacts(None, None, None, None, swapped)
+    finally:
+        mod._Budget.read_stream = orig_read_stream
+    assert did_swap and findings == [], f"Swap redirected read or failed: {findings}"
+    rc2, res2 = _run_verifier("--scan", str(swapped))
+    assert rc2 == 1 and any(f["kind"] == "non-regular-entry" for f in res2["findings"]), res2
+
+@pytest.mark.parametrize(
+    "bad_name",
+    [b"pkg\\a.py", b"pkg//a.py", b"pkg/./a.py", b"pkg/../a.py", b"C:foo.txt", b"/pkg/a.py", b"pkg/foo.", b"pkg/foo "],
+)
+def test_p0_noncanonical_member_names_rejected_in_zip_and_tar(tmp_path: Path, bad_name: bytes) -> None:
+    """P0 G3: every noncanonical member-name form rejected in both ZIP and sdist tar.gz."""
+    for fname, raw in (("bad.zip", _mk_zip([_zip_ent(bad_name, b"ok\n")])), ("bad.tar.gz", _gz(_tar_pad(_tar_mem(bad_name, b"ok\n"))))):
+        (p := tmp_path / fname).write_bytes(raw)
+        rc, res = _run_verifier("--scan", str(p))
+        assert rc == 1 and any(f["kind"] == "forbidden-artifact" for f in res["findings"]), (bad_name, fname, res)
+
+def test_p0_fable_section2_attacks_opus_probe_a_and_sol_g0(tmp_path: Path, built_dist: tuple[Path, Path]) -> None:
+    """Every Fable §2 attack row, Opus Probe A (underscored octal 6_4_0_24), and Sol G0 empty-members check."""
+    wheel, sdist = built_dist
+    sec, sb = b'K="AK' + b'IA0123456789ABCDEF"\n', sdist.read_bytes()
+    tar, root = gzip.decompress(sb), sdist.name[:-7]
+    end, readme = len(tar.rstrip(b"\0")), f"{root}/README.md"
+    end += -end % 512
+    def _retar(fn) -> bytes:
+        out, pos = b"", 0
+        while pos < end:
+            h = tar[pos : pos + 512]
+            nxt = pos + 512 + (int(h[124:135], 8) + 511) // 512 * 512
+            out += fn(h[:100].rstrip(b"\0").decode("ascii")[len(root) + 1 :], tar[pos:nxt])
+            pos = nxt
+        return _tar_pad(out)
+    _rep_rd = lambda b: _gz(_retar(lambda n, m: _tar_mem(m[:100].rstrip(b"\0"), b) if n == "README.md" else m))
+    with zipfile.ZipFile(wheel) as wz:
+        we = [_zip_ent(i.filename.encode("ascii"), wz.read(i)) for i in wz.infolist()]
+    vic = we[0]
+    _mw = lambda i, **kw: _mk_zip([{**e, **(kw if j == i else {})} for j, e in enumerate(we)])
+    orphan = _mk_zip([_zip_ent(b"../../evil.pth", sec)]).split(b"PK\1\2")[0]
+    dd = struct.pack("<4s3I", b"PK\7\x08", 0, len(vic["comp"]), len(vic["d"]))
+    v7 = lambda chk: _gz(_tar_pad(_tar_mem(b"\xff\xfepkg/a.txt", b"ok!\n", magic=bytes(8), chk=chk)
+                                  + _tar_mem(b"../../evil.pth", kind=b"2", link=b"/etc/passwd", magic=bytes(8))))
+    z_in = _mk_zip([_zip_ent(b"../../evil.pth", sec)], base=512, clen=0)
+    z_poly = _gz(_tar_pad(_tar_mem(b"pkg/data.txt", _mk_zip([_zip_ent(b"../../evil.pth", sec)], base=512, clen=(-len(z_in) % 512) + 1024))))
+    seen = [False]
+    ustar_dir = _gz(_retar(lambda n, m: (seen.__setitem__(0, True) or _tar_hdr(b"/", kind=b"5", pfx=root.encode())) + m if not seen[0] else m))
+    cases = [
+        ("R1 USTAR prefix '//' dir", "s", ustar_dir, "undecodable-archive"),
+        ("R1 PAX path trailing '/'", "s", _gz(_retar(lambda n, m: (_pax_mem(path=readme + "/") if n == "README.md" else b"") + m)), "undecodable-archive"),
+        ("R1 0x7075 unicode-path extra", "z", _mk_zip([_zip_ent(b"pkg/a.py", b"x\n", extra=struct.pack("<HHBI", 0x7075, 28, 1, 0) + b"pkg/a.py\0../../evil.pth")]), "undecodable-archive"),
+        ("R1 LFH/CD name mismatch", "w", _mw(0, lname=b"../" + vic["n"][3:]), "undecodable-archive"),
+        ("R1 BOM UTF-16 text member", "s", _rep_rd(("\ufeffaws = AKIA" + "0123456789ABCDEF\n").encode("utf-16-le")), "denylist-leak"),
+        ("R2 double PAX x", "s", _gz(_retar(lambda n, m: (_pax_mem(path=readme) + _pax_mem(path=root + "/src/evil.pth") if n == "README.md" else b"") + m)), "undecodable-archive"),
+        ("R2 PAX path + USTAR ../evil", "s", _gz(_retar(lambda n, m: (_pax_mem(path=readme) + _tar_mem(b"../evil.txt", m[512 : 512 + int(m[124:135], 8)]) if n == "README.md" else m))), "undecodable-archive"),
+        ("R2 old-GNU magic @345", "s", _gz(_retar(lambda n, m: (_tar_hdr(m[:100].rstrip(b"\0"), size=int(m[124:135], 8), magic=b"ustar  \0", pfx=b"x") + m[512:] if n == "README.md" else m))), "undecodable-archive"),
+        ("R2 orphan LFH prepended", "w", orphan + _mk_zip([dict(e) for e in we], base=len(orphan)), "undecodable-archive"),
+        ("R3 CP437/UTF-8 name pair", "z", _mk_zip([_zip_ent("pkg/é.txt".encode(), b"a\n", flags=0x800), _zip_ent("pkg/é.txt".encode(), b"b\n")]), "undecodable-archive"),
+        ("R3 DEFLATE tail hides entry", "w", _mw(0, comp=vic["comp"] + dd + orphan), "undecodable-archive"),
+        ("R3 tar/ZIP polyglot member", "t", z_poly, "nul-byte"),
+        ("R4 EOCD inside gzip", "s", _huffman_eocd_gzip(next(c for c in (sb, _rep_rd(b"p\n" * 1024), _rep_rd(b"p\n" * 2048)) if len(t := gzip.decompress(c)) - (len(t.rstrip(b"\0")) + (-len(t.rstrip(b"\0")) % 512)) >= 2048), sec), "undecodable-archive"),
+        ("R4 V7 checksum leading NUL", "t", v7(lambda s: b"\0%06o\0" % s), "undecodable-archive"),
+        ("R4 V7 checksum leading TAB", "t", v7(lambda s: b"\t%05o  " % s), "undecodable-archive"),
+        ("R4 PAX linkpath on type 0", "s", _gz(_retar(lambda n, m: (_pax_mem(linkpath=root + "/src/goodfence/cli.py") if n == "README.md" else b"") + m)), "undecodable-archive"),
+        ("R4 DOS volume label made_by=0x314", "w", _mw(0, attr=0x08, ver=0x314), "non-regular-entry"),
+        ("Printable ZIP/V7 tar polyglot", "z", _mk_printable_zip_tar_polyglot(False), "undecodable-archive"),
+        ("Opus Probe A tarfile.nti 6_4_0_24", "z", _mk_printable_zip_tar_polyglot(True), "undecodable-archive"),
+        ("ESC control in README", "s", _rep_rd(b"x\x1b[2K\n"), "undecodable-text"),
+        ("Foreign gzip FNAME", "s", _gz(tar, fname=b"evil.py"), "undecodable-archive"),
+        ("Second gzip member", "s", sb + gzip.compress(sec), "undecodable-archive"),
+        ("Gzip trailer CRC flip", "s", sb[:-8] + bytes([sb[-8] ^ 1]) + sb[-7:], "undecodable-archive"),
+        ("EOCD comment", "w", _mk_zip([dict(e) for e in we], comment=b"hello"), "undecodable-archive"),
+    ]
+    for idx, (label, kind, data, exp) in enumerate(cases):
+        (d := tmp_path / f"atk_{idx}").mkdir()
+        (p := d / {"s": sdist.name, "w": wheel.name, "z": "x.zip", "t": "x.tar.gz"}[kind]).write_bytes(data)
+        args = {"s": ("--wheel", str(wheel), "--sdist", str(p), "--inventory", str(INVENTORY)),
+                "w": ("--wheel", str(p), "--sdist", str(sdist), "--inventory", str(INVENTORY))}.get(kind, ("--scan", str(p)))
+        rc, res = _run_verifier(*args)
+        assert rc == 1 and any(f["kind"] == exp for f in res["findings"]), (label, res)
+    mod = _load_verifier_mod()
+    bad_zip_attr = _mk_zip([_zip_ent(b"pkg/a.txt", b"ok\x00\n", attr=0x08, ver=0x314)])
+    b1, b2 = mod._Budget(), mod._Budget()
+    assert mod._read_zip(bad_zip_attr, "a.zip", mod.DEFAULT_DENYLIST, b1) == {} and any(f["kind"] == "non-regular-entry" for f in b1.findings)
+    (p_g0 := tmp_path / "g0_attr.zip").write_bytes(bad_zip_attr)
+    rc_g0, res_g0 = _run_verifier("--scan", str(p_g0))
+    assert rc_g0 == 1 and {f["kind"] for f in res_g0["findings"]} == {"non-regular-entry"}, res_g0
+    bad_tar = _gz(_tar_pad(_tar_mem(b"pkg/.env", b"ok\x00\n")))
+    assert mod._read_targz(bad_tar, "a.tar", "a.tar.gz", mod.DEFAULT_DENYLIST, b2) == {} and any(f["kind"] == "forbidden-artifact" for f in b2.findings)

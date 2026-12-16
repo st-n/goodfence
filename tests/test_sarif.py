@@ -8,13 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from goodfence import __version__, cli
+from goodfence import __version__, cli_full
 from goodfence.baseline import BASELINE_REL
 from goodfence.cli import main as cli_main
 from goodfence.clones import detect_clones, evaluate_clones
 from goodfence.config import format_config
 from goodfence.cycles import compute_all_cycles, evaluate_cycles
-from goodfence.langs import scan_files
+from goodfence.langs.registry import scan_files
 from goodfence.model import CloneFamily, Finding
 from goodfence.ratchet import evaluate_scan_warnings
 from goodfence.sarif import FINGERPRINT_KEY, SARIF_SCHEMA, SARIF_VERSION, build_sarif_log, compute_fingerprint
@@ -77,7 +77,7 @@ def test_check_value_error_uses_requested_format(tmp_path, monkeypatch, capsys, 
 
     repo = tmp_path / "repo"
     git_init_and_commit(repo, {"pkg/a.py": "x = 1\n"})
-    monkeypatch.setattr(cli, "evaluate_policy_check", budget_failure)
+    monkeypatch.setattr(cli_full, "evaluate_policy_check", budget_failure)
     assert cli_main(["check", "--root", str(repo), "--format", fmt]) == 2
     captured = capsys.readouterr()
     assert not captured.err

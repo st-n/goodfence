@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import pytest
 
-from goodfence.langs.rust import scan_rust
+from goodfence.langs._manifests import LOCAL_UNKNOWN_PATH, path_candidate
+from goodfence.langs.rust import _rust_module_info, scan_rust
+from goodfence.layers import LayerCollector, evaluate_layers
+from goodfence.model import LayerKey
 from tests.test_layers_manifests import Sink, index_for, rule
 
 
@@ -98,6 +101,328 @@ path = "custom/example.rs"
     }
     for ref in paths:
         assert files[ref.source][ref.site.offset:].startswith("mod shared")
+
+
+def _test_target(extra, *, root="tests/common/wrapper.rs", declaration='#[path = "../foo.rs"] mod foo;'):
+    # Do not let Cargo auto-discover foo.rs as a second integration-test root.
+    files = {
+        "Cargo.toml": f'[package]\nname="demo"\nautotests=false\n[[test]]\nname="wrapper"\npath="{root}"',
+        root: declaration,
+        "tests/foo.rs": "mod common;",
+        **extra,
+    }
+    boundary = rule("rust", ("tests/**",), ("tests/common/mod.rs",))
+    index = index_for(files, boundary)
+    assert not index.input_errors
+    assert index.rust_packages["Cargo.toml"]["roots"] == (("test/wrapper", root),)
+    sink = Sink()
+    scan_rust(files, layer_sink=sink, manifest_index=index)
+    assert not sink.errors
+    refs = {(r.source, r.site.form, r.raw_operand): r.candidates for r in sink.refs}
+    return files, boundary, refs
+
+
+def test_rust_test_wrapper_forbidden_sibling():
+    files, boundary, refs = _test_target({"tests/common/mod.rs": ""})
+    assert refs == {
+        ("tests/common/wrapper.rs", "rust-path", "../foo.rs"): (path_candidate("tests/foo.rs", files),),
+        ("tests/foo.rs", "rust-mod", "common"): (path_candidate("tests/common/mod.rs", files),),
+    }
+    collector = LayerCollector([boundary], all_repo_paths=files)
+    scan_rust(files, layer_sink=collector, manifest_index=index_for(files, boundary))
+    measurement = collector.finish()
+    edge = LayerKey("guard", "rust", "tests/foo.rs", "path", "tests/common/mod.rs")
+    assert measurement.edges == {edge}
+    finding, = evaluate_layers(measurement, frozenset())
+    assert (finding.rule, finding.symbol) == ("goodfence-layer-forbidden", edge.canonical_json())
+
+
+def test_rust_test_wrapper_ignores_stem_directory_decoy():
+    files, _, refs = _test_target({"tests/common/mod.rs": "", "tests/foo/common.rs": ""})
+    assert refs["tests/foo.rs", "rust-mod", "common"] == (path_candidate("tests/common/mod.rs", files),)
+
+
+def test_rust_conventional_module_ignores_sibling_decoy():
+    files, _, refs = _test_target({"tests/common/mod.rs": "", "tests/foo/common.rs": ""},
+                                  root="tests/wrapper.rs", declaration="mod foo;")
+    assert refs["tests/foo.rs", "rust-mod", "common"] == (path_candidate("tests/foo/common.rs", files),)
+
+
+def test_rust_test_wrapper_missing_sibling_stays_unresolved():
+    _, _, refs = _test_target({"tests/foo/common.rs": ""})
+    assert refs["tests/foo.rs", "rust-mod", "common"] == (LOCAL_UNKNOWN_PATH,)
+
+
+def test_rust_cfg_attr_same_file_keeps_both_child_directories():
+    files, _, refs = _test_target({"tests/common/mod.rs": "", "tests/foo/common.rs": ""},
+                                  root="tests/wrapper.rs", declaration='#[cfg_attr(unix, path = "foo.rs")] mod foo;')
+    assert refs["tests/foo.rs", "rust-mod", "common"] == (
+        path_candidate("tests/common/mod.rs", files), path_candidate("tests/foo/common.rs", files),
+    )
+
+
+def test_rust_test_wrapper_inline_and_ordinary_grandchildren():
+    files, _, refs = _test_target({
+        "tests/foo.rs": "mod inner { mod leaf; } mod child;",
+        "tests/inner/leaf.rs": "",
+        "tests/child.rs": "mod grandchild;",
+        "tests/child/grandchild.rs": "",
+        "tests/grandchild.rs": "",
+    })
+    assert refs["tests/foo.rs", "rust-mod", "leaf"] == (path_candidate("tests/inner/leaf.rs", files),)
+    assert refs["tests/foo.rs", "rust-mod", "child"] == (path_candidate("tests/child.rs", files),)
+    assert refs["tests/child.rs", "rust-mod", "grandchild"] == (path_candidate("tests/child/grandchild.rs", files),)
+
+
+@pytest.mark.parametrize("root", ["lib.rs", "main.rs", "src/lib.rs"])
+def test_rust_implicit_root_keeps_physical_leaf(root):
+    leaf = "src/leaf.rs" if root.startswith("src/") else "leaf.rs"
+    files = {root: "mod leaf; pub struct Item;", "src/unused.rs": "", leaf: "use crate::Item;"}
+    if leaf != "leaf.rs":
+        files["leaf.rs"] = ""
+    graph = scan_rust(files)[3]["rust:root"]
+    assert graph.edge_sites == {("leaf", "crate"): (leaf, 1)}
+    assert _rust_module_info(files)[leaf] == [("rust:root", "leaf")]
+
+
+def test_rust_virtual_workspace_preserves_implicit_crate():
+    helper = "tools/helper/src/lib.rs"
+    files = {
+        "Cargo.toml": '[workspace]\nmembers=["crates/a"]',
+        "crates/a/Cargo.toml": '[package]\nname="a"',
+        "crates/a/src/lib.rs": "",
+        helper: "#![allow(dead_code)]",
+    }
+    _, _, _, graphs, hits = scan_rust(files)
+    assert sorted(graphs) == ["rust:crates/a", "rust:tools/helper"]
+    assert _rust_module_info(files)[helper] == [("rust:tools/helper", "crate")]
+    assert [hit.package for hit in hits] == ["rust:tools/helper"]
+
+
+def test_rust_production_graph_path_module_uses_sibling_child():
+    files = {
+        "Cargo.toml": '[package]\nname="demo"\n[lib]\npath="src/lib.rs"',
+        "src/lib.rs": "mod wrapper;",
+        "src/wrapper.rs": 'pub struct Item; #[path = "../other.rs"] mod other;',
+        "other.rs": "mod child;",
+        "child.rs": "use crate::wrapper::Item;",
+        "other/child.rs": "",
+    }
+    graph = scan_rust(files)[3]["rust:root"]
+    assert graph.unresolved_edges == 0
+    assert graph.edge_sites == {("wrapper::other::child", "wrapper"): ("child.rs", 1)}
+
+
+def _check_module_paths(root, sources, host, expected, decoys):
+    """Forbid every candidate, then check both the selected files and their production edges."""
+    files = {
+        "Cargo.toml": f'[package]\nname="demo"\n[lib]\npath="{root}"',
+        **sources,
+        **dict.fromkeys(decoys, ""),
+    }
+    edges = {}
+    for i, (path, module) in enumerate(expected.items()):
+        target = f"target{i}"
+        files[root] += f" mod {target} {{ pub struct Item; }}"
+        files[path] = f"use crate::{target}::Item;"
+        edges[module, target] = (path, 1)
+    boundary = rule("rust", (host,), (*expected, *decoys))
+    index = index_for(files, boundary)
+    assert not index.input_errors
+    collector = LayerCollector([boundary], all_repo_paths=files)
+    graph = scan_rust(files, layer_sink=collector, manifest_index=index)[3]["rust:root"]
+    measurement = collector.finish()
+    assert measurement.edges == {LayerKey("guard", "rust", host, "path", p) for p in expected}
+    assert [f.rule for f in evaluate_layers(measurement, frozenset())] == ["goodfence-layer-forbidden"] * len(expected)
+    assert graph.edge_sites == edges
+    owners = _rust_module_info(files)
+    assert all(owners[p] == [("rust:root", mid)] for p, mid in expected.items())
+    assert all(not owners[p] for p in decoys)
+    assert graph.unresolved_edges == 0
+
+
+def test_rust_inline_path_in_ordinary_file_uses_physical_directory():
+    sources = {
+        "src/lib.rs": "mod outer;",
+        "src/outer.rs": '#[path = "sub"] mod inner { mod leaf; #[path = "a.rs"] mod picked; }',
+    }
+    expected = {"src/sub/leaf.rs": "outer::inner::leaf", "src/sub/a.rs": "outer::inner::picked"}
+    _check_module_paths("src/lib.rs", sources, "src/outer.rs", expected, ("src/outer/sub/leaf.rs", "src/outer/sub/a.rs"))
+
+
+def test_rust_inline_parent_in_ordinary_file():
+    sources = {
+        "src/lib.rs": "mod sub { mod a; }",
+        "src/sub/a.rs": '#[path = "../other"] mod inner { mod leaf; }',
+    }
+    _check_module_paths("src/lib.rs", sources, "src/sub/a.rs", {"src/other/leaf.rs": "sub::a::inner::leaf"},
+                        ("src/sub/other/leaf.rs",))
+
+
+def test_rust_inline_cfg_attr_keeps_physical_and_conventional_branches():
+    sources = {
+        "src/lib.rs": "mod outer;",
+        "src/outer.rs": '#[cfg_attr(unix, path = "sub")] mod inner { mod leaf; }',
+    }
+    expected = dict.fromkeys(("src/sub/leaf.rs", "src/outer/inner/leaf.rs"), "outer::inner::leaf")
+    _check_module_paths("src/lib.rs", sources, "src/outer.rs", expected, ("src/outer/sub/leaf.rs", "src/inner/leaf.rs"))
+
+
+@pytest.mark.parametrize(("root", "operand", "leaf"), [
+    ("lib.rs", ".", "leaf.rs"),
+    ("sub/lib.rs", "..", "leaf.rs"),
+    ("src/lib.rs", "", "src/leaf.rs"),
+])
+def test_rust_inline_current_or_root_directory(root, operand, leaf):
+    sources = {root: f'#[path = "{operand}"] mod inner {{ mod leaf; }}'}
+    _check_module_paths(root, sources, root, {leaf: "inner::leaf"}, ("inner/leaf.rs", "src/inner/leaf.rs"))
+
+
+@pytest.mark.parametrize("name", ["lib", "main"])
+def test_rust_nonroot_lib_and_main_have_stem_directories(name):
+    host = f"src/ns/{name}.rs"
+    sources = {"src/lib.rs": f"mod ns {{ mod {name}; }}", host: "mod child;"}
+    expected = {f"src/ns/{name}/child.rs": f"ns::{name}::child"}
+    _check_module_paths("src/lib.rs", sources, host, expected, ("src/ns/child.rs",))
+
+
+@pytest.mark.parametrize("attr", [r'path = "\x66oo.rs"', 'r#path = "foo.rs"', 'cfg_attr(unix, path = "foo.rs")'])
+def test_rust_path_literal_selects_physical_file(attr):
+    root = "src/lib.rs"
+    _check_module_paths(root, {root: f"#[{attr}] mod picked;"}, root, {"src/foo.rs": "picked"}, ("foo.rs",))
+
+
+@pytest.mark.parametrize("inline", [False, True])
+def test_rust_first_unconditional_path_shadows_later_cfg_attr(inline):
+    root = "src/lib.rs"
+    if inline:
+        source = '#[path="real"] #[cfg_attr(flag, path="decoy")] mod inner { mod picked; }'
+        expected = {"src/real/picked.rs": "inner::picked"}
+        decoys = ("src/decoy/picked.rs", "src/inner/picked.rs")
+    else:
+        source = '#[path="real.rs"] #[cfg_attr(flag, path="decoy.rs")] mod picked;'
+        expected = {"src/real.rs": "picked"}
+        decoys = ("src/decoy.rs", "src/picked.rs")
+    _check_module_paths(root, {root: source}, root, expected, decoys)
+
+
+def test_rust_earlier_conditional_path_keeps_unconditional_fallback():
+    root = "src/lib.rs"
+    source = '#[cfg_attr(flag, path="a.rs")] #[path="b.rs"] mod picked;'
+    expected = {"src/a.rs": "picked", "src/b.rs": "picked"}
+    _check_module_paths(root, {root: source}, root, expected, ("src/picked.rs",))
+
+
+@pytest.mark.parametrize("child", ["", "mod child;"])
+def test_rust_escaped_inline_body_resolves_crate_but_cannot_load_child(child):
+    root = "src/lib.rs"
+    files = {
+        "Cargo.toml": '[package]\nname="demo"',
+        root: 'mod secret; #[path="../../outside"] mod inner {\n'
+              'pub fn f() { let _ = crate::secret::X; } ' + child + ' }',
+        "src/secret.rs": "pub const X: u8 = 1;",
+        "src/child.rs": "",
+    }
+    graph = scan_rust(files)[3]["rust:root"]
+    assert graph.edge_sites == {("inner", "secret"): (root, 2)}
+    assert graph.unresolved_edges == int(bool(child))
+    assert not _rust_module_info(files)["src/child.rs"]
+
+
+def test_rust_escaped_inline_nested_super_keeps_logical_depth():
+    files = {
+        "Cargo.toml": '[package]\nname="demo"',
+        "src/lib.rs": "mod wrap; mod sibling;",
+        "src/wrap.rs": 'mod sibling; #[path="../../outside"] mod inner {\n'
+                       'mod nested { use super::super::sibling::X; } }',
+        "src/wrap/sibling.rs": "pub struct X;",
+        "src/sibling.rs": "",
+    }
+    sink = Sink()
+    boundary = rule("rust", ("src/wrap.rs",))
+    graph = scan_rust(files, layer_sink=sink, manifest_index=index_for(files, boundary))[3]["rust:root"]
+    [ref] = [ref for ref in sink.refs if ref.site.form == "rust-use"]
+    assert ref.candidates == (path_candidate("src/wrap/sibling.rs", files),)
+    assert graph.edge_sites == {("wrap::inner::nested", "wrap::sibling"): ("src/wrap.rs", 2)}
+    assert graph.unresolved_edges == 0
+
+
+@pytest.mark.parametrize(("declaration", "operands"), [
+    ('#[path = ""] mod foo;', [""]),
+    ('#[path = "ghost.rs"] mod foo;', ["ghost.rs"]),
+    ('#[path = "../../ghost.rs"] mod foo;', ["../../ghost.rs"]),
+    ('#[path = "../../outside"] mod inner { mod foo; #[path = "foo.rs"] mod picked; }', ["foo", "foo.rs"]),
+])
+@pytest.mark.parametrize("layout", ["", '\n[lib]\npath="src/lib.rs"'])
+def test_rust_invalid_module_paths_cannot_bind_decoys(declaration, operands, layout):
+    root = "src/lib.rs"
+    files = {
+        "Cargo.toml": '[package]\nname="demo"' + layout,
+        root: declaration,
+        "src/foo.rs": "",
+        "foo.rs": "",
+        "ghost.rs": "",
+    }
+    sink = Sink()
+    graph = scan_rust(files, layer_sink=sink, manifest_index=index_for(files, rule("rust", (root,))))[3]["rust:root"]
+    assert [ref.raw_operand for ref in sink.refs] == operands
+    assert all([c.kind for c in ref.candidates] == ["unresolved"] for ref in sink.refs)
+    assert graph.nodes == ("crate",)
+    assert graph.unresolved_edges == 1
+
+
+def test_rust_cfg_attr_same_file_production_keeps_both_child_bases():
+    sources = {
+        "src/lib.rs": '#[cfg_attr(unix, path = "foo.rs")] mod foo;',
+        "src/foo.rs": "mod child;",
+    }
+    expected = dict.fromkeys(("src/child.rs", "src/foo/child.rs"), "foo::child")
+    _check_module_paths("src/lib.rs", sources, "src/foo.rs", expected, ("child.rs",))
+
+
+def test_rust_cfg_attr_predicate_is_not_a_path_override():
+    root = "src/lib.rs"
+    sources = {root: '#[cfg_attr(path = "decoy.rs", allow(dead_code))] mod foo;'}
+    _check_module_paths(root, sources, root, {"src/foo.rs": "foo"}, ("src/decoy.rs",))
+
+
+def test_rust_conditional_mounts_keep_each_physical_child_and_edge():
+    files = {
+        "Cargo.toml": '[package]\nname="demo"',
+        "src/lib.rs": '#[cfg_attr(unix, path = "other/foo.rs")] mod foo; mod left {} mod right {}',
+        "src/foo.rs": "mod child;",
+        "src/other/foo.rs": "mod child;",
+        "src/foo/child.rs": "use crate::left;",
+        "src/other/child.rs": "use crate::right;",
+    }
+    sink = Sink()
+    hosts = ("src/foo.rs", "src/other/foo.rs")
+    graph = scan_rust(files, layer_sink=sink, manifest_index=index_for(files, rule("rust", hosts)))[3]["rust:root"]
+    assert {ref.source: [c.target for c in ref.candidates] for ref in sink.refs} == {
+        "src/foo.rs": ["src/foo/child.rs"],
+        "src/other/foo.rs": ["src/other/child.rs"],
+    }
+    assert graph.edge_sites == {
+        ("foo::child", "left"): ("src/foo/child.rs", 1),
+        ("foo::child", "right"): ("src/other/child.rs", 1),
+    }
+    owners = _rust_module_info(files)
+    assert owners["src/foo/child.rs"] == owners["src/other/child.rs"] == [("rust:root", "foo::child")]
+
+
+def test_rust_cycle_retains_physical_dependency_without_recursive_mount():
+    files = {
+        "Cargo.toml": '[package]\nname="demo"',
+        "src/lib.rs": "mod a;",
+        "src/a.rs": '#[path = "lib.rs"] mod again;',
+    }
+    sink = Sink()
+    graph = scan_rust(files, layer_sink=sink, manifest_index=index_for(files, rule("rust")))[3]["rust:root"]
+    assert graph.unresolved_edges == 1
+    assert graph.nodes == ("a", "crate")
+    assert {(r.source, r.candidates[0].target) for r in sink.refs} == {
+        ("src/lib.rs", "src/a.rs"), ("src/a.rs", "src/lib.rs"),
+    }
 
 
 def test_rust_cfg_alternatives_are_merged_at_physical_import():
@@ -451,3 +776,84 @@ def test_rust_r9_absolute_macro_metavar_aliases_and_cfg_attr():
     assert {(c.kind, c.target) for c in std_ref[0].candidates} == {
         ("path", "src/shared.rs"), ("external", "std"),
     }
+
+
+def test_rust_cfg_attr_deep_nesting_and_predicate_exclusion():
+    src = """#[cfg_attr(a, cfg_attr(b, cfg_attr(c, allow(dead_code))))]
+#[cfg_attr(allow, doc = "x")]
+#[cfg_attr(allow(dead_code), doc = "y")]
+#[cfg_attr(unix, cfg_attr(allow(dead_code), doc = "z"))]
+pub fn f() {}
+"""
+    hits = scan_rust({"src/lib.rs": src})[4]
+    assert [(h.line, h.kind, h.lint) for h in hits] == [(1, "#[allow]", "dead_code")]
+
+
+def test_rust_macro_braces_never_strip_cfg_test_suppressions():
+    src = """m!{
+    #[cfg(test)]
+    mod p {
+        #[allow(dead_code)]
+        fn inside_macro() {}
+    }
+}
+macro_rules! g {
+    () => {
+        #[cfg(test)]
+        mod q {
+            #[allow(unused_variables)]
+            fn inside_macro_rules() {}
+        }
+    };
+}
+#[cfg(test)]
+mod real_tests {
+    #[allow(dead_code)]
+    fn stripped() {}
+}
+"""
+    hits = scan_rust({"src/lib.rs": src})[4]
+    assert [(h.line, h.kind, h.lint) for h in hits] == [
+        (4, "#[allow]", "dead_code"),
+        (12, "#[allow]", "unused_variables"),
+    ]
+
+
+def test_rust_include_literal_nonliteral_and_unowned_crate_user():
+    files = {
+        "Cargo.toml": '[package]\nname = "demo"\n',
+        "src/lib.rs": 'pub mod secret;\ninclude!("included.rs");\ninclude!(concat!(env!("OUT_DIR"), "/x.rs"));\n',
+        "src/secret.rs": "pub const X: u8 = 1;\n",
+        "src/included.rs": "use crate::secret::X;\n",
+    }
+    boundary = rule("rust", ("src/**",), ("src/included.rs", "src/secret.rs"))
+    collector = LayerCollector([boundary], all_repo_paths=files)
+    scan_rust(files, layer_sink=collector, manifest_index=index_for(files, boundary))
+    findings = evaluate_layers(collector.finish(), frozenset())
+    assert {(f.rule, f.file) for f in findings} == {
+        ("goodfence-layer-forbidden", "src/lib.rs"),
+        ("goodfence-layer-unresolved", "src/lib.rs"),
+        ("goodfence-layer-unresolved", "src/included.rs"),
+    }
+
+
+def test_rust_malformed_unicode_escapes_never_crash_and_fail_closed():
+    files = {
+        "Cargo.toml": '[package]\nname = "demo"\n',
+        "src/lib.rs": (
+            '#[path = "\\u{100000000}"]\nmod m;\n'
+            'include!("\\u{100000000}");\n'
+            'include!("\\u{110000}");\n'
+            'include!("\\u{____}");\n'
+        ),
+    }
+    boundary = rule("rust", ("src/**",), ("src/secret.rs",))
+    collector = LayerCollector([boundary], all_repo_paths=files)
+    scan_rust(files, layer_sink=collector, manifest_index=index_for(files, boundary))
+    findings = evaluate_layers(collector.finish(), frozenset())
+    assert [(f.rule, f.file, f.line) for f in findings] == [
+        ("goodfence-layer-unresolved", "src/lib.rs", 2),
+        ("goodfence-layer-unresolved", "src/lib.rs", 3),
+        ("goodfence-layer-unresolved", "src/lib.rs", 4),
+        ("goodfence-layer-unresolved", "src/lib.rs", 5),
+    ]

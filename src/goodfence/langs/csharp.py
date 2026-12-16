@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import re
+from functools import partial
 
-from goodfence.langs._cfamily import is_test_path, scan_brace_corpus
+from goodfence.blob_facts import RawBlobs
+from goodfence.langs._cfamily import BraceReplay, brace_facts, brace_tokens, get_brace_blob, is_test_path
 from goodfence.langs._cfamily_expr import delim_ends
 from goodfence.langs._cfamily_lex import Tok, lex_cfamily
-from goodfence.model import FuncInfo, GraphBuilder, PackageGraph, SuppressionHit
+from goodfence.langs._cfamily_literals import csharp_identifier
+from goodfence.model import BlobFacts, BlobOpFact, FuncInfo, GraphBuilder, PackageGraph, SuppressionFact, SuppressionHit
 
 CSHARP_EXTS: frozenset[str] = frozenset({".cs"})
 
@@ -40,16 +43,29 @@ def _code_tokens(toks: list[Tok]) -> list[Tok]:
 
 
 def _qualified_name(toks: list[Tok], i: int) -> tuple[str, int]:
-    if i + 1 < len(toks) and toks[i].raw == "global" and toks[i + 1].raw == "::":
+    if i + 1 < len(toks) and csharp_identifier(toks[i].raw) == "global" and toks[i + 1].raw == "::":
         i += 2
     if i >= len(toks) or toks[i].kind != "IDENT":
         return "", i
-    parts = [toks[i].raw]
+    parts = [csharp_identifier(toks[i].raw)]
     i += 1
     while i + 1 < len(toks) and toks[i].raw == "." and toks[i + 1].kind == "IDENT":
-        parts.append(toks[i + 1].raw)
+        parts.append(csharp_identifier(toks[i + 1].raw))
         i += 2
     return ".".join(parts), i
+
+
+def _namespace(code: list[Tok]) -> str:
+    for i, tok in enumerate(code):
+        if tok.kind == "IDENT" and tok.raw == "namespace":
+            name, end = _qualified_name(code, i + 1)
+            if name and end < len(code) and code[end].raw in ("{", ";"):
+                return name
+    return ""
+
+
+def _module(rel: str, namespace: str) -> tuple[str, str]:
+    return _pkg_of(rel), namespace or rel[:-3].replace("/", ".")
 
 
 def _csharp_module_info(
@@ -59,25 +75,56 @@ def _csharp_module_info(
     for rel, src in files.items():
         if rel.lower().endswith(".cs") and not is_test_path(rel):
             code = code_by_file[rel] if code_by_file is not None else _code_tokens(lex_cfamily(src, **_LEX_KWARGS))
-            namespace = rel[:-3].replace("/", ".")
-            for i, tok in enumerate(code):
-                if tok.kind == "IDENT" and tok.raw == "namespace":
-                    name, end = _qualified_name(code, i + 1)
-                    if name and end < len(code) and code[end].raw in ("{", ";"):
-                        namespace = name
-                        break
-            modules[rel] = (_pkg_of(rel), namespace)
+            modules[rel] = _module(rel, _namespace(code))
     return modules
 
 
-def scan_csharp(
-    files: dict[str, str],
-) -> tuple[list[FuncInfo], dict[str, int], dict[str, int], dict[str, PackageGraph], list[SuppressionHit]]:
-    """Scans C# `.cs` source files."""
-    prod_files, toks_by_file, funcs, tok_counts = scan_brace_corpus(
-        files,
-        lang="csharp",
-        lex_kwargs=_LEX_KWARGS,
+def _csharp_facts(src: str) -> BlobFacts:
+    toks, structural = brace_tokens(src, _LEX_KWARGS, frozenset({"COMMENT", "PREPROC"}))
+    # Namespace and using lookup historically see all branches, even those omitted from function bodies.
+    code = _code_tokens(toks)
+    namespace = _namespace(code)
+    hits = []
+    directives = []
+    for tok in toks:
+        if tok.kind == "PREPROC" and (m := _PRAGMA_RE.search(tok.raw)):
+            hits.append(SuppressionFact(tok.line, "#pragma warning disable", m.group(1).strip() or "all"))
+    ends = None
+    for i, tok in enumerate(code[:-1]):
+        j = i + 1
+        if tok.raw == "[":
+            if ends is None:
+                ends = delim_ends(code)
+            close = ends[i]
+            j = first = attribute_name_start(code, j, close)
+            while j < close:
+                line = tok.line if j == first else code[j].line
+                name, j = _qualified_name(code, j)
+                if not name:
+                    break
+                if code[j].raw == "(":
+                    args_end = ends[j]
+                    if not j < args_end < close:
+                        break
+                    if name.removesuffix("Attribute") in _SUPPRESS_NAMES:
+                        lint = src[code[j].end : code[args_end].start].strip()[:48]
+                        hits.append(SuppressionFact(line, "[SuppressMessage]", lint))
+                    j = args_end + 1
+                if code[j].raw != ",":
+                    break
+                j += 1
+        elif tok.raw == "using":
+            if code[j].raw == "static":
+                j += 1
+            elif j + 1 < len(code) and code[j].kind == "IDENT" and code[j + 1].raw == "=":
+                j += 2
+            name, end = _qualified_name(code, j)
+            if not name or end >= len(code) or code[end].raw != ";":
+                continue
+            directives.append(BlobOpFact("cs-using", (name, tok.line)))
+    return brace_facts(
+        "csharp", structural, suppressions=tuple(hits), graph_ops=tuple(directives),
+        declarations=(BlobOpFact("cs-namespace", (namespace,)),) if namespace else (),
         extract_kwargs={
             "decl_kw": _DECL_KW,
             "ctrl_kw": _CTRL_KW,
@@ -85,65 +132,36 @@ def scan_csharp(
             "allow_c_style_defs": True,
             "member_ops": frozenset({"."}),
         },
-        skip_kinds=frozenset({"COMMENT", "PREPROC"}),
     )
-    code_by_file = {rel: _code_tokens(toks) for rel, toks in toks_by_file.items()}
-    modules = _csharp_module_info(prod_files, code_by_file)
+
+
+def scan_csharp(
+    files: dict[str, str],
+    *, raw_blobs: RawBlobs | None = None,
+) -> tuple[list[FuncInfo], dict[str, int], dict[str, int], dict[str, PackageGraph], list[SuppressionHit]]:
+    """Scans C# `.cs` source files."""
     gb = GraphBuilder("csharp")
-    suppressions: list[SuppressionHit] = []
+    replay = BraceReplay()
+    modules = {}
+    for rel, src in sorted(files.items()):
+        if is_test_path(rel):
+            continue
+        facts = get_brace_blob(rel, src, raw_blobs, "csharp", "csharp", partial(_csharp_facts, src))
+        name = facts.declarations[0].args[0] if facts.declarations else ""
+        pkg, ns = _module(rel, name)
+        if rel.lower().endswith(".cs"):
+            gb.add_node(pkg, ns)
+            modules[rel] = pkg, ns, facts.graph_ops
+        replay.add(rel, "csharp", pkg if rel in modules else None, facts)
 
-    for pkg, ns in modules.values():
-        gb.add_node(pkg, ns)
-
-    for rel, (pkg, ns) in modules.items():
-        src = prod_files[rel]
+    for rel, (pkg, ns, directives) in modules.items():
         known_ns = gb.nodes_of(pkg)
-        for tok in toks_by_file[rel]:
-            if tok.kind == "PREPROC":
-                m = _PRAGMA_RE.search(tok.raw)
-                if m:
-                    suppressions.append(
-                        SuppressionHit(rel, pkg, "csharp", tok.line, "#pragma warning disable", m.group(1).strip() or "all")
-                    )
-        code = code_by_file[rel]
-        ends = None
-        for i, tok in enumerate(code[:-1]):
-            j = i + 1
-            if tok.raw == "[":
-                if ends is None:
-                    ends = delim_ends(code)
-                close = ends[i]
-                j = first = attribute_name_start(code, j, close)
-                while j < close:
-                    line = tok.line if j == first else code[j].line
-                    name, j = _qualified_name(code, j)
-                    if not name:
-                        break
-                    if code[j].raw == "(":
-                        args_end = ends[j]
-                        if not j < args_end < close:
-                            break
-                        if name.removesuffix("Attribute") in _SUPPRESS_NAMES:
-                            lint = src[code[j].end : code[args_end].start].strip()[:48]
-                            suppressions.append(SuppressionHit(rel, pkg, "csharp", line, "[SuppressMessage]", lint))
-                        j = args_end + 1
-                    if code[j].raw != ",":
-                        break
-                    j += 1
-            elif tok.raw == "using":
-                if code[j].raw == "static":
-                    j += 1
-                elif j + 1 < len(code) and code[j].kind == "IDENT" and code[j + 1].raw == "=":
-                    j += 2
-                name, end = _qualified_name(code, j)
-                if not name or end >= len(code) or code[end].raw != ";":
-                    continue
-                parts = name.split(".")
-                for k in range(len(parts), 0, -1):
-                    cand = ".".join(parts[:k])
-                    if cand in known_ns:
-                        gb.add_edge(pkg, ns, cand, at=(rel, tok.line))
-                        break
-
-    macro_counts = {rel: 0 for rel in prod_files}
-    return funcs, tok_counts, macro_counts, gb.build(), suppressions
+        for op in directives:
+            name, line = op.args
+            parts = name.split(".")
+            for k in range(len(parts), 0, -1):
+                cand = ".".join(parts[:k])
+                if cand in known_ns:
+                    gb.add_edge(pkg, ns, cand, at=(rel, line))
+                    break
+    return replay.result(gb.build())

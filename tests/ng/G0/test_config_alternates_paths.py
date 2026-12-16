@@ -1,0 +1,206 @@
+"""Git data boundaries, portable spellings and folded policy guards."""
+
+import pytest
+
+from goodfence import git_io, git_records
+from tests._kit import git_init_and_commit
+
+
+@pytest.mark.parametrize("name", ["RUNNER~1.py", "a.py:stream", "leaf.", "dir /x", "NUL.log",
+                                  "com¹.py", "LPT9.log", "CONIN$", "aux.src", "x：data"])
+def test_nonportable_component(name):
+    with pytest.raises(git_records.GitRecordError):
+        git_records.validate_portable_paths(["ignored/" + name])
+
+
+@pytest.mark.parametrize("left,right", [("App/x", "app/y"), ("K.txt", "K.txt"), ("é/a", "é/b")])
+def test_full_tree_index_and_live_collisions(tmp_path, left, right):
+    root = tmp_path / "repo"
+    git_init_and_commit(root, {"vendor/" + left: "", "vendor/" + right: ""})
+    assert git_io.list_tree_entries_raw(root, "HEAD")[1]
+    assert git_io.list_worktree_paths_raw(root)[1]
+    with pytest.raises(git_records.GitRecordError):
+        git_records.validate_git_index((root / ".git/index").read_bytes(), oid_len=20)
+    with pytest.raises(ValueError):
+        git_io.walk_repo_files(root, frozenset({".py"}))
+
+
+def test_only_authority_guards_fold():
+    from goodfence.config_values import matches_any_glob
+    from goodfence.lease import Lease, evaluate_lease
+    from goodfence.lockfile_config import parse_cargo_policy
+    from goodfence.policy_layers import _protected_changes
+
+    path = "ＳＲＣ/Guard.PY"
+    assert not matches_any_glob(path, ("src/*.py",))
+    assert _protected_changes({path, "other"}, ("src/*.py",), ())[0]
+    comparison = git_records.Comparison("HEAD", None, (), (), frozenset({path}))
+    lease = Lease("HEAD", ("**",), ("src/*.py",), None, False)
+    assert evaluate_lease(lease, comparison, frozenset()).issues[0].actual == "explicitly denied"
+    with pytest.raises(ValueError):
+        parse_cargo_policy({"cargo": {"enabled": True, "paths": ["ＳＲＣ/Cargo.lock", "src/Cargo.lock"]}})
+
+
+@pytest.mark.parametrize("leaf", ["config", "config.worktree"])
+@pytest.mark.parametrize("snippet", [
+    "[include]\npath=other", '[includeIf "gitdir:other"]\npath=other',
+    "[CORE]\nfsmonitor = helper", "[core]\nhooksPath = hooks", "[diff]\nexternal = helper",
+    '[merge "custom"]\ndriver=helper', "[extensions]\nunknown=true",
+])
+def test_config_rejected_before_any_git(tmp_path, monkeypatch, leaf, snippet):
+    from goodfence import lease_git
+
+    git_init_and_commit(tmp_path, {"a.py": ""})
+    with (tmp_path / ".git" / leaf).open("a") as stream:
+        stream.write("\n" + snippet + "\n")
+    monkeypatch.setattr(git_io, "run_bounded", lambda *a, **k: pytest.fail("spawned Git before audit"))
+    assert git_io.discover_git_toplevel(tmp_path)[1]
+    with pytest.raises(lease_git.LeaseInputError):
+        lease_git._inspect_repo_admin(str(tmp_path))
+
+
+@pytest.mark.parametrize("source", ["environment", "alternates", "http-alternates"])
+def test_no_alternates(tmp_path, monkeypatch, source):
+    from goodfence import lease_git
+
+    git_init_and_commit(tmp_path, {"a.py": ""})
+    if source == "environment":
+        monkeypatch.setenv("GIT_ALTERNATE_OBJECT_DIRECTORIES", str(tmp_path))
+    else:
+        (tmp_path / ".git/objects/info" / source).touch()
+    assert "alternates" in git_io.discover_git_toplevel(tmp_path)[1]
+    with pytest.raises(lease_git.LeaseInputError, match="alternates"):
+        lease_git._inspect_repo_admin(str(tmp_path))
+
+
+def test_inert_config_and_missing_object(tmp_path):
+    git_init_and_commit(tmp_path, {"a.py": ""})
+    with (tmp_path / ".git/config").open("a") as stream:
+        stream.write('[core]\nfsmonitor = false\npager = false\nsshCommand = false\n[filter "lfs"]\nprocess = false\n')
+    assert git_io.discover_git_toplevel(tmp_path) == (tmp_path, None)
+    assert git_io.read_blobs_batch(tmp_path, ["a" * 40])[1]
+
+
+@pytest.mark.parametrize("attr", ["filter=example", "working-tree-encoding=UTF-8"])
+def test_effective_transforms_in_tree_index_worktree_and_lease(tmp_path, attr):
+    from goodfence.lease_git import LeaseSession, check_lease
+    from tests._kit import git_commit_all
+
+    repo = tmp_path / "app"
+    base = git_init_and_commit(repo, {"src/a.py": "x = 1"})
+    attrs = repo / "src/.gitattributes"
+    attrs.write_text(f"*.py {attr}\n")
+    with pytest.raises(ValueError, match="attribute"):
+        git_io.walk_repo_files(repo, frozenset({".py"}))
+    git_commit_all(repo, "attributes")
+    attrs.unlink()
+    assert git_io.list_tree_entries_raw(repo, "HEAD")[1]
+    assert git_io.list_worktree_paths_raw(repo)[1]
+    ext = tmp_path / "ext"
+    ext.mkdir(mode=0o700)
+    lease = ext / "job.toml"
+    lease.write_text(f'schema=1\nbase="{base}"\nallow_globs=["**"]\n')
+    lease.chmod(0o600)
+    with LeaseSession(str(repo), str(lease)) as session:
+        assert "filter" in check_lease(session).issues[0].detail
+
+
+def test_invalid_commondir_cannot_fall_back_to_unchecked_admin(tmp_path, monkeypatch):
+    git_init_and_commit(tmp_path, {"a.py": ""})
+    (tmp_path / ".git/commondir").symlink_to("missing")
+    monkeypatch.setattr(git_io, "run_bounded", lambda *a, **k: pytest.fail("spawned Git before audit"))
+    assert git_io.discover_git_toplevel(tmp_path)[1]
+
+
+def _external_lease(tmp_path, base):
+    path = tmp_path / "scope.toml"
+    path.write_text(f'schema=1\nbase="{base}"\nallow_globs=["**"]\n')
+    path.chmod(0o600)
+    return str(path)
+
+
+@pytest.mark.parametrize("location", ["home", "xdg", "system"])
+def test_ambient_include_denied_before_git(tmp_path, monkeypatch, location):
+    from pathlib import Path
+    from goodfence import lease_git
+
+    repo = tmp_path / "repo"
+    lease = _external_lease(tmp_path, git_init_and_commit(repo, {"a.py": ""}))
+    config = Path.home() / (".gitconfig" if location == "home" else ".config/git/config")
+    if location == "system":
+        config = tmp_path / "system-config"
+        system, xdg, home = git_records.ambient_paths()
+        assert system == "/etc/gitconfig"
+        monkeypatch.setattr(git_records, "ambient_paths", lambda: (str(config), xdg, home))
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(f"[include]\npath = {tmp_path / 'included'}\n")
+    (tmp_path / "included").write_text("[safe]\ndirectory=*\n")
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("spawned Git before rejecting ambient include")
+
+    monkeypatch.setattr(git_io, "run_bounded", unexpected)
+    monkeypatch.setattr(lease_git, "_run_git_batch", unexpected)
+    assert "include" in git_io.discover_git_toplevel(repo)[1]
+    with lease_git.open_lease_session(repo, lease) as session:
+        assert "include" in lease_git.check_lease(session).issues[0].detail
+
+
+@pytest.mark.parametrize("path", ["NUL.py", "src/app.py", "Cargo.lock", "Cargo.toml", ".goodfence/config.toml"])
+def test_direct_candidate_tree_checks_even_reused_comparison(tmp_path, path):
+    from goodfence import lease_git
+    from tests._kit import git_commit_all, git_run
+
+    repo = tmp_path / "repo"
+    base = git_init_and_commit(repo, {"a.py": ""})
+    (repo / path).parent.mkdir(exist_ok=True)
+    (repo / path).write_text("x=1\n")
+    if path != "NUL.py":
+        (repo / ".gitattributes").write_text(f"{path} filter=evil\n")
+    git_commit_all(repo, "candidate")
+    tree = git_run(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+    git_run(repo, "checkout", base)
+    lease = _external_lease(tmp_path, base)
+    for comparison in (None, git_records.Comparison(base, tree, (), (), frozenset())):
+        with lease_git.open_lease_session(repo, lease) as session:
+            result = lease_git.check_lease(session, candidate_tree=tree, comparison=comparison)
+            assert result.issues[0].rule == "goodfence-lease-invalid"
+            assert ("nonportable" if path == "NUL.py" else "filter") in result.issues[0].detail
+
+
+def test_lfs_assets_allowed_and_monitored_source_denied(tmp_path):
+    from goodfence import lease_git
+    from goodfence.agent.hook import run_hook_stop
+    from goodfence.baseline import write_init_files
+    from goodfence.cli import main
+    from goodfence.config import CONFIG_REL, format_config
+    from tests._kit import git_commit_all, git_run
+
+    repo = tmp_path / "repo"
+    git_init_and_commit(repo, {"src/app.py": "x=1\n", CONFIG_REL: format_config(mode="team", target="main")})
+    write_init_files(repo, [], {}, {})
+    base = git_commit_all(repo, "protected")
+    lease = _external_lease(tmp_path, base)
+    attrs = repo / ".gitattributes"
+    attrs.write_text("*.png filter=lfs\n")
+    (repo / "art.png").write_text("version https://git-lfs.github.com/spec/v1\noid sha256:" + "0"*64 + "\nsize 10\n")
+    git_commit_all(repo, "asset pointer")
+    tree = git_run(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+    args = ["check", "--root", str(repo), "--target", base]
+    assert main(args) == run_hook_stop(repo=repo, payload={}) == 0
+    for candidate in (None, tree):
+        with lease_git.open_lease_session(repo, lease) as session:
+            assert not lease_git.check_lease(session, candidate_tree=candidate).issues
+    attrs.write_text("src/app.py filter=evil\n")
+    assert main(args) == run_hook_stop(repo=repo, payload={}) == 2
+
+
+def test_attribute_filter_covers_registry_and_lockfiles():
+    from goodfence.langs.registry import ALL_LANGS, _ext_to_lang
+
+    for ext in _ext_to_lang(ALL_LANGS):
+        path = "Cargo.toml" if ext == ".toml" else "src/app" + ext
+        assert git_records.monitored_path(path) and git_records.monitored_path(path.upper().encode())
+    for path in (".goodfence/variants.toml", "nested/Cargo.lock", "package-lock.json", "uv.lock"):
+        assert git_records.monitored_path(path)
+    assert not git_records.monitored_path("assets/art.png")

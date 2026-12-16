@@ -6,13 +6,58 @@ Goodfence uses the Python 3.11+ standard library with zero runtime dependencies.
 
 ---
 
+## Internal import ranks
+
+[`scripts/architecture.toml`](../scripts/architecture.toml) assigns each of the 94 Python modules under `src/goodfence/` to one of 16 ranks. An explicit internal import must point to a lower rank, even inside a function or a type-checking block. For example, `cli.py` dispatches fast-path `lease-check` directly to `lease.py` and `lease_git.py` without importing `cli_full.py`, while `cli_full.py` dispatches full subcommands such as `cpp_import.py`. An importer cannot call back into the CLI.
+
+| Rank | Responsibilities and examples |
+| --- | --- |
+| 00 | Package initializers, shared models, config values, source reads, cache field validation, strict Git record decoding (`git_records.py`) and syntax primitives |
+| 01 | Blob facts, cache encoding, clone and cycle detection, layer/engine/Cargo lockfile config (`lockfile_config.py`) and lexers |
+| 02 | Config parsing, bounded engine lookup, C++ scanning, Kotlin expressions, task leases (`lease.py`) and Cargo.lock v4 comparison (`lockfile_cargo.py`) |
+| 03 | Git I/O, C-family expressions, manifests, policy layer comparison and WGSL operations |
+| 04 | Agent writes, cache storage, language resolution, C# extraction, Unity ownership, lease Git collection (`lease_git.py`) and Cargo lockfile snapshots (`lockfile_snapshot.py`) |
+| 05 | Baseline handling, waiver evaluation (`waivers.py`) and language frontends including structural shader extraction |
+| 06 | Layer collection, engine coordination, compression streams, C++ resolution, ratchets, policy paths and CLI argument parsing |
+| 07 | Language dispatch, SARIF, advisory compression and compilation database parsing |
+| 08 | Policy comparison, agent diagnostics and skills, review packs and Unreal proposals |
+| 09 | Policy pins, rename mapping, snapshot evaluation (`policy_eval.py`), lease/Cargo feature orchestration (`policy_changes.py`), impact and review providers |
+| 10 | Policy evaluation (`policy.py`), importer sessions and the review runner |
+| 11 | Repository initialization, C++ and Unity policy import |
+| 12 | Agent attachment |
+| 13 | Agent hooks and full CLI implementation (`cli_full.py`) |
+| 14 | Thin fast-path CLI dispatch (`cli.py`) |
+| 15 | The `python -m goodfence` entry point |
+
+Run `python3 -B scripts/check_architecture.py --check` from the repository root. The checker compares the runtime tree with the manifest, checks physical line ceilings in `scripts/loc_limits.toml` and walks the Python AST for imports and cycles. Use `--graph` to inspect explicit imports and implicit package initialization separately. All initializers sit at rank 00. Python runs ancestor initializers before their children, and the only allowed initializer import is from `__future__`. The language initializer is empty. `langs/registry.py` owns language dispatch and the file and repository scan entry points.
+
+The check also compares the output of `--generate` with the checked-in section of `.goodfence/config.toml`, both as TOML and as exact text. Each of 16 rules forbids imports into the same or a higher rank. Five more rules forbid direct imports between `agent/` and `langs/` in either direction and from `langs/` into policy, CLI or ratchet modules. These rules have no baseline allowances or waivers.
+
+## Engine dispatch
+
+The registry routes explicit [shader selections](SHADERS.md) and layered [C# and Unity](UNITY.md) through a shared snapshot. The engine coordinator binds Unity roles before registering sources and resolves dependencies from portable facts. Shader workspaces use physical paths, including reached dependency-only files. C# retains its separate production namespace graph. The six legacy IDs remain the entire automatic selection.
+
+The coordinator has no dependency on the layer collector. Both receive the same lower-ranked engine context, so resolver and selector work share one budget. The collector evaluates every concrete candidate and independent uncertainty once per physical reference and applicable rule. CI can run both target and proposed policy against the same prospective tree.
+
+## Local replay
+
+Local checks and reports read and verify the current source before looking up a GFB1 record. Its SHA-256 key includes the checker sources, Python implementation and minor version, integer conversion limit, language, extension, dialect, extraction and decoding modes, and source length and digest. Matching LF UTF-8 views can share records across worktrees and trees. An unavailable build digest disables persistence.
+
+Records store path-independent extraction facts. Both hits and misses flow through live path, manifest, dependency, clone, cycle, policy and waiver evaluation. Rust stores both lexical views when normalization changes the tokens. On CPython 3.14, large independent Cargo crates can replay concurrently in isolated interpreters. The parent merges results in sorted order and resolves layer dependencies against the full snapshot. The worker threads finish before the shared store descriptor closes.
+
+Rust replay keeps compact graph requests and replays guarded layer tokens one file at a time. A failed worker batch falls back to a serial scan of all groups. C++ extraction streams each file and retains the facts needed for subsequent layer resolution.
+
+`compression.py` compares changed files with target blobs when [compression warnings](COMPRESSION.md) are enabled. Policy evaluation supplies the effective line limits and verified rename pairs. The result is advisory. Physical line checks still run independently.
+
+A local policy check retains verified parent descriptors during each listing walk, reads files through fresh descriptors, and independently verifies the listing and read identities before returning results. Reports and writers keep their immediate verification checkpoints.
+
 ## 1. Trust Boundary Architecture
 
 A verification tool that reads policy configuration from the same mutable working directory an agent edits is trivially bypassed. `goodfence` divides execution into three explicit trust zones:
 
-1. **Zone A — Untrusted Candidate Workspace (Same-UID Guardrails):** Mutable working copy where engineers and coding agents edit code and receive fast feedback from `goodfence hook stop` (20 s budget, 3-identical-block loop cap, 1-shot error block independent of `stop_hook_active`) and fail-closed per-worktree local SHA-256 + mode pins (`goodfence policy accept`).
+1. **Zone A — Untrusted Candidate Workspace (Same-UID Guardrails):** Mutable working copy where engineers and coding agents edit code and receive fast feedback from `goodfence hook stop` (20 s budget, 3 identical or 6 total correction requests, immediate host halt on infrastructure errors) and fail-closed per-worktree local SHA-256 + mode pins (`goodfence policy accept`).
 2. **Zone B — Protected Target-Tip CI Authority (Hard Merge Boundary):** `goodfence check --ci --target <ref>` loads all four `.goodfence/*.toml` policy files directly from the protected target branch tip `T`, constructs the prospective merge tree `P = git merge-tree --write-tree T HEAD`, and reads source blobs straight from git object storage without checking out candidate files or invoking git filters. In pull-request CI, both the checker and the export verifier run from the protected base ref.
-3. **Zone C — Clean-Room Export Verifier:** Standalone `<= 360`-line `scripts/verify_export.py` running under `python3 -I -S` with zero package or third-party imports, defaulting to `export/INVENTORY.txt`, always enforcing its built-in denylist (plus optional `--denylist`) over raw container bytes and unpacked members, parsing wheel `METADATA` headers via `email.message_from_string`, binding filenames, archive roots and release versions to wheel `METADATA` and root sdist `PKG-INFO`, verifying wheel `RECORD` SHA-256 digests and shared package and license bytes across both artifacts, and charging reads across archive layers to a single 32 MiB budget.
+3. **Zone C — Clean-Room Export Verifier:** Standalone `<= 400`-line `scripts/verify_export.py` running under `python3 -I -S` with zero package or third-party imports, defaulting to `export/INVENTORY.txt`, always enforcing its built-in denylist (plus optional `--denylist`) over raw container bytes and unpacked members, parsing wheel `METADATA` headers via `email.message_from_string`, binding filenames, archive roots and release versions to wheel `METADATA` and root sdist `PKG-INFO`, verifying wheel `RECORD` SHA-256 digests and shared package and license bytes across both artifacts, and charging reads across archive layers to a single 32 MiB budget.
 
 ```mermaid
 flowchart TD
@@ -31,7 +76,7 @@ flowchart TD
         MergeTree["Prospective Merge Tree P (git merge-tree --write-tree T HEAD)"]
         AliasGate["Case-Alias & Regular-File Gate (Reject .Goodfence/ & 120000 Symlinks)"]
         PolicyV2["Policy Authority v2 Gate (Whole-Package Rename Map -M90% + Post-Default Diff)"]
-        Ratchet["7-Language Polyglot Ratchets (Clones, Tarjan SCC, Suppressions, Size, Skip Lexer)"]
+        Ratchet["Polyglot Ratchets (Clones, Tarjan SCC, Suppressions, Size, Skip Lexer)"]
         TargetTip --> MergeTree
         WT --> MergeTree
         TargetTip --> AliasGate
@@ -42,7 +87,7 @@ flowchart TD
 
     subgraph ZoneC["Zone C: Clean-Room Export Verifier (python3 -I -S)"]
         Artifacts["Built Wheel (.whl) & Sdist (.tar.gz)"]
-        Verifier["scripts/verify_export.py (<= 360 LOC, Default Inventory, Built-in Denylist, 32 MiB Budget)"]
+        Verifier["scripts/verify_export.py (<= 400 LOC, Default Inventory, Built-in Denylist, 32 MiB Budget)"]
         Artifacts --> Verifier
     end
 
@@ -104,17 +149,39 @@ flowchart TD
 - **Whole-package rename preservation (`-M90%`):** Package-level suppression ceilings and cycle allowances transfer from `old_pkg` to `new_pkg` **only** when every file belonging to `old_pkg` in `T` moved unambiguously into `new_pkg` in `P` with zero files remaining in `old_pkg`. Moving a single helper file (`alpha/display.py -> beta/display.py`) never transfers `alpha`'s allowances.
 - **Protected path isolation.** The optional `protected_globs` patterns partition changed non-policy paths. A change touching both groups fails with `goodfence-policy-mixed`. A change touching only protected paths emits owner-review notices. Both rename endpoints count, and changing the patterns requires a policy-only PR. A canonical policy file edit with no semantic tightening or loosening emits `[POLICY EDITED]`.
 
+This repository protects `scripts/verify_export.py`, `export/INVENTORY.txt` and `.github/workflows/*.yml`. For changes to archive membership, independently rebuild the proposed source and review the exact normalized inventory delta. Coordinate the inventory-only change first and the matching source change immediately afterward. Freeze unrelated merges and publication between them. The protected PR comparison uses the base inventory, while the live export test and push job use the checkout inventory. The intermediate inventory therefore fails against the old archives. If the host requires every revision to pass, maintainers must resolve the landing process before merging the pair.
+
 | Module | Responsibility |
 | --- | --- |
 | `policy.py` | Orchestrates worktree and CI evaluation, local pins, and protected path isolation. |
-| `policy_diff.py` | Loads policy bundles, compares effective values, and reports policy transitions. |
+| `policy_eval.py` | Evaluates snapshots against loaded policies and builds mixed-policy findings. |
+| `policy_changes.py` | Plans and evaluates Cargo lockfile checks, retirement proofs, and integrated lease sessions. |
+| `policy_diff.py` | Loads policy bundles, compares effective values (including dormant Cargo settings), and reports policy transitions. |
 | `policy_rename.py` | Remaps policy members and package allowances across recognized renames. |
+| `waivers.py` | Loads dated waivers and enforces the non-waivable rule registry (including all 13 lease and Cargo rules). |
+
+### Task-scope leases and Cargo lockfile authority (v0.11.0)
+
+**Comparison matrix.** Every v0.11.0 mode binds each active check to an explicit baseline and candidate tree:
+
+| Mode | Structural / Layer ratchet | Cargo.lock ratchet | Task-scope lease (`--lease`) |
+| --- | --- | --- | --- |
+| `lease-check --lease PATH` | Not run | Not run | Staged, working-copy and untracked changes vs lease `base` (`L`) |
+| `check --ci --target T` | Target policy `pT` on prospective merge `P = merge-tree(T, HEAD)` | `T -> P` under `pT` (plus `pP` when tightening); retired paths proven unchanged in `T..P` | Optional: compares `T -> P` (prospective merge), requires `L == T` (`base-mismatch` otherwise), and passes an empty untracked set |
+| `check` (local team, target `T`, merge-base `B`) | `p_mb` (or `pT` when `B` lacks valid team policy) on worktree | Single comparison `B -> worktree` under protected target tip `pT_tip` plus proposed policy `pP` (diffed against `p_mb` for loosening) | Optional: worktree vs `L` (independent of `B` and `T`) |
+| `check` (genuine local-only) | Pinned local policy on worktree | `merge_base -> worktree` under pinned local policy (drifted pin falls back to `p_mb` or `pT` as protected policy and emits pin findings) | Optional: worktree vs `L` |
+| `check` (bootstrap, `T` lacks `.goodfence/`) | Proposed policy `pP` on `P` | Proposed Cargo config diffed as loosening; enabling Cargo in bootstrap requires owner review | Optional: worktree vs `L` |
+| `check` (non-Git directory) | Local worktree scan | Fatal exit `2` if Cargo monitoring is enabled | `goodfence-lease-invalid` finding if `--lease` is passed |
+
+**Policy Authority v2 Cargo semantics.** `[lockfiles.cargo]` stays disabled by default and keeps the four-file policy digest, baseline schema, and detector tags unchanged. Activating monitoring, adding/removing paths, or widening any of the five independent permissions (`allow_new_packages`, `allow_version_change`, `allow_source_change`, `allow_checksum_change`, `allow_dep_edge_add`) classifies as policy loosening—even while dormant (`enabled = false`)—and fails `goodfence-policy-mixed` if combined with non-policy changes. On stale team branches where `pT_tip` on `T` differs from `p_mb` at `B`, local evaluation runs a single comparison `B -> worktree` with `cargo_protected = pT_tip` (conjoined with proposed `pP` when valid) while diffing proposed policy changes against `p_mb` (`cargo_diff_before`), requiring target anchoring even when a stale branch drops monitoring. Removing or retiring monitored paths requires `prove_retired_unchanged` across `T..P` (CI) or verified absence/regular/symlink worktree checkpoints (local). Monitored Cargo paths are excluded from generic diff/head-source readers (`exclude_paths`) and preflighted directly under byte limits (4 MiB per file, 16 MiB total), while captured changed candidate bytes still feed `goodfence-bare-cr`. Cargo-only config edits preserve single-scan structural reuse (`unlayered_scan_matches`).
+
+**Fast-path dependency isolation (`lease-check`).** `cli.py` (rank 14) handles `lease-check` before importing `cli_full.py` (rank 13). Its runtime closure consists solely of `goodfence` (`__init__.py`), `cli.py`, `lease_git.py`, `lease.py`, `config_values.py`, `source_io.py`, `git_records.py`, `terminal.py` (text formatting only, omitted in `--json` mode), and Python stdlib modules. It never imports `cli_full`, `cli_parser`, `policy`, `langs`, `ratchet`, `sarif`, `git_io`, `config`, `review`, or `agent`.
 
 ---
 
 ## 3. Polyglot Governance Pipeline
 
-All seven language frontends operate strictly on Python standard-library primitives (`ast`, `tokenize`, `tomllib`, `hashlib.blake2s`, and purpose-built comment/string/regex-aware lexers):
+All language frontends operate strictly on Python standard-library primitives (`ast`, `tokenize`, `tomllib`, `hashlib.blake2s`, and purpose-built comment/string/regex-aware lexers):
 
 ```mermaid
 flowchart LR
@@ -123,11 +190,11 @@ flowchart LR
         Diff["git -c core.quotePath=false diff --text --unified=0 + Head Blobs"]
     end
 
-    subgraph Frontends["Seven Stdlib Frontends"]
+    subgraph Frontends["Standard-library frontends"]
         Py["Python (ast + tokenize Alpha-Norm, TYPE_CHECKING-Aware)"]
         Rs["Rust (Nested-Comment Lexer, #[cfg(test)] Excluded, Per-Cargo-Root)"]
         JS["JS / TypeScript (Regex-Literal & Token-Based Imports, import type-Aware)"]
-        CFam["C/C++, C#, Swift, Kotlin (Raw/Verbatim/Extended-String Brace Lexers)"]
+        CFam["C/C++, C#, Swift, Kotlin and shaders (brace lexers)"]
     end
 
     subgraph Detectors["Structural Detectors"]
@@ -179,6 +246,30 @@ flowchart LR
 ### Directed Layer Boundaries
 
 `[[layers.forbid]]` governs direct declarations in Rust, Python, and JavaScript/TypeScript. Each rule selects physical importers with `from` and destinations with either path selectors in `to` or exact names in `to_external`. Resolution uses the paths, source, and metadata in the measured snapshot. The importer set respects configured exclusions. The destination listing includes excluded paths, so an alias into a vendored directory can still resolve to an owner. Reports distinguish matched selectors from owners that resolution actually encountered.
+
+C and C++ rules use `cpp` and require `[layers.cpp]`. Flat lookup considers all hits in `include_roots` plus the importing directory for quoted headers. It follows generated, extensionless and excluded headers too. External header selectors support a final `/**`, while debt and waivers name exact headers.
+
+Each matching `[[layers.cpp.search]]` profile resolves independently. Quotes try the importing directory and quote roots before include and system roots. Angle includes start at the include roots. The first hit wins and the reached header inherits its profile and search position. With a known position, `#include_next` resumes at the following slot. The resolver finishes profile traversal before seeding unmatched files for flat lookup. A physical site can have several forbidden owners. Uncertainty in another context cannot erase any of them.
+
+Only [`cpp-import`](CPP_IMPORT.md) reads external compilation databases. `compdb.py` parses a bounded set of commands as data and maps their ordered search paths into the repository snapshot. `ue.py` uses [Unreal module inventories](UNREAL.md) and optional database evidence to propose boundaries and check drift. `cpp_import.py` coordinates proposals, read-only verification and explicit interactive writes. Normal policy checks consume the committed tables without running build tools.
+
+The scanner handles splices, digraphs, raw strings and header names before resolving ownership. It treats Unicode whitespace, U+FEFF and U+180E as horizontal spacing before `#` or `%:`. Only normalized physical line breaks can end a directive. U+2028 and U+2029 preserve the logical line.
+
+Compilers can disagree on whether the text following `#warning`, `#error` or `#pragma mark` opens a comment or raw string. If either token spans a logical newline there, the scanner reports `cpp-ambiguous-directive`. This prevents the token from hiding a dependency on a later line. A spliced physical newline alone does not trigger the error.
+
+The scanner visits all conditional branches. Each sibling arm starts with the group's entry state, including brace, parenthesis and attribute bracket depths, the preceding token, the declaration boundary and any pending `export`. At `#endif` the scanner restores the pending `export`, takes the lowest exit depth for each delimiter and keeps a boundary if any exit has one. Without an `#else`, the entry state also counts as a possible exit. The group sets `open_exit` if any arm ends with a token outside `_NON_MODULE` other than `export`. A boundary or an open exit clears the preceding token. Otherwise the scanner restores the entry token. This lets a macro call ending in `)` expose an import even when the group began after `static` or a comma.
+
+For C++20 `import` and `module`, a top-level boundary starts a tentative declaration. The scanner tracks nested delimiters so semicolons in attribute expressions do not end it. It discards ordinary identifier uses such as `import = 1;` and `module f();`. A second header or declaration keyword outside nested delimiters invalidates the first literal.
+
+The scanner records the conditional depth at the declaration keyword. It reports `cpp-incomplete-declaration` at that keyword if an unfinished declaration crosses into a sibling arm or leaves the group where it started. A deeper arm cannot cancel the declaration. It can supply the operand followed by an outer semicolon, or supply the semicolon for an operand already started at the keyword's depth. A semicolon in a deeper arm with no operand is ignored. The scanner fails closed if a deeper arm supplies the entire operand and terminator, if a sibling follows a conditional terminator, or if more operand tokens follow a conditional operand at the keyword's depth. These checks prevent an inactive header from taking the place of a later dependency.
+
+Elsewhere the preceding token and bounded lookahead help recover declarations after macros that obscure a boundary. Recognized forms include quoted and angle header units, dotted names and partitions, computed imports and exported module names such as `export module MOD(1);`, and attributes written with `[[` or `<:<:`. A declaration may have multiple trailing macro identifiers. A suffix may take arguments or supply a semicolon before a same-line keyword. An angle operand followed directly by `(` in lookahead can be a template call such as `import<1>(2);`.
+
+Lookahead skips directive lines, whitespace and comments. A quote starting an import operand is decisive. The budget is 64 operand tokens within 16,384 source characters. Exhaustion at brace depth zero or after an operand has begun reports `cpp-incomplete-declaration`. Inside braces, exhaustion before recognizing an operand leaves ordinary assignments and comparisons alone.
+
+Existence probes in `#if` and `#elif` use header-name parsing. Macro replacement lists use ordinary tokenization. In a branch the compiler could skip, the two interpretations of a header name can disagree. The scanner reports `cpp-ambiguous-header` for comment openers or quotes inside angle brackets and for an odd run of backslashes before a closing double quote. This also applies to probes in nested `#if` directives and in `#elif`. Top-level includes and probes in an outermost `#if` retain literal header spelling.
+
+Named modules and computed dependencies remain unresolved. Recognition is lexical. Ordinary declarations using types named `import` or `module` can resemble dependencies, and macros can obscure a keyword or change the meaning of an unchanged operand. A macro that supplies a semicolon can extend the recorded operand to the next visible terminator. Protect relevant build settings and macro definitions separately.
 
 The zero-dependency Python lexer for JavaScript and TypeScript uses token context to distinguish division from regex literals. It can misclassify a slash after a brace or a semicolon-free statement or type declaration (such as `type T = { a: 1 }` or `import z from "z"` followed on the next line by a regex literal) where the distinction requires a full grammar. Such a misclassification can hide or expose apparent dependency tokens on that line or subsequent lines.
 
@@ -241,6 +332,7 @@ flowchart LR
 - **Host vs. sandbox operation:** Run `goodfence review --dry-run` inside `--unshare-net` agent sandboxes to verify pack sealing, secret scanning, and budget completeness (`omitted[]`). Run live `--with` reviews on the host or CI where credentials and `~/.config/goodfence/providers.toml` (`0600`) are controlled by the operator.
 - Claude records client isolation. Codex, Gemini and custom CLI adapters record no client isolation. Each current CLI runs with the caller's OS authority and reports `os_sandbox: false`. An admin policy must authorize the selected CLI and unsandboxed execution when that policy is present. Custom providers read argv from private user configuration, expand only the supported placeholders and run with `shell=False`. HTTP providers use verified TLS and the receipt records their authorized origin.
 - **Zero-trust publication:** Output directories (`--out` or `~/.local/state/goodfence/reviews/<digest16>/`) must resolve strictly outside all repository worktree toplevels (`git worktree list --porcelain -z`) and git admin paths (`--show-toplevel`, `--absolute-git-dir`, `--git-common-dir`). After providers finish, the runner publishes validated `*.report.txt` files and the receipt at mode `0600`, with the receipt as the final publication marker. A provider failure can still yield validated sibling reports and exit `3`.
+- **Advisory semantic chapter ordering:** Before dispatch, `review/contract.py` ranks manifest entries deterministically into five chapters (`trust-boundary`, `core`, `tests`, `peripheral`, `context`) and prepends an advisory chapter order listing only host-minted `E####` entry IDs (never attacker-controlled paths). `review/runner.py` stably sorts parsed findings in `review-receipt.json` by `(chapter, severity, entry, side, start, end, title, body)` while preserving verbatim provider `*.report.txt` bytes and keeping `goodfence-review/1`, `goodfence-pack/2`, and `goodfence-review-receipt/2` unchanged. See [`docs/THREAT_MODEL.md`](THREAT_MODEL.md) for code-anchored threat models across all five execution surfaces.
 
 ---
 

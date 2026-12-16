@@ -37,11 +37,13 @@ python3 -I -S scripts/verify_export.py \
   --inventory export/INVENTORY.txt
 ```
 
-> **Note:** On pull requests, `protected-gates` verifies candidate artifacts against the **base branch's** `export/INVENTORY.txt` so a PR cannot relax its own allowlist. A PR that adds or renames shipped files will fail the base-ref inventory check until both the file change and `export/INVENTORY.txt` land together (via a maintainer-pushed commit or an admin merge under branch protection).
+> **Note:** On pull requests, `protected-gates` verifies candidate artifacts against the **base branch's** `export/INVENTORY.txt` so a PR cannot relax its own allowlist. When changing archive membership (adding, renaming, or removing shipped modules, tests, scripts, or docs), coordinate a two-step landing sequence:
+> 1. Independently rebuild the candidate artifacts and review the exact normalized inventory diff.
+> 2. Land the `export/INVENTORY.txt` update on the protected base branch first (freezing unrelated merges and release publication in the window), and land the matching source/test changes immediately afterward so `goodfence check --ci --target <inventory-commit>` passes cleanly on the assembled revision.
 
 ## Policy-Change PR Discipline
 
 In repositories using `--mode team` and `goodfence check --ci --target <branch>`:
 
-- **Tightening** (lowering limits, retiring clones/cycles/suppressions, deleting waivers) may ride alongside code changes.
-- **Loosening** (adding exclusions, raising limits, adding or extending waivers) must land in a standalone policy-only PR reviewed by repository owners before the code PR merges.
+- **Tightening** (lowering limits, retiring clones/cycles/suppressions, deleting waivers, disabling `[lockfiles.cargo]` permissions) may ride alongside code changes.
+- **Loosening** (adding exclusions, raising limits, adding or extending waivers, activating `[lockfiles.cargo]`, changing monitored Cargo paths, or enabling any `[lockfiles.cargo]` permission such as `allow_version_change = true`) must land in a standalone owner-reviewed policy-only PR before the code or lockfile-update PR merges, and permissions should be restored to `false` once the intended update lands.

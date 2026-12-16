@@ -13,7 +13,9 @@ from dataclasses import dataclass, field
 from goodfence.langs._manifests import (
     LOCAL_UNKNOWN_PATH, UNKNOWN, compact_json, emit, external_candidate, guarded, path_candidate, snapshot_paths, source_rules,
 )
-from goodfence.model import LayerInputError
+from goodfence.model import (
+    BlobOpFact, ErrorFact, LayerInputError, PY_INIT_NA, PY_INIT_UNKNOWN, py_init_known,
+)
 
 
 _FSTR_OPEN = frozenset(getattr(tokenize, n) for n in ("FSTRING_START", "TSTRING_START") if hasattr(tokenize, n))
@@ -115,13 +117,13 @@ def _decode_python(src: str | bytes) -> str:
 
 
 class _PythonLayers:
-    def __init__(self, files, sink, index):
+    def __init__(self, files, sink, index, load):
         self.files, self.sink = files, sink
         self.rules = source_rules(index, "python")
         self.paths = snapshot_paths(index, files)
         self.modules = defaultdict(set)
         self.initializers = {}
-        self.trees = {}
+        self.load = load
         for path in sorted(self.paths):
             if not path.endswith(".py"):
                 continue
@@ -141,62 +143,64 @@ class _PythonLayers:
         if name != "__init__" and all(part.isidentifier() for part in name.split(".")):
             self.modules[name].add(path)
 
-    def decode_error(self, path):
-        if guarded(path, self.rules):
-            self.sink.note_source("python", path)
-            self.sink.record_error(LayerInputError("", "python", path, "python-decode"))
+    def replay(self, path, facts):
+        self.initializers[path] = facts.py_init_state
+        if not guarded(path, self.rules):
+            return
+        self.sink.note_source("python", path)
+        for op in facts.layer_ops:
+            self._request(path, op)
+        for error in facts.errors:
+            self.sink.record_error(LayerInputError("", "python", path, error.cause, error.line_or_none))
 
-    def _parse(self, path, src):
-        tree = ast.parse(src, filename=path, feature_version=(3, 11))
-        _portable_fstrings(src, tree)
-        return tree
+    def _request(self, path, op):
+        line, offset, *args = op.args
 
-    def scan(self, path, src):
-        initializer = path.endswith("/__init__.py") or path == "__init__.py"
-        guarded_file = guarded(path, self.rules)
-        if not guarded_file and not initializer:
-            return None
-        if guarded_file:
-            self.sink.note_source("python", path)
-        text = src.replace("\r\n", "\n").replace("\r", "\n")
-        try:
-            tree = self.trees.pop(path, None) or self._parse(path, text)
-        except (SyntaxError, tokenize.TokenError) as exc:
-            if initializer:
-                self.initializers[path] = None
-            if guarded_file:
-                self.sink.record_error(LayerInputError("", "python", path, "python-syntax", getattr(exc, "lineno", None)))
-            return None
-        except RecursionError:
-            if initializer:
-                self.initializers[path] = None
-            if guarded_file:
-                self.sink.record_error(LayerInputError("", "python", path, "python-parse-cap"))
-            return None
-        if initializer:
-            self.initializers[path] = _py_static_initializer(tree)
-        if guarded_file:
-            try:
-                _PyImports(self, path, text).extract(tree)
-            except RecursionError:
-                self.sink.record_error(LayerInputError("", "python", path, "python-parse-cap"))
-            except tokenize.TokenError as exc:
-                self.sink.record_error(LayerInputError("", "python", path, "python-syntax", exc.args[1][0]))
-            except SyntaxError as exc:
-                self.sink.record_error(LayerInputError("", "python", path, "python-syntax", exc.lineno))
-        return tree
+        def record(operand, candidates, absolute):
+            emit(self.sink, "python", path, line, offset, op.tag, operand, candidates,
+                 "python-import-name" if absolute else "")
+
+        if op.tag == "py-import":
+            for name in args[0]:
+                record(name, self.lookup(path, name, 0), True)
+        elif op.tag == "py-from":
+            name, level, children, aliases = args
+            spelling = "." * level + name
+            emitted_base = False
+            for child in children:
+                base, owners = self.from_import(path, name, level, child)
+                if base and not emitted_base:
+                    record(spelling, base, not level)
+                    emitted_base = True
+                if owners:
+                    record(spelling + ("." if name else "") + child, owners, not level)
+        else:
+            loader, certain, literal, package, argument, children = args
+            owners, absolute = [UNKNOWN], False
+            if certain and literal is not None:
+                absolute = not literal.startswith(".")
+                if absolute:
+                    owners = self.lookup(path, literal, 0)
+                elif loader == _PY_LOADER and package:
+                    tail = literal.lstrip(".")
+                    up = len(literal) - len(tail) - 1
+                    parts = package.split(".")
+                    if up < len(parts) and all(part.isidentifier() for part in parts):
+                        owners = self.lookup(path, ".".join(parts[:len(parts) - up] + ([tail] if tail else [])), 0)
+            record(compact_json([loader, argument]), owners, absolute)
+            if absolute and loader == _PY_BUILTIN:
+                if children is None:
+                    record(compact_json([loader, literal, "fromlist"]), [UNKNOWN], False)
+                for child in children or ():
+                    _, candidates = self.from_import(path, literal, 0, child)
+                    if any(candidate.kind == "path" for candidate in candidates):
+                        record(compact_json([loader, literal + "." + child]), candidates, True)
 
     def _package_binds(self, owner, child):
         if owner not in self.initializers:
-            try:
-                tree = self._parse(owner, _decode_python(self.files[owner]))
-            except (KeyError, SyntaxError, tokenize.TokenError, UnicodeError, LookupError, RecursionError):
-                self.initializers[owner] = None
-            else:
-                self.initializers[owner] = _py_static_initializer(tree)
-                self.trees[owner] = tree
-        names = self.initializers[owner]
-        return names is None or child in names
+            self.initializers[owner] = self.load(owner, self).py_init_state if owner in self.files else PY_INIT_UNKNOWN
+        state = self.initializers[owner]
+        return state.kind != "known" or child in state.names
 
     def _paths_at(self, base):
         return {p for p in (base + ".py", posixpath.join(base, "__init__.py")) if p in self.paths}
@@ -330,9 +334,45 @@ class _PyScope:
         return roles
 
 
-class _PyImports(ast.NodeVisitor):
-    def __init__(self, resolver, path, text):
-        self.resolver, self.path, self.text = resolver, path, text
+def portable_facts(path, src, initializer, guarded_file):
+    text = src.replace("\r\n", "\n").replace("\r", "\n")
+    tree, errors, ops = None, (), []
+    state = PY_INIT_UNKNOWN if initializer else PY_INIT_NA
+    try:
+        parsed = ast.parse(text, filename=path, feature_version=(3, 11))
+        _portable_fstrings(text, parsed)
+        tree = parsed
+        if initializer and (names := _py_static_initializer(tree)) is not None:
+            state = py_init_known(names)
+        if guarded_file:
+            _PyImports(ops, text).extract(tree)
+    except RecursionError:
+        errors = (ErrorFact("python-parse-cap", None),)
+    except (SyntaxError, tokenize.TokenError) as exc:
+        line = exc.args[1][0] if tree is not None and isinstance(exc, tokenize.TokenError) else getattr(exc, "lineno", None)
+        errors = (ErrorFact("python-syntax", line),)
+    return tree, state, tuple(ops), errors
+
+
+def import_request(node, offset):
+    names = tuple(alias.name for alias in node.names)
+    aliases = tuple(alias.asname for alias in node.names)
+    if isinstance(node, ast.Import):
+        return BlobOpFact("py-import", (node.lineno, offset, names, aliases))
+    return BlobOpFact("py-from", (node.lineno, offset, node.module or "", node.level, names, aliases))
+
+
+_COND_NODES = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.Match) + (
+    (ast.TryStar,) if hasattr(ast, "TryStar") else ()
+)
+_COMP_NODES = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+
+
+class _PyImports:
+    """Iterative AST scope and dynamic-loader collector (safe on arbitrarily deep expressions)."""
+
+    def __init__(self, ops, text):
+        self.ops, self.text = ops, text
         self.scope = _PyScope()
         self.condition = 0
         self.calls = []
@@ -341,11 +381,6 @@ class _PyImports(ast.NodeVisitor):
         self.starts = [0]
         for line in self.lines:
             self.starts.append(self.starts[-1] + len(line) + 1)
-
-    def record(self, node, form, operand, candidates, absolute):
-        offset = self.offset(node.lineno, node.col_offset)
-        emit(self.resolver.sink, "python", self.path, node.lineno, offset, form, operand, candidates,
-             "python-import-name" if absolute else "")
 
     def offset(self, line, column):
         raw = self.lines[line - 1]
@@ -363,173 +398,148 @@ class _PyImports(ast.NodeVisitor):
             else:
                 target.redirected_roles[name].add(role or "")
 
-    def visit_Import(self, node):
-        for alias in node.names:
-            top = alias.name.split(".")[0]
-            role = top if top in ("importlib", "builtins") and (not alias.asname or alias.name == top) else ""
-            self.bind(alias.asname or top, node, role)
-            self.record(node, "py-import", alias.name, self.resolver.lookup(self.path, alias.name, 0), True)
-
-    def visit_ImportFrom(self, node):
-        name, level = node.module or "", node.level
-        spelling = "." * level + name
-        emitted_base = False
-        for alias in node.names:
-            role = ""
-            if not level and name == "importlib" and alias.name == "import_module":
-                role = _PY_LOADER
-            elif not level and name == "builtins" and alias.name == _PY_BUILTIN:
-                role = _PY_BUILTIN
-            self.bind(alias.asname or alias.name, node, role)
-            base, owners = self.resolver.from_import(self.path, name, level, alias.name)
-            if base and not emitted_base:
-                self.record(node, "py-from", spelling, base, not level)
-                emitted_base = True
-            child = spelling + ("." if name else "") + alias.name
-            if owners:
-                self.record(node, "py-from", child, owners, not level)
-
-    def visit_Name(self, node):
-        if isinstance(node.ctx, ast.Store):
-            self.bind(node.id, node)
-        elif isinstance(node.ctx, ast.Del):
-            self.bind(node.id, node, None)
-
-    def assignment(self, node, targets):
-        if node.value is not None:
-            self.visit(node.value)
-        for target in targets:
-            self.target(target, lambda name: self.bind(name, node))
-
-    def target(self, target, bind):
-        if isinstance(target, ast.Name):
-            bind(target.id)
-        elif isinstance(target, (ast.Tuple, ast.List)):
-            for item in target.elts:
-                self.target(item, bind)
-        elif isinstance(target, ast.Starred):
-            self.target(target.value, bind)
-        else:
-            self.visit(target)
-
-    def visit_Assign(self, node):
-        self.assignment(node, node.targets)
-
-    def visit_AnnAssign(self, node):
-        self.visit(node.annotation)
-        if node.value is not None:
-            self.assignment(node, [node.target])
-        elif not isinstance(node.target, ast.Name):
-            self.visit(node.target)
-
-    def visit_NamedExpr(self, node):
-        self.assignment(node, [node.target])
-
-    def visit_Global(self, node):
-        self.scope.redirects.update((name, "global") for name in node.names)
-
-    def visit_Nonlocal(self, node):
-        self.scope.redirects.update((name, "nonlocal") for name in node.names)
-
-    def visit_Call(self, node):
-        self.calls.append((node, self.scope))
-        self.generic_visit(node)
-
-    def visit_FunctionDef(self, node):
-        self.bind(node.name, node)
-        for expr in (*node.decorator_list, node.returns):
-            if expr is not None:
-                self.visit(expr)
-        self.visit(node.args)
-        self.function_body(node.args, node.body)
-
-    visit_AsyncFunctionDef = visit_FunctionDef
-
-    def visit_Lambda(self, node):
-        self.visit(node.args)
-        self.function_body(node.args, [node.body])
-
-    def function_body(self, args, body):
-        outer, condition = self.scope, self.condition
-        self.scope, self.condition = _PyScope(self.lexical_parent(), "function"), 0
-        for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg):
-            if arg is not None:
-                self.bind(arg.arg, arg)
-        for stmt in body:
-            self.visit(stmt)
-        self.scope, self.condition = outer, condition
-
-    def visit_ClassDef(self, node):
-        self.bind(node.name, node)
-        for expr in (*node.decorator_list, *node.bases, *node.keywords):
-            self.visit(expr)
-        outer = self.scope
-        self.scope = _PyScope(self.lexical_parent(), "class")
-        for stmt in node.body:
-            self.visit(stmt)
-        self.scope = outer
-
-    def comprehension(self, node):
-        generators = node.generators
-        self.visit(generators[0].iter)
-        outer = self.scope
-        self.scope = _PyScope(self.lexical_parent(), "function")
-
-        def bind(name):
-            self.scope.bindings[name].append(((0, 0), "", False))
-
-        for index, gen in enumerate(generators):
-            if index:
-                self.visit(gen.iter)
-            self.target(gen.target, bind)
-            for clause in gen.ifs:
-                self.visit(clause)
-        for expr in [node.key, node.value] if isinstance(node, ast.DictComp) else [node.elt]:
-            self.visit(expr)
-        self.scope = outer
-
-    visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = comprehension
-
     def lexical_parent(self):
         parent = self.scope
         while parent and parent.kind == "class":
             parent = parent.parent
         return parent
 
-    def visit_ExceptHandler(self, node):
-        if node.type is not None:
-            self.visit(node.type)
-        if node.name:
-            first = node.body[0]
-            self.scope.handlers[node.name].append(((first.lineno, first.col_offset),
-                                                   (node.end_lineno, node.end_col_offset)))
-            self.bind(node.name, node, None)
-        for stmt in node.body:
-            self.visit(stmt)
+    def _bind_targets(self, targets, bind_name, stack):
+        pending = list(reversed(targets))
+        extra = []
+        while pending:
+            target = pending.pop()
+            if isinstance(target, ast.Name):
+                bind_name(target.id)
+            elif isinstance(target, (ast.Tuple, ast.List)):
+                pending.extend(reversed(target.elts))
+            elif isinstance(target, ast.Starred):
+                pending.append(target.value)
+            else:
+                extra.append(target)
+        if extra:
+            stack.extend(reversed(extra))
 
-    def conditional(self, node):
-        self.condition += 1
-        self.generic_visit(node)
-        self.condition -= 1
-
-    visit_If = visit_For = visit_AsyncFor = visit_While = visit_Try = visit_TryStar = visit_Match = conditional
-
-    def visit_BoolOp(self, node):
-        self.visit(node.values[0])
-        self.condition += 1
-        for expr in node.values[1:]:
-            self.visit(expr)
-        self.condition -= 1
-
-    def visit_IfExp(self, node):
-        self.visit(node.test)
-        self.condition += 1
-        self.visit(node.body)
-        self.visit(node.orelse)
-        self.condition -= 1
+    def _visit(self, root):
+        stack: list[object] = [root]
+        while stack:
+            cur = stack.pop()
+            if isinstance(cur, tuple):
+                tag = cur[0]
+                if tag == "cond":
+                    self.condition += cur[1]
+                elif tag == "restore":
+                    self.scope = cur[1]
+                    if cur[2] is not None:
+                        self.condition = cur[2]
+                elif tag == "enter_fn":
+                    self.scope, self.condition = _PyScope(self.lexical_parent(), "function"), 0
+                    args = cur[1]
+                    for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg):
+                        if arg is not None:
+                            self.bind(arg.arg, arg)
+                elif tag == "enter_cls":
+                    self.scope = _PyScope(self.lexical_parent(), "class")
+                elif tag == "enter_comp":
+                    self.scope = _PyScope(self.lexical_parent(), "function")
+                elif tag == "target":
+                    node = cur[1]
+                    self._bind_targets(cur[2], lambda name, n=node: self.bind(name, n), stack)
+                elif tag == "comp_target":
+                    self._bind_targets([cur[1]], lambda name: self.scope.bindings[name].append(((0, 0), "", False)), stack)
+                elif tag == "except_bind":
+                    node = cur[1]
+                    first = node.body[0]
+                    self.scope.handlers[node.name].append(((first.lineno, first.col_offset),
+                                                           (node.end_lineno, node.end_col_offset)))
+                    self.bind(node.name, node, None)
+                continue
+            if isinstance(cur, ast.Import):
+                for alias in cur.names:
+                    top = alias.name.split(".")[0]
+                    role = top if top in ("importlib", "builtins") and (not alias.asname or alias.name == top) else ""
+                    self.bind(alias.asname or top, cur, role)
+                self.ops.append(import_request(cur, self.offset(cur.lineno, cur.col_offset)))
+            elif isinstance(cur, ast.ImportFrom):
+                name, level = cur.module or "", cur.level
+                for alias in cur.names:
+                    role = ""
+                    if not level and name == "importlib" and alias.name == "import_module":
+                        role = _PY_LOADER
+                    elif not level and name == "builtins" and alias.name == _PY_BUILTIN:
+                        role = _PY_BUILTIN
+                    self.bind(alias.asname or alias.name, cur, role)
+                self.ops.append(import_request(cur, self.offset(cur.lineno, cur.col_offset)))
+            elif isinstance(cur, ast.Name):
+                if isinstance(cur.ctx, ast.Store):
+                    self.bind(cur.id, cur)
+                elif isinstance(cur.ctx, ast.Del):
+                    self.bind(cur.id, cur, None)
+            elif isinstance(cur, ast.Assign):
+                stack.append(("target", cur, cur.targets))
+                if cur.value is not None:
+                    stack.append(cur.value)
+            elif isinstance(cur, ast.AnnAssign):
+                if cur.value is not None:
+                    stack.extend((("target", cur, [cur.target]), cur.value))
+                elif not isinstance(cur.target, ast.Name):
+                    stack.append(cur.target)
+                stack.append(cur.annotation)
+            elif isinstance(cur, ast.NamedExpr):
+                stack.extend((("target", cur, [cur.target]), cur.value))
+            elif isinstance(cur, ast.Global):
+                self.scope.redirects.update((name, "global") for name in cur.names)
+            elif isinstance(cur, ast.Nonlocal):
+                self.scope.redirects.update((name, "nonlocal") for name in cur.names)
+            elif isinstance(cur, ast.Call):
+                self.calls.append((cur, self.scope))
+                stack.extend(reversed(list(ast.iter_child_nodes(cur))))
+            elif isinstance(cur, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                self.bind(cur.name, cur)
+                steps: list[object] = [*cur.decorator_list]
+                if cur.returns is not None:
+                    steps.append(cur.returns)
+                steps.extend((cur.args, ("enter_fn", cur.args), *cur.body, ("restore", self.scope, self.condition)))
+                stack.extend(reversed(steps))
+            elif isinstance(cur, ast.Lambda):
+                stack.extend((("restore", self.scope, self.condition), cur.body, ("enter_fn", cur.args), cur.args))
+            elif isinstance(cur, ast.ClassDef):
+                self.bind(cur.name, cur)
+                steps = [*cur.decorator_list, *cur.bases, *cur.keywords, ("enter_cls",), *cur.body, ("restore", self.scope, None)]
+                stack.extend(reversed(steps))
+            elif isinstance(cur, _COMP_NODES):
+                gens = cur.generators
+                steps = [gens[0].iter, ("enter_comp",)]
+                for idx, gen in enumerate(gens):
+                    if idx:
+                        steps.append(gen.iter)
+                    steps.append(("comp_target", gen.target))
+                    steps.extend(gen.ifs)
+                steps.extend([cur.key, cur.value] if isinstance(cur, ast.DictComp) else [cur.elt])
+                steps.append(("restore", self.scope, None))
+                stack.extend(reversed(steps))
+            elif isinstance(cur, ast.ExceptHandler):
+                steps = []
+                if cur.type is not None:
+                    steps.append(cur.type)
+                if cur.name:
+                    steps.append(("except_bind", cur))
+                steps.extend(cur.body)
+                stack.extend(reversed(steps))
+            elif isinstance(cur, _COND_NODES):
+                stack.append(("cond", -1))
+                stack.extend(reversed(list(ast.iter_child_nodes(cur))))
+                stack.append(("cond", 1))
+            elif isinstance(cur, ast.BoolOp):
+                steps = [cur.values[0], ("cond", 1), *cur.values[1:], ("cond", -1)]
+                stack.extend(reversed(steps))
+            elif isinstance(cur, ast.IfExp):
+                stack.extend((("cond", -1), cur.orelse, cur.body, ("cond", 1), cur.test))
+            else:
+                stack.extend(reversed(list(ast.iter_child_nodes(cur))))
 
     def extract(self, tree):
-        self.visit(tree)
+        self._visit(tree)
         for scope, name, role in self.nonlocal_events:
             scope.binding_scope(name).redirected_roles[name].add(role)
         for node, scope in self.calls:
@@ -554,36 +564,23 @@ class _PyImports(ast.NodeVisitor):
                 continue
             loader = loader or (_PY_LOADER if _PY_LOADER in valid else _PY_BUILTIN)
             literal, package, argument = self.operand(node, loader)
-            owners, absolute = [UNKNOWN], False
-            if roles == valid and len(valid) == 1 and literal is not None:
-                absolute = not literal.startswith(".")
-                if absolute:
-                    owners = self.resolver.lookup(self.path, literal, 0)
-                elif loader == _PY_LOADER and package:
-                    tail = literal.lstrip(".")
-                    up = len(literal) - len(tail) - 1
-                    parts = package.split(".")
-                    if up < len(parts) and all(part.isidentifier() for part in parts):
-                        owners = self.resolver.lookup(self.path, ".".join(parts[:len(parts) - up] + ([tail] if tail else [])), 0)
-            self.record(callee, "py-load", compact_json([loader, argument]), owners, absolute)
-            if absolute and loader == _PY_BUILTIN:
-                self.fromlist(node, callee, literal)
+            certain = roles == valid and len(valid) == 1
+            offset = self.offset(callee.lineno, callee.col_offset)
+            children = self.fromlist(node) if loader == _PY_BUILTIN else ()
+            self.ops.append(BlobOpFact("py-load", (callee.lineno, offset, loader, certain, literal,
+                                                    package, argument, children)))
 
-    def fromlist(self, node, callee, name):
+    def fromlist(self, node):
         value = node.args[3] if len(node.args) > 3 else next(
             (kw.value for kw in node.keywords if kw.arg == "fromlist"), None
         )
         if value is None or isinstance(value, ast.Constant) and not value.value:
-            return
+            return ()
         if isinstance(value, (ast.Tuple, ast.List, ast.Set)) and all(
             isinstance(item, ast.Constant) and isinstance(item.value, str) for item in value.elts
         ):
-            for child in dict.fromkeys(item.value for item in value.elts):
-                _, candidates = self.resolver.from_import(self.path, name, 0, child)
-                if any(candidate.kind == "path" for candidate in candidates):
-                    self.record(callee, "py-load", compact_json([_PY_BUILTIN, name + "." + child]), candidates, True)
-        else:
-            self.record(callee, "py-load", compact_json([_PY_BUILTIN, name, "fromlist"]), [UNKNOWN], False)
+            return tuple(dict.fromkeys(item.value for item in value.elts))
+        return None
 
     def operand(self, node, loader):
         args = {kw.arg: kw.value for kw in node.keywords}
@@ -610,3 +607,23 @@ class _PyImports(ast.NodeVisitor):
             error.lineno = node.lineno
             raise error
         return None, None, compact_json(list(_operand_tokens(fragment[1:-1])))
+
+
+_BARE_CR_RE = re.compile(r"\r(?!\n)")
+
+
+def normalize_bare_cr_with_map(src: str) -> tuple[str, list[int] | None]:
+    """Convert bare CR to LF while mapping physical line numbers back to original LF lines."""
+    if not _BARE_CR_RE.search(src):
+        return src, None
+    phys_to_lf, parts, out = [0, 1], src.split("\n"), []
+    last = len(parts) - 1
+    for lf_line, part in enumerate(parts, start=1):
+        crlf = lf_line <= last and part.endswith("\r")
+        segs = (part[:-1] if crlf else part).split("\r")
+        if len(segs) > 1:
+            phys_to_lf.extend([lf_line] * (len(segs) - 1))
+        out.append("\n".join(segs) + ("\r" if crlf else ""))
+        if lf_line <= last:
+            phys_to_lf.append(lf_line + 1)
+    return "\n".join(out), phys_to_lf

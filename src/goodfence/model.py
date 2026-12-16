@@ -3,11 +3,150 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 import json
 from types import MappingProxyType
-from typing import Protocol
+from typing import NamedTuple, Protocol
+
+
+@dataclass(frozen=True, slots=True)
+class StatementFact:
+    key8: bytes
+    token_count: int
+    norm_tokens: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class FunctionFact:
+    """The suffix includes the leading :: and any duplicate numbering."""
+
+    id_suffix: str
+    line: int
+    body_tokens: int
+    statements: tuple[StatementFact, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SuppressionFact:
+    line: int
+    kind: str
+    lint: str
+
+
+@dataclass(frozen=True, slots=True)
+class ErrorFact:
+    cause: str
+    line_or_none: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class PyInitState:
+    """Portable initializer bindings, independent of native parse success."""
+
+    kind: str
+    names: tuple[str, ...] = ()
+
+
+PY_INIT_NA = PyInitState("na", ())
+PY_INIT_UNKNOWN = PyInitState("unknown", ())
+
+
+def py_init_known(names: Iterable[str]) -> PyInitState:
+    return PyInitState("known", tuple(sorted(set(names))))
+
+
+class RustTokenFact(NamedTuple):
+    kind: str
+    raw: str
+    line: int
+    start: int
+
+
+CPP_OP_EXPORTED = 1 << 0
+CPP_OP_COMPUTED = 1 << 1
+CPP_OP_CONDITIONAL = 1 << 2
+CPP_OP_TRIGRAPH_UNCERTAIN = 1 << 3
+
+
+@dataclass(frozen=True, slots=True)
+class CppLayerOp:
+    """A preprocessing site with a physical line and normalized code-point offset."""
+
+    form: str
+    line: int
+    offset: int
+    delimiter: str
+    operand: str
+    literal_or_none: str | None
+    flags: int
+
+
+@dataclass(frozen=True, slots=True)
+class JsSiteFact:
+    line: int
+    offset: int
+    form: str
+    literal_or_none: str | None
+    operand: str
+    provenance: str
+    uncertain: bool
+
+
+@dataclass(frozen=True, slots=True)
+class BlobOpFact:
+    """Tagged declaration or dependency request before snapshot resolution."""
+
+    tag: str
+    args: tuple[object, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.tag) is not str or type(self.args) is not tuple:
+            raise TypeError("expected a string tag and tuple of arguments")
+        for arg in self.args:
+            for value in arg if type(arg) is tuple else (arg,):
+                if value is not None and type(value) not in (str, int, bool):
+                    raise TypeError("expected scalar arguments or flat tuples of scalars")
+
+
+@dataclass(frozen=True, slots=True)
+class BlobFacts:
+    """Path-independent extraction results in frontend order for cold and cached replay."""
+
+    token_count: int
+    macro_count: int
+    parse_skipped: bool
+    functions: tuple[FunctionFact, ...]
+    suppressions: tuple[SuppressionFact, ...]
+    declarations: tuple[BlobOpFact, ...]
+    graph_ops: tuple[BlobOpFact, ...]
+    layer_ops: tuple[CppLayerOp | JsSiteFact | BlobOpFact, ...]
+    errors: tuple[ErrorFact, ...]
+    py_init_state: PyInitState = PY_INIT_NA
+    rust_tokens: tuple[RustTokenFact, ...] = ()
+    rust_layer_tokens: tuple[RustTokenFact, ...] | None = None
+
+    def validate_engine_positions(self, text: str | None) -> None:
+        """Check source order and LF coordinates separately in each portable stream."""
+        for stream in (self.declarations, self.layer_ops):
+            line, start = 1, 0
+            for op in stream:
+                if not isinstance(op, BlobOpFact) or not op.tag.startswith(
+                    ("wg-", "wesl-", "oil-", "hlsl-", "gd-", "cs-")
+                ) or op.tag == "cs-namespace":
+                    continue
+                number, offset = op.args[:2]
+                if type(number) is not int or type(offset) is not int or offset < start or number < line:
+                    raise ValueError("invalid engine operation order")
+                if text is not None and (
+                    offset >= len(text) or number != line + text.count("\n", start, offset)
+                ):
+                    raise ValueError("invalid engine operation position")
+                line, start = number, offset
+
+
+Facts = Mapping[str, BlobFacts]
+Ops = tuple[tuple[BlobOpFact, ...], tuple[BlobOpFact, ...], tuple[ErrorFact, ...]]
 
 
 @dataclass(frozen=True)
@@ -67,6 +206,9 @@ class PackageGraph:
     # First `(repo-relative file, line)` that creates each edge; keys mirror `edges` / `cross_shard_edges`.
     edge_sites: dict[tuple[str, str], tuple[str, int]] = field(default_factory=dict)
     cross_shard_sites: dict[tuple[str, str], tuple[str, int]] = field(default_factory=dict)
+
+
+ScannerResult = tuple[list[FuncInfo], dict[str, int], dict[str, int], dict[str, PackageGraph], list[SuppressionHit]]
 
 
 class GraphBuilder:
@@ -210,6 +352,8 @@ class LayerRule:
     dev: bool
     reason: str
     waivable: bool = False
+    from_role: str | None = field(default=None, kw_only=True)
+    to_role: str | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -266,6 +410,30 @@ class LayerRef:
     is_dev: bool = False
     is_build: bool = False
     target_scope: str = ""
+    cpp_context: tuple[str, int | None] | None = field(default=None, kw_only=True, compare=False)
+    editor_guard: bool = field(default=False, kw_only=True)
+
+
+@dataclass(frozen=True, slots=True)
+class Roles:
+    source: frozenset[str]
+    destination: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class UnityIndex:
+    owners: Mapping[str, str]
+    roles: Mapping[str, Roles]
+    names: Mapping[str, str]
+    guids: Mapping[str, str]
+    refs: tuple[LayerRef, ...]
+    notices: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        for name in ("owners", "roles", "names", "guids"):
+            object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
+        object.__setattr__(self, "refs", tuple(self.refs))
+        object.__setattr__(self, "notices", tuple(self.notices))
 
 
 @dataclass(frozen=True, slots=True)
@@ -309,14 +477,17 @@ class LayerMeasurement:
     input_errors: tuple[LayerInputError, ...]
     rule_reports: tuple[LayerRuleReport, ...]
     active_rules: tuple[LayerRule, ...]
+    notices: tuple[str, ...] = ()
 
 
 class LayerSink(Protocol):
     """Collect dependency facts while the registry scans a snapshot."""
 
+    def bind_roles(self, roles: Mapping[str, Roles]) -> None: ...
     def record(self, ref: LayerRef) -> None: ...
     def record_error(self, err: LayerInputError) -> None: ...
     def note_source(self, lang: str, path: str) -> None: ...
+    def note_notice(self, notice: str) -> None: ...
     def note_owner(self, lang: str, owner_kind: str, owner: str) -> None: ...
     def finish(self) -> LayerMeasurement: ...
 

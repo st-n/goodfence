@@ -12,8 +12,9 @@ import pytest
 
 from goodfence.baseline import BASELINE_REL, format_baseline_toml
 from goodfence.cli import main as cli_main
-from goodfence.clones import detect_clones
-from goodfence.langs import _cfamily, scan_files
+from goodfence.clones import detect_clones, evaluate_clones
+from goodfence.langs import _cfamily
+from goodfence.langs.registry import scan_files
 from goodfence.langs.cpp import scan_cpp
 from goodfence.langs.csharp import scan_csharp
 from goodfence.langs.jsts import scan_jsts
@@ -211,8 +212,9 @@ def test_clone_location_keeps_colons_in_path(tmp_path, capsys, grown) -> None:
     (tmp_path / rel).write_text(src, encoding="utf-8")
 
     rc, data = run_check_json(tmp_path, "--target", "HEAD", capsys=capsys)
-    assert rc == 1
-    assert [(f["rule"], f["file"], f["line"]) for f in data["findings"]] == [
+    assert rc == 2 and "nonportable Git path" in data["error"]
+    findings, _ = evaluate_clones([family], rows, [])
+    assert [(f.rule, f.file, f.line) for f in findings] == [
         ("goodfence-clone-grown" if grown else "goodfence-clone-new", rel, 4),
     ]
 
@@ -808,10 +810,11 @@ const generic = <T>(x: T) => { return x; };
 function isItem(x: any): x is {id: string} { return typeof x.id === "string"; }
 function conditional<T>(x: T): T extends {v: number} ? number : never { return x as never; }
 function keys<T>(x: T): keyof {v: T} { return "v"; }
+function compare(): typeof Object.is { require(Y); return Object.is; }
 """
     funcs, *_ = scan_jsts({filename: src})
     assert {f.fn_id.split("::")[-1]: f.body_tokens for f in funcs} == {
-        "obj": 12, "generic": 3, "isItem": 8, "conditional": 5, "keys": 3,
+        "obj": 12, "generic": 3, "isItem": 8, "conditional": 5, "keys": 3, "compare": 10,
     }
 
 
@@ -925,3 +928,12 @@ def test_repeated_comparison_initializers_and_ternaries_preserve_eof_functions()
     for scan, rel, src in ((scan_cpp, "a.cpp", cpp), (scan_jsts, "a.js", js)):
         funcs, *_ = scan({rel: src})
         assert [f.fn_id for f in funcs] == [rel + "::eof"]
+
+
+def test_weighted_clone_chain_requires_strict_progress_and_keeps_first_tie():
+    from goodfence.clones import _best_chain
+
+    # Equal i or equal j must not contribute twice. A zero-weight predecessor
+    # does not improve a standalone point, even when it comes first.
+    points = [(0, 0, 0), (1, 1, 3), (1, 2, 3), (2, 1, 3), (3, 3, 2), (4, 4, 0)]
+    assert _best_chain(points) == (4, [-1, -1, -1, -1, 1, 4])

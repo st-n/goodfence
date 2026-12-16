@@ -1,0 +1,519 @@
+{
+  "clang": "21.1.8",
+  "runner": "ubuntu:26.04.1",
+  "profiles": {
+    "default": [],
+    "alternate": [
+      "NDEBUG=1",
+      "_FILE_OFFSET_BITS=64"
+    ]
+  },
+  "repositories": {
+    "abseil/abseil-cpp": {
+      "commit": "eff33cfb3b55efb344cd6f82cbebde6335c0175c",
+      "language": "c++",
+      "units": [
+        "absl/**/*.cc",
+        "absl/**/*.c"
+      ],
+      "roots": [
+        "."
+      ],
+      "headers": [
+        "absl/strings/str_cat.h",
+        "absl/container/flat_hash_map.h",
+        "absl/container/btree_map.h",
+        "absl/status/statusor.h",
+        "absl/synchronization/mutex.h",
+        "absl/time/time.h",
+        "absl/flags/flag.h",
+        "absl/log/log.h",
+        "absl/random/random.h",
+        "absl/hash/hash.h",
+        "absl/types/span.h"
+      ],
+      "force_alternate": [
+        "absl/base/config.h"
+      ],
+      "defines": [],
+      "system_roots": {
+        "google/googletest": [
+          "googletest/include",
+          "googlemock/include"
+        ],
+        "google/benchmark": [
+          "include"
+        ]
+      },
+      "external_headers": [
+        "gtest/**",
+        "gmock/**",
+        "benchmark/**"
+      ],
+      "unity_size": 10,
+      "exclude_units": [
+        "absl/time/internal/cctz/src/time_zone_name_win.cc"
+      ]
+    },
+    "nlohmann/json": {
+      "commit": "d846783474e06a101710339130f89613a4fa933d",
+      "language": "c++",
+      "units": [
+        "docs/mkdocs/docs/examples/*.cpp"
+      ],
+      "roots": [
+        "include"
+      ],
+      "headers": [
+        "nlohmann/json.hpp",
+        "nlohmann/json_view.hpp",
+        "nlohmann/ordered_map.hpp",
+        "nlohmann/json_literals.hpp",
+        "nlohmann/adl_serializer.hpp"
+      ],
+      "force_alternate": [
+        "nlohmann/json_fwd.hpp"
+      ],
+      "defines": [],
+      "unity_size": 17
+    },
+    "facebook/zstd": {
+      "commit": "2a704a1c0f13a427081651d3e0e1380adbab3999",
+      "language": "c",
+      "units": [
+        "lib/**/*.c",
+        "examples/*.c",
+        "programs/*.c",
+        "tests/*.c"
+      ],
+      "roots": [
+        "lib",
+        "lib/common",
+        "lib/compress",
+        "lib/decompress",
+        "lib/dictBuilder",
+        "programs"
+      ],
+      "headers": [
+        "zstd.h",
+        "zdict.h",
+        "zstd_errors.h"
+      ],
+      "force_alternate": [
+        "zstd.h"
+      ],
+      "defines": [],
+      "unity_size": 4
+    },
+    "google/googletest": {
+      "commit": "fcf5529f043a9f445af921815a8013577a69ed75",
+      "language": "c++",
+      "units": [
+        "googletest/src/*.cc",
+        "googlemock/src/*.cc",
+        "googletest/test/*.cc",
+        "googlemock/test/*.cc",
+        "googletest/samples/*.cc"
+      ],
+      "roots": [
+        "googletest/include",
+        "googlemock/include",
+        "googletest",
+        "googlemock"
+      ],
+      "headers": [
+        "gmock/gmock.h",
+        "gtest/gtest.h",
+        "gtest/gtest-spi.h",
+        "gmock/gmock-matchers.h",
+        "gtest/gtest-typed-test.h"
+      ],
+      "force_alternate": [
+        "gtest/gtest.h"
+      ],
+      "defines": [],
+      "unity_size": 5
+    },
+    "fmtlib/fmt": {
+      "commit": "33e7f2f3dcba88d971455a389520b37ff8784e6f",
+      "language": "c++",
+      "units": [
+        "src/*.cc",
+        "test/*-test.cc"
+      ],
+      "roots": [
+        "include",
+        "test/gtest"
+      ],
+      "headers": [
+        "fmt/format.h",
+        "fmt/args.h",
+        "fmt/chrono.h",
+        "fmt/color.h",
+        "fmt/compile.h",
+        "fmt/os.h",
+        "fmt/ostream.h",
+        "fmt/printf.h",
+        "fmt/ranges.h",
+        "fmt/std.h",
+        "fmt/xchar.h"
+      ],
+      "force_alternate": [
+        "fmt/core.h"
+      ],
+      "defines": [],
+      "unity_size": 2,
+      "exclude_units": [
+        "test/header-only-test.cc"
+      ]
+    },
+    "gabime/spdlog": {
+      "commit": "c8143c8df9ba3c3034be0e8f7b0a48409d1914d1",
+      "language": "c++",
+      "units": [
+        "src/*.cpp",
+        "example/*.cpp",
+        "tests/*.cpp"
+      ],
+      "roots": [
+        "include"
+      ],
+      "headers": [
+        "spdlog/spdlog.h",
+        "spdlog/async.h",
+        "spdlog/cfg/env.h",
+        "spdlog/sinks/daily_file_sink.h",
+        "spdlog/sinks/rotating_file_sink.h",
+        "spdlog/sinks/stdout_color_sinks.h",
+        "spdlog/sinks/tcp_sink.h",
+        "spdlog/sinks/udp_sink.h",
+        "spdlog/sinks/ringbuffer_sink.h",
+        "spdlog/sinks/syslog_sink.h",
+        "spdlog/sinks/dup_filter_sink.h"
+      ],
+      "force_alternate": [
+        "spdlog/common.h"
+      ],
+      "defines": [
+        "SPDLOG_COMPILED_LIB"
+      ],
+      "unity_size": 2,
+      "stubs": {
+        "catch2/catch_user_config.hpp": "#ifndef CATCH_USER_CONFIG_HPP_INCLUDED\n#define CATCH_USER_CONFIG_HPP_INCLUDED\n#endif\n"
+      },
+      "system_roots": {
+        "catchorg/Catch2": [
+          "src"
+        ]
+      },
+      "external_headers": [
+        "catch2/**"
+      ],
+      "exclude_units": [
+        "tests/test_systemd*.cpp"
+      ]
+    },
+    "google/benchmark": {
+      "commit": "7440d55e581abea0a69bc29967df8b0dd9a66b97",
+      "language": "c++",
+      "units": [
+        "src/*.cc",
+        "test/*_gtest.cc"
+      ],
+      "roots": [
+        "include",
+        "src"
+      ],
+      "headers": [
+        "benchmark/benchmark.h",
+        "benchmark/benchmark_api.h",
+        "benchmark/reporter.h",
+        "benchmark/state.h",
+        "benchmark/registration.h",
+        "benchmark/statistics.h"
+      ],
+      "force_alternate": [],
+      "defines": [],
+      "unity_size": 2,
+      "system_roots": {
+        "google/googletest": [
+          "googletest/include",
+          "googlemock/include"
+        ]
+      },
+      "external_headers": [
+        "gtest/**",
+        "gmock/**"
+      ]
+    },
+    "catchorg/Catch2": {
+      "commit": "35d98071b9871d8be82c136e7e4f223be5261ffc",
+      "language": "c++",
+      "units": [
+        "src/catch2/**/*.cpp",
+        "tests/SelfTest/UsageTests/*.cpp",
+        "tests/SelfTest/IntrospectiveTests/*.cpp"
+      ],
+      "roots": [
+        "src",
+        "tests/SelfTest"
+      ],
+      "headers": [
+        "catch2/catch_all.hpp",
+        "catch2/catch_test_macros.hpp",
+        "catch2/matchers/catch_matchers_all.hpp",
+        "catch2/generators/catch_generators_all.hpp"
+      ],
+      "force_alternate": [],
+      "defines": [],
+      "unity_size": 9,
+      "stubs": {
+        "catch2/catch_user_config.hpp": "#ifndef CATCH_USER_CONFIG_HPP_INCLUDED\n#define CATCH_USER_CONFIG_HPP_INCLUDED\n#endif\n"
+      },
+      "smoke_unit": "src/catch2/catch_session.cpp"
+    },
+    "doctest/doctest": {
+      "commit": "d44d4f6e66232d716af82f00a063759e9d0e50d6",
+      "language": "c++",
+      "units": [
+        "examples/all_features/*.cpp"
+      ],
+      "roots": [
+        ".",
+        "doctest/parts"
+      ],
+      "headers": [
+        "doctest/doctest.h",
+        "doctest_fwd.h"
+      ],
+      "force_alternate": [],
+      "defines": [],
+      "smoke_unit": "examples/all_features/double_stringification.cpp"
+    },
+    "Tessil/robin-map": {
+      "commit": "91362aab8f2c63ef90bf7c21fb2c3283ded5ae48",
+      "language": "c++",
+      "units": [
+        "tests/*.cpp"
+      ],
+      "roots": [
+        "include"
+      ],
+      "headers": [
+        "tsl/robin_map.h",
+        "tsl/robin_set.h"
+      ],
+      "force_alternate": [],
+      "defines": [],
+      "stubs": {
+        "boost/mpl/list.hpp": "",
+        "boost/test/unit_test.hpp": ""
+      }
+    },
+    "CLIUtils/CLI11": {
+      "commit": "e0081476ab5ce61a4efc2d8e7f3196a9cb3f137f",
+      "language": "c++",
+      "units": [
+        "examples/*.cpp"
+      ],
+      "roots": [
+        "include"
+      ],
+      "headers": [
+        "CLI/CLI.hpp",
+        "CLI/App.hpp",
+        "CLI/Config.hpp",
+        "CLI/Validators.hpp"
+      ],
+      "force_alternate": [],
+      "defines": [],
+      "unity_size": 2,
+      "system_roots": {
+        "nlohmann/json": [
+          "include"
+        ]
+      },
+      "external_headers": [
+        "nlohmann/**"
+      ],
+      "smoke_unit": "examples/json.cpp"
+    },
+    "Neargye/magic_enum": {
+      "commit": "dfb82b30f6e4ed5b7233a9ca026b7c22b284b3b3",
+      "language": "c++",
+      "units": [
+        "example/*.cpp"
+      ],
+      "roots": [
+        "include"
+      ],
+      "headers": [
+        "magic_enum/magic_enum.hpp",
+        "magic_enum/magic_enum_all.hpp",
+        "magic_enum/magic_enum_flags.hpp"
+      ],
+      "force_alternate": [],
+      "defines": []
+    },
+    "Tencent/rapidjson": {
+      "commit": "297637bc0a0f00dc504dbc1a47ebdaa577f8ae19",
+      "language": "c++",
+      "units": [
+        "example/**/*.cpp",
+        "test/unittest/*.cpp"
+      ],
+      "roots": [
+        "include"
+      ],
+      "headers": [
+        "rapidjson/document.h",
+        "rapidjson/reader.h",
+        "rapidjson/writer.h",
+        "rapidjson/prettywriter.h",
+        "rapidjson/pointer.h",
+        "rapidjson/schema.h",
+        "rapidjson/uri.h",
+        "rapidjson/filereadstream.h",
+        "rapidjson/filewritestream.h",
+        "rapidjson/istreamwrapper.h",
+        "rapidjson/ostreamwrapper.h"
+      ],
+      "force_alternate": [],
+      "defines": [],
+      "unity_size": 3,
+      "system_roots": {
+        "google/googletest": [
+          "googletest/include",
+          "googlemock/include"
+        ]
+      },
+      "external_headers": [
+        "gtest/**"
+      ]
+    },
+    "madler/zlib": {
+      "commit": "3a4e51569cbdf19726935cd308e69d395d051935",
+      "language": "c",
+      "units": [
+        "*.c",
+        "examples/*.c"
+      ],
+      "roots": [
+        "."
+      ],
+      "headers": [
+        "zlib.h"
+      ],
+      "force_alternate": [],
+      "defines": []
+    },
+    "lz4/lz4": {
+      "commit": "d1a3191d4ba622208fb9787239e4bca29d00f27a",
+      "language": "c",
+      "units": [
+        "lib/*.c",
+        "examples/*.c",
+        "programs/*.c"
+      ],
+      "roots": [
+        "lib"
+      ],
+      "headers": [
+        "lz4.h",
+        "lz4hc.h",
+        "lz4frame.h"
+      ],
+      "force_alternate": [],
+      "defines": []
+    },
+    "Cyan4973/xxHash": {
+      "commit": "2ec67caeb18ec15ae60c0853174331089acddfc0",
+      "language": "c",
+      "units": [
+        "xxhash.c",
+        "cli/*.c"
+      ],
+      "roots": [
+        "."
+      ],
+      "headers": [
+        "xxhash.h"
+      ],
+      "force_alternate": [],
+      "defines": []
+    },
+    "libexpat/libexpat": {
+      "commit": "28488cf1dfbf09362a2870a7ad1f1babe658e29a",
+      "language": "c",
+      "units": [
+        "expat/lib/*.c"
+      ],
+      "roots": [
+        "expat/lib"
+      ],
+      "headers": [
+        "expat.h",
+        "expat_external.h"
+      ],
+      "force_alternate": [],
+      "defines": [
+        "XML_GE=1",
+        "XML_CONTEXT_BYTES=1024",
+        "HAVE_GETRANDOM=1"
+      ],
+      "stubs": {
+        "expat_config.h": ""
+      },
+      "external_headers": [
+        "expat_config.h"
+      ]
+    },
+    "libuv/libuv": {
+      "commit": "156e63c9988fff73b0ee54c1df2266ab231aec91",
+      "language": "c",
+      "units": [
+        "src/*.c",
+        "src/unix/*.c",
+        "test/test-*.c",
+        "test/benchmark-*.c"
+      ],
+      "roots": [
+        "include",
+        "src",
+        "src/unix"
+      ],
+      "headers": [
+        "uv.h"
+      ],
+      "force_alternate": [],
+      "defines": [],
+      "unity_size": 12,
+      "exclude_units": [
+        "src/unix/aix*.c",
+        "src/unix/bsd-*.c",
+        "src/unix/cygwin.c",
+        "src/unix/darwin*.c",
+        "src/unix/freebsd.c",
+        "src/unix/fsevents.c",
+        "src/unix/haiku.c",
+        "src/unix/hurd.c",
+        "src/unix/ibmi.c",
+        "src/unix/kqueue.c",
+        "src/unix/netbsd.c",
+        "src/unix/no-*.c",
+        "src/unix/openbsd.c",
+        "src/unix/os390*.c",
+        "src/unix/posix-*.c",
+        "src/unix/qnx.c",
+        "src/unix/random-getentropy.c",
+        "src/unix/sunos.c",
+        "src/unix/sysinfo-*.c"
+      ],
+      "smoke_unit": "src/unix/linux.c"
+    }
+  },
+  "standards": {
+    "c": "c17",
+    "c++": "c++20"
+  }
+}
