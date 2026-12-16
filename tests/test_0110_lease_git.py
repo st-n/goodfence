@@ -561,6 +561,7 @@ def test_r3_mc4_head_pinning_mc1_membership_and_index_sig_binding(
         return real_spawn(cmd, env)
     with monkeypatch.context() as mp:
         mp.setattr(lease_git, "_spawn_child", _counting_spawn)
+        mp.setattr(lease_git.git_records, "ambient_paths", lambda: ())
         with LeaseSession(str(repo), str(l_fn), defer_resolve=True) as sess_fn:
             res_fn = check_lease(sess_fn)
     assert spawned <= 4

@@ -126,6 +126,29 @@ def built_dist(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
     return wheels[0], sdists[0]
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _session_hermetic_home(tmp_path_factory: pytest.TempPathFactory):
+    """Redirect HOME/XDG before any module-scoped fixture calls git_io (prevents real-home tripwire on CI runners)."""
+    shome = tmp_path_factory.mktemp("_session_home").resolve()
+    shome.chmod(0o700)
+    keys = ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "GOODFENCE_STATE_DIR", "RUSTUP_HOME", "CARGO_HOME")
+    prev = {k: os.environ.get(k) for k in keys}
+    os.environ.setdefault("RUSTUP_HOME", os.path.join(_REAL_HOME, ".rustup"))
+    os.environ.setdefault("CARGO_HOME", os.path.join(_REAL_HOME, ".cargo"))
+    os.environ["HOME"] = str(shome)
+    os.environ["XDG_CONFIG_HOME"] = str(shome / ".config")
+    os.environ["XDG_STATE_HOME"] = str(shome / ".local/state")
+    os.environ["GOODFENCE_STATE_DIR"] = str(shome / ".local/state/goodfence")
+    try:
+        yield
+    finally:
+        for k, v in prev.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 @pytest.fixture(autouse=True)
 def _hermetic_env(tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
     """Fake HOME/XDG/git config; drop inherited GIT_* (superset of GIT_DIR & co), provider keys and GOODFENCE_*."""
