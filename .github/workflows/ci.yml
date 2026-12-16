@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -26,37 +27,61 @@ jobs:
 
     steps:
       - name: Checkout repository (full history)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: false
           version: "0.13.10"
+          require-checksums: "true"
 
-      - name: Sync development environment
-        run: uv sync --python ${{ matrix.python-version }}
+      - name: Sync locked development environment
+        env:
+          PYTHON_VERSION: ${{ matrix.python-version }}
+        run: uv sync --locked --python "$PYTHON_VERSION"
 
       - name: Run test suite
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-        run: uv run pytest -v
+        run: uv run --locked --no-sync pytest -v
 
       - name: Build wheel and sdist
-        run: uv build --no-create-gitignore --out-dir dist
+        shell: bash
+        env:
+          BASE_REF: "origin/${{ github.base_ref }}"
+        run: |
+          set -euo pipefail
+          REPO_ROOT="$PWD"
+          TRUSTED_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TRUSTED_DIR"' EXIT
+          mkdir -p "$TRUSTED_DIR/.github/release"
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            if git cat-file -e "${BASE_REF}:.github/release/build-constraints.txt" 2>/dev/null; then
+              git show "${BASE_REF}:.github/release/build-constraints.txt" > "$TRUSTED_DIR/.github/release/build-constraints.txt"
+            else
+              echo "::error::Base ref ${BASE_REF} lacks trusted build constraints"
+              exit 1
+            fi
+          else
+            cp .github/release/build-constraints.txt "$TRUSTED_DIR/.github/release/build-constraints.txt"
+          fi
+          (cd "$TRUSTED_DIR" && uv build --no-create-gitignore --build-constraints .github/release/build-constraints.txt --require-hashes --out-dir "$REPO_ROOT/dist" "$REPO_ROOT")
 
       - name: Smoke-test installed wheel from filesystem root
         shell: bash
+        env:
+          PYTHON_VERSION: ${{ matrix.python-version }}
         run: |
           set -euo pipefail
           TMP_VENV="$(mktemp -d)"
           trap 'rm -rf "$TMP_VENV"' EXIT
-          uv venv --python "${{ matrix.python-version }}" "$TMP_VENV"
-          uv pip install --python "$TMP_VENV/bin/python" dist/goodfence-*.whl
+          uv venv --python "$PYTHON_VERSION" "$TMP_VENV"
+          uv pip install --python "$TMP_VENV/bin/python" dist/goodfence-*-py3-none-any.whl
           (
             cd /
             "$TMP_VENV/bin/goodfence" --help
@@ -73,19 +98,40 @@ jobs:
 
     steps:
       - name: Checkout candidate repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
           enable-cache: false
           version: "0.13.10"
+          require-checksums: "true"
 
       - name: Build candidate wheel and sdist
-        run: uv build --no-create-gitignore --out-dir dist
+        shell: bash
+        env:
+          BASE_REF: "origin/${{ github.base_ref }}"
+        run: |
+          set -euo pipefail
+          REPO_ROOT="$PWD"
+          TRUSTED_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TRUSTED_DIR"' EXIT
+          mkdir -p "$TRUSTED_DIR/.github/release"
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            if git cat-file -e "${BASE_REF}:.github/release/build-constraints.txt" 2>/dev/null; then
+              git show "${BASE_REF}:.github/release/build-constraints.txt" > "$TRUSTED_DIR/.github/release/build-constraints.txt"
+            else
+              echo "::error::Base ref ${BASE_REF} lacks trusted build constraints"
+              exit 1
+            fi
+          else
+            cp .github/release/build-constraints.txt "$TRUSTED_DIR/.github/release/build-constraints.txt"
+          fi
+          (cd "$TRUSTED_DIR" && uv build --no-create-gitignore --build-constraints .github/release/build-constraints.txt --require-hashes --out-dir "$REPO_ROOT/dist" "$REPO_ROOT")
 
       - name: Validate candidate artifact directory
         shell: bash
@@ -93,10 +139,17 @@ jobs:
           set -euo pipefail
           shopt -s nullglob dotglob
           entries=(dist/*)
-          wheels=(dist/goodfence-*.whl)
+          all_wheels=(dist/*.whl)
+          wheels=(dist/goodfence-*-py3-none-any.whl)
           sdists=(dist/goodfence-*.tar.gz)
-          if (( ${#entries[@]} != 2 || ${#wheels[@]} != 1 || ${#sdists[@]} != 1 )); then
-            echo "::error::Expected exactly a wheel and an sdist in dist/"
+          for whl in "${all_wheels[@]}"; do
+            if [[ ! "${whl#dist/}" =~ ^goodfence-[0-9][0-9A-Za-z.+!]*-py3-none-any\.whl$ ]]; then
+              echo "::error::Platform or non-universal wheel forbidden in dist/: $whl"
+              exit 1
+            fi
+          done
+          if (( ${#entries[@]} != 2 || ${#all_wheels[@]} != 1 || ${#wheels[@]} != 1 || ${#sdists[@]} != 1 )); then
+            echo "::error::Expected exactly one py3-none-any wheel and one sdist in dist/"
             exit 1
           fi
           for entry in "${entries[@]}"; do
@@ -107,7 +160,7 @@ jobs:
           done
 
       - name: Upload candidate build artifacts
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: candidate-dist
           path: dist/*
@@ -123,19 +176,19 @@ jobs:
 
     steps:
       - name: Checkout repository (full history)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Download candidate build artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: candidate-dist
           path: ${{ runner.temp }}/candidate-dist
 
       - name: Set up Python (stdlib-only trusted runner)
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -145,15 +198,22 @@ jobs:
           BASE_REF: "origin/${{ github.base_ref }}"
         run: |
           set -euo pipefail
-          DIST_DIR="${{ runner.temp }}/candidate-dist"
+          DIST_DIR="$RUNNER_TEMP/candidate-dist"
           TRUSTED_DIR="$(mktemp -d)"
           trap 'rm -rf "$TRUSTED_DIR"' EXIT
           shopt -s nullglob dotglob
           entries=("$DIST_DIR"/*)
-          WHEELS=("$DIST_DIR"/goodfence-*.whl)
+          ALL_WHEELS=("$DIST_DIR"/*.whl)
+          WHEELS=("$DIST_DIR"/goodfence-*-py3-none-any.whl)
           SDISTS=("$DIST_DIR"/goodfence-*.tar.gz)
-          if (( ${#entries[@]} != 2 || ${#WHEELS[@]} != 1 || ${#SDISTS[@]} != 1 )); then
-            echo "::error::Expected exactly a wheel and an sdist in the downloaded artifact directory"
+          for whl in "${ALL_WHEELS[@]}"; do
+            if [[ ! "${whl#"$DIST_DIR"/}" =~ ^goodfence-[0-9][0-9A-Za-z.+!]*-py3-none-any\.whl$ ]]; then
+              echo "::error::Platform or non-universal wheel forbidden in downloaded artifacts: $whl"
+              exit 1
+            fi
+          done
+          if (( ${#entries[@]} != 2 || ${#ALL_WHEELS[@]} != 1 || ${#WHEELS[@]} != 1 || ${#SDISTS[@]} != 1 )); then
+            echo "::error::Expected exactly one py3-none-any wheel and one sdist in the downloaded artifact directory"
             exit 1
           fi
           for entry in "${entries[@]}"; do
@@ -162,7 +222,7 @@ jobs:
               exit 1
             fi
           done
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             if git cat-file -e "${BASE_REF}:scripts/verify_export.py" 2>/dev/null && git cat-file -e "${BASE_REF}:export/INVENTORY.txt" 2>/dev/null; then
               git show "${BASE_REF}:scripts/verify_export.py" > "$TRUSTED_DIR/verify_export.py"
               git show "${BASE_REF}:export/INVENTORY.txt" > "$TRUSTED_DIR/INVENTORY.txt"
@@ -184,10 +244,11 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           BASE_REF: "origin/${{ github.base_ref }}"
+          EVENT_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
           REPO_ROOT="$PWD"
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             TRUSTED_SRC="$(mktemp -d)"
             trap 'rm -rf "$TRUSTED_SRC"' EXIT
             if git cat-file -e "${BASE_REF}:src/goodfence/policy.py" 2>/dev/null; then
@@ -200,7 +261,7 @@ jobs:
             fi
           else
             PYTHONPATH="$REPO_ROOT/src" python3 -P -m goodfence report --root "$REPO_ROOT"
-            BEFORE="${{ github.event.before }}"
+            BEFORE="${EVENT_BEFORE:-}"
             ZERO_SHA="0000000000000000000000000000000000000000"
             if [ -n "$BEFORE" ] && [ "$BEFORE" != "$ZERO_SHA" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
               PUSH_TARGET="$BEFORE"
@@ -211,3 +272,92 @@ jobs:
             fi
             PYTHONPATH="$REPO_ROOT/src" python3 -P -m goodfence check --ci --root "$REPO_ROOT" --target "$PUSH_TARGET"
           fi
+
+  native-differential:
+    name: Native differential parity (Python 3.14.4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Non-blocking until N1 lands (spec §2 L49 / E4)
+    continue-on-error: true
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14.4"
+          enable-cache: false
+          version: "0.13.10"
+          require-checksums: "true"
+
+      - name: Set up pinned Python 3.14.4
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14.4"
+
+      - name: Sync locked development environment (Python 3.14.4)
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv sync --locked --python 3.14.4
+          ACTUAL="$(python3.14 -I -S -V)"
+          [[ "$ACTUAL" == "Python 3.14.4" ]] || { echo "::error::Expected Python 3.14.4 on PATH, got $ACTUAL"; exit 1; }
+          VENV_VER="$(uv run --locked --no-sync python -V)"
+          [[ "$VENV_VER" == "Python 3.14.4" ]] || { echo "::error::Expected uv venv Python 3.14.4, got $VENV_VER"; exit 1; }
+
+      - name: Build native goodfence binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path rust/Cargo.toml --locked --bin goodfence
+          test -x rust/target/debug/goodfence
+
+      - name: Run cross-engine differential suites with nonzero corpus assertions
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          JUNIT="$RUNNER_TEMP/native-diff-junit.xml"
+          uv run --locked --no-sync pytest -v --junitxml="$JUNIT" tests/ng/O tests/ng/Y tests/ng/F
+          python3.14 -I -S - "$JUNIT" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          suites = [root] if root.tag == "testsuite" else list(root.findall("testsuite"))
+          total = sum(int(s.attrib.get("tests", 0)) for s in suites)
+          failed = sum(int(s.attrib.get("failures", 0)) + int(s.attrib.get("errors", 0)) for s in suites)
+          skipped = sum(int(s.attrib.get("skipped", 0)) for s in suites)
+          print(f"pytest differential corpus: tests={total} failed={failed} skipped={skipped}")
+          assert total > 0, "differential pytest corpus must be strictly nonzero"
+          assert failed == 0 and skipped == 0, f"unexpected failures={failed} or skipped={skipped}"
+          PY
+          PY_ORACLE_LOG="$RUNNER_TEMP/python-v2-parity.log"
+          python3.14 -I -S tests/ng/Y/test_python_v2_parity.py | tee "$PY_ORACLE_LOG"
+          python3.14 -I -S - "$PY_ORACLE_LOG" <<'PY'
+          import re, sys
+          text = open(sys.argv[1], encoding="utf-8").read()
+          counts = [int(m.group(1)) for m in re.finditer(r"\b(\d+) files, 0 differences\b", text)]
+          total = sum(counts)
+          print(f"python v2 oracle corpus: suites={len(counts)} files={total}")
+          assert len(counts) > 0 and total > 0, f"python v2 oracle ran zero files: {text!r}"
+          PY
+          NATIVE_FACTS="$RUNNER_TEMP/native-facts.jsonl"
+          ./rust/target/debug/goodfence facts --jsonl --no-cache --root . > "$NATIVE_FACTS"
+          python3.14 -I -S - "$NATIVE_FACTS" <<'PY'
+          import json, sys
+          lines = [ln for ln in open(sys.argv[1], encoding="utf-8") if ln.strip()]
+          assert len(lines) > 1, "native facts/1 stream must contain header and nonzero file records"
+          header = json.loads(lines[0])
+          assert header.get("schema") == "facts/1", header
+          assert int(header.get("file_count", 0)) > 0, f"native facts corpus file_count must be > 0: {header}"
+          assert header["file_count"] == len(lines) - 1, (header["file_count"], len(lines) - 1)
+          print(f"native facts/1 corpus: file_count={header['file_count']}")
+          PY
+          PYTHONPATH="$PWD/src" python3.14 -P -m goodfence facts --jsonl --root . --compare "$NATIVE_FACTS"
