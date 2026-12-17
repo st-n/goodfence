@@ -16,7 +16,7 @@ from typing import Any
 
 from goodfence.blob_facts import RawBlob, decode_legacy_source
 from goodfence.config import GoodfenceConfig, load_config
-from goodfence.config_values import SHADER_LANGS
+from goodfence.config_values import SCRIPT_LANGS, SHADER_LANGS
 from goodfence.git_io import walk_repo_files, walk_tree_files
 from goodfence.langs._cfamily import is_test_path, lex_cfamily, match_delim
 from goodfence.langs._cfamily_lex import TYPESCRIPT_EXTS
@@ -30,6 +30,7 @@ from goodfence.layers import LayerSnapshot
 from goodfence.lease import serialize_lease_path
 from goodfence.model import DETECTOR_VERSION, LEGACY_DETECTOR, Finding, FuncInfo, ScanSnapshot
 from goodfence.ratchet import scan_diff_test_skips
+from goodfence.script_ratchet import ScriptSnapshot, script_rows
 
 FACTS_SCHEMA_VERSION = "facts/1"
 _HEADER_KEYS = ("record", "schema", "python_version", "detector_version", "repo_mode", "file_count")
@@ -85,7 +86,7 @@ def _file_lang(rel: str, ext_map: Mapping[str, str]) -> str:
 
 
 def _file_role(rel: str, lang: str) -> str:
-    if lang == "rust" and posixpath.basename(rel) == "Cargo.toml":
+    if (lang == "rust" and posixpath.basename(rel) == "Cargo.toml") or rel.lower().endswith(".psd1"):
         return "manifest"
     return "test" if (_is_test_py(rel) if lang == "python" else _is_test_rs(rel) if lang == "rust" else is_test_path(rel)) else "production"
 
@@ -237,18 +238,20 @@ def collect_facts(
     all_paths = sorted({p for p in (raw_by | text_by | blocked) if _file_lang(p, ext_map)}, key=lambda p: _raw_key(serialize_lease_path(p)))
     skips_by: dict[str, list[dict[str, object]]] = defaultdict(list)
     if include_skips and raw_by:
-        heads = {rel: raw_by[rel] for rel in all_paths if rel in raw_by}
+        heads = {rel: raw_by[rel] for rel in all_paths if rel in raw_by and _file_lang(rel, ext_map) not in SCRIPT_LANGS}
         added = {rel: [(ln, "") for ln in range(1, max(_line_count(raw.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")), 1) + 1)]
                  for rel, raw in heads.items()}
         for f in scan_diff_test_skips(added, head_sources=heads):
             skips_by[f.file].append({"rule": f.rule, "line": f.line, "symbol": f.symbol, "actual": f.actual})
 
+    if isinstance(snap, ScriptSnapshot):
+        script_rows(snap, errors_by, skips_by, include_skips)
     records: list[dict[str, object]] = []
     for rel in all_paths:
         lang, raw = _file_lang(rel, ext_map), raw_by.get(rel, b"")
         src = text_by[rel] if rel in text_by else raw.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
         file_funcs = funcs_by.get(rel, [])
-        ends = _end_lines(lang, rel, src, file_funcs)
+        ends = snap.ends if isinstance(snap, ScriptSnapshot) and rel in snap.scripts else _end_lines(lang, rel, src, file_funcs)
         fn_rows = sorted(
             ({"symbol": (sym := fn.fn_id[len(rel):] if fn.fn_id.startswith(rel) else fn.fn_id), "start_line": fn.line,
               "end_line": max(fn.line, ends.get(sym if lang == "python" else fn.fn_id, fn.line)),

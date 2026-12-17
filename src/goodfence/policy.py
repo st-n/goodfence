@@ -19,7 +19,7 @@ from goodfence.cycles import compute_all_cycles
 from goodfence.engine_config import EngineOptions
 from goodfence.git_io import (
     compute_prospective_merge_tree, git_added_lines_by_file, git_diff_name_status_z, is_git_repo, is_shallow_repo,
-    list_tree_entries, read_blobs_batch, resolve_commit, resolve_merge_base, resolve_target_ref,
+    list_tree_entries, irregular_path, read_blobs_batch, resolve_commit, resolve_merge_base, resolve_target_ref,
     track_worktree_reads, verify_worktree_reads, walk_tree_files,
 )
 from goodfence.git_records import Comparison
@@ -307,6 +307,16 @@ def _evaluate_bootstrap(
     )
 
 
+def _policy_link(f):
+    return f.file in POLICY_FILE_SET and f.anchor.startswith("nonreg\x00") and (
+        f.actual == "symlink" or f.actual.startswith(("mode=120000 ", "mode=160000 ")))
+
+
+def _base_policy(bundle):
+    errors = tuple(f for f in bundle.errors if not _policy_link(f))
+    return replace(bundle, errors=errors) if errors != bundle.errors else bundle
+
+
 def _evaluate_ci(
     *,
     repo: Path,
@@ -315,6 +325,9 @@ def _evaluate_ci(
     today: datetime.date,
     apply_rename_map: bool,
     state: FeatureState,
+    candidate_tree: str | None = None,
+    pinned: PolicyBundle | None = None,
+    policy_loader=None,
 ) -> PolicyCheckOutcome:
     if not target_ref or not target_ref.strip():
         return _fatal("`--ci` requires an explicit `--target <ref>` (cannot trust PR-controlled config target)")
@@ -326,7 +339,8 @@ def _evaluate_ci(
     target_commit, t_err = resolve_commit(repo, target_ref.strip())
     if t_err or target_commit is None:
         return _fatal(t_err or f"cannot resolve target `{target_ref}`")
-    tree_P, p_err = compute_prospective_merge_tree(repo, target_commit, "HEAD")
+    tree_P, p_err = ((candidate_tree, None) if candidate_tree is not None else
+                     compute_prospective_merge_tree(repo, target_commit, "HEAD"))
     if p_err or tree_P is None:
         return _fatal(p_err or "failed to compute prospective merge tree")
 
@@ -345,13 +359,18 @@ def _evaluate_ci(
     alias_T, at_err = check_tree_policy_aliases(repo, target_commit)
     if at_err:
         return _fatal(at_err)
+    alias_T = [f for f in alias_T if not _policy_link(f)]
+    if link := next((f.file for f in alias_P if _policy_link(f)), None):
+        return _fatal(f"monitored path is not a regular file: `{link}`")
     if alias_P or alias_T:
         return PolicyCheckOutcome(_dedupe_findings(alias_P + alias_T), [], [], [], "team", "", {})
 
-    pT, pT_err = load_policy_from_tree(repo, target_commit)
+    policy_loader = policy_loader or load_policy_from_tree
+    pT, pT_err = (pinned, None) if pinned else policy_loader(repo, target_commit)
     if pT_err or pT is None:
         return _fatal(pT_err or "failed to load target policy")
-    pP, pP_err = load_policy_from_tree(repo, tree_P)
+    pT = _base_policy(pT)
+    pP, pP_err = (pinned, None) if pinned else policy_loader(repo, tree_P)
     if pP_err or pP is None:
         return _fatal(pP_err or "failed to load proposed policy")
     if pP.errors:
@@ -364,6 +383,8 @@ def _evaluate_ci(
             if cargo_err:
                 return _fatal(cargo_err, pP.config.mode, pP.digest)
         return PolicyCheckOutcome(_authority_errors(pP, pT), [], [], [], pP.config.mode, pP.digest, {})
+    if error := irregular_path(repo, POLICY_FILE_SET, tree_P):
+        return _fatal(error)
     if not pT.present:
         return _evaluate_bootstrap(
             repo=repo, cli_langs=cli_langs, target_commit=target_commit, tree_P=tree_P,
@@ -374,6 +395,16 @@ def _evaluate_ci(
         pT=pT, pP=pP, today=today, apply_rename_map=apply_rename_map,
         cargo_protected=pT.config.cargo_lock, precomputed_diff=diff_entries, feature_state=state,
     )
+
+
+def evaluate_commit(repo: Path, base: str, candidate: str, pinned: PolicyBundle | None, loader) -> PolicyCheckOutcome:
+    """Run CI on immutable, already planned trees in a private object view."""
+    state = FeatureState()
+    result = _evaluate_ci(
+        repo=repo, cli_langs=None, target_ref=base, today=datetime.date.today(),
+        apply_rename_map=True, state=state, candidate_tree=candidate, pinned=pinned, policy_loader=loader,
+    )
+    return _finalize_outcome(result, state)
 
 
 def evaluate_policy_check(
@@ -429,6 +460,8 @@ def _evaluate_worktree_check(
 ) -> PolicyCheckOutcome:
     run_lease(state)
     wt_aliases = check_worktree_policy_aliases(repo)
+    if link := next((f.file for f in wt_aliases if _policy_link(f)), None):
+        return _fatal(f"monitored path is not a regular file: `{link}`")
     if wt_aliases:
         return PolicyCheckOutcome(_dedupe_findings(wt_aliases), [], [], [], "team", "", {})
 
@@ -444,6 +477,8 @@ def _evaluate_worktree_check(
             if not any(f.rule == LAYER_RULE_INTEGRITY for f in errors):
                 return _fatal(cfg_errs[0].actual, "team", pP.digest)
         return PolicyCheckOutcome(_dedupe_findings(errors), [], [], [], pP.config.mode, pP.digest, {})
+    if is_git_repo(repo) and (error := irregular_path(repo, POLICY_FILE_SET)):
+        return _fatal(error)
     if pP.config.cargo_lock.enabled and not is_git_repo(repo):
         return _fatal("Cargo lockfile monitoring requires a Git comparison base.", pP.config.mode, pP.digest)
     if not pP.has_baseline:
@@ -496,12 +531,13 @@ def _evaluate_worktree_check(
     alias_T, at_err = check_tree_policy_aliases(repo, target_commit)
     if at_err:
         return _fatal(at_err, pP.config.mode, pP.digest)
-    if alias_T:
+    if alias_T := [f for f in alias_T if not _policy_link(f)]:
         return PolicyCheckOutcome(_dedupe_findings(alias_T), [], [], [], "team", pP.digest, {})
 
     pT, pT_err = load_policy_from_tree(repo, target_commit)
     if pT_err or pT is None:
         return _fatal(pT_err or "failed to read target policy", pP.config.mode, pP.digest)
+    pT = _base_policy(pT)
     team_mode = anchored is not None or pP.config.mode == "team" or (pT.present and pT.config.mode == "team")
     if team_mode and target_ref is None and target_commit == resolve_commit(repo, "HEAD")[0]:
         remote = _origin_target(repo)

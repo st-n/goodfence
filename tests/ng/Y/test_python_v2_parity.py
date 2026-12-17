@@ -128,6 +128,8 @@ def project(rows, files):
         skips, supps = [], []
         for d in f["directives"]:
             if d["kind"] == "skip":
+                if d["rule"] == "goodfence-test-skip-exempt":
+                    continue
                 symbol, actual = d["detail"].split("\0", 1)
                 skips.append(dict(rule=d["rule"], line=d["line"], symbol=symbol, actual=actual))
             else:
@@ -506,6 +508,25 @@ def test_python_deep_binop_and_hostile_tokenizer_regressions():
     cfg = GoodfenceConfig(layer_rules=(LayerRule("r1", ("python",), ("p/**",), (), ("z/**",), (), True, "no"),))
     _, layered = collect_facts(files={"p/d.py": deep, "p/i.py": deep_if}, langs="python", config=cfg)
     assert all(r["errors"] == [] and len(r["functions"]) == 1 for r in layered)
+
+
+def test_i3_d_python_skip_oracle():
+    files = {
+        "tests/test_d2_paren.py": b"import pytest\ndef test_a(): (pytest.skip)('x')\n",
+        "tests/test_d2_super.py": b"import unittest\nclass C(unittest.TestCase):\n    def test_a(self): super().skipTest('x')\n",
+        "tests/test_d2_exc.py": b"import pytest\ndef test_a(): raise pytest.skip.Exception('x')\n",
+        "tests/test_d2_ref.py": b"import pytest\nx = pytest.skip\ny = pytest.skip.Exception\n",
+        "tests/test_d7_ann.py": b"import pytest\n@pytest.mark.skip\nclass S:\n    test_live: object = lambda self: None\n",
+        "tests/test_d7_inh.py": b"import pytest\n@pytest.mark.skip\nclass S:\n    def test_a(self): pass\nclass Sub(S):\n    def test_b(self): pass\n",
+        "tests/test_d7_setup.py": b"import unittest\nclass C(unittest.TestCase):\n    def setUp(self): self.skipTest('x')\n    def test_a(self): pass\n",
+        "tests/test_d7_mod.py": b"import pytest\npytest.skip('x', allow_module_level=True)\ndef test_a(): pass\n",
+    }
+    _, recs = collect_facts(files=files, langs="python", detector="goodfence/2")
+    by_path = {r["path"]: r for r in recs}
+    for rel in ("tests/test_d2_paren.py", "tests/test_d2_super.py", "tests/test_d2_exc.py",
+                "tests/test_d7_ann.py", "tests/test_d7_inh.py", "tests/test_d7_setup.py", "tests/test_d7_mod.py"):
+        assert [s["rule"] for s in by_path[rel]["skips"]] == ["goodfence-test-skip-added"], rel
+    assert by_path["tests/test_d2_ref.py"]["skips"] == []
 
 
 def run():

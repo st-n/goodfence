@@ -1,7 +1,7 @@
 //! Cargo policy is evaluated once over the union of monitored paths. Both
 //! authorities must permit a transition for it to pass.
 mod parse;
-use super::{findings::Finding, policy::Cargo};
+use super::{policy::Cargo, types::Finding};
 use crate::{
     graph::{ascii, sha256},
     resolvers::Sources,

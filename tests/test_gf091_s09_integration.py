@@ -430,7 +430,7 @@ def test_all_runtime_ranks_present():
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run([sys.executable, "-B", "scripts/check_architecture.py", "--check"],
                             cwd=root, capture_output=True, text=True, check=True)
-    assert "95 modules" in result.stdout and "0 inversions, 0 cycles, 0 LOC violations" in result.stdout
+    assert "106 modules" in result.stdout and "0 inversions, 0 cycles, 0 LOC violations" in result.stdout
 
 
 def test_scan_only_observed_generated_miss(project, capsys):

@@ -10,6 +10,7 @@ use crate::{
     types::FenceResult,
 };
 
+use super::script::{Hooks, ScriptConfig};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,6 +23,8 @@ pub const FILES: [&str; 4] = [
 pub(super) const TAG: &str = "goodfence/2";
 pub struct Scan {
     pub files: Vec<FileFacts>,
+    pub(crate) scripts: Vec<super::script::ScriptFile>,
+    pub(crate) prior_scripts: Option<Vec<super::script::ScriptFile>>,
     pub resolution: Resolution,
     pub families: Vec<Family>,
     pub(crate) lockfiles: Sources,
@@ -33,6 +36,100 @@ impl Scan {
             .get(p)
             .map_or("", String::as_str)
     }
+    pub(crate) fn empty() -> Self {
+        Self {
+            files: vec![],
+            scripts: vec![],
+            prior_scripts: None,
+            resolution: Resolution {
+                modules: BTreeMap::new(),
+                packages: BTreeMap::new(),
+                suppression_packages: BTreeMap::new(),
+                cross: BTreeMap::new(),
+                layers: BTreeMap::new(),
+                layer_errors: BTreeMap::new(),
+                evidence: BTreeMap::new(),
+                markers: String::new(),
+            },
+            families: vec![],
+            lockfiles: BTreeMap::new(),
+        }
+    }
+}
+
+pub(crate) const SELECTOR_ERR_PREFIX: &str = "invalid path selector: ";
+
+fn is_control_or_format(ch: char) -> bool {
+    if ch.is_control() {
+        return true;
+    }
+    matches!(
+        ch as u32,
+        0x00AD
+            | 0x0600..=0x0605
+            | 0x061C
+            | 0x06DD
+            | 0x070F
+            | 0x0890..=0x0891
+            | 0x08E2
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2064
+            | 0x2066..=0x206F
+            | 0xFEFF
+            | 0xFFF9..=0xFFFB
+            | 0x110BD
+            | 0x110CD
+            | 0x13430..=0x1343F
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0001
+            | 0xE0020..=0xE007F
+    )
+}
+
+fn has_drive(value: &str) -> bool {
+    let b = value.as_bytes();
+    b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic()
+}
+
+fn is_valid_selector(value: &str) -> bool {
+    use crate::cfamily::brace_replay::is_unicode_white_space;
+    value.len() <= 1024
+        && !has_drive(value)
+        && !value.contains('\\')
+        && !value.chars().any(is_control_or_format)
+        && !value.starts_with('!')
+        && !value.contains(['[', ']'])
+        && value.split('/').all(|part| {
+            !matches!(part, "" | "." | "..")
+                && part == part.trim_matches(is_unicode_white_space)
+                && (!part.contains("**") || part == "**")
+        })
+}
+
+fn validate_selectors(values: &[String], nonempty: bool, rule_id: &str, field: &str) -> FenceResult<()> {
+    if (nonempty && values.is_empty()) || values.len() > 256 {
+        return Err(invalid(format!(
+            "{SELECTOR_ERR_PREFIX}layers.forbid ({rule_id}).{field} must have {}..=256 entries",
+            usize::from(nonempty)
+        )));
+    }
+    let mut seen = BTreeSet::new();
+    for item in values {
+        if !is_valid_selector(item) {
+            return Err(invalid(format!(
+                "{SELECTOR_ERR_PREFIX}layers.forbid ({rule_id}).{field} invalid path selector: {item:?}"
+            )));
+        }
+        if !seen.insert(item.as_str()) {
+            return Err(invalid(format!(
+                "{SELECTOR_ERR_PREFIX}layers.forbid ({rule_id}).{field} contains duplicate selector: {item:?}"
+            )));
+        }
+    }
+    Ok(())
 }
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(untagged)]
@@ -139,6 +236,9 @@ pub struct Config {
     pub(super) cycles: Cycles,
     pub(super) layers: Layers,
     pub(super) lockfiles: Locks,
+    pub shell: ScriptConfig,
+    pub powershell: ScriptConfig,
+    pub hooks: Hooks,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -161,6 +261,9 @@ impl Default for Config {
             },
             layers: Layers::default(),
             lockfiles: Locks::default(),
+            shell: ScriptConfig::default(),
+            powershell: ScriptConfig::default(),
+            hooks: Hooks::default(),
         }
     }
 }
@@ -169,13 +272,27 @@ impl Config {
         let mut cfg = read::<Self>(data, 0)?.unwrap_or_default();
         let mut ids = BTreeSet::new();
         let enabled = cfg.languages.values();
+        if let Names::One(name) = &cfg.cycles.gate
+            && name.trim().eq_ignore_ascii_case("all")
+        {
+            cfg.cycles.gate = Names::Many(strings(
+                "rust python cpp csharp jsts swift kotlin wgsl shell powershell",
+            ));
+        }
         let supported = |s: &String| {
             matches!(
                 s.as_str(),
-                "rust" | "python" | "cpp" | "csharp" | "jsts" | "swift" | "kotlin" | "wgsl"
+                "rust" | "python" | "cpp" | "csharp" | "jsts" | "swift" | "kotlin" | "wgsl" | "shell" | "powershell"
             )
         };
-        if cfg.schema != 1
+        let mixed_auto = match &cfg.languages {
+            Names::One(s) => s.contains(',') && s.split(',').any(|n| n.trim().eq_ignore_ascii_case("auto")),
+            Names::Many(v) => v.len() > 1 && v.iter().any(|n| n.trim().eq_ignore_ascii_case("auto")),
+        };
+        // Preserve pre-existing native combinations such as ["auto", "wgsl"].
+        // The Python script configuration requires an explicit language list.
+        if mixed_auto && (enabled.contains("shell") || enabled.contains("powershell"))
+            || cfg.schema != 1
             || !matches!(cfg.mode.as_str(), "team" | "local")
             || cfg.size.warn_lines == 0
             || cfg.size.fail_lines == 0
@@ -187,17 +304,34 @@ impl Config {
             return Err(invalid("unsupported configuration"));
         }
         cfg.wgsl().validate()?;
+        cfg.shell.validate()?;
+        cfg.powershell.validate()?;
+        cfg.hooks.validate()?;
         for r in cfg.rules() {
+            // Native has no [layers.cpp] resolver yet. An unconfigured
+            // C++ rule cannot use generic include lookup as ownership proof.
+            if r.langs.iter().any(|s| s == "cpp") {
+                return Err(invalid("C++ layer rules require [layers.cpp]"));
+            }
             if r.id.is_empty()
                 || !ids.insert(&r.id)
                 || r.langs.is_empty()
-                || !r.langs.iter().all(|s| enabled.contains(s))
+                || !r.langs.iter().all(|s| {
+                    enabled.contains(s)
+                        && matches!(
+                            s.as_str(),
+                            "python" | "rust" | "jsts" | "csharp" | "wgsl" | "shell" | "powershell"
+                        )
+                })
                 || r.from.is_empty()
                 || r.to.is_empty() == r.to_external.is_empty()
                 || r.reason.trim().is_empty()
             {
                 return Err(invalid("invalid layer rule"));
             }
+            validate_selectors(&r.from, true, &r.id, "from")?;
+            validate_selectors(&r.to, r.to_external.is_empty(), &r.id, "to")?;
+            validate_selectors(&r.except_from, false, &r.id, "except_from")?;
         }
         let mut paths = BTreeSet::new();
         cfg.lockfiles.cargo.paths.sort();
@@ -331,7 +465,55 @@ pub fn guarded(p: &str, protected: &[String], deny: &[String], locks: &[String])
         || locks.iter().any(|s| fold_key(p) == fold_key(s))
 }
 
+pub(super) fn exact_blob_renames<'a>(
+    before: &'a [FileFacts],
+    after: &'a [FileFacts],
+) -> BTreeMap<&'a str, &'a str> {
+    let lower_suffix = |p: &str| -> String {
+        std::path::Path::new(p)
+            .extension()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .map(|s| format!(".{}", s.to_ascii_lowercase()))
+            .unwrap_or_default()
+    };
+    let before_paths: BTreeSet<&str> = before.iter().map(|f| f.raw_path.as_str()).collect();
+    let after_paths: BTreeSet<&str> = after.iter().map(|f| f.raw_path.as_str()).collect();
+    let mut deleted: BTreeMap<(&str, String), Vec<&str>> = BTreeMap::new();
+    for f in before {
+        if !after_paths.contains(f.raw_path.as_str()) {
+            deleted
+                .entry((f.content_sha256.as_str(), lower_suffix(&f.raw_path)))
+                .or_default()
+                .push(f.raw_path.as_str());
+        }
+    }
+    let mut added: BTreeMap<(&str, String), Vec<&str>> = BTreeMap::new();
+    for f in after {
+        if !before_paths.contains(f.raw_path.as_str()) {
+            added
+                .entry((f.content_sha256.as_str(), lower_suffix(&f.raw_path)))
+                .or_default()
+                .push(f.raw_path.as_str());
+        }
+    }
+    let mut pairs = BTreeMap::new();
+    for (key, mut added_paths) in added {
+        if let Some(mut del_paths) = deleted.remove(&key) {
+            del_paths.sort_unstable();
+            added_paths.sort_unstable();
+            for (old_p, new_p) in del_paths.into_iter().zip(added_paths) {
+                pairs.insert(new_p, old_p);
+            }
+        }
+    }
+    pairs
+}
+
 impl Policy {
+    pub(crate) fn is_selector_error(err: &crate::types::FenceError) -> bool {
+        err.code == "goodfence-baseline-invalid" && err.message.starts_with(SELECTOR_ERR_PREFIX)
+    }
     pub fn load(data: &Sources) -> FenceResult<Self> {
         let config = Config::parse(data)?;
         let baseline = read::<Baseline>(data, 1)?.ok_or_else(|| invalid("missing baseline"))?;

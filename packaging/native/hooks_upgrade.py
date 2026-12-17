@@ -28,7 +28,7 @@ LEGACY_BASH_PRE_PUSH_HOOK = (
 _PINNED_PYTHON_HOOK_RE = re.compile(
     r"^#!/bin/sh\n"
     r"\[ -x (?P<py>[^\n]+) \] \|\| \{ echo 'goodfence: Python interpreter missing; re-run goodfence attach' >&2; exit 2; \}\n"
-    r"exec (?P=py) -E -P -m goodfence hook pre-push\n$"
+    r'exec (?P=py) -E -P -m goodfence hook pre-push(?: "\$@")?\n$'
 )
 
 NATIVE_HOOK_MARKER = "# goodfence-managed-hook: native/v1"
@@ -37,9 +37,18 @@ _NATIVE_BIN_SHA_RE = re.compile(r"^# goodfence-binary-sha256: ([0-9a-f]{64})$")
 _NATIVE_BODY_SHA_RE = re.compile(r"^# goodfence-hook-body-sha256: ([0-9a-f]{64})$")
 _NATIVE_EXEC_RE = re.compile(r'^exec (.+) hook pre-push "\$@"$')
 _MAX_NATIVE_BIN_BYTES = 256 << 20
+_MAX_POINTER_BYTES = 4096
 _PROBE_UNKNOWN_SUBCMD = "__goodfence_capability_probe_invalid__"
 _UNSUPPORTED_MARKERS = ("not ported", "not yet supported", "expected stop or stop-config")
-_NATIVE_VERSION_RE = re.compile(r"^goodfence\s+\d+\.\d+\.\d+(?:[.+][0-9A-Za-z._-]+)?-ng(?:\.[0-9A-Za-z._-]+)?$")
+_NATIVE_VERSION_RE = re.compile(r"^goodfence (\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z._-]+)?(?:\+[0-9A-Za-z._-]+)?$")
+
+
+def _is_native_version(text: str) -> bool:
+    m = _NATIVE_VERSION_RE.fullmatch(text)
+    if not m:
+        return False
+    ver = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    return (0, 13, 0) <= ver < (0, 14, 0)
 
 
 def _load_verify_native_module():
@@ -107,8 +116,13 @@ def is_known_managed_hook(content: str) -> bool:
     """Return True strictly when the FULL hook content matches a known Goodfence-managed template."""
     if content == LEGACY_BASH_PRE_PUSH_HOOK:
         return True
-    if _PINNED_PYTHON_HOOK_RE.fullmatch(content):
-        return True
+    if match := _PINNED_PYTHON_HOOK_RE.fullmatch(content):
+        quoted = match.group("py")
+        try:
+            tokens = shlex.split(quoted)
+        except ValueError:
+            return False
+        return len(tokens) == 1 and Path(tokens[0]).is_absolute() and shlex.quote(tokens[0]) == quoted
     if not content.endswith("\n"):
         return False
     lines = content.splitlines()
@@ -135,8 +149,50 @@ def is_known_managed_hook(content: str) -> bool:
     return content == expected
 
 
+def _read_pointer_file(path: Path, label: str) -> str:
+    raw = _read_regular_bytes_capped(path, _MAX_POINTER_BYTES, label)
+    if b"\0" in raw:
+        raise ValueError(f"NUL byte in {label}: {path}")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"non-UTF-8 {label}: {path}") from exc
+    if text.endswith("\r\n"):
+        text = text[:-2]
+    elif text.endswith("\n"):
+        text = text[:-1]
+    if "\n" in text or "\r" in text or not text.strip():
+        raise ValueError(f"malformed {label}: {path}")
+    return text.strip()
+
+
+def _check_dir_nofollow(path: Path, label: str) -> Path:
+    try:
+        st = os.lstat(path)
+    except OSError as exc:
+        raise ValueError(f"missing {label}: {path}") from exc
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+        raise ValueError(f"refusing symlinked or non-directory {label}: {path}")
+    return path.resolve()
+
+
+def _parse_gitdir_file(dot_git: Path, repo_root: Path, label: str = ".git") -> Path:
+    raw = _read_pointer_file(dot_git, label)
+    if not raw.startswith("gitdir:"):
+        raise ValueError(f"malformed linked-worktree {label} file: {dot_git}")
+    target_str = raw.split(":", 1)[1].strip()
+    if not target_str:
+        raise ValueError(f"empty gitdir pointer in {dot_git}")
+    target = Path(target_str)
+    cand = target if target.is_absolute() else (repo_root / target)
+    return _check_dir_nofollow(cand, "linked-worktree gitdir")
+
+
 def _resolve_git_dirs(repo_root: Path) -> tuple[Path, Path]:
-    """Resolve `.git` directory or linked-worktree `.git` file to `(git_dir, common_git_dir)` safely."""
+    """Resolve `.git` directory or linked-worktree `.git` file to `(git_dir, common_git_dir)` with bidirectional checks."""
+    if repo_root.is_symlink():
+        raise ValueError(f"refusing symlinked repo root: {repo_root}")
+    repo_real = repo_root.resolve()
     dot_git = repo_root / ".git"
     try:
         st = os.lstat(dot_git)
@@ -145,52 +201,95 @@ def _resolve_git_dirs(repo_root: Path) -> tuple[Path, Path]:
     if stat.S_ISLNK(st.st_mode):
         raise ValueError(f"refusing symlinked .git entry: {dot_git}")
     if stat.S_ISDIR(st.st_mode):
-        git_dir = dot_git
-    elif stat.S_ISREG(st.st_mode):
-        raw = dot_git.read_text(encoding="utf-8").strip()
-        if not raw.startswith("gitdir:") or "\n" in raw:
-            raise ValueError(f"malformed linked-worktree .git file: {dot_git}")
-        target = Path(raw.split(":", 1)[1].strip())
-        git_dir = target if target.is_absolute() else (repo_root / target)
-        try:
-            gst = os.lstat(git_dir)
-        except OSError as exc:
-            raise ValueError(f"missing linked-worktree gitdir: {git_dir}") from exc
-        if stat.S_ISLNK(gst.st_mode) or not stat.S_ISDIR(gst.st_mode):
-            raise ValueError(f"refusing symlinked or non-directory worktree gitdir: {git_dir}")
-    else:
+        git_dir = dot_git.resolve()
+        if os.path.lexists(git_dir / "commondir"):
+            raise ValueError(f"unexpected commondir in primary .git directory: {git_dir}")
+        return git_dir, git_dir
+    if not stat.S_ISREG(st.st_mode):
         raise ValueError(f"unsupported .git entry type: {dot_git}")
 
-    common_dir = git_dir
-    commondir_file = git_dir / "commondir"
+    git_dir = _parse_gitdir_file(dot_git, repo_root, ".git")
+    back_raw = _read_pointer_file(git_dir / "gitdir", "worktree gitdir")
+    back_p = Path(back_raw)
+    back_cand = back_p if back_p.is_absolute() else (git_dir / back_p)
     try:
-        cst = os.lstat(commondir_file)
-    except OSError:
-        cst = None
-    if cst is not None:
-        if stat.S_ISLNK(cst.st_mode) or not stat.S_ISREG(cst.st_mode):
-            raise ValueError(f"refusing symlinked or non-regular commondir file: {commondir_file}")
-        rel_common = commondir_file.read_text(encoding="utf-8").strip()
-        cand = Path(rel_common)
-        common_dir = cand if cand.is_absolute() else (git_dir / cand)
-        try:
-            cdst = os.lstat(common_dir)
-        except OSError as exc:
-            raise ValueError(f"missing commondir target: {common_dir}") from exc
-        if stat.S_ISLNK(cdst.st_mode) or not stat.S_ISDIR(cdst.st_mode):
-            raise ValueError(f"refusing symlinked or non-directory commondir: {common_dir}")
+        bst = os.lstat(back_cand)
+    except OSError as exc:
+        raise ValueError(f"missing worktree back-pointer target: {back_cand}") from exc
+    if stat.S_ISLNK(bst.st_mode) or not stat.S_ISREG(bst.st_mode):
+        raise ValueError(f"refusing symlinked or non-regular worktree back-pointer: {back_cand}")
+    if not os.path.samefile(back_cand, dot_git) or back_cand.parent.resolve() != repo_real:
+        raise ValueError(f"worktree gitdir back-pointer does not match {dot_git}")
+
+    common_raw = _read_pointer_file(git_dir / "commondir", "commondir")
+    common_p = Path(common_raw)
+    common_cand = common_p if common_p.is_absolute() else (git_dir / common_p)
+    common_dir = _check_dir_nofollow(common_cand, "commondir")
+    if os.path.lexists(common_dir / "commondir"):
+        raise ValueError(f"chained commondir refused: {common_dir}")
+    wts_dir = _check_dir_nofollow(common_dir / "worktrees", "worktrees directory")
+    wt_entry = wts_dir / git_dir.name
+    if git_dir.parent != wts_dir or wt_entry.is_symlink() or not os.path.samefile(wt_entry, git_dir):
+        raise ValueError(f"commondir {common_dir} does not contain worktree {git_dir}")
     return git_dir, common_dir
 
 
-def _atomic_write_executable(target: Path, data: bytes) -> None:
+def _discover_all_worktrees(repo_root: Path, git_dir: Path, common_dir: Path) -> list[tuple[Path, Path]]:
+    """Return validated `(checkout_root, wt_git_dir)` for primary and every sibling worktree."""
+    pairs: list[tuple[Path, Path]] = []
+    if common_dir.name == ".git":
+        primary = common_dir.parent
+        p_dot = primary / ".git"
+        if primary.is_symlink() or p_dot.is_symlink() or not p_dot.is_dir() or not os.path.samefile(p_dot, common_dir):
+            raise ValueError(f"invalid primary checkout for common git dir: {common_dir}")
+        pairs.append((primary.resolve(), common_dir))
+    else:
+        pairs.append((repo_root.resolve(), common_dir))
+
+    worktrees = common_dir / "worktrees"
+    if os.path.lexists(worktrees):
+        wts_dir = _check_dir_nofollow(worktrees, "worktrees directory")
+        for wt_entry in sorted(wts_dir.iterdir()):
+            wt_dir = _check_dir_nofollow(wt_entry, f"worktree {wt_entry.name!r}")
+            c_raw = _read_pointer_file(wt_dir / "commondir", f"worktree {wt_entry.name!r} commondir")
+            c_p = Path(c_raw)
+            c_dir = _check_dir_nofollow(c_p if c_p.is_absolute() else (wt_dir / c_p), "sibling commondir")
+            if not os.path.samefile(c_dir, common_dir):
+                raise ValueError(f"worktree {wt_entry.name!r} commondir mismatch")
+            g_raw = _read_pointer_file(wt_dir / "gitdir", f"worktree {wt_entry.name!r} gitdir")
+            g_p = Path(g_raw)
+            wt_dot = g_p if g_p.is_absolute() else (wt_dir / g_p)
+            try:
+                gst = os.lstat(wt_dot)
+            except OSError as exc:
+                raise ValueError(f"worktree {wt_entry.name!r} checkout .git missing: {wt_dot}") from exc
+            if stat.S_ISLNK(gst.st_mode) or not stat.S_ISREG(gst.st_mode) or wt_dot.name != ".git":
+                raise ValueError(f"worktree {wt_entry.name!r} checkout .git invalid: {wt_dot}")
+            if wt_dot.parent.is_symlink():
+                raise ValueError(f"worktree {wt_entry.name!r} checkout root is a symlink")
+            fwd = _parse_gitdir_file(wt_dot, wt_dot.parent, f"worktree {wt_entry.name!r} .git")
+            if not os.path.samefile(fwd, wt_dir):
+                raise ValueError(f"worktree {wt_entry.name!r} bidirectional gitdir mismatch")
+            pairs.append((wt_dot.parent.resolve(), wt_dir))
+    deduped = list(dict.fromkeys(pairs))
+    if (repo_root.resolve(), git_dir.resolve()) not in deduped:
+        raise ValueError(f"repository {repo_root} is not registered in {common_dir}")
+    return deduped
+
+
+def _atomic_write_executable(target: Path, data: bytes, mode: int = 0o755) -> None:
     parent = target.parent
     parent.mkdir(parents=True, exist_ok=True)
     tmp = parent / f".{target.name}.tmp.{os.getpid()}"
-    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o755)
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
             fh.flush()
+            if hasattr(os, "fchmod"):
+                os.fchmod(fh.fileno(), mode)
+            else:
+                os.chmod(tmp, mode)
             os.fsync(fh.fileno())
         os.replace(str(tmp), str(target))
         dir_fd = os.open(str(parent), os.O_RDONLY)
@@ -211,15 +310,17 @@ def check_legacy_upgrade_guard(repo_root: Path) -> list[dict[str, str]]:
         return [{"code": "goodfence-unsafe-policy-symlink", "path": ".", "detail": "refusing symlinked repo root"}]
 
     dot_git = repo_root / ".git"
+    checkouts: list[Path] = [repo_root]
     if dot_git.exists() or dot_git.is_symlink():
         try:
             git_dir, common_dir = _resolve_git_dirs(repo_root)
-        except ValueError as exc:
+            worktree_pairs = _discover_all_worktrees(repo_root, git_dir, common_dir)
+        except (ValueError, OSError) as exc:
             findings.append({"code": "goodfence-unsafe-gitdir", "path": ".git", "detail": str(exc)})
-            git_dir, common_dir = None, None
-        if git_dir is not None and common_dir is not None:
-            checked_dirs = [git_dir] if git_dir == common_dir else [git_dir, common_dir]
-            for gd in checked_dirs:
+            worktree_pairs = []
+        if worktree_pairs:
+            checkouts = list(dict.fromkeys([repo_root.resolve(), *(co for co, _ in worktree_pairs)]))
+            for gd in dict.fromkeys(gd for _, gd in worktree_pairs):
                 legacy_state = gd / "goodfence-hook-state.json"
                 if legacy_state.exists() or legacy_state.is_symlink():
                     findings.append({
@@ -232,71 +333,73 @@ def check_legacy_upgrade_guard(repo_root: Path) -> list[dict[str, str]]:
                     })
                     break
 
-    gf_dir = repo_root / ".goodfence"
-    try:
-        gf_st = os.lstat(gf_dir)
-    except OSError:
-        gf_st = None
-    if gf_st is not None:
-        if stat.S_ISLNK(gf_st.st_mode):
-            findings.append({
-                "code": "goodfence-unsafe-policy-symlink",
-                "path": ".goodfence",
-                "detail": "refusing symlinked .goodfence policy directory",
-            })
-            return findings
-        if not stat.S_ISDIR(gf_st.st_mode):
-            findings.append({
-                "code": "goodfence-invalid-policy",
-                "path": ".goodfence",
-                "detail": ".goodfence exists but is not a directory",
-            })
-            return findings
+    for checkout in checkouts:
+        gf_dir = checkout / ".goodfence"
+        try:
+            gf_st = os.lstat(gf_dir)
+        except OSError:
+            gf_st = None
+        if gf_st is not None:
+            if stat.S_ISLNK(gf_st.st_mode):
+                findings.append({
+                    "code": "goodfence-unsafe-policy-symlink",
+                    "path": ".goodfence",
+                    "detail": "refusing symlinked .goodfence policy directory",
+                })
+                return findings
+            if not stat.S_ISDIR(gf_st.st_mode):
+                findings.append({
+                    "code": "goodfence-invalid-policy",
+                    "path": ".goodfence",
+                    "detail": ".goodfence exists but is not a directory",
+                })
+                return findings
 
-    for rel in (".goodfence/baseline.toml", ".goodfence/variants.toml"):
-        p = repo_root / rel
-        try:
-            st = os.lstat(p)
-        except FileNotFoundError:
-            continue
-        except OSError as exc:
-            findings.append({"code": "goodfence-invalid-policy", "path": rel, "detail": f"cannot stat {rel}: {exc}"})
-            continue
-        if stat.S_ISLNK(st.st_mode):
-            findings.append({
-                "code": "goodfence-unsafe-policy-symlink",
-                "path": rel,
-                "detail": f"refusing symlinked policy file {rel}",
-            })
-            continue
-        if not stat.S_ISREG(st.st_mode):
-            findings.append({
-                "code": "goodfence-invalid-policy",
-                "path": rel,
-                "detail": f"policy path {rel} is not a regular file",
-            })
-            continue
-        try:
-            doc = tomllib.loads(p.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-            findings.append({
-                "code": "goodfence-invalid-policy",
-                "path": rel,
-                "detail": f"unparseable policy file {rel}: {exc}",
-            })
-            continue
-        detector = doc.get("detector")
-        # Strict allowlist: ONLY explicit detector == "goodfence/2" is permitted!
-        if detector != "goodfence/2":
-            code = "goodfence-legacy-detector-v1" if detector in (None, "goodfence/1") else "goodfence-unsupported-detector"
-            findings.append({
-                "code": code,
-                "path": rel,
-                "detail": (
-                    f"{rel} has detector {detector!r} (strict allowlist requires 'goodfence/2'); "
-                    "run owner migration to goodfence/2 before upgrading"
-                ),
-            })
+        for rel in (".goodfence/baseline.toml", ".goodfence/variants.toml"):
+            p = checkout / rel
+            try:
+                st = os.lstat(p)
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                findings.append({"code": "goodfence-invalid-policy", "path": rel, "detail": f"cannot stat {rel}: {exc}"})
+                continue
+            if stat.S_ISLNK(st.st_mode):
+                findings.append({
+                    "code": "goodfence-unsafe-policy-symlink",
+                    "path": rel,
+                    "detail": f"refusing symlinked policy file {rel}",
+                })
+                continue
+            if not stat.S_ISREG(st.st_mode):
+                findings.append({
+                    "code": "goodfence-invalid-policy",
+                    "path": rel,
+                    "detail": f"policy path {rel} is not a regular file",
+                })
+                continue
+            try:
+                raw_bytes = _read_regular_bytes_capped(p, 1 << 20, rel)
+                doc = tomllib.loads(raw_bytes.decode("utf-8"))
+            except (OSError, ValueError, UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError) as exc:
+                findings.append({
+                    "code": "goodfence-invalid-policy",
+                    "path": rel,
+                    "detail": f"unparseable policy file {rel}: {exc}",
+                })
+                continue
+            detector = doc.get("detector")
+            # Strict allowlist: ONLY explicit detector == "goodfence/2" is permitted!
+            if detector != "goodfence/2":
+                code = "goodfence-legacy-detector-v1" if detector in (None, "goodfence/1") else "goodfence-unsupported-detector"
+                findings.append({
+                    "code": code,
+                    "path": rel,
+                    "detail": (
+                        f"{rel} has detector {detector!r} (strict allowlist requires 'goodfence/2'); "
+                        "run owner migration to goodfence/2 before upgrading"
+                    ),
+                })
     return findings
 
 
@@ -365,7 +468,7 @@ def _init_probe_repo(td: Path, clean_env: dict[str, str], timeout_s: float) -> t
     """Create a hermetic goodfence/2 scratch repo on a topic branch with one clean commit."""
     repo = td / "repo"
     repo.mkdir(mode=0o700)
-    _git_probe(repo, ["init", "-q", "--template="], clean_env, timeout_s)
+    _git_probe(repo, ["init", "-q", "--template=", "--object-format=sha1"], clean_env, timeout_s)
     _git_probe(repo, ["symbolic-ref", "HEAD", "refs/heads/main"], clean_env, timeout_s)
     (repo / ".goodfence").mkdir(mode=0o700)
     (repo / ".goodfence" / "config.toml").write_text(
@@ -377,9 +480,13 @@ def _init_probe_repo(td: Path, clean_env: dict[str, str], timeout_s: float) -> t
     )
     (repo / "pkg").mkdir(mode=0o700)
     (repo / "pkg" / "a.py").write_text("def probe() -> int:\n    return 1\n", encoding="utf-8")
+    (repo / "pkg/old.py").write_text("import os  # noqa: F401\n")
+    with (repo / ".goodfence/baseline.toml").open("a") as baseline:
+        baseline.write('[suppressions]\n"python:pkg" = 1\n')
     id_args = ["-c", "user.name=Probe", "-c", "user.email=probe@example.invalid"]
     _git_probe(repo, ["add", "."], clean_env, timeout_s)
     _git_probe(repo, [*id_args, "commit", "-qm", "base"], clean_env, timeout_s)
+    _git_probe(repo, ["update-ref", "refs/remotes/origin/main", "HEAD"], clean_env, timeout_s)
     _git_probe(repo, ["checkout", "-qb", "probe"], clean_env, timeout_s)
     (repo / "pkg" / "a.py").write_text("def probe() -> int:\n    return 2\n", encoding="utf-8")
     _git_probe(repo, ["add", "pkg/a.py"], clean_env, timeout_s)
@@ -388,6 +495,57 @@ def _init_probe_repo(td: Path, clean_env: dict[str, str], timeout_s: float) -> t
     if os.name == "posix":
         (repo / ".git").chmod(0o700)
     return repo, pass_oid
+
+
+def _contract_probes(staged, repo, good, env, timeout):
+    def git(*args):
+        return _git_probe(repo, args, env, timeout)
+
+    def commit(label):
+        git("-c", "user.name=Probe", "-c", "user.email=probe@example.invalid", "commit", "-qam", label)
+        return git("rev-parse", "HEAD")
+
+    secret = "gf-probe-credential"
+    url = f"https://user:{secret}@invalid.example/r"
+
+    def expect(label, want, data, *args):
+        proc = _run_probe([str(staged), "hook", "pre-push", *args], cwd=repo, env=env,
+                          timeout_s=timeout, stdin_text=data)
+        output = proc.stdout + proc.stderr
+        if (proc.returncode != want or secret in output or "https://user:" in output
+                or any(marker in output.lower() for marker in _UNSUPPORTED_MARKERS)):
+            raise ValueError(f"hook pre-push {label} probe expected rc={want}, got rc={proc.returncode}")
+
+    zero = "0" * 40
+    main = git("rev-parse", "main")
+    passing = f"HEAD {good} refs/heads/probe {zero}\n"
+    expect("passing", 0, passing)
+    source = repo / "pkg/a.py"
+    fixed = source.read_bytes()
+    source.write_text("def probe() -> int:\n    return 2  # noqa: E501\n")
+    bad = commit("block")
+    blocking = f"HEAD {bad} refs/heads/probe {good}\n"
+    expect("blocking", 1, blocking)
+    source.write_bytes(fixed)
+    expect("uncommitted fix", 1, blocking)
+    git("checkout", "-qf", "main")
+    expect("different branch", 1, blocking)
+    expect("target", 1, f"HEAD {bad} refs/heads/main {main}\n", "origin", "probe")
+    expect("deletion", 1, f"(delete) {zero} refs/heads/gone {zero}\n" + blocking)
+    expect("empty", 0, "")
+    expect("malformed", 2, "junk\n")
+    expect("truncated", 2, passing[:-1])
+    expect("redaction", 1, blocking, "--root", url)
+    git("rm", "-qr", ".goodfence")
+    expect("untracked policy deletion", 1, blocking)
+    deleted = commit("remove policy")
+    expect("committed policy deletion", 1, f"HEAD {deleted} refs/heads/deleted {zero}\n")
+    git("reset", "-q", "--hard", main)
+    (repo / "pkg/old.py").write_text("import os\nprint(os)\n")
+    baseline = repo / ".goodfence/baseline.toml"
+    baseline.write_text(baseline.read_text().replace('"python:pkg" = 1', '"python:pkg" = 0'))
+    git("update-ref", "refs/remotes/origin/main", commit("tighten"))
+    expect("behind tightened target", 0, passing)
 
 
 def probe_native_pre_push_capability(
@@ -419,14 +577,15 @@ def probe_native_pre_push_capability(
                 d = td / name
                 d.mkdir(mode=0o700)
                 clean_env[var] = str(d)
-            clean_env["LOCALAPPDATA"] = clean_env["XDG_STATE_HOME"]
+            clean_env.update(HOME=str(td), XDG_CONFIG_HOME=str(td), GOODFENCE_NO_LOCAL_METRICS="1",
+                             LOCALAPPDATA=clean_env["XDG_STATE_HOME"])
             bin_name = "goodfence.exe" if os.name == "nt" or raw.startswith(b"MZ") else "goodfence"
             staged = vn._stage_private_file(td_s, bin_name, raw, mode=0o500)
             ver_proc = _run_probe([str(staged), "--version"], cwd=td, env=clean_env, timeout_s=timeout_s)
             if ver_proc.returncode != 0 or ver_proc.stderr.strip():
                 return False, f"`--version` failed (rc={ver_proc.returncode}): {(ver_proc.stderr or ver_proc.stdout).strip()}"
-            if not _NATIVE_VERSION_RE.fullmatch(ver_proc.stdout.strip()):
-                return False, f"`--version` did not report a native -ng build: {ver_proc.stdout.strip()!r}"
+            if not _is_native_version(ver_proc.stdout.strip()):
+                return False, f"`--version` did not report a native 0.13.x build: {ver_proc.stdout.strip()!r}"
 
             for extra in ((), ("--help",)):
                 neg = _run_probe([str(staged), "hook", _PROBE_UNKNOWN_SUBCMD, *extra], cwd=td, env=clean_env, timeout_s=timeout_s)
@@ -435,25 +594,48 @@ def probe_native_pre_push_capability(
                     return False, f"unknown hook subcommand probe ({label}) exited {neg.returncode}"
 
             repo, pass_oid = _init_probe_repo(td, clean_env, timeout_s)
-            pass_in = f"refs/heads/probe {pass_oid} refs/heads/probe {'0' * 40}\n"
-            pass_proc = _run_probe([str(staged), "hook", "pre-push"], cwd=repo, env=clean_env, timeout_s=timeout_s, stdin_text=pass_in)
-            pass_combined = (pass_proc.stdout + "\n" + pass_proc.stderr).lower()
-            if pass_proc.returncode != 0 or any(m in pass_combined for m in _UNSUPPORTED_MARKERS):
-                return False, f"`hook pre-push` passing probe failed (rc={pass_proc.returncode}): {(pass_proc.stderr or pass_proc.stdout).strip()}"
-
-            (repo / "pkg" / "a.py").write_text("def probe() -> int:\n    return 2  # noqa: E501\n", encoding="utf-8")
-            id_args = ["-c", "user.name=Probe", "-c", "user.email=probe@example.invalid"]
-            _git_probe(repo, ["add", "pkg/a.py"], clean_env, timeout_s)
-            _git_probe(repo, [*id_args, "commit", "-qm", "block"], clean_env, timeout_s)
-            block_oid = _git_probe(repo, ["rev-parse", "HEAD"], clean_env, timeout_s)
-            block_in = f"refs/heads/probe {block_oid} refs/heads/probe {pass_oid}\n"
-            block_proc = _run_probe([str(staged), "hook", "pre-push"], cwd=repo, env=clean_env, timeout_s=timeout_s, stdin_text=block_in)
-            block_combined = (block_proc.stdout + "\n" + block_proc.stderr).lower()
-            if block_proc.returncode != 1 or any(m in block_combined for m in _UNSUPPORTED_MARKERS):
-                return False, f"`hook pre-push` blocking probe did not block with rc=1 (rc={block_proc.returncode}): {(block_proc.stderr or block_proc.stdout).strip()}"
+            _contract_probes(staged, repo, pass_oid, clean_env, timeout_s)
     except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
         return False, f"capability probe failed closed: {exc}"
     return True, "ok"
+
+
+def _custom_hooks(repo: Path, git_dir: Path) -> bool:
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")}
+    proc = subprocess.run(["git", "--git-dir", str(git_dir.absolute()), "config", "--get", "core.hooksPath"],
+                          env=env, cwd=repo, capture_output=True, timeout=5)
+    if proc.returncode not in (0, 1):
+        raise ValueError("cannot determine core.hooksPath")
+    return proc.returncode == 0
+
+
+def _require_team(repo, git_dir, common):
+    worktree_pairs = _discover_all_worktrees(repo, git_dir, common)
+    for directory in dict.fromkeys(wdir for _, wdir in worktree_pairs):
+        error = f"refusing local or invalid attachment for native pre-push in {directory.name!r}"
+        if directory.is_symlink() or not directory.is_dir():
+            raise ValueError(error)
+        try:
+            marker = json.loads(_read_regular_bytes_capped(directory / "goodfence-attached.json", 65536, "marker"))
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError) as exc:
+            raise ValueError(error) from exc
+        if (not isinstance(marker, dict) or marker.get("mode") != "team"
+                or marker.get("schema", 1) != 1 or not isinstance(marker.get("target"), str)
+                or not marker["target"].strip()):
+            raise ValueError(error)
+    for checkout in dict.fromkeys(co for co, _ in worktree_pairs):
+        try:
+            raw = _read_regular_bytes_capped(checkout / ".goodfence/config.toml", 1 << 20, "policy config")
+        except FileNotFoundError:
+            continue
+        try:
+            doc = tomllib.loads(raw.decode())
+        except (UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError) as exc:
+            raise ValueError(f"invalid policy config in {checkout}") from exc
+        if doc.get("mode", "team") != "team":
+            raise ValueError("refusing local policy for native pre-push")
 
 
 def migrate_managed_pre_push_hook(
@@ -467,8 +649,11 @@ def migrate_managed_pre_push_hook(
         codes = ", ".join(sorted({f["code"] for f in legacy_findings}))
         raise ValueError(f"refusing hook migration due to legacy/invalid policy or state ({codes}): {legacy_findings[0]['detail']}")
 
-    _, common_git_dir = _resolve_git_dirs(repo_root)
+    git_dir, common_git_dir = _resolve_git_dirs(repo_root)
     hooks_dir = common_git_dir / "hooks"
+    if _custom_hooks(repo_root, git_dir):
+        return HookMigrationResult(action="skipped-core.hooksPath", hook_path=hooks_dir / "pre-push")
+    _require_team(repo_root, git_dir, common_git_dir)
     if hooks_dir.is_symlink():
         raise ValueError(f"refusing symlinked hooks directory: {hooks_dir}")
     hook_path = hooks_dir / "pre-push"
@@ -503,7 +688,8 @@ def migrate_managed_pre_push_hook(
     if not is_known_managed_hook(existing_text):
         return HookMigrationResult(action="preserved-custom", hook_path=hook_path)
 
-    _atomic_write_executable(hook_path, new_body)
+    if existing_bytes != new_body:
+        _atomic_write_executable(hook_path, new_body, stat.S_IMODE(hook_path.lstat().st_mode))
     return HookMigrationResult(
         action="migrated",
         hook_path=hook_path,
@@ -526,7 +712,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     try:
         res = migrate_managed_pre_push_hook(args.repo, args.binary, args.expected_sha256)
-    except (NativePrePushUnsupportedError, ValueError, OSError) as exc:
+    except (NativePrePushUnsupportedError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
         print(f"hooks_upgrade: {exc}", file=sys.stderr)
         return 1
     print(f"hooks_upgrade: {res.action} {res.hook_path}")

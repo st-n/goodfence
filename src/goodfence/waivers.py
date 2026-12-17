@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 import datetime
-import tomllib
 from typing import Any
 
+from goodfence.agent.prepush_refs import load_toml
 from goodfence.layer_config import LAYER_ALL_RULE_IDS, LAYER_RULE_INTEGRITY, LAYER_RULE_STALE, parse_layer_waivers
 from goodfence.model import Finding, LayerKey, LayerRule
 
@@ -25,6 +25,9 @@ NON_WAIVABLE_RULES: frozenset[str] = frozenset(
         "goodfence-bootstrap-inconsistent",
         "goodfence-detector-migration",
         "goodfence-test-skip-added",
+        "goodfence-gate-bypass-added",
+        "goodfence-script-suppression-widened",
+        "goodfence-parse-limit",
         "goodfence-bare-cr",
         LAYER_RULE_INTEGRITY,
         LAYER_RULE_STALE,
@@ -74,7 +77,7 @@ def load_and_check_waivers(
         if waivers_text is None:
             return [], []
         try:
-            doc = tomllib.loads(waivers_text)
+            doc = load_toml(waivers_text)
         except Exception as exc:
             findings.append(
                 Finding(

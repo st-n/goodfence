@@ -34,6 +34,51 @@ pub(super) struct Token<'a> {
     pub start: usize,
 }
 
+impl Token<'_> {
+    pub fn is_identifier(&self) -> bool {
+        self.kind == Name
+            && !matches!(
+                self.raw,
+                "None"
+                    | "True"
+                    | "False"
+                    | "async"
+                    | "await"
+                    | "class"
+                    | "def"
+                    | "for"
+                    | "in"
+                    | "if"
+                    | "else"
+                    | "elif"
+                    | "or"
+                    | "and"
+                    | "not"
+                    | "is"
+                    | "try"
+                    | "except"
+                    | "finally"
+                    | "as"
+                    | "with"
+                    | "while"
+                    | "from"
+                    | "import"
+                    | "return"
+                    | "yield"
+                    | "pass"
+                    | "del"
+                    | "assert"
+                    | "raise"
+                    | "lambda"
+                    | "break"
+                    | "continue"
+                    | "global"
+                    | "nonlocal"
+            )
+            && super::xid::identifier(self.raw)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Lex<'a> {
     rest: &'a str,

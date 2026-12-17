@@ -4,6 +4,7 @@
     "__init__.py",
     "agent/__init__.py",
     "agent/launch.py",
+    "agent/prepush_refs.py",
     "cache_fields.py",
     "config_values.py",
     "git_diff_parse.py",
@@ -26,16 +27,22 @@
     "cycles.py",
     "engine_config.py",
     "langs/_cfamily_lex.py",
+    "langs/_pwsh_lex.py",
     "langs/_rust_syntax.py",
+    "langs/_script_common.py",
+    "langs/_shell_lex.py",
     "layer_config.py",
     "lockfile_config.py",
     "review/egress_policy.py",
+    "script_config.py",
     "suppressions.py",
 ]
 02 = [
     "config.py",
     "langs/_cpp_scan.py",
     "langs/_kotlin_expr.py",
+    "langs/_pwsh_gate.py",
+    "langs/_shell_gate.py",
     "layer_match.py",
     "lease.py",
     "lockfile_cargo.py",
@@ -46,6 +53,7 @@
     "langs/_manifests.py",
     "langs/_wgsl_ops.py",
     "policy_layers.py",
+    "script_ratchet.py",
 ]
 04 = [
     "agent/safeio.py",
@@ -68,9 +76,11 @@
     "langs/csharp.py",
     "langs/jsts.py",
     "langs/mobile.py",
+    "langs/pwsh.py",
     "langs/python.py",
     "langs/rust.py",
     "langs/shaders.py",
+    "langs/shell.py",
     "waivers.py",
 ]
 06 = [
@@ -119,6 +129,7 @@
 ]
 13 = [
     "agent/hook.py",
+    "agent/prepush.py",
     "cli_full.py",
 ]
 14 = [

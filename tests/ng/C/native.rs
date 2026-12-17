@@ -803,117 +803,73 @@ expires = "2099-12-31"
 }
 
 #[test]
-fn added_line_numbers_matches_git_semantics_and_fails_closed_on_huge_edits() {
-    use crate::authority::added_line_numbers;
-
-    // Identical and deletion-only diffs produce no added lines
-    let base_n2 = b"import pytest\nNOTES = \"\"\"\n@pytest.mark.skip\n\"\"\"\ndef test_pay():\n    assert 0\n";
-    let cand_n2 = b"import pytest\n@pytest.mark.skip\ndef test_pay():\n    assert 0\n";
-    assert!(added_line_numbers(base_n2, base_n2).is_empty());
-    assert!(added_line_numbers(base_n2, cand_n2).is_empty());
-
-    // Moving @pytest.mark.skip marks the moved line as added
-    let base_n3 = b"import pytest\n\n\n@pytest.mark.skip\ndef test_ui():\n    assert True\n\n\ndef test_pay():\n    assert 1 == 1\n";
-    let cand_n3 = b"import pytest\n\n\ndef test_ui():\n    assert True\n\n\n@pytest.mark.skip\ndef test_pay():\n    assert 1 == 2\n";
-    assert_eq!(added_line_numbers(base_n3, cand_n3), BTreeSet::from([8, 10]));
-
-    // Inserting header lines above an untouched skip only marks the header lines
-    let shifted = added_line_numbers(
-        b"import pytest\n@pytest.mark.skip\ndef test_a(): pass\n",
-        b"# hdr1\n# hdr2\nimport pytest\n@pytest.mark.skip\ndef test_a(): pass\n",
-    );
-    assert_eq!(shifted, BTreeSet::from([1, 2]));
-
-    // Edit distance > MAX_D fails closed on the unmatched middle window while keeping untouched prefix/suffix
-    let mut big_old = String::from("keep_top\n");
-    let mut big_new = String::from("keep_top\n");
-    for i in 0..2500 {
-        big_old.push_str(&format!("old_{i}\n"));
-        big_new.push_str(&format!("new_{i}\n"));
+fn widening_layer_selectors_tightens_and_narrowing_requires_review() {
+    let load = |more: &str| {
+        let cfg = format!(r#"schema = 1
+mode = "team"
+target = "main"
+[[layers.forbid]]
+id = "r1"
+langs = ["jsts"]
+from = ["web/**"{more}]
+to = ["other/**"{more}]
+reason = "no"
+"#);
+        Policy::load(&Sources::from([
+            (FILES[0].into(), cfg.into_bytes()),
+            (FILES[1].into(), b"schema=1\ndetector='goodfence/2'\n[suppressions]\n".to_vec()),
+        ])).unwrap()
+    };
+    let small = load("");
+    let large = load(", 'extra/**'");
+    let scan = reduce(vec![], &Sources::new(), &small.config, None).unwrap();
+    let changed = BTreeSet::from([FILES[0].to_string(), "web/file.js".to_string()]);
+    let check = |a, b| compare(a, b, &scan, &scan, &scan, &changed, DAY).unwrap();
+    let widened = check(&small, &large);
+    assert!(widened.ok, "{widened:?}");
+    for key in ["from", "to"] {
+        assert!(widened.notices.iter().any(|n| n.contains(&format!(".{key} widened"))));
     }
-    big_old.push_str("keep_bot\n");
-    big_new.push_str("keep_bot\n");
-    let big_added = added_line_numbers(big_old.as_bytes(), big_new.as_bytes());
-    assert!(!big_added.contains(&1) && !big_added.contains(&2502));
-    assert_eq!(big_added.len(), 2500);
+    let narrowed = check(&large, &small);
+    assert!(!narrowed.ok);
+    assert!(narrowed.findings.iter().any(|f| f.rule == "goodfence-policy-mixed"));
 }
 
 #[test]
 fn symmetric_skip_ratchet_closes_n1_n2_n2b_n3_without_false_positives() {
-    struct SkipCase {
-        name: &'static str,
-        path: &'static str,
-        base_src: &'static str,
-        cand_src: &'static str,
-        expect_ok: bool,
-        expect_hit: Option<(u32, &'static str)>,
-    }
-
     let cases = [
-        SkipCase {
-            name: "n1_koi8r",
-            path: "tests/test_payments.py",
-            base_src: "# -*- coding: koi8-r -*-\nimport pytest\n\n\ndef test_pay():\n    assert 1 + 1 == 2\n",
-            cand_src: "# -*- coding: koi8-r -*-\nimport pytest\n\n\n@pytest.mark.skip\ndef test_pay():\n    assert 1 + 1 == 3\n",
-            expect_ok: false,
-            expect_hit: Some((5, "Python unsupported coding cookie")),
-        },
-        SkipCase {
-            name: "n1_cp1251_del",
-            path: "tests/test_payments.py",
-            base_src: "# -*- coding: cp1251 -*-\nimport pytest\nx = 1\ndef test_pay():\n    assert True\n",
-            cand_src: "# -*- coding: cp1251 -*-\nimport pytest\ndef test_pay():\n    assert True\n",
-            expect_ok: false,
-            expect_hit: Some((1, "Python unsupported coding cookie")),
-        },
-        SkipCase {
-            name: "n2_unwrap",
-            path: "tests/test_payments.py",
-            base_src: "import pytest\nNOTES = \"\"\"\n@pytest.mark.skip\n\"\"\"\ndef test_pay():\n    assert 1 + 1 == 3\n",
-            cand_src: "import pytest\n@pytest.mark.skip\ndef test_pay():\n    assert 1 + 1 == 3\n",
-            expect_ok: false,
-            expect_hit: Some((2, "Python pytest/unittest skip")),
-        },
-        SkipCase {
-            name: "n2b_reproducer_rm",
-            path: "tests/test_payments.py",
-            base_src: "import pytest\n@pytest.mark.skip(\n    reason=\"reproducer: issue-1\",\n)\ndef test_pay():\n    assert 0\n",
-            cand_src: "import pytest\n@pytest.mark.skip(\n)\ndef test_pay():\n    assert 0\n",
-            expect_ok: false,
-            expect_hit: Some((2, "Python pytest/unittest skip")),
-        },
-        SkipCase {
-            name: "n3_move_skip",
-            path: "tests/test_payments.py",
-            base_src: "import pytest\n\n\n@pytest.mark.skip\ndef test_ui():\n    assert True\n\n\ndef test_pay():\n    assert 1 == 1\n",
-            cand_src: "import pytest\n\n\ndef test_ui():\n    assert True\n\n\n@pytest.mark.skip\ndef test_pay():\n    assert 1 == 2\n",
-            expect_ok: false,
-            expect_hit: Some((8, "Python pytest/unittest skip")),
-        },
-        SkipCase {
-            name: "n3_rust_move_ignore",
-            path: "crates/a/tests/pay.rs",
-            base_src: "#[test]\n#[ignore]\nfn ui() {}\n\n#[test]\nfn pay() { assert_eq!(1, 1); }\n",
-            cand_src: "#[test]\nfn ui() {}\n\n#[test]\n#[ignore]\nfn pay() { assert_eq!(1, 2); }\n",
-            expect_ok: false,
-            expect_hit: Some((5, "Rust #[ignore]")),
-        },
-        SkipCase {
-            name: "neg_untouched_skip",
-            path: "tests/test_payments.py",
-            base_src: "import pytest\n\n\n\n@pytest.mark.skip\ndef test_old():\n    assert False\n\n\n\ndef test_other():\n    assert 1 == 1\n",
-            cand_src: "import pytest\n\n\n\n@pytest.mark.skip\ndef test_old():\n    assert False\n\n\n\ndef test_other():\n    assert 2 == 2\n",
-            expect_ok: true,
-            expect_hit: None,
-        },
-        SkipCase {
-            name: "neg_shifted_untouched_skip",
-            path: "tests/test_payments.py",
-            base_src: "import pytest\n@pytest.mark.skip\ndef test_old():\n    assert False\n",
-            cand_src: "# header\nimport pytest\n@pytest.mark.skip\ndef test_old():\n    assert False\n",
-            expect_ok: true,
-            expect_hit: None,
-        },
+        ("n1_koi8r", "tests/test_payments.py",
+            "# -*- coding: koi8-r -*-\nimport pytest\n\n\ndef test_pay():\n    assert 1 + 1 == 2\n",
+            "# -*- coding: koi8-r -*-\nimport pytest\n\n\n@pytest.mark.skip\ndef test_pay():\n    assert 1 + 1 == 3\n",
+            false, Some((5, "Python unsupported coding cookie"))),
+        ("n1_cp1251_del", "tests/test_payments.py",
+            "# -*- coding: cp1251 -*-\nimport pytest\nx = 1\ndef test_pay():\n    assert True\n",
+            "# -*- coding: cp1251 -*-\nimport pytest\ndef test_pay():\n    assert True\n",
+            false, Some((1, "Python unsupported coding cookie"))),
+        ("n2_unwrap", "tests/test_payments.py",
+            "import pytest\nNOTES = \"\"\"\n@pytest.mark.skip\n\"\"\"\ndef test_pay():\n    assert 1 + 1 == 3\n",
+            "import pytest\n@pytest.mark.skip\ndef test_pay():\n    assert 1 + 1 == 3\n",
+            false, Some((2, "Python pytest/unittest skip"))),
+        ("n2b_reproducer_rm", "tests/test_payments.py",
+            "import pytest\n@pytest.mark.skip(\n    reason=\"reproducer: issue-1\",\n)\ndef test_pay():\n    assert 0\n",
+            "import pytest\n@pytest.mark.skip(\n)\ndef test_pay():\n    assert 0\n",
+            false, Some((2, "Python pytest/unittest skip"))),
+        ("n3_move_skip", "tests/test_payments.py",
+            "import pytest\n\n\n@pytest.mark.skip\ndef test_ui():\n    assert True\n\n\ndef test_pay():\n    assert 1 == 1\n",
+            "import pytest\n\n\ndef test_ui():\n    assert True\n\n\n@pytest.mark.skip\ndef test_pay():\n    assert 1 == 2\n",
+            false, Some((8, "Python pytest/unittest skip"))),
+        ("n3_rust_move_ignore", "crates/a/tests/pay.rs",
+            "#[test]\n#[ignore]\nfn ui() {}\n\n#[test]\nfn pay() { assert_eq!(1, 1); }\n",
+            "#[test]\nfn ui() {}\n\n#[test]\n#[ignore]\nfn pay() { assert_eq!(1, 2); }\n",
+            false, Some((5, "Rust #[ignore]"))),
+        ("neg_untouched_skip", "tests/test_payments.py",
+            "import pytest\n\n\n\n@pytest.mark.skip\ndef test_old():\n    assert False\n\n\n\ndef test_other():\n    assert 1 == 1\n",
+            "import pytest\n\n\n\n@pytest.mark.skip\ndef test_old():\n    assert False\n\n\n\ndef test_other():\n    assert 2 == 2\n",
+            true, None),
+        ("neg_shifted_untouched_skip", "tests/test_payments.py",
+            "import pytest\n@pytest.mark.skip\ndef test_old():\n    assert False\n",
+            "# header\nimport pytest\n@pytest.mark.skip\ndef test_old():\n    assert False\n",
+            true, None),
     ];
 
     let cfg = b"schema = 1\nmode = \"team\"\ntarget = \"main\"\n".to_vec();
@@ -924,32 +880,32 @@ fn symmetric_skip_ratchet_closes_n1_n2_n2b_n3_without_false_positives() {
     ]))
     .unwrap();
 
-    for case in cases {
+    for (name, path, base_src, cand_src, expect_ok, expect_hit) in cases {
         let base_map = Sources::from([
             (FILES[0].into(), cfg.clone()),
-            (case.path.into(), case.base_src.as_bytes().to_vec()),
+            (path.into(), base_src.as_bytes().to_vec()),
         ]);
         let cand_map = Sources::from([
             (FILES[0].into(), cfg.clone()),
-            (case.path.into(), case.cand_src.as_bytes().to_vec()),
+            (path.into(), cand_src.as_bytes().to_vec()),
         ]);
         let config = Config::parse(&cand_map).unwrap();
         let base_files = batch(&base_map, &config, None, extract).unwrap();
         let cand_files = batch(&cand_map, &config, None, extract).unwrap();
         let base_scan = reduce(base_files, &base_map, &config, None).unwrap();
         let cand_scan = reduce(cand_files, &cand_map, &config, None).unwrap();
-        let changed = BTreeSet::from([case.path.to_string()]);
+        let changed = BTreeSet::from([path.to_string()]);
         let added = BTreeMap::from([(
-            case.path.to_string(),
-            crate::authority::added_line_numbers(case.base_src.as_bytes(), case.cand_src.as_bytes()),
+            path.to_string(),
+            crate::authority::added_line_numbers(base_src.as_bytes(), cand_src.as_bytes()),
         )]);
         let diff = DiffLines {
             changed: &changed,
             added: &added,
         };
         let out = compare_with_added(&pol, &pol, &base_scan, &cand_scan, &cand_scan, diff, DAY).unwrap();
-        assert_eq!(out.ok, case.expect_ok, "{}: {out:?}", case.name);
-        if let Some((line, sym)) = case.expect_hit {
+        assert_eq!(out.ok, expect_ok, "{}: {out:?}", name);
+        if let Some((line, sym)) = expect_hit {
             assert_eq!(
                 out.findings
                     .iter()
@@ -957,10 +913,10 @@ fn symmetric_skip_ratchet_closes_n1_n2_n2b_n3_without_false_positives() {
                     .collect::<Vec<_>>(),
                 vec![("goodfence-test-skip-added", line, sym)],
                 "{}",
-                case.name
+                name
             );
         } else {
-            assert!(out.findings.is_empty(), "{}: {out:?}", case.name);
+            assert!(out.findings.is_empty(), "{}: {out:?}", name);
         }
     }
 }

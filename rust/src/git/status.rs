@@ -119,8 +119,22 @@ fn monitored(path: &str) -> bool {
                     | "compute"
                     | "gdshader"
                     | "gdshaderinc"
+                    | "sh"
+                    | "bash"
+                    | "ps1"
+                    | "psm1"
+                    | "psd1"
             )
         })
+}
+
+#[test]
+fn monitors_script_and_manifest_attributes() {
+    for ext in ["sh", "bash", "ps1", "psm1", "psd1"] {
+        let path = format!("src/app.{ext}");
+        assert!(monitored(&path) && monitored(&path.to_uppercase()));
+    }
+    assert!(!monitored("assets/art.png"));
 }
 
 struct Attributes(Search, MetadataCollection, bool);
@@ -141,12 +155,13 @@ impl Attributes {
                 true,
             )
             .map_err(|_| config_error())?;
-        for (path, bytes) in controls
+        let mut attr_files: Vec<(&str, &[u8])> = controls
             .iter()
             .filter(|(p, _)| basename(p) == ".gitattributes")
             .map(|(p, b)| (p.as_str(), b.as_slice()))
-            .chain([("attributes", info)])
-        {
+            .collect();
+        attr_files.sort_by_key(|&(p, _)| (p.bytes().filter(|&b| b == b'/').count(), p));
+        for (path, bytes) in attr_files.into_iter().chain([("attributes", info)]) {
             for row in gix_attributes::parse(bytes) {
                 row.map_err(|_| config_error())?;
             }
@@ -164,6 +179,10 @@ impl Attributes {
     }
 
     fn rules(&self, path: &str, case: Case, autocrlf: bool) -> Result<Transform> {
+        self.effective(path, case, autocrlf, false)
+    }
+
+    fn effective(&self, path: &str, case: Case, autocrlf: bool, audit: bool) -> Result<Transform> {
         if !self.2 {
             return Ok(Transform {
                 auto: autocrlf,
@@ -180,6 +199,7 @@ impl Attributes {
         };
         for m in out.iter() {
             match m.assignment.to_string().as_str() {
+                s if audit && !matches!(s.split('=').next(), Some("filter" | "working-tree-encoding")) => (),
                 "text" | "crlf" | "crlf=input" => rule.text = true,
                 "-text" | "-crlf" => rule.binary = true,
                 "text=auto" => rule.auto = true,
@@ -201,6 +221,19 @@ impl Attributes {
         }
         Ok(rule)
     }
+}
+
+pub(crate) fn audit(admin: &Admin, db: &Database, files: &Tree) -> Result<()> {
+    let attributes = Attributes::new(&attrs(db, files, admin.cfg.hash)?, &admin.info_attrs)?;
+    let case = if admin.cfg.case_fold {
+        Case::Fold
+    } else {
+        Case::Sensitive
+    };
+    for path in files.keys().filter(|p| monitored(p)) {
+        attributes.effective(path, case, false, true)?;
+    }
+    Ok(())
 }
 
 #[derive(Default)]

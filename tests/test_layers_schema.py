@@ -300,3 +300,18 @@ def test_compiled_glob_alternatives_and_general_patterns_match_together():
     patterns = ("./out/**", "**/*.py", "lib/**/test?.ts", "a/[bc]", "out/**")
     for path in ("out", "out/file", "./out/d/file", "foo.py", "x/foo.py", "lib/a/test1.ts", "a/b", "a/d", "x.ts"):
         assert matches_any_glob(path, patterns) == any(_match_glob_pattern(path, g) for g in patterns)
+
+
+@pytest.mark.parametrize("lang", ["cpp", "kotlin", "swift"])
+def test_unsupported_or_unconfigured_layer_is_a_configuration_error(lang):
+    from goodfence.config_values import ConfigDiagnostic
+
+    cfg, err = parse_config(f"""schema=1
+[[layers.forbid]]
+id='boundary'
+langs=['{lang}']
+from=['a/**']
+to=['b/**']
+reason='test'
+""")
+    assert cfg is None and isinstance(err, ConfigDiagnostic)

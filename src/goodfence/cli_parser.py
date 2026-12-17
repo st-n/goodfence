@@ -165,7 +165,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_stop.add_argument("--repo", type=Path, default=None, help="Repository path (default: .)")
     p_stop.add_argument("--timeout", type=int, default=DEFAULT_STOP_TIMEOUT_S, help="Timeout budget in seconds")
     p_pp = hook_sub.add_parser("pre-push", help="Git pre-push hook (exits 0 silently on unattached worktrees)")
-    p_pp.add_argument("--repo", type=Path, default=None, help="Repository path (default: .)")
+    p_pp.add_argument("--head", action="store_true", help="Check HEAD instead of reading Git ref updates")
 
     sub.add_parser("impact", help="Report measured policy tightenings and opt-in local counts", add_help=False)
     p_skills = sub.add_parser("skills", help="Manage goodfence agent skills and routing snippets")

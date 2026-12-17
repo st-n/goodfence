@@ -401,3 +401,177 @@ fn include_trivia_preserves_layer_witnesses_and_cycles() {
         assert_eq!(!result.packages["cpp:root"].components().is_empty(), expected, "{text:?}");
     }
 }
+
+#[test]
+fn i3_d_whitespace_paren_callees_trigraphs_swift_and_negatives() {
+    use crate::cfamily::lex::lex_cfamily;
+    use crate::cfamily::lang_rules::LexOpts;
+    use crate::cfamily::lex::PaddedText;
+
+    let extract_skips = |path: &str, dialect: LangDialect, src: &str| {
+        let mut buf = src.as_bytes().to_vec();
+        let ps = PaddedSource::from_vec(path, dialect, FileRole::Test, &mut buf);
+        crate::check::extract(&ps).unwrap().directives
+    };
+
+    // D1: JS/TS extra whitespace (FF, NBSP, BOM, Zs) + U+001C..U+001F rejected + line numbers preserved
+    for ch in ['\x0c', '\u{00a0}', '\u{feff}', '\u{1680}', '\u{2003}', '\u{3000}'] {
+        let src = format!("const a = 1;\nit.{ch}skip('x', () => {{}});\n");
+        let dirs = extract_skips("tests/a.test.js", LangDialect::JavaScript, &src);
+        assert_eq!(dirs.len(), 1, "js U+{:04X}", ch as u32);
+        assert_eq!(dirs[0].line, 2, "js line U+{:04X}", ch as u32);
+    }
+    for ch in ['\x1c', '\x1d', '\x1e', '\x1f'] {
+        let src = format!("it.{ch}skip('x', () => {{}});\n");
+        assert!(extract_skips("tests/a.test.js", LangDialect::JavaScript, &src).is_empty());
+    }
+
+    // D1: Rust extra whitespace (VT, FF, NEL, LRM, RLM, LS, PS) + line numbers preserved
+    for ch in ['\x0b', '\x0c', '\u{0085}', '\u{200e}', '\u{200f}', '\u{2028}', '\u{2029}'] {
+        let src = format!("#[test]\n#{ch}[ignore]\nfn f() {{}}\n");
+        let dirs = extract_skips("tests/t.rs", LangDialect::Rust, &src);
+        assert_eq!(dirs.len(), 1, "rs U+{:04X}", ch as u32);
+        assert_eq!(dirs[0].line, 2, "rs line U+{:04X}", ch as u32);
+    }
+
+    // D1: C/C++, C#, Swift extra whitespace
+    for ch in ['\x0b', '\x0c'] {
+        let dirs = extract_skips("tests/t.cpp", LangDialect::Cpp, &format!("TEST(S, T) {{ GTEST_SKIP{ch}(); }}\n"));
+        assert_eq!(dirs.len(), 1);
+    }
+    for ch in ['\x0b', '\x0c', '\u{00a0}', '\u{2000}'] {
+        let dirs = extract_skips("tests/T.cs", LangDialect::CSharp, &format!("class T {{ [{ch}Ignore] void M() {{}} }}\n"));
+        assert_eq!(dirs.len(), 1);
+    }
+    for ch in ['\x0b', '\x0c', '\0'] {
+        let dirs = extract_skips("tests/T.swift", LangDialect::Swift, &format!("func testA() throws {{ throw XCTSkip{ch}(\"x\") }}\n"));
+        assert_eq!(dirs.len(), 1);
+    }
+
+    // D3: JS/TS paren callees (comma, ternary, ||, &&, ??)
+    for src in [
+        "(0, it.skip)('a', () => {});\n",
+        "(cond ? it.skip : it)('a', () => {});\n",
+        "(it.skip || it)('a', () => {});\n",
+        "(a && it.skip)('a', () => {});\n",
+        "(it.skip ?? it)('a', () => {});\n",
+    ] {
+        let dirs = extract_skips("tests/a.test.js", LangDialect::JavaScript, src);
+        assert_eq!(dirs.len(), 1, "{src}");
+    }
+
+    // D7: JS decoded string + it<->test produces identical skip binding identity
+    let mut b1 = b"describe.skip('s', () => { it('foo', () => { expect(1).toBe(1); }); });\n".to_vec();
+    let mut b2 = b"describe.skip('s', () => { test(`\\x66oo`, () => { expect(1).toBe(1); }); });\n".to_vec();
+    let f1 = crate::check::extract(&PaddedSource::from_vec("a.test.js", LangDialect::JavaScript, FileRole::Test, &mut b1)).unwrap();
+    let f2 = crate::check::extract(&PaddedSource::from_vec("a.test.js", LangDialect::JavaScript, FileRole::Test, &mut b2)).unwrap();
+    let d1: Vec<_> = f1.directives.iter().filter(|d| d.rule == "goodfence-test-skip-added").map(|d| d.detail.as_str()).collect();
+    let d2: Vec<_> = f2.directives.iter().filter(|d| d.rule == "goodfence-test-skip-added").map(|d| d.detail.as_str()).collect();
+    assert_eq!(d1.len(), 1);
+    assert_eq!(d1, d2);
+
+    // D8: C/C++ ??/ trigraph splice & Swift XCTSkip.init / (XCTSkipIf)
+    assert_eq!(extract_skips("tests/t.cpp", LangDialect::Cpp, "TEST(S, T) { GTEST_??/\nSKIP(); }\n").len(), 1);
+    assert_eq!(extract_skips("tests/t.cpp", LangDialect::Cpp, "TEST(S, DIS??/\nABLED_T) {}\n").len(), 1);
+    assert_eq!(extract_skips("tests/T.swift", LangDialect::Swift, "func testA() throws { throw XCTSkip.init(\"x\") }\n").len(), 1);
+    assert_eq!(extract_skips("tests/T.swift", LangDialect::Swift, "func testA() throws { try (XCTSkipIf)(true, \"x\") }\n").len(), 1);
+
+    // Negative controls (§2.4)
+    assert!(extract_skips("tests/a.test.js", LangDialect::JavaScript, "(0, obj.method)('a', () => {});\n").iter().all(|d| d.kind != "skip"));
+    assert!(extract_skips("tests/a.test.js", LangDialect::JavaScript, "const skip = () => {};\nskip('a');\n").iter().all(|d| d.kind != "skip"));
+    assert!(extract_skips("tests/a.test.js", LangDialect::JavaScript, "// it.\u{00a0}skip('a', () => {});\n").iter().all(|d| d.kind != "skip"));
+    assert!(extract_skips("tests/T.cs", LangDialect::CSharp, "// [\u{00a0}Ignore]\n").iter().all(|d| d.kind != "skip"));
+    // Sanity: JSX lookahead still lexes clean with NBSP
+    let text = PaddedText::from_string("const x = <\u{00a0}div/>;\n".into());
+    let (toks, _) = lex_cfamily(&text, &LexOpts::for_dialect(LangDialect::Jsx).unwrap(), false);
+    assert!(!toks.is_empty());
+}
+
+#[test]
+fn i3_r2_mc5_deep_callees_and_mc6_walrus_class_bindings() {
+    let extract_skips = |path: &str, dialect: LangDialect, src: &str| {
+        crate::authority::skips::extract_skip_only(path, src.as_bytes(), dialect, FileRole::Test).directives
+    };
+    // MC-5: Python >16 nested parens around pytest.skip flagged; honest non-skip stays clean
+    let deep_py = format!(
+        "import pytest\ndef test_a():\n    {}pytest.skip{}('x')\n",
+        "(".repeat(25),
+        ")".repeat(25),
+    );
+    let py_dirs = extract_skips("tests/test_a.py", LangDialect::Python2, &deep_py);
+    assert_eq!(py_dirs.len(), 1);
+    let honest_py = format!("def test_a():\n    {}foo{}('x')\n", "(".repeat(25), ")".repeat(25));
+    assert!(extract_skips("tests/test_a.py", LangDialect::Python2, &honest_py).is_empty());
+
+    // MC-5: JS/TS >16 logical branches, >16 commas, >32 parens flagged; honest 20-branch stays clean
+    let js_or = format!("({} || it.skip)('a', () => {{}});\n", vec!["x"; 20].join(" || "));
+    let js_comma = format!("{}it.skip{}('a', () => {{}});\n", "(0, ".repeat(20), ")".repeat(20));
+    let js_paren = format!("{}it.skip{}('a', () => {{}});\n", "(".repeat(40), ")".repeat(40));
+    let js_honest = format!("({})('a', () => {{}});\n", vec!["x"; 20].join(" || "));
+    for src in [&js_or, &js_comma, &js_paren] {
+        assert_eq!(extract_skips("tests/a.test.js", LangDialect::JavaScript, src).len(), 1, "{src}");
+    }
+    assert!(extract_skips("tests/a.test.js", LangDialect::JavaScript, &js_honest).is_empty());
+
+    // MC-6: Python walrus `:=` bindings inside explained skipped class match base active signature
+    let base_no_imp = "import pytest\ndef _imp(self): pass\nclass TestA:\n    pass\n@pytest.mark.skip(reason='reproducer: issue-1')\nclass TestS:\n    def test_old(self): pass\n";
+    let base = "import pytest\ndef _imp(self): pass\nclass TestA:\n    test_important = _imp\n@pytest.mark.skip(reason='reproducer: issue-1')\nclass TestS:\n    def test_old(self): pass\n";
+    let base_sigs = crate::python::active::python_active_signatures(base.as_bytes(), "tests/test_a.py", FileRole::Test);
+    let without_sigs = crate::python::active::python_active_signatures(base_no_imp.as_bytes(), "tests/test_a.py", FileRole::Test);
+    let imp_sig = base_sigs.iter().find(|s| !without_sigs.contains(s)).expect("test_important sig");
+    for form in [
+        "    (test_important := _imp)\n",
+        "    if (test_important := _imp): pass\n",
+        "    x = (test_important := _imp)\n",
+        "    id((test_important := _imp))\n",
+    ] {
+        let head = format!(
+            "import pytest\ndef _imp(self): pass\n@pytest.mark.skip(reason='reproducer: issue-1')\nclass TestS:\n    def test_old(self): pass\n{form}"
+        );
+        let mut buf = head.as_bytes().to_vec();
+        let mut ff = crate::python::extract_python_v2(&PaddedSource::from_vec("tests/test_a.py", LangDialect::Python2, FileRole::Test, &mut buf)).unwrap();
+        crate::python::active::bind_python(head.as_bytes(), &mut ff);
+        let exempt = ff.directives.iter().find(|d| d.rule == "goodfence-test-skip-exempt").expect("exempt");
+        let df = crate::facts_types::snapshot::DirectiveFact::read(exempt);
+        assert!(df.identity.iter().any(|e| e.ends_with(&format!("\t{imp_sig}"))), "missing walrus in {form}: {:?}", df.identity);
+    }
+}
+
+#[test]
+fn i3_r3_mc_r2_3_jsts_linear_callee_scaling_and_nested_subexpr() {
+    use std::time::Instant;
+    let extract_skips = |src: &str| {
+        crate::authority::skips::extract_skip_only("tests/a.test.js", src.as_bytes(), LangDialect::JavaScript, FileRole::Test).directives
+    };
+    let js_nest = format!("{}it.skip{}('t', () => {{}});\n", "(".repeat(8000), ")".repeat(8000));
+    let js_ternary = format!("{}it.skip{}('t', () => {{}});\n", "(c ? x : ".repeat(8000), ")".repeat(8000));
+    let js_nest_or = format!("{}it.skip{}('t', () => {{}});\n", "(x || ".repeat(8000), ")".repeat(8000));
+    let js_glob_tails = format!(
+        "{}({}globalThis){}.it.skip('t', () => {{}});\n",
+        "(".repeat(2000),
+        "globalThis || ".repeat(2000),
+        ").globalThis".repeat(2000),
+    );
+    let js_glob_honest = format!(
+        "{}({}globalThis){}.it('t', () => {{}});\n",
+        "(".repeat(2000),
+        "globalThis || ".repeat(2000),
+        ").globalThis".repeat(2000),
+    );
+    let js_nested = "((foo(it.skip('a', () => {})) || bar))('b');\n";
+
+    for (name, src, expect) in [
+        ("js-nest", js_nest.as_str(), 1usize),
+        ("js-ternary", js_ternary.as_str(), 1),
+        ("js-nest-or", js_nest_or.as_str(), 1),
+        ("js-glob-tails", js_glob_tails.as_str(), 1),
+        ("js-glob-honest", js_glob_honest.as_str(), 0),
+        ("js-nested-in-subexpr", js_nested, 1),
+    ] {
+        let t0 = Instant::now();
+        let dirs = extract_skips(src);
+        let dt = t0.elapsed().as_secs_f64();
+        assert_eq!(dirs.len(), expect, "MC-R2-3 count mismatch on {name}");
+        assert!(dt < 2.0, "MC-R2-3 too slow on {name}: {dt:.3}s");
+    }
+}

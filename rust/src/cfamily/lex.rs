@@ -2,22 +2,24 @@
 
 //! `memchr3`-accelerated C-family lexer (`_cfamily_lex.py`) with JS/JSX lookahead.
 
-pub use crate::cfamily::lex_literals::{
+pub use crate::cfamily::tokens::{
     JsRole, PaddedText, Tok, TokKind, block_comment_end, block_comment_span, count_newlines,
     has_wgsl_break,
 };
 pub use crate::cfamily::lex_rust::lex_rust;
 
 use crate::cfamily::lang_rules::{
-    LexOpts, is_js_expr_brace_kw, is_js_expr_brace_op, is_js_regex_prev_kw, is_jsx_prev_op,
-    match_default_multi_op,
+    JsGroup, JsGroupKind, JsParenKind, JsPosition, LexOpts, can_start_js_regex, can_start_jsx,
+    js_group_role, match_default_multi_op, tok_is, update_js_parens,
 };
 use crate::cfamily::lex_literals::{
-    LineBreakMode, TmplBody, csharp_body, has_js_line_break, ident_end, is_line_sep_u2028_u2029,
-    is_nel_u0085, js_escaped_ident_end, js_ident_continue_end, js_ident_start, js_regex_span,
-    py_is_alnum, kotlin_ident_end, line_end, next_char, probe_template_end, py_is_alpha,
-    py_is_digit, py_is_space, scan_cpp_raw_string, scan_kotlin_string, scan_number,
-    scan_preproc_line, scan_quoted, scan_swift_regex, swift_body,
+    LineBreakMode, TmplBody, csharp_body, ident_end, js_escaped_ident_end, js_ident_continue_end,
+    js_regex_span, kotlin_ident_end, line_end, probe_template_end, scan_cpp_raw_string,
+    scan_kotlin_string, scan_number, scan_preproc_line, scan_quoted, scan_swift_regex, swift_body,
+};
+use crate::cfamily::tokens::{
+    is_js_ws, is_line_sep_u2028_u2029, is_nel_u0085, is_unicode_zs, js_ident_start, next_char,
+    py_is_alnum, py_is_alpha, py_is_digit,
 };
 use memchr::{memchr, memchr2};
 use rustc_hash::FxHashSet;
@@ -42,35 +44,6 @@ struct LexCtx {
     paren_depth: usize,
     cs_group_depth: usize,
     js_group_depth: usize,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum JsGroupKind {
-    Plain,
-    Hole,
-    Expression,
-    Object,
-}
-
-struct JsGroup {
-    close: u8,
-    kind: JsGroupKind,
-    ternaries: usize,
-    angles: usize,
-    headers: Vec<bool>,
-}
-
-impl JsGroup {
-    fn new(close: u8, kind: JsGroupKind) -> Self {
-        Self { close, kind, ternaries: 0, angles: 0, headers: Vec::new() }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum JsParenKind {
-    None,
-    For,
-    Other,
 }
 
 fn tag_name_end(src: &str, pad: &[u8], n: usize, mut j: usize) -> usize {
@@ -103,221 +76,11 @@ fn jsx_attr_end(pad: &[u8], n: usize, i: usize) -> usize {
     }
 }
 
-#[inline]
-fn tok_is(src: &str, tok: Option<Tok>, s: &str) -> bool {
-    tok.is_some_and(|t| t.slice(src) == s)
-}
-
-#[inline]
-fn tok_is_member_access(src: &str, tok: Option<Tok>) -> bool {
-    tok.is_some_and(|t| matches!(t.slice(src), "." | "?." | "#"))
-}
-
-fn js_after_for_of(src: &str, prev: Option<Tok>, before: Option<Tok>, for_head: bool) -> bool {
-    for_head
-        && tok_is(src, prev, "of")
-        && before.is_some_and(|b| b.kind == TokKind::Ident || matches!(b.slice(src), "]" | "}"))
-}
-
-fn js_expression_brace(src: &str, pad: &[u8], prev: Option<Tok>, before: Option<Tok>, start: usize) -> bool {
-    let Some(p) = prev else {
-        return false;
-    };
-    if matches!(p.js_role, JsRole::ExprColon | JsRole::Hole) {
-        return true;
-    }
-    let ps = p.slice(src);
-    if is_js_expr_brace_op(ps) {
-        return !matches!(p.js_role, JsRole::TypeClose | JsRole::JsxClose | JsRole::NonNull);
-    }
-    p.kind == TokKind::Ident
-        && p.js_role != JsRole::TypeWord
-        && is_js_expr_brace_kw(ps)
-        && !tok_is_member_access(src, before)
-        && (!matches!(ps, "return" | "yield") || !has_js_line_break(src, pad, p.end, start))
-}
-
-struct JsPosition<'a> {
-    src: &'a str,
-    pad: &'a [u8],
-    prev: Option<Tok>,
-    prev2: Option<Tok>,
-    start: usize,
-    control_close: bool,
-    for_head: bool,
-}
-
-fn js_group_role(
-    pos: JsPosition<'_>,
-    raw: &str,
-    kind: TokKind,
-    prev3: Option<Tok>,
-    groups: &mut Vec<JsGroup>,
-    typescript: bool,
-    hole: bool,
-) -> JsRole {
-    let JsPosition { src, pad, prev, prev2, start, control_close, for_head } = pos;
-    let g_idx = groups.len() - 1;
-    if kind == TokKind::Ident && matches!(raw, "class" | "function") && !tok_is_member_access(src, prev) {
-        let (before, earlier) = if tok_is(src, prev, "async") { (prev2, prev3) } else { (prev, prev2) };
-        let expr = js_expression_brace(src, pad, before, earlier, start)
-            && !(tok_is(src, before, "default") && tok_is(src, earlier, "export"));
-        groups[g_idx].headers.push(expr);
-        return JsRole::None;
-    }
-    if kind == TokKind::Ident && raw == "void" && typescript && tok_is(src, prev, ":") && !groups[g_idx].headers.is_empty() {
-        return JsRole::TypeWord;
-    }
-    if kind != TokKind::Op {
-        return JsRole::None;
-    }
-    if raw == "{" && hole {
-        groups.push(JsGroup::new(b'}', JsGroupKind::Hole));
-        return JsRole::Hole;
-    }
-    if raw == "{" {
-        let role = if !groups[g_idx].headers.is_empty()
-            && groups[g_idx].angles == 0
-            && !(typescript && prev.is_some_and(|p| matches!(p.slice(src), ":" | "|" | "&")))
-        {
-            if groups[g_idx].headers.pop().unwrap_or(false) { JsRole::Expression } else { JsRole::None }
-        } else if js_expression_brace(src, pad, prev, prev2, start) || js_after_for_of(src, prev, prev2, for_head) {
-            JsRole::Object
-        } else {
-            JsRole::None
-        };
-        let gkind = match role {
-            JsRole::Expression => JsGroupKind::Expression,
-            JsRole::Object => JsGroupKind::Object,
-            _ => JsGroupKind::Plain,
-        };
-        groups.push(JsGroup::new(b'}', gkind));
-        return role;
-    }
-    if raw == "(" || raw == "[" {
-        groups.push(JsGroup::new(if raw == "(" { b')' } else { b']' }, JsGroupKind::Plain));
-    } else if raw.len() == 1 && raw.as_bytes()[0] == groups[g_idx].close && groups.len() > 1 {
-        let popped = groups.pop().unwrap();
-        if matches!(popped.kind, JsGroupKind::Object | JsGroupKind::Expression) {
-            return JsRole::ExprClose;
-        }
-        if control_close {
-            return JsRole::ControlClose;
-        }
-    } else if raw == "?" {
-        groups[g_idx].ternaries += 1;
-    } else if raw == ":" {
-        if prev.is_some_and(|p| matches!(p.slice(src), "class" | "function")) && !groups[g_idx].headers.is_empty() {
-            groups[g_idx].headers.pop();
-        }
-        if groups[g_idx].ternaries > 0 {
-            groups[g_idx].ternaries -= 1;
-            return JsRole::ExprColon;
-        }
-        if groups[g_idx].kind == JsGroupKind::Object {
-            return JsRole::ExprColon;
-        }
-    } else if typescript && raw == "<" && prev.is_some_and(|p| p.kind == TokKind::Ident || groups[g_idx].angles > 0) {
-        groups[g_idx].angles += 1;
-    } else if matches!(raw, ">" | ">>" | ">>>") && groups[g_idx].angles >= raw.len() {
-        groups[g_idx].angles -= raw.len();
-        return JsRole::TypeClose;
-    } else if raw == "=" && prev.is_some_and(|p| matches!(p.slice(src), "class" | "function")) && !groups[g_idx].headers.is_empty() {
-        groups[g_idx].headers.pop();
-    } else if matches!(raw, "&&" | "||" | "==" | "!=" | "===" | "!==") || (raw == "=" && groups[g_idx].headers.is_empty()) {
-        groups[g_idx].angles = 0;
-    } else if raw == ";" {
-        groups[g_idx].angles = 0;
-        groups[g_idx].ternaries = 0;
-        groups[g_idx].headers.clear();
-    } else if typescript
-        && raw == "!"
-        && prev.is_some_and(|p| p.js_role != JsRole::ControlClose && !has_js_line_break(src, pad, p.end, start))
-    {
-        let p = prev.unwrap();
-        let ps = p.slice(src);
-        let non_null = matches!(p.kind, TokKind::Num | TokKind::Str | TokKind::Regex)
-            || matches!(p.js_role, JsRole::ExprClose | JsRole::TypeClose | JsRole::JsxClose | JsRole::NonNull)
-            || matches!(ps, ")" | "]")
-            || (p.kind == TokKind::Ident && (!is_js_regex_prev_kw(ps) || tok_is_member_access(src, prev2)));
-        if non_null {
-            return JsRole::NonNull;
-        }
-    }
-    JsRole::None
-}
-
-fn can_start_js_regex(pos: JsPosition<'_>, jsx: bool) -> bool {
-    let JsPosition { src, pad, prev, prev2, start: cur_pos, control_close, for_head } = pos;
-    if jsx && pad[cur_pos + 1] == b'>' && prev.is_some_and(|p| matches!(p.slice(src), "}" | ">")) {
-        return false;
-    }
-    let Some(p) = prev else {
-        return true;
-    };
-    if p.kind == TokKind::Ident {
-        let ps = p.slice(src);
-        if ps == "of" {
-            return js_after_for_of(src, prev, prev2, for_head);
-        }
-        return is_js_regex_prev_kw(ps) && !tok_is_member_access(src, prev2);
-    }
-    if p.kind == TokKind::Op {
-        if p.end == cur_pos && p.slice(src) == "<" {
-            return false;
-        }
-        return !matches!(p.js_role, JsRole::ExprClose | JsRole::TypeClose | JsRole::JsxClose | JsRole::NonNull)
-            && (control_close || !matches!(p.slice(src), ")" | "]" | "++" | "--"));
-    }
-    false
-}
-
-fn update_js_parens(src: &str, ch: &str, prev: Option<Tok>, prev2: Option<Tok>, parens: &mut Vec<JsParenKind>) -> bool {
-    if ch == "(" {
-        let ctrl = if let Some(p) = prev {
-            let ps = p.slice(src);
-            if matches!(ps, "if" | "while" | "for" | "with" | "switch" | "catch") && !tok_is_member_access(src, prev2) {
-                if ps == "for" { JsParenKind::For } else { JsParenKind::Other }
-            } else if ps == "await" && tok_is(src, prev2, "for") {
-                JsParenKind::For
-            } else {
-                JsParenKind::None
-            }
-        } else {
-            JsParenKind::None
-        };
-        parens.push(ctrl);
-        false
-    } else if ch == ")" {
-        parens.pop().is_some_and(|k| k != JsParenKind::None)
-    } else if ch == ";" {
-        if let Some(last) = parens.last_mut()
-            && *last == JsParenKind::For {
-                *last = JsParenKind::Other;
-            }
-        false
-    } else {
-        false
-    }
-}
-
-fn can_start_jsx(src: &str, prev: Option<Tok>, prev2: Option<Tok>) -> bool {
-    let Some(p) = prev else {
-        return true;
-    };
-    if p.kind == TokKind::Ident {
-        return is_js_regex_prev_kw(p.slice(src)) && !tok_is_member_access(src, prev2);
-    }
-    p.kind == TokKind::Op && p.js_role != JsRole::NonNull && is_jsx_prev_op(p.slice(src))
-}
-
 fn skip_ws_comments(src: &str, pad: &[u8], n: usize, mut j: usize, mut fuel: Option<&mut i64>) -> Option<usize> {
     while j < n {
         let start = j;
         let b = pad[j];
-        if b < 0x80 && b.is_ascii_whitespace() {
-            j += 1;
-        } else if b >= 0x80 && py_is_space(next_char(src, j).0) {
+        if is_js_ws(next_char(src, j).0) {
             j += next_char(src, j).1;
         } else if b == b'/' && pad[j + 1] == b'/' {
             j = line_end(pad, n, j + 2, false, LineBreakMode::LineComment);
@@ -439,7 +202,7 @@ fn has_closing_jsx_tag_in_scope(
             continue;
         }
         let (ch, w) = next_char(src, j);
-        if py_is_space(ch) {
+        if is_js_ws(ch) {
             *fuel -= w as i64;
             j += w;
             continue;
@@ -522,7 +285,7 @@ fn looks_like_ts_generic_sig_after_gt(
     let pad = text.padded();
     let n = text.len();
     let mut j = gt_idx + 1;
-    while j < n && py_is_space(next_char(src, j).0) {
+    while j < n && is_js_ws(next_char(src, j).0) {
         j += next_char(src, j).1;
     }
     *fuel -= (j - gt_idx - 1) as i64;
@@ -831,10 +594,26 @@ pub fn lex_cfamily(text: &PaddedText, opts: &LexOpts, capture_holes: bool) -> (V
             i += next_char(src, i).1;
             continue;
         }
-        if matches!(b, b' ' | b'\t' | b'\r')
-            || is_line_sep_u2028_u2029(pad, i)
-            || (opts.csharp_strings && is_nel_u0085(pad, i))
-        {
+        let extra_ws = if opts.js_regex_literals {
+            matches!(b, 0x0b | 0x0c)
+                || (b >= 0x80 && {
+                    let c = next_char(src, i).0;
+                    c == '\u{FEFF}' || is_unicode_zs(c)
+                })
+        } else if opts.csharp_strings {
+            matches!(b, 0x0b | 0x0c)
+                || (b >= 0x80 && {
+                    let c = next_char(src, i).0;
+                    c == '\u{0085}' || is_unicode_zs(c)
+                })
+        } else if opts.swift_strings {
+            matches!(b, 0 | 0x0b | 0x0c)
+        } else if opts.cpp_raw_strings || opts.preproc_lines {
+            matches!(b, 0x0b | 0x0c)
+        } else {
+            false
+        };
+        if matches!(b, b' ' | b'\t' | b'\r') || is_line_sep_u2028_u2029(pad, i) || extra_ws {
             i += next_char(src, i).1;
             continue;
         }

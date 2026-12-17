@@ -26,7 +26,7 @@ def __getattr__(name):
 
 
 def _dispatch_hook(args):
-    from goodfence.agent.hook import run_hook_pre_push, run_hook_stop, stop_transport
+    from goodfence.agent.hook import run_hook_stop, stop_transport
     if args.hook_cmd == "stop-config":
         from goodfence.agent.attach import stop_config
         print(stop_config(args.host))
@@ -35,13 +35,30 @@ def _dispatch_hook(args):
         if args.host:
             return stop_transport(args.host, repo=args.repo, timeout_s=args.timeout)
         return run_hook_stop(repo=args.repo, timeout_s=args.timeout)
-    if args.hook_cmd == "pre-push":
-        return run_hook_pre_push(repo=args.repo)
     return 2
 
 
 def main(argv=None) -> int:
     args = list(argv) if argv is not None else sys.argv[1:]
+    if args[:2] == ["hook", "pre-push"] and (
+        args[2:] not in (["-h"], ["--help"])
+        or (args[2:] == ["-h"] and not sys.stdin.isatty())
+        or (argv is None and not sys.stdin.isatty())
+    ):
+        from goodfence.agent.hook import _hook_signal_handlers
+        from goodfence.agent.prepush import run_hook_pre_push
+
+        with _hook_signal_handlers():
+            return run_hook_pre_push(args[2:])
+
+    try:
+        return _run(args)
+    except Exception as exc:
+        print(f"ERROR: internal error ({type(exc).__name__})", file=sys.stderr)
+        return 2
+
+
+def _run(args):
     if args[:1] == ["lease-check"]:
         from goodfence.lease_git import run_lease_check
 

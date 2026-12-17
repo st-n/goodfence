@@ -2,6 +2,7 @@
 
 //! Per-language rules, keyword tables, RFC 7693 BLAKE2s-64, and `facts/1` canonical digest helpers.
 
+use crate::cfamily::tokens::{JsRole, Tok, TokKind, has_js_line_break};
 use crate::facts_types::LangDialect;
 use sha2::{Digest, Sha256};
 
@@ -399,6 +400,333 @@ pub fn is_jsts_type_cont(s: &str) -> bool {
 
 pub fn is_jsts_type_suffix(s: &str) -> bool {
     is_jsts_type_cont(s) || matches!(s, ">" | ">>" | ">>>" | "[")
+}
+
+pub(super) fn is_js_type_word(s: &str) -> bool {
+    matches!(s, "typeof" | "keyof" | "readonly" | "unique" | "infer")
+}
+
+pub(super) fn is_js_not_operand(s: &str) -> bool {
+    is_js_type_word(s)
+        || matches!(
+            s,
+            "as" | "satisfies" | "extends" | "implements" | "in" | "instanceof" | "is" | "return"
+                | "case" | "default" | "new" | "await" | "yield" | "delete" | "throw" | "else"
+                | "do" | "type" | "interface" | "class" | "let" | "const" | "var" | "export"
+        )
+}
+
+pub(super) fn is_js_expr_prefix(s: &str) -> bool {
+    matches!(
+        s,
+        "as" | "await" | "delete" | "extends" | "in" | "instanceof" | "new" | "satisfies" | "typeof" | "void" | "yield"
+    )
+}
+
+pub(super) fn is_js_as_type_stop(s: &str) -> bool {
+    matches!(
+        s,
+        "," | "=" | ";" | "&&" | "||" | "??" | "?" | ":" | "+" | "-" | "*" | "/" | "%" | "**"
+            | "==" | "!=" | "===" | "!==" | "<" | "<=" | ">" | ">=" | "in" | "instanceof"
+    )
+}
+
+pub(super) fn is_js_after_expr_close(s: &str) -> bool {
+    matches!(
+        s,
+        "&&" | "||" | "??" | "?" | ":" | "," | ")" | "]" | "." | "?." | "*" | "%" | "**" | "=="
+            | "!=" | "===" | "!==" | "instanceof" | "=>" | "extends"
+    )
+}
+
+pub(super) fn is_js_stmt_prefix(s: &str) -> bool {
+    matches!(s, "return" | "throw" | "else" | "do" | "case" | "default" | "of" | "export")
+}
+
+pub(super) fn is_js_expr_start(s: &str) -> bool {
+    matches!(s, "[" | "{" | "!" | "~" | "+" | "-" | "++" | "--" | "<" | ">" | "/" | "/=" | "..." | "#" | "@")
+}
+
+pub(super) fn is_js_modifier(s: &str) -> bool {
+    matches!(
+        s,
+        "readonly" | "declare" | "public" | "private" | "protected" | "static" | "abstract" | "override" | "accessor"
+    )
+}
+
+pub(super) fn is_js_annotation_lead(s: &str) -> bool {
+    is_js_modifier(s) || matches!(s, "let" | "const" | "var" | "(" | "," | "{" | ";")
+}
+
+pub(super) fn is_js_type_list_stop(s: &str) -> bool {
+    matches!(
+        s,
+        "+" | "-" | "*" | "/" | "%" | "**" | "??" | "!" | "~" | "++" | "--" | "<=" | ">=" | "<<"
+            | "^" | "?." | "..." | "@" | "#" | "in" | "instanceof" | "as" | "satisfies" | "class"
+            | "function" | "await" | "yield" | "delete" | "new" | "+=" | "-=" | "*=" | "/=" | "%="
+            | "**=" | "|=" | "&=" | "^=" | "<<=" | ">>=" | ">>>=" | "&&=" | "||=" | "??="
+    )
+}
+
+pub(super) fn is_js_type_inner_stop(s: &str) -> bool {
+    if matches!(s, "+" | "-" | "..." | "in" | "as") {
+        return false;
+    }
+    is_js_type_list_stop(s) || matches!(s, "&&" | "||" | "==" | "!=" | "===" | "!==")
+}
+
+pub(super) fn is_js_type_prefix_word(s: &str) -> bool {
+    is_js_type_word(s) || matches!(s, "extends" | "is" | "asserts" | "in" | "as" | "import")
+}
+
+pub(super) fn is_js_void_type_next(s: &str) -> bool {
+    matches!(s, "," | ">" | ">>" | ">>>" | "|" | "&" | ")" | "]" | "}" | "=" | "?" | ":" | ";" | "=>" | "extends")
+}
+
+pub(super) fn is_js_stmt_word(s: &str) -> bool {
+    matches!(
+        s,
+        "return" | "if" | "for" | "while" | "do" | "switch" | "throw" | "try" | "const" | "let"
+            | "var" | "break" | "continue" | "debugger"
+    )
+}
+
+// JS group and expression context shared by tokenization and JSX lookahead.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum JsGroupKind {
+    Plain,
+    Hole,
+    Expression,
+    Object,
+}
+
+pub(super) struct JsGroup {
+    close: u8,
+    kind: JsGroupKind,
+    ternaries: usize,
+    angles: usize,
+    headers: Vec<bool>,
+}
+
+impl JsGroup {
+    pub(super) fn new(close: u8, kind: JsGroupKind) -> Self {
+        Self { close, kind, ternaries: 0, angles: 0, headers: Vec::new() }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum JsParenKind {
+    None,
+    For,
+    Other,
+}
+
+#[inline]
+pub(super) fn tok_is(src: &str, tok: Option<Tok>, s: &str) -> bool {
+    tok.is_some_and(|t| t.slice(src) == s)
+}
+
+#[inline]
+fn tok_is_member_access(src: &str, tok: Option<Tok>) -> bool {
+    tok.is_some_and(|t| matches!(t.slice(src), "." | "?." | "#"))
+}
+
+fn js_after_for_of(src: &str, prev: Option<Tok>, before: Option<Tok>, for_head: bool) -> bool {
+    for_head
+        && tok_is(src, prev, "of")
+        && before.is_some_and(|b| b.kind == TokKind::Ident || matches!(b.slice(src), "]" | "}"))
+}
+
+fn js_expression_brace(src: &str, pad: &[u8], prev: Option<Tok>, before: Option<Tok>, start: usize) -> bool {
+    let Some(p) = prev else {
+        return false;
+    };
+    if matches!(p.js_role, JsRole::ExprColon | JsRole::Hole) {
+        return true;
+    }
+    let ps = p.slice(src);
+    if is_js_expr_brace_op(ps) {
+        return !matches!(p.js_role, JsRole::TypeClose | JsRole::JsxClose | JsRole::NonNull);
+    }
+    p.kind == TokKind::Ident
+        && p.js_role != JsRole::TypeWord
+        && is_js_expr_brace_kw(ps)
+        && !tok_is_member_access(src, before)
+        && (!matches!(ps, "return" | "yield") || !has_js_line_break(src, pad, p.end, start))
+}
+
+pub(super) struct JsPosition<'a> {
+    pub(super) src: &'a str,
+    pub(super) pad: &'a [u8],
+    pub(super) prev: Option<Tok>,
+    pub(super) prev2: Option<Tok>,
+    pub(super) start: usize,
+    pub(super) control_close: bool,
+    pub(super) for_head: bool,
+}
+
+pub(super) fn js_group_role(
+    pos: JsPosition<'_>,
+    raw: &str,
+    kind: TokKind,
+    prev3: Option<Tok>,
+    groups: &mut Vec<JsGroup>,
+    typescript: bool,
+    hole: bool,
+) -> JsRole {
+    let JsPosition { src, pad, prev, prev2, start, control_close, for_head } = pos;
+    let g_idx = groups.len() - 1;
+    if kind == TokKind::Ident && matches!(raw, "class" | "function") && !tok_is_member_access(src, prev) {
+        let (before, earlier) = if tok_is(src, prev, "async") { (prev2, prev3) } else { (prev, prev2) };
+        let expr = js_expression_brace(src, pad, before, earlier, start)
+            && !(tok_is(src, before, "default") && tok_is(src, earlier, "export"));
+        groups[g_idx].headers.push(expr);
+        return JsRole::None;
+    }
+    if kind == TokKind::Ident && raw == "void" && typescript && tok_is(src, prev, ":") && !groups[g_idx].headers.is_empty() {
+        return JsRole::TypeWord;
+    }
+    if kind != TokKind::Op {
+        return JsRole::None;
+    }
+    if raw == "{" && hole {
+        groups.push(JsGroup::new(b'}', JsGroupKind::Hole));
+        return JsRole::Hole;
+    }
+    if raw == "{" {
+        let role = if !groups[g_idx].headers.is_empty()
+            && groups[g_idx].angles == 0
+            && !(typescript && prev.is_some_and(|p| matches!(p.slice(src), ":" | "|" | "&")))
+        {
+            if groups[g_idx].headers.pop().unwrap_or(false) { JsRole::Expression } else { JsRole::None }
+        } else if js_expression_brace(src, pad, prev, prev2, start) || js_after_for_of(src, prev, prev2, for_head) {
+            JsRole::Object
+        } else {
+            JsRole::None
+        };
+        let gkind = match role {
+            JsRole::Expression => JsGroupKind::Expression,
+            JsRole::Object => JsGroupKind::Object,
+            _ => JsGroupKind::Plain,
+        };
+        groups.push(JsGroup::new(b'}', gkind));
+        return role;
+    }
+    if raw == "(" || raw == "[" {
+        groups.push(JsGroup::new(if raw == "(" { b')' } else { b']' }, JsGroupKind::Plain));
+    } else if raw.len() == 1 && raw.as_bytes()[0] == groups[g_idx].close && groups.len() > 1 {
+        let popped = groups.pop().unwrap();
+        if matches!(popped.kind, JsGroupKind::Object | JsGroupKind::Expression) {
+            return JsRole::ExprClose;
+        }
+        if control_close {
+            return JsRole::ControlClose;
+        }
+    } else if raw == "?" {
+        groups[g_idx].ternaries += 1;
+    } else if raw == ":" {
+        if prev.is_some_and(|p| matches!(p.slice(src), "class" | "function")) && !groups[g_idx].headers.is_empty() {
+            groups[g_idx].headers.pop();
+        }
+        if groups[g_idx].ternaries > 0 {
+            groups[g_idx].ternaries -= 1;
+            return JsRole::ExprColon;
+        }
+        if groups[g_idx].kind == JsGroupKind::Object {
+            return JsRole::ExprColon;
+        }
+    } else if typescript && raw == "<" && prev.is_some_and(|p| p.kind == TokKind::Ident || groups[g_idx].angles > 0) {
+        groups[g_idx].angles += 1;
+    } else if matches!(raw, ">" | ">>" | ">>>") && groups[g_idx].angles >= raw.len() {
+        groups[g_idx].angles -= raw.len();
+        return JsRole::TypeClose;
+    } else if raw == "=" && prev.is_some_and(|p| matches!(p.slice(src), "class" | "function")) && !groups[g_idx].headers.is_empty() {
+        groups[g_idx].headers.pop();
+    } else if matches!(raw, "&&" | "||" | "==" | "!=" | "===" | "!==") || (raw == "=" && groups[g_idx].headers.is_empty()) {
+        groups[g_idx].angles = 0;
+    } else if raw == ";" {
+        groups[g_idx].angles = 0;
+        groups[g_idx].ternaries = 0;
+        groups[g_idx].headers.clear();
+    } else if typescript
+        && raw == "!"
+        && prev.is_some_and(|p| p.js_role != JsRole::ControlClose && !has_js_line_break(src, pad, p.end, start))
+    {
+        let p = prev.unwrap();
+        let ps = p.slice(src);
+        let non_null = matches!(p.kind, TokKind::Num | TokKind::Str | TokKind::Regex)
+            || matches!(p.js_role, JsRole::ExprClose | JsRole::TypeClose | JsRole::JsxClose | JsRole::NonNull)
+            || matches!(ps, ")" | "]")
+            || (p.kind == TokKind::Ident && (!is_js_regex_prev_kw(ps) || tok_is_member_access(src, prev2)));
+        if non_null {
+            return JsRole::NonNull;
+        }
+    }
+    JsRole::None
+}
+
+pub(super) fn can_start_js_regex(pos: JsPosition<'_>, jsx: bool) -> bool {
+    let JsPosition { src, pad, prev, prev2, start: cur_pos, control_close, for_head } = pos;
+    if jsx && pad[cur_pos + 1] == b'>' && prev.is_some_and(|p| matches!(p.slice(src), "}" | ">")) {
+        return false;
+    }
+    let Some(p) = prev else {
+        return true;
+    };
+    if p.kind == TokKind::Ident {
+        let ps = p.slice(src);
+        if ps == "of" {
+            return js_after_for_of(src, prev, prev2, for_head);
+        }
+        return is_js_regex_prev_kw(ps) && !tok_is_member_access(src, prev2);
+    }
+    if p.kind == TokKind::Op {
+        if p.end == cur_pos && p.slice(src) == "<" {
+            return false;
+        }
+        return !matches!(p.js_role, JsRole::ExprClose | JsRole::TypeClose | JsRole::JsxClose | JsRole::NonNull)
+            && (control_close || !matches!(p.slice(src), ")" | "]" | "++" | "--"));
+    }
+    false
+}
+
+pub(super) fn update_js_parens(src: &str, ch: &str, prev: Option<Tok>, prev2: Option<Tok>, parens: &mut Vec<JsParenKind>) -> bool {
+    if ch == "(" {
+        let ctrl = if let Some(p) = prev {
+            let ps = p.slice(src);
+            if matches!(ps, "if" | "while" | "for" | "with" | "switch" | "catch") && !tok_is_member_access(src, prev2) {
+                if ps == "for" { JsParenKind::For } else { JsParenKind::Other }
+            } else if ps == "await" && tok_is(src, prev2, "for") {
+                JsParenKind::For
+            } else {
+                JsParenKind::None
+            }
+        } else {
+            JsParenKind::None
+        };
+        parens.push(ctrl);
+        false
+    } else if ch == ")" {
+        parens.pop().is_some_and(|k| k != JsParenKind::None)
+    } else if ch == ";" {
+        if let Some(last) = parens.last_mut()
+            && *last == JsParenKind::For {
+                *last = JsParenKind::Other;
+            }
+        false
+    } else {
+        false
+    }
+}
+
+pub(super) fn can_start_jsx(src: &str, prev: Option<Tok>, prev2: Option<Tok>) -> bool {
+    let Some(p) = prev else {
+        return true;
+    };
+    if p.kind == TokKind::Ident {
+        return is_js_regex_prev_kw(p.slice(src)) && !tok_is_member_access(src, prev2);
+    }
+    p.kind == TokKind::Op && p.js_role != JsRole::NonNull && is_jsx_prev_op(p.slice(src))
 }
 
 pub fn is_swift_decl_start(s: &str) -> bool {

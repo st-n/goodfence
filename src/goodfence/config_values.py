@@ -5,8 +5,9 @@ from __future__ import annotations
 AUTO_LANGS = ("rust", "python", "cpp", "csharp", "jsts", "mobile")
 AUTO_GATE_KEYS = ("rust", "python", "cpp", "csharp", "jsts", "swift", "kotlin")
 SHADER_LANGS = ("wgsl", "hlsl", "gdshader")
-LANG_KEYS = AUTO_LANGS + SHADER_LANGS
-GATE_KEYS = AUTO_GATE_KEYS + SHADER_LANGS
+SCRIPT_LANGS = ("shell", "powershell")
+LANG_KEYS = AUTO_LANGS + SHADER_LANGS + SCRIPT_LANGS
+GATE_KEYS = AUTO_GATE_KEYS + SHADER_LANGS + SCRIPT_LANGS
 CONFIG_REL = ".goodfence/config.toml"
 CPP_LAYER_ONLY = frozenset({
     ".inc", ".inl", ".ipp", ".tpp", ".txx", ".tcc", ".hxx", ".h++", ".c++",
@@ -134,8 +135,9 @@ def _match_glob_pattern(rel: str, pattern: str) -> bool:
             for i in range(1, len(matched)):
                 matched[i] = matched[i] or matched[i - 1]
         elif "*" in part or "?" in part or "[" in part:
-            import fnmatch
-            matched = [False] + [prefix and fnmatch.fnmatchcase(seg, part) for prefix, seg in zip(matched, segments)]
+            import fnmatch, re
+            pat = re.sub(r"\[(\^?)(\]?[^]]+\]|\]\])", lambda m: "[" + ("!" if m[1] else "") + m[2], part) if "[" in part else part
+            matched = [False] + [prefix and fnmatch.fnmatchcase(seg, pat) for prefix, seg in zip(matched, segments)]
         else:
             matched = [False] + [prefix and seg == part for prefix, seg in zip(matched, segments)]
     return matched[-1]
@@ -232,3 +234,11 @@ def assembly_name(value: str) -> bool:
 
 def dll_name(value: str) -> bool:
     return value.endswith(".dll") and assembly_name(value[:-4])
+
+
+class SchemaError(ValueError):
+    """Unsupported policy input that must return the configuration-error status."""
+
+
+class ConfigDiagnostic(str):
+    """Preserve the schema error classification through policy loading."""

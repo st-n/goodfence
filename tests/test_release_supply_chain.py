@@ -369,16 +369,47 @@ def test_attest_signed_windows_check_runs_and_rejects_tampering(tmp_path):
     win.mkdir()
     exe = win / "goodfence.exe"
     exe.write_bytes(b"MZ-signed-test-payload")
-    digest = hashlib.sha256(exe.read_bytes()).hexdigest()
-    (win / "SHA256SUMS-win.txt").write_text(f"{digest}  goodfence.exe\n", encoding="utf-8")
+    for name in ("COPYRIGHT-library.html", "LICENSE", "THIRD_PARTY_NOTICES.md"):
+        (win / name).write_text(f"fixture {name}\n", encoding="utf-8")
+    sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(win.iterdir())]
+    (win / "SHA256SUMS-win.txt").write_text("".join(sums), encoding="utf-8")
     env = _bash_env(tmp_path)
     ok = subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True, text=True)
     assert ok.returncode == 0, ok.stderr
     (win / ".extra").touch()
     assert subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True).returncode == 1
     (win / ".extra").unlink()
+    notices = win / "THIRD_PARTY_NOTICES.md"
+    saved = notices.read_bytes()
+    for broken in (None, b"", b"edited\n"):  # an exe without its exact notices must never be attested
+        notices.unlink() if broken is None else notices.write_bytes(broken)
+        assert subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True).returncode != 0
+        notices.write_bytes(saved)
+    assert subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True).returncode == 0
     exe.write_bytes(b"MZ-tampered-payload")
     assert subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True).returncode != 0
+
+
+def test_release_ships_notices_with_the_windows_binary():
+    jobs = parse_workflow(_texts()["release.yml"])["jobs"]
+    pre = _step("release.yml", "sign-windows", "Verify exact unsigned Windows artifact and pre-sign digest")["run"]
+    post = _step("release.yml", "sign-windows", "Verify Authenticode signature, RFC 3161 timestamp, and write checksum")["run"]
+    for needle in ("^([0-9a-f]{64})\\s+\\*?(.+)$", "Duplicate notice entry", "Compare-Object -CaseSensitive $noticeNames", "Length -le 0", "PRE_SIGN_NOTICE_"):
+        assert needle in pre, f"missing pre-sign notice guard: {needle}"
+    assert "PRE_SIGN_NOTICE_" in post and "Post-sign notice digest changed" in post
+    attest = [s["with"]["subject-path"] for s in jobs["attest"]["steps"] if "actions/attest@" in s.get("uses", "")][0]
+    for name in ("COPYRIGHT-library.html", "LICENSE", "THIRD_PARTY_NOTICES.md"):
+        assert f"native-win-signed/{name}" in attest.split()
+    assert "== 9 ))" in jobs["publish"]["steps"][-1]["run"]
+
+
+def test_notices_list_exactly_the_locked_crates():
+    import tomllib
+    raw = (ROOT / "rust" / "Cargo.lock").read_bytes()
+    text = (ROOT / "docs" / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    locked = sorted((p["name"], p["version"]) for p in tomllib.loads(raw.decode())["package"] if "source" in p)
+    assert sorted(re.findall(r"^\| ([\w-]+) \| (\d[\w.+-]*) \|", text, re.M)) == locked
+    assert f"gf:cargo-lock-sha256 {hashlib.sha256(raw).hexdigest()}" in text
 
 
 def test_release_notes_extraction_selects_only_the_tagged_section(tmp_path):

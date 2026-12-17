@@ -249,3 +249,93 @@ fn origin_head_confines_every_symref_hop_and_falls_back() {
     r.git(&["update-ref", "-d", "refs/remotes/origin/main"]);
     assert!(r.cli(&["check"], 1).contains("goodfence-policy-mixed"));
 }
+
+#[test]
+fn i3_c_cross_ns_symref_attrs_subdir_packed_bootstrap_and_merge() {
+    // Carbon F1: nested -sub/.gitattributes overrides root .gitattributes
+    let r = Repo::new("i3c-f1");
+    r.git(&["update-ref", "refs/remotes/origin/main", "refs/heads/main"]);
+    fs::create_dir(r.0.join("-sub")).unwrap();
+    fs::write(r.0.join("-sub/a.py"), "def f():\n    return 1\n").unwrap();
+    fs::write(r.0.join(".gitattributes"), "*.py -filter\n").unwrap();
+    fs::write(r.0.join("-sub/.gitattributes"), "*.py filter=evil\n").unwrap();
+    r.git(&["add", "-A"]);
+    r.git(&["commit", "-m", "attrs"]);
+    r.cli(&["check", "--ci", "--target", "origin/main", "--no-cache"], 2);
+
+    // Carbon F2: cross-namespace remote branch symref refuses with rc 2
+    let r2 = Repo::new("i3c-f2");
+    r2.git(&["symbolic-ref", "refs/remotes/origin/main", "refs/heads/main"]);
+    r2.cli(&["check", "--target", "origin/main"], 2);
+    r2.cli(&["check", "--ci", "--target", "origin/main"], 2);
+
+    // Carbon F8: subdir --head and packed-refs comment lines
+    let r8 = Repo::new("i3c-f8");
+    fs::write(
+        r8.0.join(".goodfence/config.toml"),
+        "schema=1\nmode='team'\ntarget='origin/main'\n",
+    )
+    .unwrap();
+    r8.git(&["commit", "-am", "set target"]);
+    r8.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let head_oid = r8.run("git", &["rev-parse", "HEAD"], 0).trim().to_owned();
+    fs::write(
+        r8.0.join(".git/packed-refs"),
+        format!("# pack-refs with: peeled fully-peeled sorted \n# refs/heads/old\n{head_oid} refs/remotes/origin/main\n"),
+    )
+    .unwrap();
+    let spec = ChildSpec {
+        exe: env!("CARGO_BIN_EXE_goodfence").into(),
+        cwd: r8.0.join("old"),
+        args: ["hook", "pre-push", "--head"].map(String::from).to_vec(),
+        env_overrides: vec![
+            ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
+            ("GIT_CONFIG_GLOBAL".into(), r8.0.join("no-config").display().to_string()),
+        ],
+        stdout_limit: 1 << 20,
+        stderr_limit: 1 << 20,
+    };
+    let out = run_child_with_deadline(&spec, Instant::now() + Duration::from_secs(15)).unwrap();
+    assert_eq!(out.exit_code, Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+
+    // Carbon F7b: bootstrap when target has NO .goodfence/; partial target stays rc 2
+    let r7 = Repo::new("i3c-f7b");
+    r7.git(&["rm", "-rq", ".goodfence"]);
+    r7.git(&["commit", "-m", "no policy"]);
+    r7.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    r7.git(&["checkout", "-b", "boot"]);
+    fs::create_dir(r7.0.join(".goodfence")).unwrap();
+    fs::write(
+        r7.0.join(".goodfence/config.toml"),
+        "schema=1\nmode='team'\ntarget='origin/main'\nlanguages=['python']\n",
+    )
+    .unwrap();
+    // Inconsistent bootstrap baseline must fail with goodfence-bootstrap-inconsistent
+    fs::write(
+        r7.0.join(".goodfence/baseline.toml"),
+        "schema=1\ndetector='goodfence/2'\n[limits]\nwarn_lines=1200\nhard_fail_lines=2500\n[suppressions]\n'python:old'=9\n",
+    )
+    .unwrap();
+    r7.git(&["add", "-A"]);
+    r7.git(&["commit", "-m", "bad bootstrap"]);
+    let bad_boot = r7.cli(&["check", "--ci", "--target", "origin/main", "--no-cache"], 1);
+    assert!(bad_boot.contains("goodfence-bootstrap-inconsistent"), "{bad_boot}");
+    // Consistent bootstrap baseline matching fresh init passes with [BOOTSTRAP]
+    fs::write(
+        r7.0.join(".goodfence/baseline.toml"),
+        "schema=1\ndetector='goodfence/2'\n[limits]\nwarn_lines=1200\nhard_fail_lines=2500\n[cycles.'python:old']\nmodules=2\nin_cycle=0\nacyclic=['old', 'old.mod']\n[suppressions]\n'python:old'=0\n",
+    )
+    .unwrap();
+    r7.git(&["commit", "-am", "good bootstrap"]);
+    let boot_out = r7.cli(&["check", "--ci", "--target", "origin/main", "--no-cache"], 0);
+    assert!(boot_out.contains("[BOOTSTRAP]"), "{boot_out}");
+    // Partial target .goodfence/config.toml without baseline MUST stay rc 2
+    r7.git(&["checkout", "-b", "partial", "origin/main"]);
+    fs::create_dir(r7.0.join(".goodfence")).unwrap();
+    fs::write(r7.0.join(".goodfence/config.toml"), "schema=1\nmode='team'\n").unwrap();
+    r7.git(&["add", "-A"]);
+    r7.git(&["commit", "-m", "partial"]);
+    r7.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    r7.git(&["checkout", "boot"]);
+    r7.cli(&["check", "--ci", "--target", "origin/main", "--no-cache"], 2);
+}

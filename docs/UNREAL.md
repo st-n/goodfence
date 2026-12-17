@@ -1,6 +1,6 @@
 # Unreal Engine module boundaries
 
-Start at the Git root containing one `*.uproject`. Goodfence proposes ordinary C++ search tables and direct dependency rules. Review and commit them in `.goodfence/config.toml`. Checking uses the committed policy and source snapshot. Only the offline importer needs descriptors or an optional compilation database.
+Start at the Git root containing one `*.uproject`. Goodfence proposes ordinary C++ search tables and direct dependency rules. Review and commit them in `.goodfence/config.toml`. Checking uses the committed policy and source snapshot. Only the offline importer needs descriptors or an optional compilation database. Because Unreal policies use `[layers.cpp]`, run them with the Python CLI; `goodfence.exe` exits `2` on `[layers.cpp]` policies.
 
 For `.ush` and `.usf` dependencies, configure [HLSL search profiles and virtual plugin mounts](SHADERS.md#hlsl-search-and-virtual-paths) separately. The Unreal importer does not generate shader mounts.
 
@@ -8,7 +8,7 @@ For `.ush` and `.usf` dependencies, configure [HLSL search profiles and virtual 
 
 Run the standalone importer in a clean checkout that includes all project and plugin sources.
 
-```sh
+```sh gf:norun=needs-engine-project
 goodfence cpp-import --unreal
 ```
 
@@ -38,7 +38,7 @@ Quoted includes try the importer directory first. If several modules expose `Api
 
 Export expanded compiler argv from a trusted build job. Request `-NoResponseFiles` where supported and inspect the result. Supply each relevant target variant, including editor and runtime. Example for a checkout built under `/builder/Game` follows.
 
-```sh
+```sh gf:norun=needs-engine-project
 goodfence cpp-import --unreal --db ../runtime.json --db ../editor.json \
   --map-prefix /builder/Game=.
 ```
@@ -78,7 +78,7 @@ All conditional arms remain visible, including `WITH_EDITOR` and `WITH_EDITORONL
 
 Use the integrated Git tree with the reviewed policy at HEAD and matching worktree bytes. Require both steps to succeed. Standalone installations run the following.
 
-```sh
+```sh gf:norun=needs-engine-project
 set -e
 goodfence cpp-import --unreal --verify
 goodfence check --ci --target origin/main
@@ -86,7 +86,7 @@ goodfence check --ci --target origin/main
 
 For a database-managed installation use the trusted fresh exports and mappings instead.
 
-```sh
+```sh gf:norun=needs-engine-project
 set -e
 goodfence cpp-import --unreal --db ../runtime.json --db ../editor.json \
   --map-prefix /builder/Game=. --verify
@@ -97,4 +97,4 @@ Verification rebuilds the inventory and checks coverage, declarations, selectors
 
 ## Development sample
 
-The pinned MIT GASShooter revision `26295c548a19f221917e4a7232c12e763db64cb1` was measured across the tracked project in standalone mode with only Git metadata excluded. The generated fragment verified with no edits. With an empty layer baseline, 90 C++ files yielded 44 UHT candidates and 332 unresolved findings across 332 keys and 208 distinct sites. Multiple rules can report the same site. There were zero concrete forbidden keys and zero active waivers. Leaving all debt in place without a baseline would require 332 exceptions, subject to the waivability restriction above. A separate nested directive walk found no lines inside either editor guard. Findings, keys, sites and would-be waivers for each guard and their intersection were all zero. The sample provides no evidence about guard-heavy projects.
+Standalone mode was exercised against the pinned MIT GASShooter revision `26295c548a19f221917e4a7232c12e763db64cb1` with only Git metadata excluded. The generated fragment verified with no edits, surfacing UHT generated-header candidates and unresolved includes when evaluated against an empty layer baseline, while finding zero concrete forbidden keys and zero nested editor-guard directives. That single project does not provide evidence about guard-heavy Unreal codebases.

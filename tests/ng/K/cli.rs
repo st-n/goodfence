@@ -613,3 +613,121 @@ fn symmetric_skip_ratchet_ci_and_warm_cache_parity() {
         }
     }
 }
+
+#[test]
+fn i2_53_exempt_container_ci_and_warm_cache() {
+    let cases = [
+        (
+            "py-move-active",
+            "tests/test_a.py",
+            "import pytest\n@pytest.mark.skip(reason='reproducer: #1')\nclass TestB:\n    def test_old(self): pass\ndef test_good(): pass\n",
+            "import pytest\n@pytest.mark.skip(reason='reproducer: #1')\nclass TestB:\n    def test_old(self): pass\n    def test_good(self): pass\n",
+            1,
+            Some(2u64),
+        ),
+        (
+            "py-new-in-repro",
+            "tests/test_a.py",
+            "import pytest\n@pytest.mark.skip(reason='reproducer: #1')\nclass TestB:\n    def test_old(self): pass\ndef test_good(): pass\n",
+            "import pytest\n@pytest.mark.skip(reason='reproducer: #1')\nclass TestB:\n    def test_old(self): pass\n    def test_brand_new(self): pass\ndef test_good(): pass\n",
+            0,
+            None,
+        ),
+        (
+            "py-add-repro-hdr",
+            "tests/test_a.py",
+            "import pytest\nclass TestB:\n    def test_good(self): pass\n",
+            "import pytest\n@pytest.mark.skip(reason='reproducer: #9')\nclass TestB:\n    def test_good(self): pass\n",
+            0,
+            None,
+        ),
+        (
+            "js-move-active",
+            "tests/a.test.js",
+            "describe.skip('reproducer: #1', () => {\n  it('old', () => {});\n});\nit('good', () => {});\n",
+            "describe.skip('reproducer: #1', () => {\n  it('old', () => {});\n  it('good', () => {});\n});\n",
+            1,
+            Some(1u64),
+        ),
+        (
+            "js-new-in-repro",
+            "tests/a.test.js",
+            "describe.skip('reproducer: #1', () => {\n  it('old', () => {});\n});\nit('good', () => {});\n",
+            "describe.skip('reproducer: #1', () => {\n  it('old', () => {});\n  it('brand_new', () => {});\n});\nit('good', () => {});\n",
+            0,
+            None,
+        ),
+    ];
+    for (tag, path, base_src, cand_src, code, line) in cases {
+        let repo = Repo::new(&format!("i253-{tag}"));
+        repo.write(path, base_src);
+        repo.commit_loose();
+        repo.git(&["checkout", "-qb", "cand"]);
+        repo.write(path, cand_src);
+        repo.commit_loose();
+        let ci = repo.cli(&["check", "--ci", "--target", "main", "--json"], code);
+        let cold = repo.cli(CHECK, code);
+        let warm = repo.cli(CHECK, code);
+        assert_eq!(cold, ci, "{tag} cold != ci");
+        assert_eq!(warm, ci, "{tag} warm != ci");
+        let body: serde_json::Value = serde_json::from_slice(&ci).unwrap();
+        let findings = body["findings"].as_array().unwrap();
+        if let Some(ln) = line {
+            assert_eq!(findings.len(), 1, "{tag}: {findings:?}");
+            assert_eq!(findings[0]["rule"], "goodfence-test-skip-added", "{tag}");
+            assert_eq!(findings[0]["line"], ln, "{tag}");
+        } else {
+            assert!(findings.is_empty(), "{tag}: {findings:?}");
+        }
+    }
+}
+
+#[test]
+fn i2_56_selector_validation_and_policy_only_repair() {
+    let invalid_cfg = "schema=1\nmode='team'\ntarget='main'\nlanguages=['python']\n[[layers.forbid]]\nid='g'\nlangs=['python']\nfrom=['x[ab]/a.py']\nto=['sec/**']\nreason='x'\n";
+    let repaired_cfg = invalid_cfg.replace("x[ab]", "x????");
+    let repo = Repo::new("i256-repair");
+    repo.write(".goodfence/config.toml", invalid_cfg);
+    repo.write(".goodfence/baseline.toml", "schema=1\ndetector='goodfence/2'\n");
+    repo.write("xa/a.py", "import sec.s\n");
+    repo.write("xa/__init__.py", "");
+    repo.write("sec/__init__.py", "");
+    repo.write("sec/s.py", "y=1\n");
+    repo.commit_loose();
+    // Invalid target+proposal -> rc 1 goodfence-baseline-invalid
+    let base_out = repo.cli(&["check", "--ci", "--target", "main", "--json"], 1);
+    let base_j: serde_json::Value = serde_json::from_slice(&base_out).unwrap();
+    assert_eq!(base_j["findings"][0]["rule"], "goodfence-baseline-invalid");
+    // Policy-only repair of invalid target -> rc 0 with [OWNER REVIEW REQUIRED], never [TIGHTENED]
+    repo.git(&["checkout", "-qb", "repair"]);
+    repo.write(".goodfence/config.toml", &repaired_cfg);
+    repo.commit_loose();
+    let rep_out = repo.cli(&["check", "--ci", "--target", "main", "--json"], 0);
+    let rep_j: serde_json::Value = serde_json::from_slice(&rep_out).unwrap();
+    let notices: Vec<_> = rep_j["notices"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+    assert!(notices.iter().any(|n| n.contains("OWNER REVIEW REQUIRED")), "{notices:?}");
+    assert!(!notices.iter().any(|n| n.contains("TIGHTENED")), "{notices:?}");
+    // Mixed PR repairing invalid target -> rc 1 goodfence-baseline-invalid
+    repo.write("xa/a.py", "import sec.s\nz=2\n");
+    repo.commit_loose();
+    let mix_out = repo.cli(&["check", "--ci", "--target", "main", "--json"], 1);
+    let mix_j: serde_json::Value = serde_json::from_slice(&mix_out).unwrap();
+    assert_eq!(mix_j["findings"][0]["rule"], "goodfence-baseline-invalid");
+}
+
+#[test]
+fn i2_58_facts_x4_omits_exempt_skips_and_script_bare_cr() {
+    let repo = Repo::new("i258-facts");
+    repo.write(".goodfence/config.toml", "schema=1\nmode='team'\ntarget='main'\nlanguages=['python','jsts','shell','powershell']\n");
+    repo.write(".goodfence/baseline.toml", "schema=1\ndetector='goodfence/2'\n");
+    repo.write("scripts/a.sh", "echo hi\r# bare\n");
+    repo.write("scripts/a.psd1", "@{}\r# bare\n");
+    repo.write("tests/test_x.py", "import pytest\n@pytest.mark.skip(reason='reproducer: #1')\nclass T:\n    def test_a(self): pass\n");
+    repo.write("tests/a.test.js", "describe.skip('reproducer: #1', () => {\n  it('a', () => {});\n});\n");
+    repo.commit_loose();
+    let out = repo.cli(FACTS, 0);
+    for line in String::from_utf8(out).unwrap().lines().skip(1) {
+        let row: serde_json::Value = serde_json::from_str(line).unwrap();
+        assert_eq!(row["skips"].as_array().unwrap().len(), 0, "unexpected skips in facts/1: {line}");
+    }
+}

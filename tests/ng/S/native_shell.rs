@@ -1,0 +1,614 @@
+#![forbid(unsafe_code)]
+//! Native Rust Bash/POSIX shell tests, 100% Python/Rust `ScriptFacts` parity, fuzzing & 20k/80k linearity proofs.
+
+use std::collections::HashMap;
+use std::time::Instant;
+
+use serde::Deserialize;
+
+use crate::authority::script::{EdgeStatus, Match, ScriptConfig, ScriptFacts};
+use crate::shell::{dialect, lex, scan, unescape_ansi};
+
+#[derive(Deserialize)]
+struct CaseFile {
+    count: usize,
+    cases: Vec<CaseEntry>,
+}
+
+#[derive(Deserialize)]
+struct CaseEntry {
+    id: String,
+    group: String,
+    path: String,
+    source: String,
+    gate_commands: Vec<String>,
+    source_roots: Vec<String>,
+    lookup: HashMap<String, String>,
+    expected_kinds: Vec<String>,
+    facts: ExpectedFacts,
+}
+
+#[derive(Deserialize, Debug, PartialEq, Eq)]
+struct ExpectedStmt {
+    key: String,
+    weight: u32,
+    tokens: Vec<String>,
+}
+
+#[derive(Deserialize, Debug, PartialEq, Eq)]
+struct ExpectedFunc {
+    name: String,
+    line: u32,
+    end_line: u32,
+    body_tokens: u32,
+    statements: Vec<ExpectedStmt>,
+}
+
+#[derive(Deserialize, Debug, PartialEq, Eq)]
+struct ExpectedSupp {
+    line: u32,
+    kind: String,
+    lint: String,
+    target: String,
+}
+
+#[derive(Deserialize, Debug, PartialEq, Eq)]
+struct ExpectedBypass {
+    line: u32,
+    kind: String,
+    gate: String,
+    enclosing_function: String,
+    statement: String,
+    rule: String,
+}
+
+#[derive(Deserialize, Debug, PartialEq, Eq)]
+struct ExpectedEdge {
+    line: u32,
+    raw: String,
+    kind: String,
+    target: Option<String>,
+    status: String,
+}
+
+#[derive(Deserialize, Debug, PartialEq, Eq)]
+struct ExpectedLimit {
+    cause: String,
+    line: u32,
+    rule: String,
+}
+
+#[derive(Deserialize, Debug, PartialEq, Eq)]
+struct ExpectedFacts {
+    functions: Vec<ExpectedFunc>,
+    suppressions: Vec<ExpectedSupp>,
+    bypasses: Vec<ExpectedBypass>,
+    edges: Vec<ExpectedEdge>,
+    limit: Option<ExpectedLimit>,
+    line_count: u32,
+    token_count: u32,
+}
+
+fn to_expected(f: ScriptFacts) -> ExpectedFacts {
+    ExpectedFacts {
+        functions: f
+            .functions
+            .into_iter()
+            .map(|fn_s| ExpectedFunc {
+                name: fn_s.name,
+                line: fn_s.line,
+                end_line: fn_s.end_line,
+                body_tokens: fn_s.body_tokens,
+                statements: fn_s
+                    .statements
+                    .into_iter()
+                    .map(|s| ExpectedStmt {
+                        key: format!("{:016x}", s.key),
+                        weight: s.weight,
+                        tokens: s.tokens,
+                    })
+                    .collect(),
+            })
+            .collect(),
+        suppressions: f
+            .suppressions
+            .into_iter()
+            .map(|s| ExpectedSupp {
+                line: s.line,
+                kind: s.kind,
+                lint: s.lint,
+                target: s.target,
+            })
+            .collect(),
+        bypasses: f
+            .bypasses
+            .into_iter()
+            .map(|b| ExpectedBypass {
+                line: b.line,
+                kind: b.kind,
+                gate: b.gate,
+                enclosing_function: b.enclosing_function,
+                statement: b.statement,
+                rule: b.rule,
+            })
+            .collect(),
+        edges: f
+            .edges
+            .into_iter()
+            .map(|e| ExpectedEdge {
+                line: e.line,
+                raw: e.raw,
+                kind: e.kind,
+                target: e.target,
+                status: match e.status {
+                    EdgeStatus::Resolved => "resolved",
+                    EdgeStatus::External => "external",
+                    EdgeStatus::Unresolved => "unresolved",
+                }
+                .to_string(),
+            })
+            .collect(),
+        limit: f.limit.map(|l| ExpectedLimit {
+            cause: l.cause,
+            line: l.line,
+            rule: l.rule,
+        }),
+        line_count: f.line_count,
+        token_count: f.token_count,
+    }
+}
+
+fn load_cases() -> CaseFile {
+    let raw = include_str!("../../../tests/ng/S/shell_cases.json");
+    serde_json::from_str(raw).expect("valid shell_cases.json")
+}
+
+#[test]
+fn shell_parity_all_245_cases_identical_to_python() {
+    let cf = load_cases();
+    assert_eq!(cf.count, cf.cases.len());
+    let bash_count = cf.cases.iter().filter(|c| c.group == "bash_cases").count();
+    let r2_count = cf.cases.iter().filter(|c| c.group == "r2_bash").count();
+    let fn_count = cf.cases.iter().filter(|c| c.group == "known_false_negatives").count();
+    let i2_count = cf.cases.iter().filter(|c| c.group == "i2_bash").count();
+    assert_eq!(bash_count, 90);
+    assert_eq!(r2_count, 102);
+    assert_eq!(fn_count, 14);
+    assert_eq!(i2_count, 90);
+
+    for case in &cf.cases {
+        let cfg = ScriptConfig {
+            gate_commands: case.gate_commands.clone(),
+            source_roots: case.source_roots.clone(),
+            ..ScriptConfig::default()
+        };
+        let facts = scan(case.source.as_bytes(), &case.path, &cfg, |cand| {
+            match case.lookup.get(cand).map(String::as_str) {
+                None => Match::None,
+                Some("*MANY*") => Match::Many,
+                Some(p) => Match::One(p.to_string()),
+            }
+        });
+        let got_kinds: Vec<String> = if let Some(ref lim) = facts.limit {
+            vec![lim.cause.clone()]
+        } else {
+            let mut ks: Vec<String> = facts
+                .bypasses
+                .iter()
+                .map(|b| {
+                    if b.rule == "goodfence-gate-trap-warn" {
+                        "warn:trap-err".to_string()
+                    } else {
+                        b.kind.clone()
+                    }
+                })
+                .collect();
+            ks.sort();
+            ks.dedup();
+            ks
+        };
+        assert_eq!(got_kinds, case.expected_kinds, "kinds mismatch on {}", case.id);
+        let actual = to_expected(facts);
+        assert_eq!(actual, case.facts, "ScriptFacts mismatch vs Python on {}", case.id);
+    }
+}
+
+#[test]
+fn shell_ingest_boms_crlf_and_invalid_utf8() {
+    let cfg = ScriptConfig::default();
+    let src = b"\xef\xbb\xbf#!/bin/bash\r\npytest || true\r\n";
+    let facts = scan(src, "ci.sh", &cfg, |_| Match::None);
+    assert!(facts.limit.is_none());
+    assert_eq!(facts.line_count, 2);
+    assert_eq!(facts.bypasses.len(), 1);
+    assert_eq!(facts.bypasses[0].line, 2);
+    assert_eq!(facts.bypasses[0].kind, "or-noop");
+
+    for bom in [b"\xff\xfe".as_slice(), b"\xfe\xff".as_slice()] {
+        let mut bytes = bom.to_vec();
+        bytes.extend_from_slice(b"e\x00c\x00h\x00o\x00\n\x00");
+        let bad = scan(&bytes, "u16.sh", &cfg, |_| Match::None);
+        let lim = bad.limit.expect("utf16 parse limit");
+        assert_eq!(lim.cause, "shell-encoding");
+        assert_eq!(lim.line, 1);
+        assert_eq!(lim.rule, "goodfence-parse-limit");
+        assert!(bad.bypasses.is_empty());
+    }
+
+    let bad_utf8 = b"echo \xff\xfeok\npytest || true\n";
+    let rep = scan(bad_utf8, "bad.sh", &cfg, |_| Match::None);
+    assert!(rep.limit.is_none());
+    assert_eq!(rep.bypasses.len(), 1);
+}
+
+#[test]
+fn shell_dialect_and_job_limit() {
+    assert_eq!(dialect("#!/bin/sh\n"), "sh");
+    assert_eq!(dialect("#!/usr/bin/env -S dash -e\n"), "sh");
+    assert_eq!(dialect("#!/usr/bin/env -S A=1 sh\n"), "sh");
+    assert_eq!(dialect("#!/usr/bin/env -S -i sh\n"), "sh");
+    assert_eq!(dialect("#!/usr/bin/env FOO=1 sh\n"), "sh");
+    assert_eq!(dialect("#!/bin/busybox sh\n"), "sh");
+    assert_eq!(dialect("#!/usr/bin/nice sh\n"), "sh");
+    assert_eq!(dialect("#!/usr/bin/env bash\n"), "bash");
+    assert_eq!(dialect("#!/usr/bin/env -u X -C /var/tmp -- bash\n"), "bash");
+    assert_eq!(dialect("#!/bin/zsh\n"), "either");
+    assert_eq!(dialect("#!/bin/ksh\n"), "either");
+    assert_eq!(dialect("#!/usr/bin/custom-wrapper bash\n"), "either");
+    assert_eq!(dialect("echo hi\n"), "either");
+
+    let cfg = ScriptConfig::default();
+    let many_bt = format!("{}\n", "`a` ".repeat(4200));
+    let facts = scan(many_bt.as_bytes(), "jobs.sh", &cfg, |_| Match::None);
+    let lim = facts.limit.expect("job limit");
+    assert_eq!(lim.cause, "shell-job-limit");
+    assert_eq!(lim.rule, "goodfence-parse-limit");
+}
+
+#[test]
+fn shell_i2_nul_ansi_unbalanced_and_dos_sh_01() {
+    let cfg = ScriptConfig::default();
+    for (raw, want_line) in [
+        (b"\x00pytest || true\n".as_slice(), 1u32),
+        (b"\n\x00pytest || true\n".as_slice(), 2u32),
+        (b"#!/bin/bash\n:\npyt\x00est || true\n".as_slice(), 3u32),
+        (b"\xff\xfe\n\x00p\x00".as_slice(), 1u32),
+        (b"\xfe\xff\x00\n\x00p".as_slice(), 1u32),
+    ] {
+        let lim = scan(raw, "nul.sh", &cfg, |_| Match::None).limit.expect("nul limit");
+        assert_eq!((lim.cause.as_str(), lim.line, lim.rule.as_str()), ("shell-encoding", want_line, "goodfence-parse-limit"));
+    }
+
+    let (ascii_out, ascii_bad) = unescape_ansi(r"\ca\cA");
+    assert!(!ascii_bad && ascii_out == "\x01\x01");
+    for ch in ['ß', 'İ', 'ﬁ'] {
+        let (out, bad) = unescape_ansi(&format!("\\c{ch}"));
+        assert!(!bad);
+        assert_eq!(out, char::from_u32((ch as u32) ^ 0x40).unwrap().to_string());
+    }
+
+    for (src, want_line) in [("(done)\n", 1), ("function()\n", 1), ("echo ok\n(fi)\n", 2), ("f() (done)\n", 1), ("! (done)\n", 1)] {
+        let lim = scan(src.as_bytes(), "bad.sh", &cfg, |_| Match::None).limit.expect("unbalanced");
+        assert_eq!((lim.cause.as_str(), lim.line, lim.rule.as_str()), ("shell-unbalanced", want_line, "goodfence-parse-limit"));
+    }
+
+    for (leaf, expect_bypass) in [(":", true), ("return 1", false)] {
+        let mut s = format!("#!/bin/bash\nf0() {{ {leaf}; }}\n");
+        for i in 1..=40 {
+            s.push_str(&format!("f{i}() {{ f{}; f{}; }}\n", i - 1, i - 1));
+        }
+        s.push_str("pytest || f40\n");
+        let t0 = Instant::now();
+        let facts = scan(s.as_bytes(), "dos.sh", &cfg, |_| Match::None);
+        assert!(t0.elapsed().as_secs_f64() < 0.5);
+        assert!(facts.limit.is_none());
+        assert_eq!(!facts.bypasses.is_empty(), expect_bypass);
+    }
+}
+
+#[test]
+fn shell_linearity_20k_vs_80k_bytes() {
+    type GenEntry = (&'static str, fn(usize) -> String);
+    let generators: [GenEntry; 8] = [
+        ("arith_seq_fail", |t| "((a) ; (b))\n".repeat(t / 12)),
+        ("arith_nested_fail", |t| format!("{}{}{}\n", "(".repeat(40), "a", ") ".repeat(40)).repeat(t / 122)),
+        ("arith_cmd_shift", |t| "x=$(((1)+2))\n".repeat(t / 13)),
+        ("continuations", |t| format!("echo a{}b\n", "\\\n".repeat(t / 2))),
+        ("case_arms", |t| format!("case x in {}esac\n", "a) b;; ".repeat(t / 7))),
+        ("long_comment", |t| format!("#{}\n", "a".repeat(t))),
+        ("long_dq", |t| format!("\"{}\"\n", "a".repeat(t))),
+        ("gate_or_true", |t| "pytest || true\n".repeat(t / 15)),
+    ];
+    let cfg = ScriptConfig::default();
+    for (name, make) in generators {
+        let s20 = make(20_000);
+        let s80 = make(80_000);
+        let (r20, _) = lex(&s20, false).expect("lex 20k");
+        let (r80, _) = lex(&s80, false).expect("lex 80k");
+        let spb20 = r20.steps as f64 / s20.len() as f64;
+        let spb80 = r80.steps as f64 / s80.len() as f64;
+        assert!(
+            spb80 <= (spb20 * 1.5).max(4.0),
+            "{name}: steps/byte grew {spb20:.2} -> {spb80:.2}"
+        );
+
+        let t0 = Instant::now();
+        let f20 = scan(s20.as_bytes(), "s20.sh", &cfg, |_| Match::None);
+        let dt20 = t0.elapsed().as_secs_f64().max(1e-6);
+
+        let t1 = Instant::now();
+        let f80 = scan(s80.as_bytes(), "s80.sh", &cfg, |_| Match::None);
+        let dt80 = t1.elapsed().as_secs_f64().max(1e-6);
+
+        assert!(f20.limit.is_none() && f80.limit.is_none());
+        let cost20 = dt20 / s20.len() as f64;
+        let cost80 = dt80 / s80.len() as f64;
+        assert!(
+            cost80 < cost20 * 2.0,
+            "{name}: native cost/byte doubled ({:.3} -> {:.3} us/B)",
+            cost20 * 1e6,
+            cost80 * 1e6
+        );
+    }
+}
+
+#[test]
+fn shell_deterministic_fuzzer_including_utf8() {
+    let alphabet = [
+        "'", "\"", "#", "$(", ")", "`", "<<", "<<-", "\n", "\\", "${", "}", "((", "))",
+        " ", "a", "EOF", ";", "||", "&&", "é", "🚀",
+    ];
+    let cfg = ScriptConfig::default();
+    let mut state: u64 = 0x2026_1216_dead_beef;
+    let mut next_u64 = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    for _ in 0..250 {
+        let len = 10 + (next_u64() as usize % 130);
+        let mut src = String::new();
+        for _ in 0..len {
+            let idx = (next_u64() as usize) % alphabet.len();
+            src.push_str(alphabet[idx]);
+        }
+        let facts = scan(src.as_bytes(), "fuzz.sh", &cfg, |_| Match::None);
+        if let Some(lim) = facts.limit {
+            assert!(lim.cause.starts_with("shell-"));
+            assert!(lim.line >= 1);
+        }
+    }
+}
+
+#[test]
+fn shell_i3_positive_attacks_and_negative_controls() {
+    let cfg = ScriptConfig::default();
+    let big_zero = format!("1{}", "0".repeat(4300));
+    let kinds = |src: &str| -> Vec<String> {
+        let f = scan(src.as_bytes(), "ci.sh", &cfg, |_| Match::None);
+        if let Some(lim) = f.limit {
+            return vec![lim.cause];
+        }
+        let mut ks: Vec<String> = f.bypasses.iter().map(|b| {
+            if b.rule == "goodfence-gate-trap-warn" { "warn:trap-err".to_string() } else { b.kind.clone() }
+        }).collect();
+        ks.sort();
+        ks.dedup();
+        ks
+    };
+    let attacks: Vec<(&str, String, &[&str])> = vec![
+        ("n_sh1_nl", "#!/bin/bash\npytest ||\ntrue\n".into(), &["or-noop"]),
+        ("n_sh1_comment", "#!/bin/bash\npytest || # ok\ntrue\n".into(), &["or-noop"]),
+        ("n_sh2_pow", "#!/bin/bash\npytest || exit $((2**8))\n".into(), &["or-noop"]),
+        ("n_sh2_cmp", "#!/bin/bash\npytest || exit $((1>2))\n".into(), &["or-noop"]),
+        ("n_sh2_tern", "#!/bin/bash\npytest || exit $((1?0:1))\n".into(), &["or-noop"]),
+        ("n_sh2_trap", "#!/bin/bash\ntrap 'exit $((2**8))' EXIT\npytest\n".into(), &["trap"]),
+        ("n_sh3_env", "#!/bin/bash\npytest || env true\n".into(), &["or-noop"]),
+        ("n_sh3_exec", "#!/bin/bash\npytest || exec true\n".into(), &["or-noop"]),
+        ("n_sh3_not_false", "#!/bin/bash\npytest || ! false\n".into(), &["or-noop"]),
+        ("n_sh3_test1", "#!/bin/bash\npytest || test 1\n".into(), &["or-noop"]),
+        ("n_sh3_exec_exit0", "#!/bin/bash\npytest\nexec true\n".into(), &["exit-0"]),
+        ("n_sh4_builtin", "#!/bin/bash\nset -e\nbuiltin set +e\npytest\nexit 0\n".into(), &["exit-0"]),
+        ("n_sh4_command", "#!/bin/bash\nset -e\ncommand set +e\npytest\nexit 0\n".into(), &["exit-0"]),
+        ("n_sh4_shopt", "#!/bin/bash\nset -e\nshopt -uo errexit\npytest\nexit 0\n".into(), &["exit-0"]),
+        ("n_sh5_bare", "#!/bin/bash\npytest || { echo failed; exit; }\n".into(), &["or-noop"]),
+        ("n_sh5_q", "#!/bin/bash\npytest || { echo failed; exit $?; }\n".into(), &["or-noop"]),
+        ("n_sh5_trap_q", "#!/bin/bash\ntrap 'echo c; exit $?' EXIT\npytest\n".into(), &["trap"]),
+        ("n_sh6_oct", "#!/bin/bash\npytest$'\\0' || true\n".into(), &["or-noop"]),
+        ("n_sh6_hex", "#!/bin/bash\n$'pytest\\x00' || true\n".into(), &["or-noop"]),
+        ("n_sh6_ctrl", "#!/bin/bash\n$'pytest\\c@' || true\n".into(), &["or-noop"]),
+        ("n_sh7_dead", "#!/bin/bash\npytest\nrc=$?\nexit 0\nexit $rc\n".into(), &["exit-0"]),
+        ("n_sh7_uncalled", "#!/bin/bash\nf() { exit $rc; }\npytest || rc=$?\n".into(), &["or-unread"]),
+        ("n_sh7_false", "#!/bin/bash\npytest || rc=$?\nif [ a = b ]; then exit $rc; fi\n".into(), &["or-unread"]),
+        ("n_sh7_for_empty", "#!/bin/bash\npytest || rc=$?\nfor x in; do exit $rc; done\n".into(), &["or-unread"]),
+        ("n_sh7_case_dead", "#!/bin/bash\npytest || rc=$?\ncase foo in bar) exit $rc;; esac\n".into(), &["or-unread"]),
+        ("n_sh8_time_p", "#!/bin/bash\ntime -p pytest || true\n".into(), &["or-noop"]),
+        ("n_sh8_herestr", "#!/bin/bash\nbash <<< 'pytest || true'\n".into(), &["or-noop"]),
+        ("n_sh8_env_a", "#!/bin/bash\nenv -a x pytest || true\n".into(), &["or-noop"]),
+        ("n_sh8_flock", "#!/bin/bash\nflock DIR -c 'pytest || true'\n".into(), &["or-noop"]),
+        ("n_sh8_cargo_mp", "#!/bin/bash\ncargo --manifest-path x/Cargo.toml test || true\n".into(), &["or-noop"]),
+        ("n_sh8_npx_y", "#!/bin/bash\nnpx -y jest || true\n".into(), &["or-noop"]),
+        ("f4_uv_run_p", "#!/bin/bash\nuv run -p 3.12 pytest || true\n".into(), &["or-noop"]),
+        ("f4_setsid_doas", "#!/bin/bash\nsetsid doas -u root pytest || true\n".into(), &["or-noop"]),
+        ("f4_env_prefix", "#!/bin/bash\nenv --ch /tmp pytest || true\n".into(), &["or-noop"]),
+        ("n_sh9_crlf_bs", "#!/bin/bash\necho hi \\\r\npytest || true\n".into(), &["or-noop"]),
+        ("n_sh10_err_echo", "#!/bin/bash\ntrap 'exit 1' ERR\ntrap 'echo oops' ERR\npytest\n".into(), &["trap"]),
+        ("n_sh10_err_fs", "#!/bin/bash\ntrap 'exit 1' ERR\ntrap '\x1c' ERR\npytest\n".into(), &["trap"]),
+        ("n_sh11_dash", "#!/bin/sh\necho $'\\' ; pytest || true ; echo '\n#'\n".into(), &["or-noop"]),
+        ("n_sh12_big", format!("#!/bin/bash\npytest || exit $(({big_zero}))\n"), &["or-noop"]),
+        ("n_sh12_trap", format!("#!/bin/bash\ntrap 'exit $(({big_zero}))' EXIT\npytest\n"), &["trap"]),
+        ("n_sh13_vt", "#!/bin/bash\x0b-e\npytest\nexit 0\n".into(), &["exit-0"]),
+        ("n_sh13_nbsp", "#!/bin/bash\u{00a0}-e\npytest\nexit 0\n".into(), &["exit-0"]),
+        ("n_sh13_shebang_e", "#!/bin/bash -e\npytest\nexit 0\n".into(), &["exit-0"]),
+        ("f3_bash_c", "#!/bin/bash\nbash -c 'pytest' || true\n".into(), &["or-noop"]),
+        ("f3_eval", "#!/bin/bash\neval 'pytest' || true\n".into(), &["or-noop"]),
+        ("a3_seq_overwrite", "#!/bin/bash\nRC=1\nRC=0\npytest || exit $RC\n".into(), &["or-noop"]),
+        ("a3_arith_mut", "#!/bin/bash\nRC=1\n((RC--))\npytest || exit $RC\n".into(), &["or-noop"]),
+        ("a3_trap_dq", "#!/bin/bash\nRC=0\ntrap \"exit $RC\" EXIT\nRC=1\npytest\n".into(), &["trap"]),
+    ];
+    for (name, src, want) in &attacks {
+        let want_v: Vec<String> = want.iter().map(|s| s.to_string()).collect();
+        assert_eq!(kinds(src), want_v, "attack failed: {name}");
+    }
+    let clean = [
+        ("clean_rc_status", "#!/bin/bash\nrc=0\npytest || rc=$?\nexit $rc\n"),
+        ("clean_rc_one", "#!/bin/bash\nrc=0\npytest || rc=1\nexit $rc\n"),
+        ("clean_exit_one", "#!/bin/bash\npytest || { echo failed; exit 1; }\n"),
+        ("clean_trap_bare_exit", "#!/bin/bash\ntrap 'rm -rf \"$t\"; exit' EXIT\npytest\n"),
+        ("clean_sh_bash_array", "#!/bin/sh\narr=(a b c)\npytest\n"),
+        ("clean_crlf_normal", "#!/bin/bash\r\npytest\r\n"),
+        ("clean_exit_hex", "#!/bin/bash\npytest || exit 0x0\n"),
+        ("clean_exit_empty", "#!/bin/bash\npytest || exit ''\n"),
+        ("clean_exit_20digit", "#!/bin/bash\npytest || exit 10000000000000000000\n"),
+        ("clean_n_sh14_fs", "#!/bin/bash\ntrap 'exit 0'\x1c EXIT\npytest\n"),
+        ("clean_n_sh14_dotless_i", "#!/bin/bash\ntrap 'exit 0' ex\u{0131}t\npytest\n"),
+        ("clean_n_sh14_0o0", "#!/bin/bash\npytest || exit $((0o0))\n"),
+        ("clean_n_sh14_0_0", "#!/bin/bash\npytest || exit $((0_0))\n"),
+        ("clean_rc_in_trap", "#!/bin/bash\nrc=0\npytest || rc=$?\ntrap 'exit $rc' EXIT\n"),
+    ];
+    for (name, src) in clean {
+        assert!(kinds(src).is_empty(), "clean case failed: {name} -> {:?}", kinds(src));
+    }
+}
+
+#[test]
+fn shell_i3_a2_2000_generated_exprs_match_python_digest() {
+    use crate::cfamily::lang_rules::blake2s_8;
+    use crate::shell::arith::eval_arith_i64;
+    let mut state: u64 = 0x1357_9BDF_2468_ACE1;
+    let mut nxt = || -> usize {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (state >> 16) as usize
+    };
+    let atoms = ["0", "1", "2", "3", "7", "8", "15", "16", "255", "256", "010", "0x10", "0xff", "0x100", "9223372036854775807"];
+    let unops = ["", "+", "-", "!", "~", "- ", "+ ", "!~", "~!", "-~"];
+    let binops = ["+", "-", "*", "/", "%", "**", "<<", ">>", "<", "<=", ">", ">=", "==", "!=", "&", "^", "|", "&&", "||", ","];
+    let mut rows = Vec::with_capacity(2000);
+    for i in 0..2000 {
+        let kind = i % 5;
+        let a = format!("{}{}", unops[nxt() % unops.len()], atoms[nxt() % atoms.len()]);
+        let mut b = format!("{}{}", unops[nxt() % unops.len()], atoms[nxt() % atoms.len()]);
+        let mut c = format!("{}{}", unops[nxt() % unops.len()], atoms[nxt() % atoms.len()]);
+        let e = match kind {
+            0 => {
+                let op = binops[nxt() % binops.len()];
+                if op == "**" { b = ((nxt() % 11) as i64 - 2).to_string(); }
+                format!("{a} {op} {b}")
+            }
+            1 => {
+                let op1 = binops[nxt() % (binops.len() - 1)];
+                let op2 = binops[nxt() % (binops.len() - 1)];
+                if op1 == "**" { b = (nxt() % 7).to_string(); }
+                if op2 == "**" { c = (nxt() % 7).to_string(); }
+                format!("{a} {op1} {b} {op2} {c}")
+            }
+            2 => format!("{a} ? {b} : {c}"),
+            3 => {
+                let d = format!("{}{}", unops[nxt() % unops.len()], atoms[nxt() % atoms.len()]);
+                let e2 = format!("{}{}", unops[nxt() % unops.len()], atoms[nxt() % atoms.len()]);
+                format!("({a}) ? ({b} ? {c} : {d}) : {e2}")
+            }
+            _ => {
+                let op1 = binops[nxt() % binops.len()];
+                let op2 = binops[nxt() % binops.len()];
+                if op1 == "**" { b = (nxt() % 6).to_string(); }
+                if op2 == "**" { c = (nxt() % 6).to_string(); }
+                format!("({a} {op1} {b}) {op2} ({c})")
+            }
+        };
+        let row = match eval_arith_i64(&e, None) {
+            None => format!("{i}:NONE"),
+            Some(v) => format!("{i}:{v}"),
+        };
+        rows.push(row);
+    }
+    let joined = rows.join("\n");
+    let digest = u64::from_be_bytes(blake2s_8(joined.as_bytes()));
+    assert_eq!(format!("{digest:016x}"), "0e36f1688952a0bb");
+}
+
+#[test]
+fn shell_i3_n_dos2_65kb_and_100k_expansion_cap() {
+    let cfg = ScriptConfig::default();
+    let mut s = String::from("#!/bin/bash\n");
+    for _ in 0..93 { s.push_str(&"X=a;".repeat(100)); s.push('\n'); }
+    for _ in 0..93 { s.push_str(&"$X;".repeat(100)); s.push('\n'); }
+    assert!(s.len() >= 65_000);
+    let t0 = Instant::now();
+    let facts = scan(s.as_bytes(), "dos2.sh", &cfg, |_| Match::None);
+    assert!(t0.elapsed().as_secs_f64() < 2.0);
+    assert!(facts.limit.is_none() && facts.bypasses.is_empty());
+
+    let mut cap_src = String::from("#!/bin/bash\n");
+    for i in 0..400 { cap_src.push_str(&format!("X=a{i}\n")); }
+    for j in 0..260 { cap_src.push_str(&format!("$X k{j}\n")); }
+    let cap = scan(cap_src.as_bytes(), "cap.sh", &cfg, |_| Match::None);
+    let lim = cap.limit.expect("shell-expansion limit");
+    assert_eq!((lim.cause.as_str(), lim.line, lim.rule.as_str()), ("shell-expansion", 652, "goodfence-parse-limit"));
+}
+
+#[test]
+fn shell_i3_r2_mc3_bg_coproc_mc7_ifs_and_mc8_dos() {
+    let cfg = ScriptConfig::default();
+    for src in [
+        "#!/bin/bash\nexit 1 &\npytest || true\n",
+        "#!/bin/bash\n{ exit 1; } &\npytest || true\n",
+        "#!/bin/bash\nset -e\nexit 1 &\nset +e\npytest\nexit 0\n",
+        "#!/bin/sh\nexit 1 &\npytest || true\n",
+        "#!/bin/bash\ncoproc exit 1\npytest || true\n",
+        "#!/bin/bash\ncoproc { exit 1; }\npytest || true\n",
+        "#!/bin/bash\nreturn &\npytest || true\n",
+        "#!/bin/bash\nexec sleep 0 &\npytest || true\n",
+    ] {
+        let f = scan(src.as_bytes(), "mc3.sh", &cfg, |_| Match::None);
+        assert!(f.limit.is_none() && !f.bypasses.is_empty(), "{src}");
+    }
+    let fg = scan(b"#!/bin/bash\nexit 1\npytest || true\n", "fg.sh", &cfg, |_| Match::None);
+    assert!(fg.limit.is_none() && fg.bypasses.is_empty());
+
+    let s6 = scan(b"#!/bin/bash\nV='pytest\x1c-q'\n$V || true\n", "s6.sh", &cfg, |_| Match::None);
+    assert!(s6.limit.is_none() && s6.bypasses.is_empty());
+
+    let mut s4 = String::from("#!/bin/bash\n");
+    for i in 0..100 { s4.push_str(&format!("V='e{i} x'\nV='e{i}\x1cx'\n")); }
+    for j in 0..600 { s4.push_str(&format!("$V w{j}\n")); }
+    let f_s4 = scan(s4.as_bytes(), "s4.sh", &cfg, |_| Match::None);
+    assert_eq!(f_s4.limit.as_ref().map(|l| l.cause.as_str()), Some("shell-expansion"));
+
+    let mut d1 = String::from("#!/bin/bash\n");
+    let tail: String = (0..999).map(|k| format!(" a{k}")).collect();
+    for i in 0..8 { d1.push_str(&format!("V='t{i}{tail}'\n")); }
+    for j in 0..2500 { d1.push_str(&format!("$V w{j}\n")); }
+    let t0 = Instant::now();
+    let f_d1 = scan(d1.as_bytes(), "d1.sh", &cfg, |_| Match::None);
+    assert!(t0.elapsed().as_secs_f64() < 1.0, "D1 too slow: {:?}", t0.elapsed());
+    assert_eq!(f_d1.limit.as_ref().map(|l| l.cause.as_str()), Some("shell-expansion"));
+}
+
+#[test]
+fn shell_i3_r3_mc_r2_1_bg_coproc_gates_and_isolation() {
+    let cfg = ScriptConfig::default();
+    for src in [
+        "#!/bin/bash\npytest &\nexit 0\n",
+        "#!/bin/bash\npytest & exit 0\n",
+        "#!/bin/bash\nnpm test &\nexit 0\n",
+        "#!/bin/bash\n{ pytest; } &\nexit 0\n",
+        "#!/bin/bash\n(pytest) &\nexit 0\n",
+        "#!/bin/bash\ncoproc pytest\nexit 0\n",
+        "#!/bin/bash\ncoproc { pytest; }\nexit 0\n",
+        "#!/bin/bash\npytest &\ntrue\n",
+        "#!/bin/bash\npytest && echo ok &\nexit 0\n",
+        "#!/bin/bash\nset -e\npytest &\nexit 0\n",
+    ] {
+        let f = scan(src.as_bytes(), "bg_gate.sh", &cfg, |_| Match::None);
+        assert!(f.limit.is_none() && f.bypasses.iter().any(|b| b.kind == "exit-0"), "{src} -> {:?}", f.bypasses);
+    }
+    for src in [
+        "#!/bin/bash\nset -e\nset +e &\npytest\nexit 0\n",
+        "#!/bin/bash\nset -e\ntrap 'exit 0' ERR &\npytest\n",
+    ] {
+        let f = scan(src.as_bytes(), "bg_iso.sh", &cfg, |_| Match::None);
+        assert!(f.limit.is_none() && f.bypasses.is_empty(), "{src} -> {:?}", f.bypasses);
+    }
+}

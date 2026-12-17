@@ -60,7 +60,7 @@ impl Parser<'_> {
             && remainder.is_empty()
             && pairs
                 .iter()
-                .all(|[name, dot]| Self::is_identifier(name) && dot.raw == ".")
+                .all(|[name, dot]| name.is_identifier() && dot.raw == ".")
     }
 
     fn layout(&mut self, kind: Kind) -> bool {
@@ -535,7 +535,7 @@ impl Parser<'_> {
                         .t
                         .get(start + 2)
                         .is_some_and(|t| matches!(t.raw, "=" | "["))
-                        && Self::is_identifier(&self.t[start + 1]) =>
+                        && self.t[start + 1].is_identifier() =>
                 {
                     self.i += 2;
                     self.emit("TypeAlias");
@@ -712,6 +712,124 @@ impl Parser<'_> {
         if parens {
             self.need(")")?
         }
+        Some(())
+    }
+}
+
+impl Parser<'_> {
+    pub fn match_header(&self) -> bool {
+        self.t[self.i..]
+            .iter()
+            .take_while(|t| !t.kind.layout())
+            .last()
+            .is_some_and(|v| v.raw == ":")
+    }
+
+    pub fn patterns(&mut self, brackets: bool) -> Option<()> {
+        let start = self.out.len();
+        self.pattern()?;
+        if brackets || self.peek() == "," {
+            self.out.insert(start, "MatchSequence".into());
+            while self.eat(",") && !self.boundary() && self.peek() != "if" {
+                self.pattern()?;
+            }
+        }
+        Some(())
+    }
+
+    fn pattern(&mut self) -> Option<()> {
+        if self.depth >= 210 {
+            return None;
+        }
+        self.depth += 1;
+        let start = self.out.len();
+        loop {
+            match self.peek() {
+                "[" | "(" => {
+                    let close = if self.bump()? == "[" { "]" } else { ")" };
+                    if self.peek() == close {
+                        self.emit("MatchSequence")
+                    } else {
+                        self.patterns(close == "]")?;
+                    }
+                    self.need(close)?;
+                }
+                "{" => {
+                    self.bump()?;
+                    self.emit("MatchMapping");
+                    let mut patterns = vec![];
+                    while self.peek() != "}" {
+                        if self.eat("**") {
+                            self.name()?;
+                        } else {
+                            self.expr(0)?;
+                            self.need(":")?;
+                            let k = self.out.len();
+                            self.pattern()?;
+                            patterns.extend(self.out.drain(k..));
+                        }
+                        if !self.eat(",") {
+                            break;
+                        }
+                    }
+                    self.out.extend(patterns);
+                    self.need("}")?;
+                }
+                "None" | "True" | "False" => {
+                    self.bump()?;
+                    self.emit("MatchSingleton")
+                }
+                "*" => {
+                    self.bump()?;
+                    self.name()?;
+                    self.emit("MatchStar")
+                }
+                _ if self.t.get(self.i)?.kind == Kind::Name => {
+                    self.name()?;
+                    let k = self.out.len();
+                    while self.eat(".") {
+                        let attr = self.name()?;
+                        self.emit(&format!(".{attr}"))
+                    }
+                    if self.eat("(") {
+                        self.out.insert(k, "MatchClass".into());
+                        self.out.insert(k + 1, "I".into());
+                        while self.peek() != ")" {
+                            if self.t.get(self.i + 1)?.raw == "=" {
+                                self.name()?;
+                                self.bump()?;
+                            }
+                            self.pattern()?;
+                            if !self.eat(",") {
+                                break;
+                            }
+                        }
+                        self.need(")")?;
+                    } else if self.out.len() == k {
+                        self.emit("MatchAs")
+                    } else {
+                        self.out.insert(k, "MatchValue".into());
+                        self.out.insert(k + 1, "I".into())
+                    }
+                }
+                _ => {
+                    self.emit("MatchValue");
+                    self.expr(3)?
+                }
+            }
+            if self.peek() != "|" {
+                break;
+            }
+            self.bump()?;
+            if self.out.get(start)? != "MatchOr" {
+                self.out.insert(start, "MatchOr".into())
+            }
+        }
+        if self.eat("as") {
+            self.name()?;
+            self.out.insert(start, "MatchAs".into())
+        }
+        self.depth -= 1;
         Some(())
     }
 }

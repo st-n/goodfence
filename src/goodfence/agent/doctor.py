@@ -8,6 +8,7 @@ import importlib.resources
 from pathlib import Path
 
 from goodfence import __version__
+from goodfence.agent.prepush_refs import doctor_hooks_row
 from goodfence.baseline import BASELINE_REL, WAIVERS_REL
 from goodfence.config import load_config
 from goodfence.git_io import (
@@ -73,7 +74,9 @@ def run_doctor(
     if not install_only:
         probe_dir = (repo or Path.cwd()).resolve()
         toplevel, discovery_error = discover_git_toplevel(probe_dir)
-        if toplevel is None:
+        if discovery_error == "unsupported local Git config core.hookspath":
+            rows.append(("WARN", "hooks: custom core.hooksPath prevents repository checks"))
+        elif toplevel is None:
             rows.append(("FAIL", discovery_error) if discovery_error else ("WARN", f"repo: {probe_dir} is not a git repository"))
         else:
             cfg, cfg_err = load_config(toplevel)
@@ -112,12 +115,8 @@ def run_doctor(
                 common_dir, paths_err = resolve_git_common_dir(toplevel)
                 if hooks is None or common_dir is None:
                     rows.append(("FAIL", f"hooks: {hooks_err or paths_err}"))
-                elif not is_default_hooks_path(hooks, common_dir):
-                    rows.append(("OK", f"hooks: custom core.hooksPath={hooks}"))
-                elif (hooks / "pre-push").is_file():
-                    rows.append(("OK", "hooks: pre-push present (pre-push)"))
                 else:
-                    rows.append(("WARN", "hooks: no pre-push hook (opt-in via `goodfence attach --pre-push`)"))
+                    rows.append(doctor_hooks_row(toplevel, hooks, is_default_hooks_path(hooks, common_dir, toplevel)))
 
     rows = [(level, safe_display_text(message)) for level, message in rows[:15]]
     has_fail = any(level == "FAIL" for level, _ in rows)

@@ -15,8 +15,12 @@ pub mod cfamily;
 pub mod check;
 pub mod facts_types;
 pub mod graph;
+pub(crate) mod myers;
+pub mod prepush;
+pub mod pwsh;
 pub mod python;
 pub mod resolvers;
+pub mod shell;
 pub mod stop;
 #[path = "supervisor/runtime.rs"]
 pub mod supervisor;
