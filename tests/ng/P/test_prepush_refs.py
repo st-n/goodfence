@@ -367,8 +367,9 @@ def test_policies_nonstandard_regular_modes_duplicates_and_bad_objects(tmp_path,
     pad_items = [("100644", f"p{i:04d}.txt", pad) for i in range(2500)]
 
     git = prepush.Git(repo)
-    # 1. Non-standard regular modes (100664, 100600, 100777) accepted in BOTH small and >64 KiB trees
-    for mode in ("100664", "100600", "100777"):
+    # 1. Non-standard & >7-digit regular modes accepted in BOTH small and >64 KiB trees
+    long_reg_mode = "1" + ("0" * 20) + "100644"
+    for mode in ("100664", "100600", "100777", "10100644", long_reg_mode):
         gf_small = raw_tree(sorted([(mode, "baseline.toml", base), (mode, "config.toml", cfg)], key=lambda x: x[1]))
         gf_big = raw_tree(sorted([(mode, "baseline.toml", base), (mode, "config.toml", cfg), *pad_items], key=lambda x: x[1]))
         c_small = _mk_commit(repo, _mk_tree(repo, [("040000", "tree", gf_small, ".goodfence")]))
@@ -377,13 +378,24 @@ def test_policies_nonstandard_regular_modes_duplicates_and_bad_objects(tmp_path,
         assert found == {c_small: prepush.Target("origin", "main"), c_big: prepush.Target("origin", "main")}
         assert invalid == set()
 
-    # Live end-to-end run_hook_pre_push(["--head"]) MUST enforce (rc=1, never rc=0 bypass) on 100664 policy
-    gf_664 = raw_tree(sorted([("100664", "baseline.toml", base), ("100664", "config.toml", cfg)], key=lambda x: x[1]))
-    c_target = _mk_commit(repo, _mk_tree(repo, [("040000", "tree", gf_664, ".goodfence"), ("100644", "blob", good_py, "a.py")]))
-    c_bad_head = _mk_commit(repo, _mk_tree(repo, [("040000", "tree", gf_664, ".goodfence"), ("100644", "blob", bad_py, "a.py")]), [c_target])
-    _git_out(repo, "update-ref", "refs/remotes/origin/main", c_target)
-    _git_out(repo, "update-ref", "refs/heads/main", c_bad_head)
-    assert prepush.run_hook_pre_push(["--head"], repo=repo) == 1
+    # Live end-to-end run_hook_pre_push(["--head"]) MUST enforce (rc=1) on 100664, 10100644, and 27-digit modes
+    for mode in ("100664", "10100644", long_reg_mode):
+        gf_m = raw_tree(sorted([(mode, "baseline.toml", base), (mode, "config.toml", cfg)], key=lambda x: x[1]))
+        c_target = _mk_commit(repo, _mk_tree(repo, [("040000", "tree", gf_m, ".goodfence"), ("100644", "blob", good_py, "a.py")]))
+        c_bad_head = _mk_commit(repo, _mk_tree(repo, [("040000", "tree", gf_m, ".goodfence"), ("100644", "blob", bad_py, "a.py")]), [c_target])
+        _git_out(repo, "update-ref", "refs/remotes/origin/main", c_target)
+        _git_out(repo, "update-ref", "refs/heads/main", c_bad_head)
+        assert prepush.run_hook_pre_push(["--head"], repo=repo) == 1
+        # Also verify read_policy_tree_listings does not OverflowError on 27-digit modes (R-b)
+        from goodfence.agent import prepush_refs as _pr
+        from goodfence.git_io import cat_file_batch_check as _batch_check
+        from goodfence.impact import _git as _impact_git
+        from goodfence.policy_diff import POLICY_FILES as _PF, policy_listing_signature as _sig
+        listings, sigs, _ = _pr.read_policy_tree_listings(
+            repo, [gf_m, None], [c_target], 0, 128, _PF, 1 << 20, lambda: None,
+            _impact_git, _batch_check, _sig, prepush.Refusal,
+        )
+        assert gf_m in listings and gf_m in sigs
 
     # 2. Duplicate policy entries (symlink+regular and regular+regular) refused in BOTH small and >64 KiB trees
     for dup_pair in ([("120000", "config.toml", cfg), ("100644", "config.toml", cfg)],

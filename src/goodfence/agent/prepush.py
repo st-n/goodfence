@@ -10,7 +10,6 @@ from pathlib import Path
 import re
 import select
 import signal
-import stat
 import sys
 import tempfile
 import threading
@@ -201,7 +200,7 @@ def _policy_tree_blobs(git, tree_sizes, basenames):
                 if name_b in seen:
                     raise Refusal("duplicate policy entry")
                 seen.add(name_b)
-                if len(canon_mode) <= 7 and stat.S_ISREG(int(canon_mode, 8)):
+                if (int(canon_mode, 8) & 0o170000) == 0o100000:
                     found_map[name_b] = oid_hex
             entries[t] = found_map
     names = tuple(b.decode("ascii") for b in basenames)
@@ -223,8 +222,8 @@ def _policy_tree_blobs(git, tree_sizes, basenames):
                 raise Refusal("duplicate policy entry")
             seen.add(name_b)
             mode_b = parts[0].lstrip(b"0") or b"0"
-            if (len(mode_b) <= 7 and all(48 <= b <= 55 for b in mode_b)
-                    and stat.S_ISREG(int(mode_b, 8)) and parts[1] == b"blob"):
+            if (all(48 <= b <= 55 for b in mode_b)
+                    and (int(mode_b, 8) & 0o170000) == 0o100000 and parts[1] == b"blob"):
                 found_map[name_b] = parts[2].decode("ascii")
         entries[t] = found_map
     return entries

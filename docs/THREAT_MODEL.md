@@ -177,7 +177,7 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 | Stop binds the team marker and verifies policy presence, modes and bytes against HEAD, index and protected target before and after checking | `src/goodfence/agent/hook.py:289` (`_team_authority`) |
 | Private per-session counters locked and atomically replaced outside worktrees and Git administration | `src/goodfence/agent/safeio.py:345` (`mutate_private_state`) |
 | Gate refusal remains exit `2` at the cap and on errors; only the host adapter may exit `0` after flushing `continue=false` | `src/goodfence/agent/hook.py:371` (`stop_transport`) |
-| Pre-push checks Git objects for the proposed refs within a `120 s` deadline <!-- gf:limit --> | `src/goodfence/agent/prepush.py:649` (`run_hook_pre_push`) |
+| Pre-push checks Git objects for the proposed refs within a `120 s` deadline <!-- gf:limit --> | `src/goodfence/agent/prepush.py:648` (`run_hook_pre_push`) |
 | `PYTHON*` scrubbed except `PYTHONDONTWRITEBYTECODE` | `src/goodfence/agent/launch.py:18` (`build_safe_python_env`) |
 | `python -P -m goodfence`, no `sys.path` edits | `src/goodfence/agent/launch.py:28` (`build_safe_cmd`) |
 | Empty temporary cwd for the child | `src/goodfence/agent/launch.py:34` (`run_goodfence_subprocess`) |

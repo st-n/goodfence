@@ -282,11 +282,12 @@ def read_policy_tree_listings(
             entries = []
             for canon_mode, name_b, oid_hex in raw_entries:
                 m = int(canon_mode, 8)
-                if stat.S_ISREG(m):
+                ft = m & 0o170000
+                if ft == 0o100000:
                     mode, kind = ("100755" if m & 0o100 else "100644"), "blob"
-                elif stat.S_ISLNK(m):
+                elif ft == 0o120000:
                     mode, kind = "120000", "blob"
-                elif (m & 0o170000) == 0o160000:
+                elif ft == 0o160000:
                     mode, kind = "160000", "commit"
                 else:
                     mode, kind = "040000", "tree"
