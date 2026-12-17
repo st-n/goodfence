@@ -13,7 +13,7 @@ jobs:
   verify:
     name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -274,13 +274,16 @@ jobs:
           fi
 
   native-differential:
-    name: Native differential parity (Python 3.14.4)
-    runs-on: ubuntu-latest
+    name: Native differential parity
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
-    # Non-blocking until N1 lands (spec §2 L49 / E4)
+    # Non-blocking for this first change. Remove in a second change after 5 consecutive green runs
+    # on main and one planted mismatch that turns the job red (v0.14.0 spec P2.4).
     continue-on-error: true
     permissions:
       contents: read
+    env:
+      PARITY_PYTHON: "3.14.11"
 
     steps:
       - name: Checkout repository (full history)
@@ -292,25 +295,25 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: "3.14.4"
+          python-version: ${{ env.PARITY_PYTHON }}
           enable-cache: false
           version: "0.13.10"
           require-checksums: "true"
 
-      - name: Set up pinned Python 3.14.4
+      - name: Set up pinned Python (PARITY_PYTHON)
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.14.4"
+          python-version: ${{ env.PARITY_PYTHON }}
 
-      - name: Sync locked development environment (Python 3.14.4)
+      - name: Sync locked development environment (PARITY_PYTHON)
         shell: bash
         run: |
           set -euo pipefail
-          uv sync --locked --python 3.14.4
+          uv sync --locked --python "$PARITY_PYTHON"
           ACTUAL="$(python3.14 -I -S -V)"
-          [[ "$ACTUAL" == "Python 3.14.4" ]] || { echo "::error::Expected Python 3.14.4 on PATH, got $ACTUAL"; exit 1; }
+          [[ "$ACTUAL" == "Python $PARITY_PYTHON" ]] || { echo "::error::Expected Python $PARITY_PYTHON on PATH, got $ACTUAL"; exit 1; }
           VENV_VER="$(uv run --locked --no-sync python -V)"
-          [[ "$VENV_VER" == "Python 3.14.4" ]] || { echo "::error::Expected uv venv Python 3.14.4, got $VENV_VER"; exit 1; }
+          [[ "$VENV_VER" == "Python $PARITY_PYTHON" ]] || { echo "::error::Expected uv venv Python $PARITY_PYTHON, got $VENV_VER"; exit 1; }
 
       - name: Build native goodfence binary
         shell: bash

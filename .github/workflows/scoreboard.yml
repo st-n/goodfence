@@ -1,0 +1,477 @@
+name: Scoreboard
+
+# Reusable CI Scoreboard workflow (v0.14.0 spec P4.2; fable_scoreboard_r2.md section 5; FABLE_CONSENT_LOCKED.md).
+#
+# A repository opts in by committing `.goodfence/scoreboard.toml` to its default branch AND by dispatching a
+# workflow of its own, for example:
+#
+#   on: workflow_dispatch
+#   permissions: {}
+#   jobs:
+#     scoreboard:
+#       permissions: {contents: read, id-token: write}
+#       uses: st-n/goodfence/.github/workflows/scoreboard.yml@<released commit sha>
+#
+# No inputs and no secrets. Neither the file nor the dispatch turns on the other. Dispatch shows intent by
+# someone with write access; it is not proof of a human click.
+#
+# Job 1 (measure) has no id-token permission and runs no repository code. Job 2 (submit) runs on a separate
+# clean runner, never checks anything out, and only handles one validated receipt. A failure in either job never
+# fails the caller's workflow.
+
+on:
+  workflow_call:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  measure:
+    name: Measure (contents read only, no OIDC token)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    continue-on-error: true
+    permissions:
+      contents: read
+    outputs:
+      eligible: ${{ steps.receipt.outputs.eligible }}
+      link: ${{ steps.consent.outputs.link }}
+      receipt_sha256: ${{ steps.receipt.outputs.receipt_sha256 }}
+    env:
+      GOODFENCE_VERSION: "0.14.0"
+      GOODFENCE_NO_LOCAL_METRICS: "1"
+      # Applies to every git process in this job, including the checkout action's and goodfence's own.
+      GIT_CONFIG_COUNT: "2"
+      GIT_CONFIG_KEY_0: core.fsmonitor
+      GIT_CONFIG_VALUE_0: "false"
+      GIT_CONFIG_KEY_1: core.hooksPath
+      GIT_CONFIG_VALUE_1: /dev/null
+      EVENT_NAME: ${{ github.event_name }}
+      REF: ${{ github.ref }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      REPOSITORY: ${{ github.repository }}
+      REPOSITORY_ID: ${{ github.repository_id }}
+      SHA: ${{ github.sha }}
+    steps:
+      - name: Require manual dispatch of the default branch
+        id: guard
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != "workflow_dispatch" ]]; then
+            echo "::notice title=Scoreboard::Runs only from workflow_dispatch. Nothing was measured or sent."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          elif [[ -z "$DEFAULT_BRANCH" || "$REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo "::notice title=Scoreboard::Dispatch the default branch. Nothing was measured or sent."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Checkout the dispatched commit (hardened)
+        if: steps.guard.outputs.ok == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          submodules: false
+          lfs: false
+          fetch-depth: 0
+      - name: Disable repository hooks and fsmonitor, and prove the tree is the dispatched commit
+        if: steps.guard.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          git config --local core.fsmonitor false
+          git config --local core.hooksPath /dev/null
+          [[ "$(git rev-parse HEAD)" == "$SHA" ]]
+          git diff-index --quiet HEAD --
+      - name: Read .goodfence/scoreboard.toml as strict data
+        id: consent
+        if: steps.guard.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -I -S - <<'PY'
+          import os, re, subprocess, sys, tomllib
+
+          def out(key, value):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as fh:
+                  fh.write(f"{key}={value}\n")
+
+          def skip(message):
+              print(f"::notice title=Scoreboard::{message} Nothing was measured or sent.")
+              out("ok", "false")
+              out("link", "none")
+              sys.exit(0)
+
+          def norm_id(value):
+              if isinstance(value, bool):
+                  return None
+              if isinstance(value, int) and value > 0:
+                  value = str(value)
+              return value if isinstance(value, str) and re.fullmatch(r"[1-9][0-9]{0,19}", value) else None
+
+          def git(*args):
+              return subprocess.run(["git", *args], capture_output=True, check=True).stdout
+
+          sha, path = os.environ["SHA"], ".goodfence/scoreboard.toml"
+          # Read the committed blob, never the worktree path: repository symlinks are not followed.
+          entry = git("ls-tree", "-z", sha, "--", path).rstrip(b"\0")
+          if not entry:
+              skip("No committed .goodfence/scoreboard.toml.")
+          meta = entry.split(b"\t", 1)[0].decode("ascii").split(" ")
+          if len(meta) != 3 or meta[1] != "blob" or meta[0] not in ("100644", "100755"):
+              skip("The consent file is not a regular file.")
+          if int(git("cat-file", "-s", meta[2])) > 4096:
+              skip("The consent file is larger than 4 KiB.")
+          try:
+              doc = tomllib.loads(git("cat-file", "blob", meta[2]).decode("utf-8"))
+          except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+              skip("The consent file is not valid UTF-8 TOML.")
+          if set(doc) - {"submit", "link", "repository_id", "delete_repository_id"}:
+              skip("The consent file has unknown keys.")
+          if doc.get("submit") is not True:
+              skip("The consent file does not set submit = true.")
+          link = doc.get("link")
+          if link not in ("none", "owner"):
+              skip('The consent file needs link = "none" or "owner".')
+          if "delete_repository_id" in doc and norm_id(doc["delete_repository_id"]) is None:
+              skip("delete_repository_id is not a repository ID.")
+          # Fork guard: the file must name this repository. An inherited file does nothing.
+          repository_id = norm_id(doc.get("repository_id"))
+          if repository_id != os.environ["REPOSITORY_ID"]:
+              skip("The consent file names a different repository_id (fork or copied file).")
+          effective = link
+          if link == "owner":
+              # link = "owner" is honored only for a repository whose visibility is exactly "public".
+              proc = subprocess.run(["gh", "api", f"repos/{os.environ['REPOSITORY']}", "--jq", ".visibility"],
+                                    capture_output=True, text=True, check=False)
+              visibility = proc.stdout.strip() if proc.returncode == 0 else ""
+              if visibility != "public":
+                  effective = "none"
+                  shown = visibility if visibility in ("private", "internal") else "unknown"
+                  print(f"::notice title=Scoreboard::link = \"owner\" was downgraded to \"none\": repository visibility is {shown}, not public. "
+                        "The row will show an anonymous pseudonym.")
+          out("ok", "true")
+          out("link", effective)
+          out("repository_id", repository_id)
+          PY
+      - name: Install the attested goodfence release (never from the repository)
+        if: steps.consent.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          V="$GOODFENCE_VERSION"; TAG="v$V"; PLAT=linux-x64
+          ARCHIVE="goodfence-$V-$PLAT.tar.gz"; D="$RUNNER_TEMP/gf-dl"
+          [[ "$(printf '%s\n' 2.68.0 "$(gh --version | awk 'NR==1 {print $3}')" | sort -V | head -n 1)" == "2.68.0" ]] || fail "gh 2.68 or later is required"
+          mkdir -p "$D"
+          gh release download "$TAG" --repo st-n/goodfence --dir "$D" --pattern "$ARCHIVE" --pattern SHA256SUMS-native.txt
+          for f in "$D/$ARCHIVE" "$D/SHA256SUMS-native.txt"; do
+            gh attestation verify "$f" --repo st-n/goodfence \
+              --signer-workflow st-n/goodfence/.github/workflows/release.yml \
+              --source-ref "refs/tags/$TAG" --deny-self-hosted-runners
+          done
+          (cd "$D" && awk -v f="$ARCHIVE" '$2 == f' SHA256SUMS-native.txt | sha256sum -c --strict -)
+          wanted="goodfence-$V-$PLAT/ goodfence-$V-$PLAT/COPYRIGHT-library.html goodfence-$V-$PLAT/LICENSE goodfence-$V-$PLAT/THIRD_PARTY_NOTICES.md goodfence-$V-$PLAT/goodfence"
+          [[ "$(tar -tzf "$D/$ARCHIVE" | LC_ALL=C sort | paste -sd' ')" == "$wanted" ]] || fail "Unexpected archive members"
+          ! tar -tvzf "$D/$ARCHIVE" | cut -c1 | grep -qv '[-d]' || fail "Archive holds a link or special file"
+          mkdir "$RUNNER_TEMP/gf" && tar -xzf "$D/$ARCHIVE" -C "$RUNNER_TEMP/gf"
+          BIN="$RUNNER_TEMP/gf/goodfence-$V-$PLAT/goodfence"
+          [[ "$("$BIN" --version)" == "goodfence $V" ]] || fail "Unexpected goodfence version"
+          { echo "GOODFENCE_BIN=$BIN"; echo "TOOL_DIGEST=$(sha256sum "$D/$ARCHIVE" | cut -d' ' -f1)"; } >> "$GITHUB_ENV"
+      - name: Run goodfence check --ci against the first parent
+        id: check
+        if: steps.consent.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          if ! PARENT="$(git rev-parse --verify --quiet "$SHA^1")"; then
+            echo "::notice title=Scoreboard::The dispatched commit has no parent to measure against. Nothing was sent."
+            echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          git merge-base --is-ancestor "$PARENT" "$SHA"
+          rc=0
+          "$GOODFENCE_BIN" check --ci --root . --target "$PARENT" --format json > "$RUNNER_TEMP/check.json" 2> /dev/null || rc=$?
+          if [[ "$rc" != "0" && "$rc" != "1" ]]; then
+            echo "::warning title=Scoreboard::goodfence check exited $rc. Nothing was sent."
+            echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          { echo "ok=true"; echo "target_sha=$PARENT"; } >> "$GITHUB_OUTPUT"
+      - name: Build the closed-schema goodfence-impact-receipt/1 (at most 16 KiB with its token)
+        id: receipt
+        if: steps.check.outputs.ok == 'true'
+        env:
+          LINK: ${{ steps.consent.outputs.link }}
+          CONSENT_REPOSITORY_ID: ${{ steps.consent.outputs.repository_id }}
+          TARGET_SHA: ${{ steps.check.outputs.target_sha }}
+        run: |
+          set -euo pipefail
+          python3 -I -S - <<'PY'
+          import hashlib, json, os, re, sys
+
+          def out(key, value):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as fh:
+                  fh.write(f"{key}={value}\n")
+
+          def refuse(message):
+              print(f"::warning title=Scoreboard::{message} Nothing was sent.")
+              sys.exit(0)
+
+          raw = open(os.path.join(os.environ["RUNNER_TEMP"], "check.json"), "rb").read((1 << 20) + 1)
+          if len(raw) > 1 << 20:
+              refuse("goodfence check output was larger than 1 MiB.")
+          try:
+              result = json.loads(raw)
+          except ValueError:
+              refuse("goodfence check output was not JSON.")
+          # COUNT SOURCE (Wave 6 swap point). v0.14.0 has no versioned debt-count export yet, so the counts are the
+          # integer totals that `check --format json` reports today. Replace only this block when the export lands.
+          counts = {}
+          for key in ("hard_fail", "warn", "waived"):
+              value = result.get(key) if isinstance(result, dict) else None
+              value = len(value) if isinstance(value, list) else value
+              if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 1_000_000:
+                  refuse(f"goodfence check reported an unusable {key} count.")
+              counts[key] = value
+          repository_id = os.environ["CONSENT_REPOSITORY_ID"]
+          if re.fullmatch(r"[1-9][0-9]{0,19}", repository_id) is None or repository_id != os.environ["REPOSITORY_ID"]:
+              refuse("The consent file's repository_id is not this repository's.")
+          scope = result.get("policy_digest")
+          if not isinstance(scope, str) or not re.fullmatch(r"[0-9a-f]{64}", scope):
+              refuse("goodfence check reported no policy digest.")
+          receipt = {
+              "action": "submit", "counts": counts, "delete_repository_id": None, "link": os.environ["LINK"],
+              "repository_id": repository_id, "schema": "goodfence-impact-receipt/1", "scope_digest": scope, "sha": os.environ["SHA"],
+              "target_sha": os.environ["TARGET_SHA"], "tool_digest": os.environ["TOOL_DIGEST"],
+              "tool_version": os.environ["GOODFENCE_VERSION"],
+          }
+          data = json.dumps(receipt, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+          if len(data) > 8192:
+              refuse("The receipt is too large.")
+          os.makedirs("receipt", exist_ok=True)
+          with open("receipt/receipt.json", "wb") as fh:
+              fh.write(data)
+          out("eligible", "true")
+          out("receipt_sha256", hashlib.sha256(data).hexdigest())
+          print(f"Receipt {hashlib.sha256(data).hexdigest()} ({len(data)} bytes): counts {counts}, link {receipt['link']}")
+          PY
+      - name: Hand the receipt to the submit job
+        if: steps.receipt.outputs.eligible == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scoreboard-receipt
+          path: receipt/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+
+  submit:
+    name: Submit (separate runner, no checkout)
+    needs: measure
+    if: needs.measure.outputs.eligible == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      id-token: write
+    env:
+      # Filled in from `terraform output` after the dedicated GCP project is applied (infra/gcp). A value that still
+      # contains a double underscore means "backend not deployed yet": the job reports it and sends nothing.
+      WIF_PROVIDER: projects/__GCP_PROJECT_NUMBER__/locations/global/workloadIdentityPools/goodfence-scoreboard/providers/github
+      WIF_AUDIENCE: https://github.com/st-n/goodfence/scoreboard/v1/enter
+      INBOX_BUCKET: __GCP_PROJECT_ID__-scoreboard-inbox
+      REPOSITORY_ID: ${{ github.repository_id }}
+      OWNER_ID: ${{ github.repository_owner_id }}
+      SHA: ${{ github.sha }}
+      MEASURE_LINK: ${{ needs.measure.outputs.link }}
+      MEASURE_RECEIPT_SHA256: ${{ needs.measure.outputs.receipt_sha256 }}
+    steps:
+      - name: Download the receipt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: scoreboard-receipt
+          path: receipt
+      - name: Re-validate the receipt as closed-schema data
+        id: validate
+        run: |
+          set -euo pipefail
+          python3 -I -S - <<'PY'
+          import hashlib, json, os, re, sys
+
+          def out(key, value):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as fh:
+                  fh.write(f"{key}={value}\n")
+
+          def refuse(message):
+              print(f"::warning title=Scoreboard::{message} Nothing was sent.")
+              out("ok", "false")
+              sys.exit(0)
+
+          def no_duplicates(pairs):
+              keys = [k for k, _ in pairs]
+              if len(keys) != len(set(keys)):
+                  raise ValueError("duplicate key")
+              return dict(pairs)
+
+          entries = sorted(os.listdir("receipt"))
+          if entries != ["receipt.json"] or os.path.islink("receipt/receipt.json"):
+              refuse("The receipt artifact must hold exactly receipt.json.")
+          data = open("receipt/receipt.json", "rb").read(8193)
+          if not data or len(data) > 8192 or not data.isascii():
+              refuse("The receipt is empty, oversize or not ASCII.")
+          try:
+              obj = json.loads(data, object_pairs_hook=no_duplicates)
+          except ValueError:
+              refuse("The receipt is not valid JSON.")
+          keys = {"action", "counts", "delete_repository_id", "link", "repository_id", "schema", "scope_digest", "sha", "target_sha", "tool_digest", "tool_version"}
+          if not isinstance(obj, dict) or set(obj) != keys:
+              refuse("The receipt does not have exactly the closed set of fields.")
+          hexes = lambda v, lengths: isinstance(v, str) and len(v) in lengths and re.fullmatch(r"[0-9a-f]+", v) is not None
+          counts = obj["counts"]
+          good = (
+              obj["schema"] == "goodfence-impact-receipt/1" and obj["action"] == "submit"
+              and obj["link"] in ("none", "owner") and obj["link"] == os.environ["MEASURE_LINK"]
+              and obj["delete_repository_id"] is None
+              and isinstance(obj["repository_id"], str) and re.fullmatch(r"[1-9][0-9]{0,19}", obj["repository_id"]) is not None
+              and obj["repository_id"] == os.environ["REPOSITORY_ID"]
+              and hexes(obj["sha"], (40,)) and obj["sha"] == os.environ["SHA"]
+              and hexes(obj["target_sha"], (40, 64)) and hexes(obj["tool_digest"], (64,)) and hexes(obj["scope_digest"], (64,))
+              and isinstance(obj["tool_version"], str) and re.fullmatch(r"[A-Za-z0-9.+-]{1,32}", obj["tool_version"]) is not None
+              and isinstance(counts, dict) and len(counts) <= 32
+              and all(isinstance(k, str) and re.fullmatch(r"[a-z][a-z0-9_-]{0,47}", k) for k in counts)
+              and all(type(v) is int and 0 <= v <= 1_000_000 for v in counts.values())
+          )
+          if not good:
+              refuse("The receipt failed closed-schema validation.")
+          if json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii") != data:
+              refuse("The receipt is not in canonical form.")
+          digest = hashlib.sha256(data).hexdigest()
+          if digest != os.environ["MEASURE_RECEIPT_SHA256"]:
+              refuse("The receipt does not match the measure job's digest.")
+          out("ok", "true")
+          out("receipt_sha256", digest)
+          print(f"Receipt {digest} is valid.")
+          PY
+      - name: Stop unless the backend is configured
+        id: configured
+        if: steps.validate.outputs.ok == 'true'
+        run: |
+          if [[ "$WIF_PROVIDER" == *__* || "$INBOX_BUCKET" == *__* ]]; then
+            echo "::notice title=Scoreboard::The scoreboard backend is not configured in this release yet. Nothing was sent."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Exchange the fixed-audience OIDC token for a federated Google credential
+        id: auth
+        if: steps.configured.outputs.ok == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          audience: ${{ env.WIF_AUDIENCE }}
+          create_credentials_file: false
+          export_environment_variables: false
+          cleanup_credentials: true
+      - name: Request the receipt-bound OIDC token and create the inbox file once
+        if: steps.configured.outputs.ok == 'true'
+        env:
+          GCS_TOKEN: ${{ steps.auth.outputs.auth_token }}
+          RECEIPT_SHA256: ${{ steps.validate.outputs.receipt_sha256 }}
+          OBJECT_PREFIX: submit
+        run: |
+          set -euo pipefail
+          python3 -I -S - <<'PY'
+          import base64, hashlib, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+
+          GCS = "https://storage.googleapis.com"
+          AUD_PREFIX = "https://github.com/st-n/goodfence/scoreboard/v1/"
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              """Never follow a redirect: an Authorization header must not travel to another host."""
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          opener = urllib.request.build_opener(NoRedirect)
+
+          def mask(value):
+              # Register every secret with the runner before anything else can print it.
+              for piece in {value, *value.split(".")}:
+                  if len(piece) >= 8:
+                      print(f"::add-mask::{piece}")
+
+          def done(level, message):
+              print(f"::{level} title=Scoreboard::{message} This never fails your workflow.")
+              sys.exit(0)
+
+          gcs_token = os.environ["GCS_TOKEN"]
+          oidc_request_token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
+          mask(gcs_token)
+          mask(oidc_request_token)
+          if not gcs_token or not oidc_request_token or not os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL"):
+              done("warning", "No credential was available.")
+
+          receipt = open("receipt/receipt.json", "rb").read()
+          receipt_sha = hashlib.sha256(receipt).hexdigest()
+          if receipt_sha != os.environ["RECEIPT_SHA256"]:
+              done("warning", "The receipt changed after validation.")
+
+          # Receipt-bound token: aud commits to exactly these receipt bytes.
+          audience = AUD_PREFIX + receipt_sha
+          url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
+          url += ("&" if "?" in url else "?") + "audience=" + urllib.parse.quote(audience, safe="")
+          try:
+              request = urllib.request.Request(url, headers={"Authorization": "bearer " + oidc_request_token, "Accept": "application/json; api-version=2.0", "User-Agent": "goodfence-scoreboard"})
+              with opener.open(request, timeout=20) as response:
+                  token = json.loads(response.read(65536))["value"]
+          except Exception as exc:  # never print the message: keep every credential out of the log
+              done("warning", f"Could not request the receipt-bound token ({type(exc).__name__}).")
+          if not isinstance(token, str):
+              done("warning", "The receipt-bound token was not a string.")
+          mask(token)
+          segments = token.split(".")
+          if len(token) > 8192 or len(segments) != 3 or not all(re.fullmatch(r"[A-Za-z0-9_-]+", s) for s in segments):
+              done("warning", "The receipt-bound token had an unexpected shape.")
+          try:
+              claims = json.loads(base64.urlsafe_b64decode(segments[1] + "=" * (-len(segments[1]) % 4)))
+          except Exception:
+              done("warning", "The receipt-bound token payload could not be read.")
+
+          action = os.environ["OBJECT_PREFIX"]
+          workflow = "st-n/goodfence/.github/workflows/" + ("scoreboard.yml" if action == "submit" else "scoreboard-delete.yml") + "@"
+          expected = {"aud": audience, "sha": os.environ["SHA"], "repository_id": os.environ["REPOSITORY_ID"],
+                      "repository_owner_id": os.environ["OWNER_ID"], "event_name": "workflow_dispatch"}
+          if (not isinstance(claims, dict) or any(claims.get(k) != v for k, v in expected.items())
+                  or not str(claims.get("job_workflow_ref", "")).startswith(workflow)
+                  or not str(claims.get("ref", "")).startswith("refs/heads/") or type(claims.get("iat")) is not int):
+              done("warning", "The receipt-bound token claims do not match this run.")
+          if os.environ.get("MEASURE_LINK") == "owner" and action == "submit" and claims.get("repository_visibility") != "public":
+              # The receipt is bound to the token by digest, so it cannot be rewritten here. Settlement applies the same rule
+              # and publishes this row as anon-<hmac>; sending is the locked ruling, dropping the submission is not.
+              print('::notice title=Scoreboard::link = "owner" needs a public repository; the token does not say public, so the row will show an anonymous pseudonym.')
+
+          body = receipt + b"\n" + token.encode("ascii")
+          if len(body) > 16 * 1024:
+              done("warning", "The object would exceed 16 KiB.")
+          # The name is recomputed by the settle job from the verified claims; build it the same way here.
+          name = f"{action}/{claims['repository_owner_id']}/{claims['repository_id']}/{claims['iat'] // 1800}.json"
+          upload = f"{GCS}/upload/storage/v1/b/{urllib.parse.quote(os.environ['INBOX_BUCKET'], safe='')}/o?uploadType=media&ifGenerationMatch=0&name={urllib.parse.quote(name, safe='')}"
+
+          for attempt in range(3):
+              try:
+                  request = urllib.request.Request(upload, data=body, method="POST", headers={
+                      "Authorization": "Bearer " + gcs_token, "Content-Type": "application/octet-stream", "User-Agent": "goodfence-scoreboard"})
+                  with opener.open(request, timeout=30) as response:
+                      response.read(65536)
+                  print(f"::notice title=Scoreboard::Sent {name}. It is processed within about an hour.")
+                  sys.exit(0)
+              except urllib.error.HTTPError as err:
+                  if err.code == 412:
+                      done("notice", "Already submitted in this 30-minute window; nothing new was sent.")
+                  if err.code < 500:
+                      done("warning", f"The inbox refused the file (HTTP {err.code}).")
+              except Exception:
+                  pass  # network error: retry, never print the message
+              time.sleep(2 * (attempt + 1))
+          done("warning", "The inbox was unavailable.")
+          PY
