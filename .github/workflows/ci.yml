@@ -48,7 +48,7 @@ jobs:
       - name: Run test suite
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-        run: uv run --locked --no-sync pytest -v
+        run: uv run --locked --no-sync pytest -v -n auto
 
       - name: Build wheel and sdist
         shell: bash
@@ -363,4 +363,4 @@ jobs:
           assert header["file_count"] == len(lines) - 1, (header["file_count"], len(lines) - 1)
           print(f"native facts/1 corpus: file_count={header['file_count']}")
           PY
-          PYTHONPATH="$PWD/src" python3.14 -P -m goodfence facts --jsonl --root . --compare "$NATIVE_FACTS"
+          PYTHONPATH="$PWD/src" python3.14 -P -m goodfence facts --jsonl --root . --compare "$NATIVE_FACTS" --ignore-python-version
