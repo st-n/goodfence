@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import errno
 import hashlib
 import os
 from pathlib import Path
@@ -163,7 +164,14 @@ def read_loose_symref(common: Path, admin: Path, ref: str, read_at) -> tuple[int
         fd = os.open(base, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             for part in parts[:-1]:
-                nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                try:
+                    nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                except OSError as exc:
+                    if exc.errno in (errno.ENOTDIR, errno.ELOOP) and stat.S_ISLNK(
+                        os.stat(part, dir_fd=fd, follow_symlinks=False).st_mode
+                    ):
+                        raise OSError("refusing symlink in Git refs") from exc
+                    raise
                 os.close(fd)
                 fd = nxt
             raw, _ = read_at(fd, parts[-1], 8192)
@@ -190,7 +198,7 @@ def read_loose_symref(common: Path, admin: Path, ref: str, read_at) -> tuple[int
     if b"\n" in line or b"\r" in line or b"\0" in line:
         return 128, b"", b"corrupt symbolic ref"
     if line.startswith(b"ref:"):
-        target = line[4:].lstrip(b" \t")
+        target = line[4:].strip()
         if not target:
             return 128, b"", b"corrupt symbolic ref"
         return 0, target + b"\n", b""
@@ -248,8 +256,17 @@ def read_policy_tree_listings(
                 oid_hex = body[nul + 1:nul + 1 + raw_len].hex()
                 cur = nul + 1 + raw_len
                 if name_b in names:
-                    mode = mode_b.decode("ascii").zfill(6)
-                    kind = {"040000": "tree", "160000": "commit"}.get(mode, "blob")
+                    if not mode_b or any(b < 48 or b > 55 for b in mode_b):
+                        raise error_cls("malformed git tree object")
+                    m = int(mode_b, 8)
+                    if stat.S_ISREG(m):
+                        mode, kind = ("100755" if m & 0o100 else "100644"), "blob"
+                    elif stat.S_ISLNK(m):
+                        mode, kind = "120000", "blob"
+                    elif (m & 0o170000) == 0o160000:
+                        mode, kind = "160000", "commit"
+                    else:
+                        mode, kind = "040000", "tree"
                     entries.append(f"{mode} {kind} {oid_hex}\t{names[name_b]}\0".encode("ascii"))
             listings[t], pos = b"".join(entries), end + 1
     for t in tree_oids:

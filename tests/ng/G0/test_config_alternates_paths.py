@@ -209,6 +209,7 @@ def test_attribute_filter_covers_registry_and_lockfiles():
 def test_symref_no_recurse_single_hop_and_git_239_fallback(tmp_path):
     """Single-hop symref fallback for Git < 2.40 preserves non-recursive, dangling, and symlink-ref safety."""
     import os
+    from pathlib import Path
     from goodfence.agent import prepush_refs
     from tests._kit import git_run
 
@@ -245,11 +246,28 @@ def test_symref_no_recurse_single_hop_and_git_239_fallback(tmp_path):
             fake_exe, common, common, "refs/remotes/origin/main", fake_git_239, git_io._read_at
         )
         assert (rc3, out3) == (1, b"")
-        # Symlinked ref fails closed via O_NOFOLLOW.
+        # Trailing whitespace matches git symbolic-ref trimming.
+        (common / "refs/remotes/origin/trail").write_bytes(b"ref: refs/remotes/origin/main  \n")
+        assert prepush_refs.read_loose_symref(common, common, "refs/remotes/origin/trail", git_io._read_at) == (
+            0, b"refs/remotes/origin/main\n", b""
+        )
+        # Linked worktree reads HEAD from $GIT_DIR and refs/remotes/* from $GIT_COMMON_DIR.
+        wt = tmp_path / "wt"
+        git_run(repo, "worktree", "add", "-b", "feat", str(wt))
+        wt_admin = Path((wt / ".git").read_text(encoding="utf-8").split(":", 1)[1].strip())
+        assert prepush_refs.read_loose_symref(common, wt_admin, "HEAD", git_io._read_at) == (0, b"refs/heads/feat\n", b"")
+        assert prepush_refs.read_loose_symref(common, wt_admin, "refs/remotes/origin/hop1", git_io._read_at) == (
+            0, b"refs/remotes/origin/main\n", b""
+        )
+        # Symlinked leaf AND symlinked intermediate directory fail closed via O_NOFOLLOW.
         if os.name == "posix":
             sym = common / "refs/remotes/origin/symref_link"
             sym.symlink_to(common / "refs/remotes/origin/hop1")
             with pytest.raises(OSError):
                 prepush_refs.read_loose_symref(common, common, "refs/remotes/origin/symref_link", git_io._read_at)
+            evil_dir = common / "refs/remotes/evil_remote"
+            evil_dir.symlink_to(common / "refs/remotes/origin")
+            with pytest.raises(OSError, match="refusing symlink in Git refs"):
+                prepush_refs.read_loose_symref(common, common, "refs/remotes/evil_remote/hop1", git_io._read_at)
     finally:
         prepush_refs._SYMREF_NO_RECURSE_UNSUPPORTED.discard(fake_exe)

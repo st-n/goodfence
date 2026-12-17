@@ -458,9 +458,9 @@ def test_i3_n_dos2_65kb_and_100k_expansion_cap() -> None:
         chunks.append("$X;" * 100 + "\n")
     buf = "".join(chunks).encode("utf-8")
     assert len(buf) >= 65_000
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     facts = scan(buf, "dos2.sh", DEFAULT_SCRIPT_CONFIG, lambda _: Match.NONE)
-    dt = time.perf_counter() - t0
+    dt = time.process_time() - t0
     assert dt < 5.0, f"N-DOS2 too slow: {dt:.3f}s"
     assert facts.limit is None and facts.bypasses == ()
 
