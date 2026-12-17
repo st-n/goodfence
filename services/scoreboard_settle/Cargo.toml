@@ -1,0 +1,34 @@
+[package]
+name = "goodfence-scoreboard-settle"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Offline settlement core for the goodfence scoreboard private inbox (fable_scoreboard_r2.md section 5). Not part of the shipped goodfence wheel or binary."
+
+[lib]
+name = "scoreboard_settle"
+path = "src/lib.rs"
+
+[[bin]]
+name = "settle_batch"
+path = "src/bin/settle_batch.rs"
+
+[dependencies]
+serde = { version = "1", default-features = false, features = ["std", "derive"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+sha2 = { version = "0.11", default-features = false }
+num-bigint = { version = "0.4", default-features = false }
+
+# A standalone workspace: nothing here is built by, or linked into, the `rust/` crate.
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+opt-level = 3
+panic = "abort"
+
+# Big-integer signing in tests is slow unoptimized; this affects only dependencies, never the shipped logic.
+[profile.dev.package.num-bigint]
+opt-level = 3

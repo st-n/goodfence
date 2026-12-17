@@ -1,0 +1,66 @@
+//! Stable discard reasons. Every rejected object is deleted, so the reason is the only trace it leaves.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reject {
+    Oversize,
+    NoTimestamp,
+    Malformed,
+    NotCanonical,
+    BadReceipt,
+    BadToken,
+    BadAlgorithm,
+    UnknownKey,
+    BadSignature,
+    Issuer,
+    Audience,
+    TimeWindow,
+    ClaimType,
+    ClaimValue,
+    Workflow,
+    Runner,
+    Event,
+    Ref,
+    ShaMismatch,
+    RepositoryMismatch,
+    NameMismatch,
+    Replay,
+    Cooldown,
+    OwnerQuota,
+    DuplicateSha,
+    Superseded,
+    Transferred,
+}
+
+impl Reject {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Oversize => "oversize",
+            Self::NoTimestamp => "no-timestamp",
+            Self::Malformed => "malformed",
+            Self::NotCanonical => "not-canonical",
+            Self::BadReceipt => "bad-receipt",
+            Self::BadToken => "bad-token",
+            Self::BadAlgorithm => "bad-algorithm",
+            Self::UnknownKey => "unknown-key",
+            Self::BadSignature => "bad-signature",
+            Self::Issuer => "issuer",
+            Self::Audience => "audience",
+            Self::TimeWindow => "time-window",
+            Self::ClaimType => "claim-type",
+            Self::ClaimValue => "claim-value",
+            Self::Workflow => "workflow",
+            Self::Runner => "runner",
+            Self::Event => "event",
+            Self::Ref => "ref",
+            Self::ShaMismatch => "sha-mismatch",
+            Self::RepositoryMismatch => "repository-mismatch",
+            Self::NameMismatch => "name-mismatch",
+            Self::Replay => "replay",
+            Self::Cooldown => "cooldown",
+            Self::OwnerQuota => "owner-quota",
+            Self::DuplicateSha => "duplicate-sha",
+            Self::Superseded => "superseded",
+            Self::Transferred => "transferred",
+        }
+    }
+}

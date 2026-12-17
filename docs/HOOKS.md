@@ -1,0 +1,154 @@
+# Hooks
+
+Hooks give local feedback before code reaches CI. You can use an agent Stop hook, a Git `pre-push` hook, both, or neither and rely solely on protected CI.
+
+## Agent skill (`goodfence skills install`)
+
+The Python wheel bundles a versioned `SKILL.md` that teaches coding agents how to run `goodfence` and never weaken `.goodfence/`. Installing the wheel does not modify your home directory on its own; run `goodfence skills install` once per workstation to symlink the skill and add a short routing snippet for any detected Claude Code (`~/.claude`), Codex (`~/.codex`) or Gemini/Antigravity (`~/.gemini`) setup:
+
+```bash gf:run=trial
+goodfence skills install --dry-run
+```
+
+Preview with `--dry-run`, then run `goodfence skills install` to apply. Existing unrelated skills are preserved.
+
+## Opt-in local impact tracking (`goodfence impact`)
+
+`goodfence impact` summarizes policy tightenings from Git history and optional local blocked/fixed counters. Local counters are **off by default**, stay strictly on your machine, and **never upload anything anywhere**. Enabling them requires an interactive terminal so an agent cannot turn them on silently; during setup, agents should ask the user whether to enable them:
+
+```bash gf:norun=maintainer-only
+goodfence impact --enable-local
+goodfence impact
+```
+
+Run `goodfence impact --disable-local` to stop counting while keeping existing totals, or `goodfence impact --reset-local` to clear counts.
+
+## Agent Stop hook
+
+The Stop hook runs `goodfence check` when a coding agent finishes a turn. If `HARD FAIL` findings remain, it asks the agent to fix them before stopping.
+
+Print the hook configuration for Claude Code or Codex. The command prints one line with the absolute path to your Python interpreter; below it is formatted for readability with `<python>` in place of that path:
+
+```bash gf:run=trial
+goodfence hook stop-config --host claude-code \
+  | sed 's|"command": "[^ ]*|"command": "<python>|' \
+  | python3 -m json.tool
+```
+
+```text gf:out
+{
+    "hooks": {
+        "Stop": [
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "<python> -I -m goodfence hook stop --host claude-code",
+                        "timeout": 30
+                    }
+                ]
+            }
+        ]
+    }
+}
+```
+
+For Codex, pass `--host codex`:
+
+```bash gf:run=trial
+goodfence hook stop-config --host codex \
+  | sed 's|"command": "[^ ]*|"command": "<python>|' \
+  | python3 -m json.tool
+```
+
+```text gf:out
+{
+    "hooks": {
+        "Stop": [
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "<python> -I -m goodfence hook stop --host codex",
+                        "timeout": 30
+                    }
+                ]
+            }
+        ]
+    }
+}
+```
+
+### Stop hook limits and behavior
+
+- **Time budget:** `20 s` default wall-clock budget for discovery, stdin read, checker execution and state update (`timeout: 30` in host config reserves `10 s` for process-group cleanup and halt delivery). <!-- gf:limit -->
+- **Loop caps:** blocks at most `3` times on the same findings digest and `6` times in total per turn before issuing a terminal halt requesting owner intervention. <!-- gf:limit -->
+- **Payload and state caps:** `1 MiB` maximum stdin payload and `1 MiB` maximum session state file, stored outside the repository and Git administration directories. <!-- gf:limit -->
+- **Host transport exit code:** direct `goodfence hook stop` exits `2` on denial or error. With `--host claude-code` or `--host codex`, a terminal halt writes `{"continue": false, "stopReason": "..."}` to stdout and exits `0` so the host stops the turn cleanly instead of treating the response as a hook crash.
+- **Team-mode authority check:** when the repository is attached in team mode, Stop verifies `.goodfence/` file presence, modes and bytes against `HEAD`, the Git index and the protected target before and after running the check.
+
+## Git `pre-push` hook
+
+Install the managed `pre-push` hook with:
+
+```bash gf:run=trial
+goodfence attach . --target origin/main --pre-push
+```
+
+Unlike a working-tree check, `goodfence hook pre-push` reads Git's pre-push protocol on stdin and evaluates **the immutable commits being pushed**, not uncommitted files on disk. An uncommitted local edit cannot hide a violation already present in a pushed commit.
+
+To test the current `HEAD` commit manually against the target branch without pushing:
+
+```bash gf:run=trial
+goodfence hook pre-push --head
+```
+
+### How `pre-push` handles push cases
+
+| Case | Behavior |
+|---|---|
+| Unattached repository with no committed policy | Skipped (`exit 0`) |
+| Ref deletion | Skipped (`exit 0`), except deleting the policy target branch on the target remote (`exit 2`) |
+| `refs/notes/*` updates | Validated for syntax and skipped (`exit 0`) |
+| Non-commit tag (tree or blob tag) | Skipped with a notice on stderr (`exit 0`) |
+| Shallow clone | Refused (`exit 2`); fetch full history |
+| Force-push to the target branch | Compares the new tip against the old remote commit (or local tracking ref) |
+| First push of the target branch | Evaluates the pushed commit against a policy-only base (all code counts as new) |
+| Orphan branch (no common ancestor with target) | Refused (`exit 2`) unless the exact ref is listed in `[hooks] allow_orphan_refs` |
+| Conflicting topic branch | Evaluates unresolved paths under target-tip policy using the topic's changes; CI remains authoritative |
+| Multiple refs pushed together | Exit `2` outranks `1`, and `1` outranks `0` |
+
+### `pre-push` limits
+
+- Wall-clock deadline: `120 s`. <!-- gf:limit -->
+- Input size: `16 MiB` total stdin, `8,192` bytes per line, `65,536` pending refs. <!-- gf:limit -->
+
+To allow a specific orphan ref (such as a documentation branch), declare it in a policy-only pull request:
+
+```toml
+[hooks]
+allow_orphan_refs = ["refs/heads/gh-pages"]
+```
+
+## Python and `goodfence.exe` differences
+
+| Behavior | Python CLI (`goodfence`) | Windows binary (`goodfence.exe`) |
+|---|---|---|
+| Available commands | All commands | `check`, `facts`, `rekey`, `lease-check`, `hook` |
+| Both branches changed one file | Uses `git merge-tree` | Uses built-in Myers three-way merge; exits `2` on conflicting or complex merges it declines, and may occasionally accept a repetitive merge differently from Git (Python-engine CI is authoritative) |
+| Invalid lease file | Exits `1` | Exits `2` |
+| `[layers.cpp]`, `hlsl`, `gdshader`, `mode = "local"`, `--format sarif` | Supported | Exits `2` |
+| JSON flag on `lease-check` | `--json` | `--format json` |
+| Repository flag on `hook stop` | `--repo` | `--root` |
+| Manual pre-push check | `hook pre-push --head` | `hook pre-push --head` |
+
+## Windows setup
+
+`goodfence.exe` has no `init` or `attach` command and exits `2` on `mode = "local"`, `--format sarif`, `[layers.cpp]`, `hlsl`, or `gdshader`. Create and commit `.goodfence/` once with the Python CLI on Linux, macOS or WSL, then run `goodfence.exe` hooks or checks in any checkout of that repository on Windows; keep protected Python-engine CI authoritative for merges.
+
+## Removing a hook and security limits
+
+- **Remove `pre-push`:** delete `.git/hooks/pre-push` (or remove the hook script from your configured `core.hooksPath`).
+- **Remove Stop:** delete the `goodfence hook stop` entry from your Claude Code or Codex hook settings.
+
+Local hooks run under your workstation user account. Anyone or any process with the same user privileges can bypass Git hooks (`git push --no-verify`), edit hook settings, or alter local state files. Hooks provide fast local guardrails; protected CI running `goodfence check --ci --target <ref>` on the hosting service is the enforcement boundary. See the [threat model](THREAT_MODEL.md#3-goodfence-hook-stop).

@@ -652,3 +652,344 @@ def test_n2_n2b_n3_symmetric_skip_ratchet_and_untouched_negative_control(tmp_pat
         out = policy.evaluate_policy_check(repo, None, target_ref="main", ci_mode=ci, as_of=TODAY)
         assert out.fatal_error is None, name
         assert [(f.rule, f.line) for f in out.findings] == expected, name
+
+
+@pytest.mark.parametrize("path,source,removed", [
+    ("tests/test_one.py", "@pytest.mark.skip\ndef test_old(): pass\ndef test_next(): pass\n", "def test_old(): pass\n"),
+    ("tests/test_one.py", "pytestmark = pytest.mark.skip\ndef test_old(): pass\n", ""),
+    ("tests/test.rs", "#[test]\n#[ignore]\nfn old() {}\n#[test]\nfn next() {}\n", "fn old() {}\n"),
+    ("tests/test.kt", "@Ignore\nfun old() {}\nfun next() {}\n", "fun old() {}\n"),
+    ("tests/test.swift", "@Test(.disabled())\nfunc old() {}\nfunc next() {}\n", "func old() {}\n"),
+    ("tests/Test.cs", "class Tests {\n[Ignore]\nvoid Old() {}\nvoid Next() {}\n}\n", "void Old() {}\n"),
+    ("tests/test.cpp", "TEST(P, Old) {\n}\nTEST(P, Next) {\nGTEST_SKIP();\n}\n", "}\nTEST(P, Next) {\n"),
+    ("tests/a.test.ts", "describe.skip('a', () => {\n});\ndescribe('b', () => {\nit('x', run);\n});\n",
+     "});\ndescribe('b', () => {\n"),
+])
+def test_skip_identity_follows_declared_target_and_group_members(path, source, removed):
+    changed = source.replace(removed, "") if removed else source + "def test_new(): pass\n"
+    hits = policy.scan_diff_test_skips({}, head_sources={path: changed}, base_sources={path: source})
+    assert [h.rule for h in hits] == [SKIP]
+
+
+@pytest.mark.parametrize("path,source", [
+    (TEST_PATH, "@pytest.mark.skip\nclass TestOld:\n    def test_a(self):\n        assert 0\n"),
+    (TEST_PATH, "pytestmark = [pytest.mark.skip]\ndef test_a():\n    assert 0\n"),
+    ("tests/test.rs", "#[ignore]\nfn old() {\n    assert_eq!(0, 1);\n}\n"),
+    ("tests/a.test.js", "describe.skip('suite', () => {\nit('one', () => {\n expect(0).toBe(1);\n});\n});\n"),
+])
+def test_skip_identity_ignores_body_edits_and_offsets(path, source):
+    changed = "\n" + source.replace("0", "1")
+    assert not policy.scan_diff_test_skips({}, head_sources={path: changed}, base_sources={path: source})
+
+
+def test_skip_span_digest_includes_tokens_beyond_display_excerpt():
+    old = '@pytest.mark.skipif(\n    "' + "a" * 100 + '"\n    and False\n)\ndef test_a(): pass\n'
+    new = old.replace("    and False\n", "")
+    hits = policy.scan_diff_test_skips({}, head_sources={TEST_PATH: new}, base_sources={TEST_PATH: old})
+    assert [h.rule for h in hits] == [SKIP]
+    assert len(hits[0].actual) <= 80
+
+
+def test_removing_a_member_does_not_expand_a_skip():
+    head = "@pytest.mark.skip\nclass TestLegacy:\n    def test_keep(self): pass\n"
+    before = head + "    def test_old(self): pass\n"
+    assert not policy.scan_diff_test_skips({}, head_sources={TEST_PATH: head}, base_sources={TEST_PATH: before})
+
+
+@pytest.mark.parametrize("ext", ["js", "ts"])
+@pytest.mark.parametrize("before,after,line", [
+    ("test.skip('b', () => {\n});\n", "test.skip('b', () => {\n  expect(f(9)).toBe(9);\n});\n", None),
+    ("test.skip('b', () => {\n});\n", "test.skip('b', () => {\n  it.skip('c', fn);\n});\n", 2),
+    ("xit('b', () =>\n  f(1));\n", "xit('b', () =>\n  f(2));\n", 2),
+    ("test.todo(\n  'old'\n);\n", "test.todo(\n  'new'\n);\n", 2),
+    ("test.skip(\n  'b', () => {\n});\n", "test.skip(\n  'edited', () => {\n});\n", 2),
+    ("describe.skip('suite', () => {\n});\ntest('active', run);\n",
+     "describe.skip('suite', () => {\ntest('active', run);\n});\n", 1),
+])
+def test_jsts_skip_edit_ci(tmp_path, capsys, ext, before, after, line):
+    from tests._kit import run_check_json
+
+    path = f"web/a.test.{ext}"
+    git_init_and_commit(tmp_path, {
+        CONFIG_REL: format_config(target="main", mode="team"),
+        BASELINE_REL: format_baseline_toml([], {}, {}),
+        path: before,
+    })
+    git_run(tmp_path, "checkout", "-b", "candidate")
+    (tmp_path / path).write_text(after)
+    git_commit_all(tmp_path, "edit test")
+    rc, data = run_check_json(tmp_path, "--ci", "--target", "main", capsys=capsys)
+    assert rc == int(line is not None)
+    assert [(f["rule"], f["line"]) for f in data["findings"]] == ([] if line is None else [(SKIP, line)])
+
+
+@pytest.mark.parametrize("name", ["test.skip", "xit", "xdescribe", "test.skip.each([{x: 1}])", "describe.skip"])
+def test_jsts_only_header_tokens_attribute_added_lines(name):
+    path = "web/a.test.ts"
+    src = f"{name}(\n  'b',\n  () =>\n  {{\n    f(1);\n  }});\n"
+    for line in range(1, 7):
+        hits = policy.scan_diff_test_skips({path: [(line, src.splitlines()[line - 1])]}, head_sources={path: src})
+        assert [(h.rule, h.line) for h in hits] == ([(SKIP, line)] if line <= 4 else [])
+
+
+@pytest.mark.parametrize("path,before,after,expect", [
+    # I2-46: JS \uXXXX, Python NFKC pytestmark
+    ("a.test.js", "\\u0064escribe.skip('s', () => {\n  test('a', () => {});\n});\n",
+     "\\u0064escribe.skip('s', () => {\n  test('a', () => {});\n  \\u0074est('b', () => {});\n});\n", 1),
+    ("test_a.py", "import pytest\n\U0001d52dytestmark = pytest.mark.skip\ndef test_a(): pass\n",
+     "import pytest\n\U0001d52dytestmark = pytest.mark.skip\ndef test_a(): pass\ndef test_b(): pass\n", 1),
+    # I2-47: Python backslash continuation at col 0 & pytestmark = \
+    ("test_a.py", "import unittest\n@unittest.skip('old')\nclass T:\n    x = 1 + \\\n2\n    def test_a(self): pass\n",
+     "import unittest\n@unittest.skip('old')\nclass T:\n    x = 1 + \\\n2\n    def test_a(self): pass\n    def test_b(self): pass\n", 1),
+    ("test_a.py", "import pytest\npytestmark = \\\n    pytest.mark.skip\ndef test_a(): pass\n",
+     "import pytest\npytestmark = \\\n    pytest.mark.skip\ndef test_a(): pass\ndef test_b(): pass\n", 1),
+    ("test_a.py", "import unittest\n@unittest.skip('old')\nclass T:\n    def test_a(self):\n        assert 1\n",
+     "import unittest\n@unittest.skip('old')\nclass T:\n    def test_a(self):\n        assert 2\n", 0),
+    # I2-49: expression arrow, tagged .each`...`, first-arg digest P+"1" vs P+"2"
+    ("a.test.js", "test.skip(\n  b =>\n    b === 'ie',\n);\n", "test.skip(\n  b =>\n    true,\n);\n", 1),
+    ("a.test.js", "test('a', () => {});\n", "test.skip.each`x\n${1}`('a', () => {});\n", 1),
+    ("a.test.js", "describe.skip('s', () => {\n  test(P + '1', () => {});\n});\ntest(P + '2', () => {});\n",
+     "describe.skip('s', () => {\n  test(P + '2', () => {});\n});\ntest(P + '1', () => {});\n", 1),
+    # I2-50: Rust #![ignore], C++ splice, JS/TS callee variants, Kotlin @[Ignore]
+    ("tests/t.rs", "#[test]\nfn a() {}\n", "#[test]\nfn a() {\n  #![ignore]\n}\n", 1),
+    ("tests/t.rs", "#[test]\nfn a() {}\n", '#[test]\nfn a() {\n  #![ignore = "reproducer: #1"]\n}\n', 0),
+    ("tests/t_test.cpp", "TEST(S, A) {}\n", "TEST(S, A) { GTEST_\\\nSKIP(); }\n", 1),
+    ("tests/a.test.ts", "it('t', () => {});\n", "it!.skip('t', () => {});\n", 1),
+    ("tests/a.test.ts", "it('t', () => {});\n", "(it as any).skip('t', () => {});\n", 1),
+    ("tests/a.test.ts", "it('t', () => {});\n", "(it satisfies any).skip('t', () => {});\n", 1),
+    ("tests/a.test.ts", "it('t', () => {});\n", "(<any>it).skip('t', () => {});\n", 1),
+    ("tests/a.test.ts", "it('t', () => {});\n", "(it.skip)('t', () => {});\n", 1),
+    ("tests/a.test.js", "it('t', () => {});\n", "globalThis.it.skip('t', () => {});\n", 1),
+    ("tests/a.test.js", "it('t', () => {});\n", "globalThis['it']['skip']('t', () => {});\n", 1),
+    ("TTest.kt", "class T { @Test fun a() {} }\n", "class T { @[Ignore Test] fun a() {} }\n", 1),
+    ("TTest.kt", "class T { @Test fun a() {} }\n", 'class T { @[Ignore("reproducer: #1") Test] fun a() {} }\n', 0),
+    # I2-52: Swift actor, Kotlin fun <T>, C# generic where
+    ("Tests/A.swift", "@Suite(.disabled('old'))\nactor S { @Test func a() {} }\n",
+     "@Suite(.disabled('old'))\nactor S { @Test func a() {}\n @Test func b() {} }\n", 1),
+    ("Tests/A.kt", "class K { @Ignore @Test fun <T> o() {}\n @Test fun <T> c() {} }\n",
+     "class K { @Ignore @Test fun <T> c() {} }\n", 1),
+    ("Tests/A.cs", "[Ignore]\nclass S { [Fact] void O() {} }\nclass A { [Theory] void C<T>(T x) where T : I {} }\n",
+     "[Ignore]\nclass S { [Fact] void O() {}\n [Theory] void C<T>(T x) where T : I {} }\nclass A {}\n", 1),
+    # I2-53(1): Python class attribute test* = ... (attack vs clean control)
+    ("test_a.py", "import unittest\ndef _x(self): pass\n@unittest.skip('old')\nclass T:\n    def test_a(self): pass\n",
+     "import unittest\ndef _x(self): pass\n@unittest.skip('old')\nclass T:\n    def test_a(self): pass\n    test_b = _x\n", 1),
+    ("test_a.py", "import unittest\ndef _x(self): pass\n@unittest.skip('old')\nclass T:\n    def test_a(self): pass\n",
+     "import unittest\ndef _x(self): pass\n@unittest.skip('old')\nclass T:\n    def test_a(self): pass\n    helper_b = _x\n", 0),
+])
+def test_i2_46_to_53_skip_canonicalization_and_variants(path, before, after, expect):
+    hits = policy.scan_diff_test_skips({}, head_sources={path: after}, base_sources={path: before})
+    assert len([h for h in hits if h.rule == SKIP]) == expect
+
+
+def test_i2_53_exempt_container_active_move_and_controls():
+    # Attack: moving an active test into an existing explained (reproducer:) container
+    py_base = 'import pytest\n@pytest.mark.skip(reason="reproducer: #1")\nclass TestB:\n    def test_old(self): pass\ndef test_good(): pass\n'
+    py_move = 'import pytest\n@pytest.mark.skip(reason="reproducer: #1")\nclass TestB:\n    def test_old(self): pass\n    def test_good(self): pass\n'
+    hits = policy.scan_diff_test_skips({}, head_sources={TEST_PATH: py_move}, base_sources={TEST_PATH: py_base})
+    assert [(h.rule, h.line) for h in hits] == [(SKIP, 2)]
+    # Clean control: genuinely new test in an existing explained container
+    py_new = py_base.replace("    def test_old(self): pass\n", "    def test_old(self): pass\n    def test_brand_new(self): pass\n")
+    assert not policy.scan_diff_test_skips({}, head_sources={TEST_PATH: py_new}, base_sources={TEST_PATH: py_base})
+    # Clean control: newly added explained skip header over existing active test
+    py_plain = "import pytest\nclass TestA:\n    def test_good(self): pass\n"
+    py_add_expl = 'import pytest\n@pytest.mark.skip(reason="reproducer: #9")\nclass TestA:\n    def test_good(self): pass\n'
+    assert not policy.scan_diff_test_skips({}, head_sources={TEST_PATH: py_add_expl}, base_sources={TEST_PATH: py_plain})
+    # JS/TS attack + clean control
+    js_base = 'describe.skip("reproducer: #1", () => {\n  it("old", () => {});\n});\nit("good", () => {});\n'
+    js_move = 'describe.skip("reproducer: #1", () => {\n  it("old", () => {});\n  it("good", () => {});\n});\n'
+    js_new = 'describe.skip("reproducer: #1", () => {\n  it("old", () => {});\n  it("brand_new", () => {});\n});\nit("good", () => {});\n'
+    assert [(h.rule, h.line) for h in policy.scan_diff_test_skips({}, head_sources={"a.test.js": js_move}, base_sources={"a.test.js": js_base})] == [(SKIP, 1)]
+    assert not policy.scan_diff_test_skips({}, head_sources={"a.test.js": js_new}, base_sources={"a.test.js": js_base})
+
+
+def test_i2_55_x6_reproducer_whitespace_exact():
+    from goodfence.script_ratchet import UNICODE_WHITE_SPACE, has_reproducer
+
+    assert len(UNICODE_WHITE_SPACE) == 25
+    for ch in UNICODE_WHITE_SPACE:
+        assert has_reproducer(f"reproducer{ch}: #1")
+        src = f'import pytest\n@pytest.mark.skip("""reproducer{ch}: #1""")\ndef test_x(): pass\n'
+        hits = policy.scan_diff_test_skips({}, head_sources={TEST_PATH: src}, base_sources={TEST_PATH: ""})
+        assert not [h for h in hits if h.rule == SKIP], hex(ord(ch))
+    for ch in ("\x1c", "\x1d", "\x1e", "\x1f"):
+        assert ch not in UNICODE_WHITE_SPACE
+        assert not has_reproducer(f"reproducer{ch}: #1")
+        src = f'import pytest\n@pytest.mark.skip("reproducer{ch}: #1")\ndef test_x(): pass\n'
+        hits = policy.scan_diff_test_skips({}, head_sources={TEST_PATH: src}, base_sources={TEST_PATH: ""})
+        assert len([h for h in hits if h.rule == SKIP]) == 1, hex(ord(ch))
+
+
+def test_i2_57_exact_blob_rename_policy_ci(tmp_path, capsys):
+    from tests._kit import run_check_json
+
+    skip_py = "import pytest\n@pytest.mark.skip\ndef test_a(): pass\n"
+    git_init_and_commit(tmp_path, {
+        CONFIG_REL: format_config(target="main", mode="team"),
+        BASELINE_REL: format_baseline_toml([], {}, {}),
+        "tests/test_old.py": skip_py,
+        "tests/a.test.ts": "test.skip('old', () => {});\n",
+    })
+    # Identical rename same suffix -> clean
+    git_run(tmp_path, "checkout", "-b", "rename_ok")
+    git_run(tmp_path, "mv", "tests/test_old.py", "tests/test_new.py")
+    git_commit_all(tmp_path, "rename identical")
+    rc, data = run_check_json(tmp_path, "--ci", "--target", "main", capsys=capsys)
+    assert rc == 0 and data["findings"] == []
+    # Modified rename -> flagged
+    git_run(tmp_path, "checkout", "-b", "rename_mod", "main")
+    git_run(tmp_path, "mv", "tests/test_old.py", "tests/test_new.py")
+    (tmp_path / "tests/test_new.py").write_text(skip_py + "# comment\n")
+    git_commit_all(tmp_path, "rename modified")
+    rc, data = run_check_json(tmp_path, "--ci", "--target", "main", capsys=capsys)
+    assert rc == 1 and [f["rule"] for f in data["findings"]] == [SKIP]
+    # Different suffix (.ts -> .js) -> flagged
+    git_run(tmp_path, "checkout", "-b", "rename_ext", "main")
+    git_run(tmp_path, "mv", "tests/a.test.ts", "tests/a.test.js")
+    git_commit_all(tmp_path, "rename ext")
+    rc, data = run_check_json(tmp_path, "--ci", "--target", "main", capsys=capsys)
+    assert rc == 1 and [f["rule"] for f in data["findings"]] == [SKIP]
+    # 1 delete + 2 identical adds -> first paired clean, second flagged
+    git_run(tmp_path, "checkout", "-b", "rename_dup", "main")
+    git_run(tmp_path, "mv", "tests/test_old.py", "tests/test_b.py")
+    (tmp_path / "tests/test_c.py").write_text(skip_py)
+    git_commit_all(tmp_path, "rename plus copy")
+    rc, data = run_check_json(tmp_path, "--ci", "--target", "main", capsys=capsys)
+    assert rc == 1 and [(f["rule"], f["file"]) for f in data["findings"]] == [(SKIP, "tests/test_c.py")]
+
+
+def test_i2_58_script_bare_cr_ci(tmp_path, capsys):
+    from tests._kit import run_check_json
+
+    base_files = {
+        CONFIG_REL: format_config(target="main", mode="team"),
+        BASELINE_REL: format_baseline_toml([], {}, {}),
+        "scripts/unchanged.sh": b"echo a\r# bare\n",
+        "scripts/a.sh": b"echo a\n",
+        "scripts/a.psd1": b"@{}\n",
+        "scripts/crlf.ps1": b"echo a\n",
+        "scripts/bin_a.ps1": b"echo a\n",
+    }
+    git_init_and_commit(tmp_path, {k: v.decode("latin1") if isinstance(v, bytes) else v for k, v in base_files.items()})
+    git_run(tmp_path, "checkout", "-b", "cand")
+    (tmp_path / "scripts/a.sh").write_bytes(b"echo b\r# bare\n")
+    (tmp_path / "scripts/a.psd1").write_bytes(b"@{}\r# bare\n")
+    (tmp_path / "scripts/crlf.ps1").write_bytes(b"echo b\r\n")
+    (tmp_path / "scripts/bin_a.ps1").write_bytes(b"echo b\r\x00\n")
+    git_commit_all(tmp_path, "edit scripts")
+    rc, data = run_check_json(tmp_path, "--ci", "--target", "main", capsys=capsys)
+    assert rc == 1
+    assert sorted((f["rule"], f["file"]) for f in data["findings"]) == [
+        ("goodfence-bare-cr", "scripts/a.psd1"),
+        ("goodfence-bare-cr", "scripts/a.sh"),
+    ]
+
+
+def test_i3_d_globs_and_windows_guard():
+    from pathlib import Path
+    from goodfence.config_values import matches_any_glob, matches_guard
+
+    for pat, path, want in [
+        ("ci/[!.]*.yml", "ci/[x.yml", True), ("docs/[^a].md", "docs/b.md", True),
+        ("docs/[^a].md", "docs/a.md", False), ("docs/[]].md", "docs/].md", True),
+        ("docs/[.md", "docs/[.md", True), ("docs/[a-].md", "docs/-.md", True),
+        ("docs/[z-a].md", "docs/z.md", False), ("docs/[[^a].md", "docs/^.md", True),
+        ("docs/[!]].md", "docs/].md", False), ("docs/[^]].md", "docs/].md", False),
+    ]:
+        assert matches_any_glob(path, (pat,)) is want, (pat, path)
+        assert matches_guard(path, (pat,)) is want, (pat, path)
+    conftest_src = (Path(__file__).parent / "conftest.py").read_text(encoding="utf-8")
+    assert "except ImportError:\n    pwd = None" in conftest_src
+    assert 'if os.name == "nt"' in conftest_src
+    for name in ("test_cache_concurrency.py", "test_gf091_s05_cache.py", "test_impact_local.py", "test_review_appsec_egress.py"):
+        assert name in conftest_src
+
+
+def test_i3_d_skips_matrix_and_negatives():
+    # D1: per-language extra whitespace (and U+001C..U+001F rejected, line counts preserved)
+    for rel, src in [
+        ("t.test.js", "it.\x0cskip('a', () => {});\n"), ("t.test.js", "it.\u00a0skip('a', () => {});\n"),
+        ("t.test.js", "it.\ufeffskip('a', () => {});\n"), ("t.test.js", "it.\u2003skip('a', () => {});\n"),
+        ("t.rs", "#[test]\n#\x0b[ignore]\nfn f() {}\n"), ("t.rs", "#[test]\n#\u2028[ignore]\nfn f() {}\n"),
+        ("t_test.cpp", "TEST(S, T) { GTEST_SKIP\x0b(); }\n"), ("t_test.cpp", "TEST(S, T) { GTEST_SKIP\x0c(); }\n"),
+        ("T.cs", "class T { [\u00a0Ignore] void M() {} }\n"), ("TTests.swift", "func testA() throws { throw XCTSkip\x00(\"x\") }\n"),
+    ]:
+        hits = policy.scan_diff_test_skips({}, head_sources={rel: src}, base_sources={rel: ""})
+        assert [h.rule for h in hits] == [SKIP], (rel, src)
+    assert not policy.scan_diff_test_skips({}, head_sources={"t.test.js": "it.\x1cskip('a', () => {});\n"}, base_sources={"t.test.js": ""})
+    # D2, D3, D8: Python callees, JS/TS paren callees, C++ trigraph splice, Swift XCTSkip.init/(XCTSkipIf)
+    for rel, src in [
+        (TEST_PATH, "import pytest\ndef test_a(): (pytest.skip)('x')\n"),
+        (TEST_PATH, "import unittest\nclass C(unittest.TestCase):\n    def test_a(self): super().skipTest('x')\n"),
+        (TEST_PATH, "import pytest\ndef test_a(): raise pytest.skip.Exception('x')\n"),
+        (TEST_PATH, "from unittest import SkipTest\ndef test_a(): raise (SkipTest)('x')\n"),
+        ("a.test.js", "(0, it.skip)('a', () => {});\n"), ("a.test.js", "(c ? it.skip : it)('a', () => {});\n"),
+        ("a.test.js", "(it.skip || it)('a', () => {});\n"), ("a.test.js", "(a && it.skip)('a', () => {});\n"),
+        ("a.test.js", "(it.skip ?? it)('a', () => {});\n"),
+        ("t_test.cpp", "TEST(S, T) { GTEST_??/\nSKIP(); }\n"), ("t_test.cpp", "TEST(S, DIS??/\nABLED_T) {}\n"),
+        ("TTests.swift", "func testA() throws { throw XCTSkip.init(\"x\") }\n"),
+        ("TTests.swift", "func testA() throws { try (XCTSkipIf)(true, \"x\") }\n"),
+    ]:
+        hits = policy.scan_diff_test_skips({}, head_sources={rel: src}, base_sources={rel: ""})
+        assert [h.rule for h in hits] == [SKIP], (rel, src)
+    # D7: JS re-quote + it<->test, Python class bindings + inheritance + setUp + module allow_module_level
+    assert len(policy.scan_diff_test_skips(
+        {}, head_sources={"a.test.js": "describe.skip('s', () => { test(`\\x66oo`, () => { assert(1); }); });\n"},
+        base_sources={"a.test.js": "describe.skip('s', () => {});\nit('foo', () => { assert(1); });\n"},
+    )) == 1
+    base_cls = "import pytest\n@pytest.mark.skip\nclass S:\n    def test_old(self): pass\ndef test_live(): pass\n"
+    for body in [
+        "    test_live: object = lambda self: None\n", "    test_live, x = (lambda self: None, 1)\n",
+        "    x = 1; test_live = lambda self: None\n", "    for test_live in [lambda self: None]: pass\n",
+        "    with ctx() as test_live: pass\n",
+    ]:
+        head_cls = "import pytest\n@pytest.mark.skip\nclass S:\n    def test_old(self): pass\n" + body
+        assert len(policy.scan_diff_test_skips({}, head_sources={TEST_PATH: head_cls}, base_sources={TEST_PATH: base_cls})) == 1, body
+    assert len(policy.scan_diff_test_skips(
+        {},
+        head_sources={TEST_PATH: "import pytest\n@pytest.mark.skip\nclass B:\n    def test_old(self): pass\nclass Sub(B):\n    def test_live(self): pass\n"},
+        base_sources={TEST_PATH: "import pytest\n@pytest.mark.skip\nclass B:\n    def test_old(self): pass\ndef test_live(): pass\n"},
+    )) == 1
+    assert len(policy.scan_diff_test_skips(
+        {},
+        head_sources={TEST_PATH: "import unittest\nclass C(unittest.TestCase):\n    def setUp(self): self.skipTest('x')\n    def test_a(self): pass\n    def test_b(self): pass\n"},
+        base_sources={TEST_PATH: "import unittest\nclass C(unittest.TestCase):\n    def setUp(self): self.skipTest('x')\n    def test_a(self): pass\ndef test_b(): pass\n"},
+    )) == 1
+    assert len(policy.scan_diff_test_skips(
+        {},
+        head_sources={"t_b.py": "import pytest\npytest.skip('x', allow_module_level=True)\ndef test_live(): pass\n"},
+        base_sources={"t_b.py": "import pytest\npytest.skip('x', allow_module_level=True)\n", "\x00meta": ({}, {"t_a.py": "def test_live(): pass\n"})},
+    )) == 1
+    # Negative controls (§2.4)
+    for rel, base, head in [
+        ("a.test.js", "", "(0, obj.method)('a', () => {});\n"), ("a.test.js", "", "const skip = () => {};\nskip('a');\n"),
+        ("a.test.js", "", "// it.\u00a0skip('a', () => {});\n"), ("T.cs", "", "// [\u00a0Ignore]\n"),
+        ("a.test.js", "describe('s', () => {});\nit('foo', () => { x(); });\n", "describe('s', () => { test(`foo`, () => { x(); }); });\n"),
+        (TEST_PATH, "", "import pytest\nx = pytest.skip\ny = pytest.skip.Exception\n"),
+        (TEST_PATH, "import unittest\nclass C(unittest.TestCase):\n    def setUp(self):\n        if cond: self.skipTest('x')\n    def test_a(self): pass\ndef test_b(): pass\n",
+         "import unittest\nclass C(unittest.TestCase):\n    def setUp(self):\n        if cond: self.skipTest('x')\n    def test_a(self): pass\n    def test_b(self): pass\n"),
+    ]:
+        assert not policy.scan_diff_test_skips({}, head_sources={rel: head}, base_sources={rel: base}), (rel, head)
+
+
+def test_i3_d_ci_rename_excluded_and_bare_cr(tmp_path, capsys):
+    from tests._kit import run_check_json
+
+    git_init_and_commit(tmp_path, {
+        CONFIG_REL: format_config(target="main", mode="team"), BASELINE_REL: format_baseline_toml([], {}, {}),
+        "vendor/test_v.py": "import pytest\n@pytest.mark.skip\ndef test_v(): pass\n",
+        "tests/t.c": '#include <gtest/gtest.h>\nTEST(S, t) {\n  const char* s = R"x(")x"; GTEST_SKIP(); const char* u = "\\"";\n}\n',
+    })
+    git_run(tmp_path, "checkout", "-b", "d4_d6")
+    git_run(tmp_path, "mv", "vendor/test_v.py", "tests/test_v.py")
+    git_run(tmp_path, "mv", "tests/t.c", "tests/t.C")
+    (tmp_path / "README.md").write_bytes(b"hi\rthere\n")
+    (tmp_path / "scripts").mkdir(); (tmp_path / "scripts/a.zsh").write_bytes(b"echo 1\recho 2\n")
+    (tmp_path / "scripts/a.bat").write_bytes(b"echo 1\recho 2\n")
+    (tmp_path / "blob.bin").write_bytes(b"\x00\r\n")
+    git_commit_all(tmp_path, "i3-d checks")
+    rc, data = run_check_json(tmp_path, "--ci", "--target", "main", capsys=capsys)
+    assert rc == 1
+    assert sorted((f["rule"], f["file"]) for f in data["findings"]) == [
+        ("goodfence-bare-cr", "README.md"), ("goodfence-bare-cr", "scripts/a.bat"),
+        ("goodfence-bare-cr", "scripts/a.zsh"), (SKIP, "tests/t.C"), (SKIP, "tests/test_v.py"),
+    ]

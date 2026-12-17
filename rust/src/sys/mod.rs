@@ -1,7 +1,7 @@
 #![allow(unsafe_code)]
 //! Sole module permitted `unsafe` (`<= 250` LOC/target OS handle/ACL primitives — owned by Lane I).
 mod private_dir;
-pub use private_dir::create_private_dir;
+pub use private_dir::{create_private_dir, open_private_dir};
 #[cfg(windows)]
 pub(crate) use private_dir::verify_state_parent;
 #[cfg(unix)]
@@ -13,7 +13,7 @@ mod unix;
 mod windows;
 #[cfg(unix)]
 pub(crate) use unix::{
-    PosixStatInfo, current_euid, lstat_posix, verify_private_file_handle, verify_private_state_dir,
+    PosixStatInfo, current_euid, lstat_posix, verify_private_file_handle, verify_private_leaf, verify_private_state_dir,
 };
 #[cfg(unix)]
 pub use unix::{SafeDirHandle, SafeFileHandle, atomic_write_private};
@@ -24,6 +24,47 @@ pub(crate) use windows::{
     inspect_win_acl_handle, inspect_win_acl_path, verify_lease_file_handle, verify_private_file_handle,
     verify_private_state_dir,
 };
+#[cfg(windows)]
+pub(crate) use windows::verify_private_file_handle as verify_private_leaf;
+
+/// Advisory exclusive lock over one private state directory, released on drop. Unix locks the directory
+/// descriptor (shared with Python); Windows holds the private `.lock` file.
+pub(crate) struct StateLock<'a> {
+    #[cfg(unix)]
+    dir: &'a SafeDirHandle,
+    #[cfg(windows)]
+    _file: std::fs::File,
+    #[cfg(windows)]
+    _dir: std::marker::PhantomData<&'a SafeDirHandle>,
+}
+
+#[cfg(unix)]
+impl Drop for StateLock<'_> {
+    fn drop(&mut self) { self.dir.funlock(); }
+}
+
+impl SafeDirHandle {
+    /// Take the lock without waiting. `Ok(None)` means another holder has it.
+    pub(crate) fn try_state_lock(&self) -> crate::types::FenceResult<Option<StateLock<'_>>> {
+        #[cfg(unix)]
+        return Ok(self.try_flock()?.then_some(StateLock { dir: self }));
+        #[cfg(windows)]
+        return Ok(self.try_private_lock().map(|_file| StateLock { _file, _dir: std::marker::PhantomData }));
+    }
+
+    /// Poll until `deadline` (20 ms steps, as `safeio._flock` does).
+    pub(crate) fn state_lock_until(&self, deadline: std::time::Instant) -> crate::types::FenceResult<StateLock<'_>> {
+        loop {
+            if let Some(lock) = self.try_state_lock()? { return Ok(lock); }
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return Err(crate::types::FenceError::new(
+                    crate::types::ErrorKind::IoRefusal, "goodfence-state-lock-timeout", "timed out acquiring state lock"));
+            }
+            std::thread::sleep(left.min(std::time::Duration::from_millis(20)));
+        }
+    }
+}
 pub mod proc;
 
 // SAFETY: these own kernel handles, never pointers to Rust data. Shared

@@ -348,3 +348,101 @@ def _engine_results(rule, refs, roles, owners, budget):
         evidence = _reference_evidence(replace(first, site=site), owners, len(owners) > 1)
         results[endpoint] = site, evidence
     return results
+
+
+def added_line_numbers(old, new):
+    """Native Myers alignment, including bytewise LF splitting and the 2048-edit bound."""
+    from array import array
+    def lines(raw):
+        p = (raw if isinstance(raw, bytes) else raw.encode("utf-8", "surrogatepass")).split(b"\n")
+        return p[:-1] + [p[-1] + b"\n"] if p[-1] else p[:-1]
+    a, b = lines(old), lines(new); start, end = 0, min(len(a), len(b))
+    while start < end and a[start] == b[start]: start += 1
+    while start < end and a[-1] == b[-1]: a.pop(); b.pop(); end -= 1
+    n, m = len(a) - start, len(b) - start; window = range(start + 1, start + m + 1)
+    if not n or not m or abs(n - m) > 2048: return set(window)
+    trace = []
+    for distance in range(min(n + m, 2048) + 1):
+        row = array("i", [-1]) * (distance + 1)
+        for index in range(distance + 1):
+            k = 2 * index - distance; down = trace[-1][index] if index < distance else -1; right = trace[-1][index - 1] if index else -1
+            x = max(down if down - k <= m else -1, right + 1 if 0 <= right < n else -1) if distance else 0
+            if x < 0: continue
+            y = x - k
+            while x < n and y < m and a[start + x] == b[start + y]: x += 1; y += 1
+            row[index] = x
+            if x == n and y == m: return _backtrack(trace, x, y, start, window)
+        trace.append(row)
+    return set(window)
+def _backtrack(trace, x, y, start, window):
+    added = set()
+    for row in reversed(trace):
+        k = x - y; idx = (k + len(row)) // 2
+        dn = row[idx] if 0 <= idx < len(row) and row[idx] <= x else -1
+        rt = row[idx - 1] if 0 < idx <= len(row) and row[idx - 1] < x else -1
+        if dn > rt: x, y = dn, dn - k - 1; added.add(start + y + 1)
+        elif rt >= 0: x, y = rt, rt - k + 1
+        else: return set(window)
+    return added
+
+def _py_targets(toks, cw, lo: int, hi: int, out: dict) -> None:
+    i, skip = lo, 0
+    while i < hi:
+        r = toks[i].raw
+        if skip: skip += (r in ("(", "[", "{")) - (r in (")", "]", "}"))
+        elif r == "{" or (r in ("(", "[") and i > lo and (toks[i - 1].kind == "IDENT" or toks[i - 1].raw in (")", "]"))): skip = 1
+        elif toks[i].kind == "IDENT" and (i == lo or toks[i - 1].raw != ".") and cw[i].startswith("test") and (i + 1 >= hi or toks[i + 1].raw != "."): out[i] = (i + 1, cw[i], False)
+        i += 1
+def scan_py_class_stmt(toks, cw, lo: int, hi: int, out: dict) -> None:
+    if lo >= hi: return
+    h = toks[lo].raw
+    if h in ("def", "class", "@") or (h == "async" and lo + 1 < hi and toks[lo + 1].raw == "def"): return
+    for k in range(lo + 1, hi):
+        if toks[k].raw == ":=" and toks[k - 1].kind == "IDENT" and (k - 1 == lo or toks[k - 2].raw != ".") and cw[k - 1].startswith("test"): out[k - 1] = (k, cw[k - 1], False)
+    if h == "for" or (h == "async" and lo + 1 < hi and toks[lo + 1].raw == "for"):
+        st, d = lo + 1 + int(h == "async"), 0
+        for k in range(st, hi):
+            d += (toks[k].raw in ("(", "[", "{")) - (d > 0 and toks[k].raw in (")", "]", "}"))
+            if not d and toks[k].raw == "in": _py_targets(toks, cw, st, k, out); return
+        return
+    if h in ("with", "except") or (h == "async" and lo + 1 < hi and toks[lo + 1].raw == "with"):
+        k, d = lo + 1 + int(h == "async"), 0
+        while k < hi:
+            d += (toks[k].raw in ("(", "[", "{")) - (d > 0 and toks[k].raw in (")", "]", "}"))
+            if not d and toks[k].raw == "as":
+                end, td = k + 1, 0
+                while end < hi and (td or toks[end].raw not in (",", ":")): td += (toks[end].raw in ("(", "[", "{")) - (td > 0 and toks[end].raw in (")", "]", "}")); end += 1
+                _py_targets(toks, cw, k + 1, end, out); k = end; continue
+            k += 1
+        return
+    if h in ("import", "from"):
+        imp = next((k for k in range(lo, hi) if toks[k].raw == "import"), -1); k = imp + 1 if imp >= 0 else hi
+        while k < hi:
+            if toks[k].kind == "IDENT" and k + 2 < hi and toks[k + 1].raw == "as" and toks[k + 2].kind == "IDENT":
+                if cw[k + 2].startswith("test"): out[k + 2] = (k + 3, cw[k + 2], False)
+                k += 3; continue
+            if toks[k].kind == "IDENT" and cw[k].startswith("test") and (k == imp + 1 or toks[k - 1].raw != "."): out[k] = (k + 1, cw[k], False)
+            k += 1
+        return
+    d, eqs, colon = 0, [], -1
+    for k in range(lo, hi):
+        r = toks[k].raw; d += (r in ("(", "[", "{")) - (d > 0 and r in (")", "]", "}"))
+        if not d and r == "=": eqs.append(k)
+        elif not d and r == ":" and colon < 0 and not eqs: colon = k
+    if colon >= 0:
+        a, b = lo, colon
+        while a + 2 <= b and toks[a].raw == "(" and toks[b - 1].raw == ")": a, b = a + 1, b - 1
+        if b == a + 1 and toks[a].kind == "IDENT" and cw[a].startswith("test"): out[a] = (a + 1, cw[a], False)
+    else:
+        prev = lo
+        for eq in eqs: _py_targets(toks, cw, prev, eq, out); prev = eq + 1
+def parse_py_class_bases(toks, cw, open_i: int, close_i: int) -> list[str]:
+    bases, start, d = [], open_i + 1, 0
+    for k in range(open_i + 1, close_i + 1):
+        if k < close_i:
+            d += (toks[k].raw in ("(", "[", "{")) - (d > 0 and toks[k].raw in (")", "]", "}"))
+            if d or toks[k].raw != ",": continue
+        seg = toks[start:k]
+        if seg and seg[0].kind == "IDENT" and not any(t.raw == "=" for t in seg) and (len(seg) == 1 or seg[1].raw == "["): bases.append(cw[start])
+        start = k + 1
+    return bases

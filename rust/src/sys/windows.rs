@@ -62,6 +62,12 @@ impl SafeDirHandle {
         Ok(dh)
     }
     pub(crate) fn path(&self) -> &Path { &self.path }
+    /// Remove one entry of this directory (no descriptor-relative unlink exists here; the name is a single component).
+    pub(crate) fn unlink_child(&self, name: &str) -> FenceResult<()> {
+        paths::validate_single_component(name)?;
+        std::fs::remove_file(self.path.join(name))
+            .map_err(|e| FenceError::new(ErrorKind::IoRefusal, "goodfence-unlink", e.to_string()))
+    }
     pub(crate) fn dir_identity(&self) -> FenceResult<FileIdentity> { Ok(query_info(self.handle)?.0) }
     pub(crate) fn stat_child(&self, name: &str) -> FenceResult<DirEntryMeta> {
         paths::validate_single_component(name)?;

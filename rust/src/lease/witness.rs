@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 //! Private, replaceable acceleration data. Only verified clean files can hit.
-use crate::git::{self, Dir, Leaf};
+use crate::git::{self, Dir, Leaf, raw::{BareCr, Raw}};
 use crate::sys;
 use crate::types::{FenceResult as Result, FileIdentity};
 use std::collections::BTreeMap;
@@ -9,13 +9,13 @@ struct Record {
     identity: FileIdentity,
     transform: [u8; 32],
     clean: Leaf,
-    raw: [u8; 32],
+    raw: Raw,
     control: Option<Vec<u8>>,
 }
 
 type Records = BTreeMap<String, Record>;
 
-const MAGIC: &[u8; 6] = b"GFWT01";
+const MAGIC: &[u8; 6] = b"GFWT02";
 const LIMIT: usize = 64 << 20;
 
 fn encode(records: &Records) -> Option<Vec<u8>> {
@@ -69,7 +69,13 @@ fn encode(records: &Records) -> Option<Vec<u8>> {
             bytes.push(1);
             bytes.extend(rec.transform);
         }
-        bytes.extend(rec.raw);
+        bytes.extend(rec.raw.digest);
+        // Only a verified read can be recorded, so `Unknown` has no byte.
+        bytes.push(match rec.raw.bare_cr {
+            BareCr::No => 0,
+            BareCr::Yes => 1,
+            BareCr::Unknown => return None,
+        });
         bytes.extend(rec.clean.mode.to_le_bytes());
         let oid = gix_hash::ObjectId::from_hex(rec.clean.oid.as_bytes()).ok()?;
         bytes.push(oid.as_slice().len() as u8);
@@ -155,7 +161,13 @@ fn decode(data: &[u8]) -> Option<(Records, [u8; 32])> {
             [1] => take(&mut body)?,
             _ => return None,
         };
-        let raw = take(&mut body)?;
+        let digest = take(&mut body)?;
+        let bare_cr = match take(&mut body)? {
+            [0] => BareCr::No,
+            [1] => BareCr::Yes,
+            _ => return None,
+        };
+        let raw = Raw { digest, bare_cr };
         let mode = u32::from_le_bytes(take(&mut body)?);
         let [width] = take(&mut body)?;
         if !matches!(width, 20 | 32) || !matches!(mode, 0o100644 | 0o100755) {
@@ -219,7 +231,7 @@ impl Witness {
             && let Some(r) = self.old.get(path)
             && r.identity == id
             && let Some(bytes) = &r.control
-            && blake3::hash(bytes).as_bytes() == &r.raw
+            && blake3::hash(bytes).as_bytes() == &r.raw.digest
         {
             return Ok(bytes.clone());
         }
@@ -237,7 +249,7 @@ impl Witness {
         id: FileIdentity,
         transform: [u8; 32],
         staged: &Leaf,
-    ) -> Option<(Leaf, [u8; 32])> {
+    ) -> Option<(Leaf, Raw)> {
         let r = self.old.remove(path)?;
         if r.identity != id || r.transform != transform || &r.clean != staged {
             self.changed = true;
@@ -261,7 +273,7 @@ impl Witness {
         identity: FileIdentity,
         transform: [u8; 32],
         clean: Leaf,
-        raw: [u8; 32],
+        raw: Raw,
         control: Option<Vec<u8>>,
     ) {
         self.changed = true;
@@ -320,7 +332,7 @@ fn wide_identities_and_partial_utf8_prefixes_round_trip() {
                 identity,
                 transform: [1; 32],
                 clean,
-                raw: [2; 32],
+                raw: Raw { digest: [2; 32], bare_cr: if i == 0 { BareCr::Yes } else { BareCr::No } },
                 control: Some(vec![]),
             },
         );

@@ -1,4 +1,4 @@
-"""Agent `Stop` hook state machine and per-worktree `pre-push` hook (`goodfence hook`)."""
+"""Agent `Stop` hook state machine (`goodfence hook`)."""
 
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ def _parse_payload(raw: bytes | str) -> dict[str, Any]:
 
 @git_revision_snapshot()
 def _check_worktree_attachment(toplevel: Path):
-    """Stop takes a policy snapshot. Pre-push leaves authority evaluation to its checker."""
+    """Stop takes a policy snapshot."""
     attached, team_target, error = _attachment(toplevel)
     return attached, (lambda: _team_authority(toplevel, team_target)) if attached and not error else None, error
 
@@ -516,7 +516,7 @@ def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None):
 
 @subprocess_deadline(120)
 def run_hook_pre_push(*, repo: Path | None = None) -> int:
-    """Check only the current worktree. A failed attachment lookup blocks the push."""
+    """Legacy Python worktree API. Git dispatches directly to agent.prepush."""
     with _hook_signal_handlers():
         toplevel, err = discover_git_toplevel((repo or Path.cwd()).absolute())
         if toplevel is not None:

@@ -558,3 +558,60 @@ def test_n4b_nul_in_non_bom_text_member_rejected_and_utf16_bom_control(tmp_path:
 
     f_bom_nul = _rewrite_license("bom_u16_nul", "MIT\x00License\n".encode("utf-16"))
     assert any(f["kind"] == "undecodable-text" and "NUL" in f["detail"] for f in f_bom_nul), f_bom_nul
+
+
+# ---- P2.5: the Python package refuses Windows with one line, before anything imports fcntl ----
+
+_WIN_COMMANDS = [["check"], ["init"], ["doctor"], ["hook", "pre-push"], ["hook", "pre-push", "origin", "https://example.invalid/r.git"], ["--help"]]
+_WIN_DRIVER = ("import sys; sys.path.insert(0, sys.argv[1]); import goodfence.cli as cli; "
+               "sys.modules['fcntl'] = None; sys.platform = 'win32'; sys.exit(cli.main(sys.argv[2:]))")
+
+
+@pytest.mark.parametrize("flag", ["--version", "-V"])
+def test_windows_guard_prints_version_and_exits_zero(monkeypatch, capsys, flag):
+    from goodfence import __version__, cli
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "fcntl", None)
+    assert cli.main([flag]) == 0
+    out, err = capsys.readouterr()
+    assert (out, err) == (f"goodfence {__version__}\n", "")
+
+
+@pytest.mark.parametrize("args", _WIN_COMMANDS, ids=" ".join)
+def test_windows_guard_names_winget_and_wsl_and_exits_two(monkeypatch, capsys, args):
+    from goodfence import cli
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "fcntl", None)
+    assert cli.main(args) == 2
+    out, err = capsys.readouterr()
+    assert out == "" and err.count("\n") == 1
+    assert "winget install st-n.goodfence" in err and "WSL" in err
+
+
+@pytest.mark.parametrize("args,code", [(["--version"], 0), (["check"], 2), (["hook", "pre-push"], 2), (["doctor"], 2)])
+def test_windows_guard_in_a_fresh_interpreter_never_reaches_fcntl(args, code):
+    proc = subprocess.run([sys.executable, "-I", "-c", _WIN_DRIVER, str(REPO_ROOT / "src"), *args],
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    assert proc.returncode == code, proc.stderr
+    assert "ModuleNotFoundError" not in proc.stderr and "Traceback" not in proc.stderr
+    assert ("winget install st-n.goodfence" in proc.stderr) == bool(code)
+
+
+def test_non_windows_behaviour_is_unchanged_by_the_guard(monkeypatch, capsys):
+    from goodfence import __version__, cli
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--version"])
+    assert exc.value.code == 0
+    assert capsys.readouterr().out == f"goodfence {__version__}\n"
+
+
+def test_pyproject_classifiers_state_the_supported_operating_systems():
+    import tomllib
+
+    classifiers = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["classifiers"]
+    assert {"Operating System :: POSIX :: Linux", "Operating System :: MacOS"} <= set(classifiers)
+    assert not any("Windows" in c for c in classifiers)

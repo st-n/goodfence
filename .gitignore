@@ -10,3 +10,4 @@ __pycache__/
 .DS_Store
 ._*
 /rust/target/
+/services/scoreboard_settle/target/

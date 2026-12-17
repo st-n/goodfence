@@ -468,3 +468,6 @@ def _scan_number(src: str, i: int, *, strict_dot: bool, cpp_sep: bool) -> int:
         else:
             break
     return j
+_ZS = "\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000"
+JS_WS = frozenset(" \t\r\n\v\f\u2028\u2029\ufeff" + _ZS)
+EXTRA_WS = {"js": JS_WS - {"\n"}, "cs": frozenset("\v\f\u0085" + _ZS), "cpp": frozenset("\v\f"), "sw": frozenset("\0\v\f"), "rs": frozenset("\v\f\u0085\u200e\u200f\u2028\u2029")}

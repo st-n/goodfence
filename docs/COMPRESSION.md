@@ -11,7 +11,7 @@ Enabling warnings tightens policy. Disabling them requires a separate policy-onl
 
 ## Reading the finding
 
-`goodfence check` compares changed, size-eligible Python, Rust, JS/TS, C/C++ and shader files, including tests, with target-tip blobs. Only proven unique same-language and same-dialect renames at 90% similarity or higher carry history. Additions, copies, newly eligible files and uncertain renames get absolute assessment. Without Git history a preview explains the absolute-only comparison. With compression off there are no extra blob reads or cache fields.
+`goodfence check` compares changed, size-eligible Python, Rust, JS/TS, C/C++ and shader files, including tests, with target-tip blobs. Only proven unique same-language and same-dialect renames at 90% similarity or higher carry history. Additions, copies, newly eligible files and uncertain renames get absolute assessment. Without Git history a preview explains the absolute-only comparison. With compression off there are no extra blob reads or cache fields. <!-- gf:limit -->
 
 * `goodfence-file-compression` identifies the path at line 1, the comparison that fired, old and new measurements, projected lines and up to three dense lines to inspect. Review statement joins, collapsed calls and whether an extraction would improve readability.
 * `goodfence-compression-unavailable` reports unavailable history, lexical uncertainty or advisory work limits. Inspect that change manually. Required policy and source integrity checks still apply.
@@ -29,7 +29,7 @@ The hard line limit is tested first. A quiet comparison gets an early check at t
 
 ## Per-change projection bound
 
-For a limit F, projection requires either version to reach 80% of F and token growth of at least `max(24, ceil(T_old / 100))`. With positive old counts the projection is `ceil(L_old × T_new / T_old)`. It warns above `F + s`, where **s = max(4, ceil(F / 50))**. At F = 950 this allows 19 additional projected lines. When those conditions apply, a quiet projection implies `T_new ≤ floor((F + s) × T_old / L_old)`.
+For a limit F, projection requires either version to reach 80% of F and token growth of at least `max(24, ceil(T_old / 100))`. With positive old counts the projection is `ceil(L_old × T_new / T_old)`. It warns above `F + s`, where **s = max(4, ceil(F / 50))**. At F = 950 this allows 19 additional projected lines. When those conditions apply, a quiet projection implies `T_new ≤ floor((F + s) × T_old / L_old)`. <!-- gf:limit -->
 
 This per-PR bound applies only to the projection signal. Small changes may stay below the growth threshold. Removing blanks in one PR can rebase the next comparison. There is no cross-PR ledger or cumulative hiding bound.
 
@@ -40,6 +40,6 @@ WGSL, HLSL and GDShader use a token divisor and absolute multiplier of `(48, 14)
 For `lc = max(1, Q − E)` occupied lines, `dense` requires at least 256 tokens and either of the following conditions.
 
 - At least 32 joins, with `2P ≥ lc` or `L ≤ limit < L + P`.
-- At least eight excess units, with `T > 64 × lc` or `P ≥ max(8, ceil(lc / 16))`.
+- At least eight excess units, with `T > 64 × lc` or `P ≥ max(8, ceil(lc / 16))`. <!-- gf:limit -->
 
-Each comparison uses the same effective limit for both versions. An addition or a transition into density warns. A file with 164 occupied physical lines, 1,219 tokens, no excess and 40 joins triggers at 200 lines and clears at 204. The calibration detected all 12 flattened voxel-engine shaders and left all 12 formatted versions quiet on density. Physical size still takes precedence.
+Each comparison uses the same effective limit for both versions. An addition or a transition into density warns. For example, a file with 164 occupied physical lines, 1,219 tokens, no excess and 40 joins triggers at a 200-line ceiling and clears at 204. Physical size still takes precedence. <!-- gf:limit -->

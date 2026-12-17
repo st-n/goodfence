@@ -2,7 +2,10 @@
 
 import os
 from pathlib import Path
-import pwd
+try:
+    import pwd
+except ImportError:
+    pwd = None
 import re
 import shutil
 import socket
@@ -14,7 +17,12 @@ import pytest
 
 from goodfence.review import egress_policy
 
-_REAL_HOME = pwd.getpwuid(os.getuid()).pw_dir
+_REAL_HOME = pwd.getpwuid(os.getuid()).pw_dir if pwd is not None else (os.environ.get("USERPROFILE") or os.environ.get("HOME") or "")
+collect_ignore = (
+    ["test_cache_concurrency.py", "test_gf091_s05_cache.py", "test_impact_local.py", "test_review_appsec_egress.py"]
+    if os.name == "nt"
+    else []
+)
 _GUARDED = (".config/goodfence", ".local/state/goodfence", ".gitconfig", ".config/git", ".ssh", ".codex", ".claude", ".gemini")
 _SENTINEL = _GUARDED[:4]  # Paths goodfence could write; agent homes and `.ssh` churn under concurrent sessions.
 _GUARD_ROOTS = tuple({os.path.join(fn(_REAL_HOME), p) for p in _GUARDED for fn in (os.path.abspath, os.path.realpath)})
@@ -90,7 +98,35 @@ def _snapshot() -> tuple[tuple[str, int, int], ...]:
     return tuple(sorted((p, st.st_size, st.st_mtime_ns) for p in paths if os.path.lexists(p) for st in [os.lstat(p)]))
 
 
+def _harden_process() -> None:
+    """Own the process state a login shell, tmux, nohup or a CI runner may have left behind."""
+    import platform, signal, tempfile
+    os.umask(0o022)
+    for name, leaf in (("RUSTUP_HOME", ".rustup"), ("CARGO_HOME", ".cargo")):  # rustup finds its toolchain through HOME
+        if name not in os.environ and os.path.isdir(os.path.join(_REAL_HOME, leaf)):
+            os.environ[name] = os.path.join(_REAL_HOME, leaf)
+    for name in ("SIGHUP", "SIGINT", "SIGTERM", "SIGPIPE", "SIGQUIT", "SIGUSR1", "SIGUSR2"):
+        sig = getattr(signal, name, None)
+        if sig is not None and signal.getsignal(sig) == signal.SIG_IGN and name != "SIGPIPE":
+            signal.signal(sig, signal.default_int_handler if name == "SIGINT" else signal.SIG_DFL)
+    if hasattr(signal, "pthread_sigmask"):
+        signal.pthread_sigmask(signal.SIG_SETMASK, ())
+    for key in [k for k in os.environ if k.startswith("GIT_")]:
+        del os.environ[key]
+    os.environ.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0")
+    here = os.path.realpath(tempfile.gettempdir())
+    while True:
+        st = os.stat(here)
+        if st.st_mode & 0o022 and not st.st_mode & 0o1000:
+            raise pytest.UsageError(f"goodfence tests need a private temp root: {here} is group/world-writable (chmod go-w, or set TMPDIR)")
+        if here == os.path.dirname(here):
+            break
+        here = os.path.dirname(here)
+    platform.platform()  # xdist workers read this; prime the cache before the tripwire forbids `uname`
+
+
 def pytest_configure(config: pytest.Config) -> None:
+    _harden_process()
     _STATE.mode = "report" if os.environ.get("GOODFENCE_TRIPWIRE") == "report" else "fail"
     _STATE.sentinel = _snapshot()
     sys.addaudithook(_audit)  # Irremovable for the rest of this interpreter.
@@ -114,6 +150,25 @@ def tripwire():
     _STATE.armed -= 1  # pytest resumes generator fixtures after failing tests too.
 
 
+def _set_home(mp: pytest.MonkeyPatch, home: Path) -> None:
+    mp.setenv("HOME", str(home))
+    mp.setenv("XDG_STATE_HOME", str(home / ".local/state"))
+    mp.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    mp.setenv("XDG_CACHE_HOME", str(home / ".cache"))
+    mp.setenv("XDG_DATA_HOME", str(home / ".local/share"))
+    mp.setenv("GOODFENCE_STATE_DIR", str(home / ".local/state/goodfence"))
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _session_hermetic_home(tmp_path_factory: pytest.TempPathFactory):
+    """Isolate wider-scoped fixtures and workers between per-test HOME overrides."""
+    with pytest.MonkeyPatch.context() as mp:
+        for key, directory in (("RUSTUP_HOME", ".rustup"), ("CARGO_HOME", ".cargo")):
+            mp.setenv(key, os.environ.get(key) or os.path.join(_REAL_HOME, directory))
+        _set_home(mp, tmp_path_factory.mktemp("session_home"))
+        yield
+
+
 @pytest.fixture(scope="session")
 def built_dist(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
     """Build wheel+sdist once. Declared tripwire exception: the `uv build` child may fetch hatchling."""
@@ -124,29 +179,6 @@ def built_dist(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
     wheels, sdists = sorted(dist_dir.glob("*.whl")), sorted(dist_dir.glob("*.tar.gz"))
     assert (len(wheels), len(sdists)) == (1, 1), f"Expected 1 wheel + 1 sdist, got {wheels + sdists}"
     return wheels[0], sdists[0]
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _session_hermetic_home(tmp_path_factory: pytest.TempPathFactory):
-    """Redirect HOME/XDG before any module-scoped fixture calls git_io (prevents real-home tripwire on CI runners)."""
-    shome = tmp_path_factory.mktemp("_session_home").resolve()
-    shome.chmod(0o700)
-    keys = ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "GOODFENCE_STATE_DIR", "RUSTUP_HOME", "CARGO_HOME")
-    prev = {k: os.environ.get(k) for k in keys}
-    os.environ.setdefault("RUSTUP_HOME", os.path.join(_REAL_HOME, ".rustup"))
-    os.environ.setdefault("CARGO_HOME", os.path.join(_REAL_HOME, ".cargo"))
-    os.environ["HOME"] = str(shome)
-    os.environ["XDG_CONFIG_HOME"] = str(shome / ".config")
-    os.environ["XDG_STATE_HOME"] = str(shome / ".local/state")
-    os.environ["GOODFENCE_STATE_DIR"] = str(shome / ".local/state/goodfence")
-    try:
-        yield
-    finally:
-        for k, v in prev.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
 
 
 @pytest.fixture(autouse=True)
@@ -160,6 +192,5 @@ def _hermetic_env(tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, monk
     os.environ["GOODFENCE_NO_CACHE"] = "1"
     home = (tmp_path / "_hermetic_home").resolve()
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    for key, value in (("HOME", home), ("XDG_STATE_HOME", home / ".local/state"), ("XDG_CONFIG_HOME", home / ".config"),
-                       ("GIT_CONFIG_NOSYSTEM", "1"), ("GOODFENCE_STATE_DIR", home / ".local/state/goodfence")):
-        monkeypatch.setenv(key, str(value))
+    _set_home(monkeypatch, home)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")

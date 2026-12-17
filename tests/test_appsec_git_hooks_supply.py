@@ -87,7 +87,7 @@ def test_git_launch_contract(repo, tmp_path, monkeypatch):
             if "--get-all" in cmd:
                 assert cmd[cmd.index("-C") + 1] == "/"
             assert "GIT_CONFIG_GLOBAL" not in env and "core.hooksPath=/dev/null" not in cmd
-            assert any(arg in cmd for arg in ("safe.directory", "core.excludesFile", "--git-path"))
+            assert any(arg in cmd for arg in ("safe.directory", "core.excludesFile", "--git-path", "core.hooksPath"))
             continue
         assert "--no-replace-objects" in cmd
         for name, value in {
@@ -217,9 +217,9 @@ def test_ref_snapshot(repo, out, valid, monkeypatch):
 
     monkeypatch.setattr(git_io, "run_git_bytes", resolve)
     with git_io.git_revision_snapshot():
-        first = git_io.resolve_commit(repo, "candidate")
-        assert first == git_io.resolve_commit(repo, "candidate")
-    assert calls == [["rev-parse", "--verify", "--end-of-options", "candidate^{commit}"]]
+        first = git_io.resolve_commit(repo, "HEAD")
+        assert first == git_io.resolve_commit(repo, "HEAD")
+    assert calls == [["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"]]
     assert (first[0] is not None) == valid
 
 
@@ -492,7 +492,8 @@ def test_installed_hook(repo, tmp_path, monkeypatch):
     (shadow / "goodfence.py").write_text("raise RuntimeError('shadow module')\n")
     child_env = dict(os.environ, PYTHONPATH=str(shadow), PATH=os.defpath)
     ran = subprocess.run([str(hook_file)], cwd=repo, env=child_env, capture_output=True, text=True, timeout=15)
-    assert ran.returncode == 0 and "goodfence check: OK" in ran.stdout
+    assert ran.returncode == 0 and not ran.stdout and not ran.stderr
+    assert hook_file.read_bytes().endswith(b'hook pre-push "$@"\n')
     python.unlink()
     ran = subprocess.run([str(hook_file)], cwd=repo, env=child_env, capture_output=True, text=True, timeout=15)
     assert ran.returncode == 2 and "re-run goodfence attach" in ran.stderr

@@ -1,70 +1,111 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+## Supported versions
 
-| Version | Supported |
+<!-- gf:supported -->
+| Version | Security fixes |
 |---|---|
-| `0.11.x` | Yes |
-| `0.10.x` | Yes |
-| `0.9.x` | Yes |
-| `0.8.x` | Security fixes only |
-| `< 0.8` | No |
+| 0.13.x | Yes |
+| 0.12.x and older | No |
+<!-- gf:supported end -->
 
-The [threat model](docs/THREAT_MODEL.md) describes each execution surface, its attacker model, mitigations and non-goals.
+## Report a vulnerability
 
-## Protected CI
+Report it privately through [GitHub Security Advisories](https://github.com/st-n/goodfence/security/advisories). Include the version, the steps to reproduce it, and what you expected.
 
-Run `goodfence check --ci` with an explicit protected target. The bundled workflow uses policy-configured languages and the default evaluation date. Goodfence freezes the target tip `T` and candidate HEAD as commit IDs. It evaluates the prospective merge tree `P` from Git objects using the policy at `T`. Computing `P` can add Git objects, so use a disposable checkout when retaining the original object store matters.
+## Verify a release
 
-An initial policy on a target without `.goodfence/` must pass bootstrap checks and receive owner review. Policy-only changes that loosen recognized rules require owner review. Combining a recognized loosening with code changes produces a hard failure. Case-folded aliases and non-regular policy files also fail.
+Each check below proves one thing. Use the ones that match your risk.
 
-The PR workflow uses the protected base ref for the checker, export verifier and inventory. Push checks use the checked-out revision's tools and evaluate against a prior commit. Configure required checks, CODEOWNERS review and branch protection on the hosting service. Review workflow, source, build metadata, verifier and inventory changes as protected changes. A packaged-file inventory change requires an owner-approved update on the protected base before the PR gate can accept it.
+| Check | What it proves | What it does not prove |
+|---|---|---|
+| SHA-256 | The file matches the checksum list | Who made the list. A list from the same page as the file proves nothing about origin. |
+| Build provenance attestation | This repository's release workflow built the file from this tag | That the source is safe |
+| Authenticode (Windows) | Who signed the program, and when | How it was built |
+| Signed tag | A release key signed this commit | Anything about the downloaded files |
 
-## Task-scope leases and Cargo lockfile governance
+We claim no SLSA level. The CycloneDX component list covers the wheel and the source archive only, not `goodfence.exe`.
 
-Task-scope leases (`goodfence lease-check --lease PATH` and `goodfence check --lease PATH`) assume trusted out-of-tree issuance by the workstation operator or orchestrator outside the checked repository, its Git administration directories, and all sibling worktrees. Goodfence enforces no-follow ancestor custody, owner/mode checks, single-link leaf validation, leased output custody prior to atomic publication, isolated Git evidence collection, and final lease/index verification. As with local pins and hooks, leases are a same-UID guardrail rather than an OS sandbox: a process sharing the operator's UID can still modify external lease files or the working tree outside a check, so protected CI (`check --ci`) remains the hard merge boundary.
+### Linux and macOS
 
-`[lockfiles.cargo]` provides an opt-in, bounded ratchet over committed `Cargo.lock` v4 files at explicitly configured paths. It governs package additions, version changes (both upgrades and downgrades), source changes, checksum changes, dependency edge additions, and unused patches under Policy Authority v2, and marks all 13 lease and Cargo rules non-waivable. Its scope is strictly the monitored lockfile v4 graph: it does not execute `cargo`, audit vulnerability advisories, inspect `Cargo.toml` feature resolution, or validate crate source code or build scripts.
+You need GitHub CLI 2.68 or later; older versions lack `--source-ref`.
 
-## Git and local hooks
-
-Use runner-created Git metadata in protected jobs. Place externally supplied Git metadata in an isolated worker without network access or credentials. Goodfence pins a trusted Git executable, scrubs inherited Git overrides, disables hooks, external diffs, text conversions, replacement objects and transports, and neutralizes configured filter and merge helpers. A restricted config lookup retains workstation trust rules, global ignores and custom hooks paths. Object reads have time, entry and byte limits.
-
-Effective local mode uses per-worktree pins over policy paths, SHA-256 hashes and file modes. Submodules and separate gitdirs can use private external state for pins. A check reads a pin without creating state. The Stop hook checks attachment before reading bounded input, uses one deadline, blocks at most three identical findings sets or six total times per turn, and records one infrastructure block per turn when state is available. Pre-push checks the current worktree with a 120-second deadline. These guardrails assume the workstation operator controls writes under their UID.
-
-Attachment installs an opt-in pre-push hook with an absolute, persistent Python interpreter and `-E -P`. A missing interpreter blocks the push with instructions to re-run attachment. Linked worktrees can write validated per-worktree state. Submodules and separate gitdirs use external state and skip gitdir attachment writes. Hook and skill installation preserve unrelated hooks, links and configuration. File updates use held directory descriptors, reject unsafe leaf types and keep private state and locks owner-only. When a check emits a fatal diagnostic, `--output` publishes it atomically in the selected text, JSON or SARIF format.
-
-## Review and provider boundaries
-
-Since v0.5.2, the review pipeline uses `goodfence-pack/2` and `secrets/4`. The pack treats changed policy files as evidence alongside other changed files. Unchanged context requires `--include-context`. Dry runs make no provider requests and report the sealed inventory, omissions and digest. The allowlist uses rule-qualified hashes for exemptible fixture spans. Feed fixture bytes to `goodfence allowlist-hash` on stdin and keep its output in an owner-only allowlist file.
-
-Live review uses the operator's private provider configuration. When the optional administrator policy at `/etc/goodfence/review-policy.toml` is present, Goodfence enforces it fail-closed. It enforces HTTP provider origins at the socket and validates CLI origins declared through `require_env`. It scans outbound content and provider reports, checks reports for leaked credential environment values and uses verified TLS for HTTPS. Treat client isolation labels as statements about the execution controls in use. Client options alone do not restrict arbitrary same-UID filesystem access.
-
-Validated provider reports publish as `*.report.txt` alongside `review-receipt.json` outside Git worktree and admin roots. Exit `0` indicates a clean review, `1` indicates validated must-fix findings, `2` signals a configuration or setup error, and `3` signals a security refusal or provider failure. Publication can include validated reports from successful providers when a sibling fails.
-
-## Export verification
-
-The standalone verifier runs with `python3 -I -S` and is at most 360 lines. It binds artifact names, internal roots, `entry_points.txt`, sdist `pyproject.toml`, and release metadata, requires a gzip-compressed sdist, and checks the exact owner-approved inventory and denylist. It requires a valid SHA-256 digest in `RECORD` for every other wheel file and checks SHA-256 parity for shared package files and the license across the wheel and sdist. The shared 32 MiB budget charges reads across archive layers. CI pins Action revisions and uv and checks the full artifact directory before upload and after download.
-
-## Verifying releases
-
-Each release from v0.8.0 on publishes a wheel, an sdist, a CycloneDX SBOM (`goodfence-<V>.cdx.json`) and `SHA256SUMS.txt`. The release workflow attests build provenance and the SBOM for the wheel and sdist. Verify with GitHub CLI 2.49 or later:
-
-```sh
-sha256sum -c --strict SHA256SUMS.txt
-gh attestation verify goodfence-<V>-py3-none-any.whl --repo st-n/goodfence \
-  --signer-workflow st-n/goodfence/.github/workflows/release.yml
-gh attestation verify goodfence-<V>-py3-none-any.whl --repo st-n/goodfence \
-  --signer-workflow st-n/goodfence/.github/workflows/release.yml \
-  --predicate-type https://cyclonedx.org/bom
+```bash gf:norun=needs-published-release
+(
+  set -euo pipefail
+  gh release download v0.13.0 --repo st-n/goodfence --dir goodfence-0.13.0
+  cd goodfence-0.13.0
+  for file in goodfence-0.13.0-py3-none-any.whl goodfence-0.13.0.tar.gz; do
+    for predicate in https://slsa.dev/provenance/v1 https://cyclonedx.org/bom; do
+      gh attestation verify "$file" --repo st-n/goodfence \
+        --signer-workflow st-n/goodfence/.github/workflows/release.yml \
+        --source-ref refs/tags/v0.13.0 --predicate-type "$predicate"
+    done
+  done
+)
 ```
 
-Repeat for the sdist. See [Release supply chain](docs/THREAT_MODEL.md#release-supply-chain) for the pipeline and the repository-level controls it relies on.
+Then check the bytes. On Linux:
 
-## Release tags
+```bash gf:norun=needs-published-release
+(cd goodfence-0.13.0 && sha256sum -c --strict SHA256SUMS.txt)
+```
 
-Release tags are signed, annotated tags (`git tag -s vX.Y.Z`) on `main`. A published tag is never force-updated or deleted. A fix ships as a new patch version.
+On macOS:
 
-## Reporting a Vulnerability
+```bash gf:norun=needs-published-release
+(cd goodfence-0.13.0 && shasum -a 256 -c SHA256SUMS.txt)
+```
 
-Report security issues privately through [GitHub Security Advisories](https://github.com/st-n/goodfence/security/advisories). Include the affected version, reproduction steps and the expected and actual results.
+If you downloaded only one of the listed files, add `--ignore-missing`. Every line must end in `OK`.
+
+### Windows
+
+Run this in PowerShell, in the folder that holds the Windows files from the release. It stops at the first check that fails.
+
+```powershell gf:norun=needs-published-release
+$ErrorActionPreference = 'Stop'
+$publisher = 'CN=Austin Speelman, O=Austin Speelman, L=Monroe, S=wa, C=US'
+foreach ($file in 'goodfence.exe', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'COPYRIGHT-library.html') {
+  gh attestation verify $file --repo st-n/goodfence `
+    --signer-workflow st-n/goodfence/.github/workflows/release.yml `
+    --source-ref refs/tags/v0.13.0
+  if ($LASTEXITCODE -ne 0) { throw "No valid attestation: $file" }
+  $line = @(Get-Content .\SHA256SUMS-win.txt | Where-Object { $_ -match "^[0-9a-f]{64}  $([regex]::Escape($file))$" })
+  if ($line.Count -ne 1) { throw "Not listed exactly once: $file" }
+  if ((Get-FileHash ".\$file" -Algorithm SHA256).Hash -ne $line[0].Substring(0, 64)) { throw "Wrong SHA-256: $file" }
+}
+$sig = Get-AuthenticodeSignature .\goodfence.exe
+if ($sig.Status -ne 'Valid') { throw "Signature status: $($sig.Status)" }
+if ($sig.SignerCertificate.Subject -cne $publisher) { throw "Signed by: $($sig.SignerCertificate.Subject)" }
+if ($null -eq $sig.TimeStamperCertificate) { throw 'No timestamp' }
+'All checks passed'
+```
+
+The signing certificate is valid for a short time only. The RFC 3161 timestamp shows that it was valid when the program was signed.
+
+### The signed tag
+
+This check needs Git 2.34 or later and OpenSSH (`ssh-keygen`), and the principal below must match the tagger email. Because this file lives in the same repository as the tag, cross-check the key out of band against GitHub’s account keys (`gh api users/st-n/ssh_signing_keys --jq '.[].key'`); a key taken only from this file protects against a swapped release asset, not a compromised repository. Save it once:
+
+```bash gf:norun=maintainer-only
+mkdir -p ~/.config/goodfence
+echo '66749216+st-n@users.noreply.github.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJz+89NH60KxnfC5F9xch0nb1+IPw6+ErTK4z6bD77OF' > ~/.config/goodfence/release-signers
+```
+
+Then, in a clone of this repository (adjusting the wheel path if you downloaded it into `goodfence-0.13.0/`):
+
+```bash gf:norun=needs-published-release
+(
+  set -euo pipefail
+  git fetch origin refs/tags/v0.13.0:refs/tags/v0.13.0
+  git -c gpg.ssh.allowedSignersFile="$HOME/.config/goodfence/release-signers" verify-tag refs/tags/v0.13.0
+  commit="$(git rev-parse 'refs/tags/v0.13.0^{commit}')"
+  gh attestation verify goodfence-0.13.0-py3-none-any.whl --repo st-n/goodfence \
+    --signer-workflow st-n/goodfence/.github/workflows/release.yml \
+    --source-ref refs/tags/v0.13.0 \
+    --source-digest "$commit"
+)
+```
+
+The last command fails unless the wheel was built from the commit that the tag names. Release tags are never moved or deleted; a fix gets a new version.

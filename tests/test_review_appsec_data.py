@@ -17,7 +17,7 @@ import sys
 import tempfile
 import threading
 import time
-from time import perf_counter
+from time import perf_counter, process_time
 from types import MappingProxyType
 import unicodedata
 from urllib.parse import quote_from_bytes, quote_plus
@@ -230,12 +230,12 @@ def test_rule_cost(case: str) -> None:
     size = secrets.MAX_SCAN_BYTES
     data = (atom * (size // len(atom) + 1))[:size]
     quarter = data[: size // 4]
-    start_q = perf_counter()
+    start_q = process_time()
     clear(quarter, "near-miss-2m")
-    elapsed_q = perf_counter() - start_q
-    start = perf_counter()
+    elapsed_q = process_time() - start_q
+    start = process_time()
     clear(data, "near-miss")
-    elapsed = perf_counter() - start
+    elapsed = process_time() - start
     assert elapsed < 5.0, f"{case} took {elapsed:.3f}s on {size} bytes"
     assert elapsed <= max(elapsed_q * 6.5, 0.25), (
         f"{case} scaled super-linearly: 2 MiB={elapsed_q:.3f}s, 8 MiB={elapsed:.3f}s"

@@ -10,7 +10,8 @@ import stat
 from types import MappingProxyType
 from typing import Any
 
-from goodfence.config_values import guard_key
+from goodfence.config import CONFIG_REL, GoodfenceConfig, parse_config
+from goodfence.config_values import guard_key, matches_any_glob
 from goodfence import git_io, git_records, source_io
 from goodfence.git_records import Comparison
 from goodfence.lease import LeaseInputError, LeaseResult, invalid_lease_result
@@ -23,6 +24,7 @@ from goodfence.lockfile_cargo import (
 from goodfence.lockfile_config import CargoLockPolicy, diff_cargo_policy
 from goodfence.lockfile_snapshot import compare_cargo_pair, read_cargo_pairs
 from goodfence.model import Finding
+from goodfence.script_ratchet import ScriptDiff, script_lang
 
 _INPUT_RULES: frozenset[str] = frozenset({
     "goodfence-lockfile-unsupported-version",
@@ -463,34 +465,84 @@ def load_base_sources_for_diff(
     *,
     exclude_paths: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, bytes], str | None]:
-    """Load target-commit bytes keyed by candidate path for modified/renamed files in `head_sources`."""
-    pairs = [
-        (old, new)
-        for status, old, new in diff_entries
-        if new in head_sources and new not in exclude_paths and old and (status in ("M", "T") or status.startswith("R"))
-    ]
-    if not pairs:
+    """Load target-commit bytes keyed by candidate path for modified/exact-blob-renamed files."""
+    from collections import defaultdict
+    import hashlib
+
+    pairs: list[tuple[str, str]] = []
+    present_head = {new for status, _, new in diff_entries if status != "D" and new}
+    deleted_non_script: set[str] = set()
+    added_non_script: set[str] = set()
+    for status, old, new in diff_entries:
+        is_script = bool((old and script_lang(old)) or (new and script_lang(new)))
+        if is_script:
+            if new in head_sources and new not in exclude_paths and old and (status in ("M", "T") or status.startswith("R")):
+                pairs.append((old, old))
+            elif status == "D" and old and script_lang(old) and old not in exclude_paths:
+                pairs.append((old, old))
+            continue
+        if status in ("M", "T") and old and new in head_sources and new not in exclude_paths:
+            pairs.append((old, new))
+        else:
+            if (status == "D" or status.startswith("R")) and old and old not in present_head and old not in exclude_paths:
+                deleted_non_script.add(old)
+            if status.startswith(("A", "R", "C")) and new in head_sources and new not in exclude_paths:
+                added_non_script.add(new)
+    if not pairs and not deleted_non_script:
         return {}, None
     entries, err = git_io.list_tree_entries(repo, target_commit)
     if err is not None:
         return {}, err
     tree_map = {rel: (mode, obj_type, oid) for mode, obj_type, oid, rel in entries}
-    wanted = [
-        (new, oid) for old, new in pairs
-        if (meta := tree_map.get(old)) is not None
-        for mode, obj_type, oid in (meta,)
-        if obj_type == "blob" and mode in ("100644", "100755")
-    ]
-    if not wanted:
+    origin: dict[str, str] = {}
+    paired_del: set[str] = set()
+    if deleted_non_script and added_non_script and tree_map:
+        cfg = GoodfenceConfig()
+        if (cm := tree_map.get(CONFIG_REL)) is not None and cm[1] == "blob" and cm[0] in ("100644", "100755"):
+            cb, cerr = git_io.read_blobs_batch(repo, [cm[2]])
+            if cerr is None and cm[2] in cb:
+                try: cfg = parse_config(cb[cm[2]].decode("utf-8"))[0] or cfg
+                except (ValueError, UnicodeDecodeError): pass
+        _excl = lambda p: bool(set(p.split("/")).intersection(cfg.exclude_dirs)) or matches_any_glob(p, cfg.generated_globs + cfg.vendor_globs)
+        # D4 + D5: Exact-blob, exact-case-suffix rename pairing; excluded base cannot explain checked head.
+        oid_len = len(next(iter(tree_map.values()))[2])
+        hasher = hashlib.sha256 if oid_len == 64 else hashlib.sha1
+        del_c: dict[tuple[str, str], list[str]] = defaultdict(list)
+        del_e: dict[tuple[str, str], list[str]] = defaultdict(list)
+        for old in sorted(deleted_non_script):
+            meta = tree_map.get(old)
+            if meta is not None and meta[1] == "blob" and meta[0] in ("100644", "100755"):
+                (del_e if _excl(old) else del_c)[(meta[2], Path(old).suffix)].append(old)
+        add_c: dict[tuple[str, str], list[str]] = defaultdict(list)
+        add_e: dict[tuple[str, str], list[str]] = defaultdict(list)
+        for new in sorted(added_non_script):
+            if new in tree_map: continue
+            raw = head_sources[new]
+            oid = hasher(f"blob {len(raw)}\0".encode("ascii") + raw).hexdigest()
+            (add_e if _excl(new) else add_c)[(oid, Path(new).suffix)].append(new)
+        for key, adds in add_c.items():
+            dels = del_c.get(key, [])
+            for old, new in zip(dels, adds):
+                pairs.append((old, new)); origin[new] = old; paired_del.add(old)
+            del dels[:min(len(dels), len(adds))]
+        for key, adds in add_e.items():
+            dels = sorted(del_c.pop(key, []) + del_e.pop(key, []))
+            for old, new in zip(dels, adds):
+                pairs.append((old, new)); origin[new] = old; paired_del.add(old)
+    wanted = [(new, meta[2]) for old, new in pairs if (meta := tree_map.get(old)) is not None and meta[1] == "blob" and meta[0] in ("100644", "100755")]
+    del_wanted = [(old, meta[2]) for old in sorted(deleted_non_script - paired_del) if (meta := tree_map.get(old)) is not None and meta[1] == "blob" and meta[0] in ("100644", "100755")]
+    if not wanted and not del_wanted:
         return {}, None
-    blobs, berr = git_io.read_blobs_batch(repo, [oid for _, oid in wanted])
+    blobs, berr = git_io.read_blobs_batch(repo, [oid for _, oid in wanted] + [oid for _, oid in del_wanted])
     if berr is not None:
         return {}, berr
-    out: dict[str, bytes] = {}
+    out: dict[str, Any] = {}
     for new, oid in wanted:
-        if oid not in blobs:
-            return {}, f"missing git blob `{oid}` for `{new}`"
+        if oid not in blobs: return {}, f"missing git blob `{oid}` for `{new}`"
         out[new] = blobs[oid]
+    deleted_map = {old: blobs[oid] for old, oid in del_wanted if oid in blobs}
+    if origin or deleted_map:
+        out["\x00meta"] = (origin, deleted_map)
     return out, None
 
 
@@ -516,4 +568,4 @@ def load_diff_sources(
         return {}, {}, {}, err
     if cargo_res.changed_candidate_bytes:
         head = {**head, **cargo_res.changed_candidate_bytes}
-    return added, head, base, None
+    return ScriptDiff(added, MappingProxyType(base)), head, base, None

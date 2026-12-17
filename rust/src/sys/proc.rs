@@ -76,7 +76,7 @@ impl ChildGuard {
         self.child.id()
     }
 
-    pub fn child_mut(&mut self) -> &mut Child {
+    pub(crate) fn child_mut(&mut self) -> &mut Child {
         &mut self.child
     }
 

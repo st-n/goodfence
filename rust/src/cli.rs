@@ -2,7 +2,9 @@
 
 use crate::lease::{LeaseCheckArgs, run_lease_check};
 use crate::{check, graph::invalid, stop, types::FenceResult};
+use crate::prepush;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -20,6 +22,15 @@ pub fn dispatch(args: &[String]) -> i32 {
         println!("goodfence {VERSION}");
         return 0;
     }
+    if args[0] == "hook" && args.get(1).is_some_and(|sub| sub == "pre-push") {
+        return dispatch_pre_push(&args[2..], Instant::now() + Duration::from_secs(120));
+    }
+    if args[0] == "impact" && crate::impact::cli::is_admin(&args[1..]) {
+        return crate::impact::cli::run(&args[1..]);
+    }
+    if args[0] == "upgrade" {
+        return crate::upgrade::run(&args[1..], VERSION);
+    }
     if args[0] == "lease-check" {
         return dispatch_lease_check(&args[1..]);
     }
@@ -31,6 +42,17 @@ pub fn dispatch(args: &[String]) -> i32 {
             check::dispatch_with_cache_policy(args, no_cache)
         };
         return result.unwrap_or_else(|err| {
+            if args[0] == "check" && err.code == "goodfence-policy-deleted" {
+                let outcome = check::commit::blocked("goodfence-baseline-invalid", &err.message, "deleted policy");
+                if args.iter().any(|a| a == "--json") || args.windows(2).any(|p| p == ["--format", "json"]) {
+                    let Ok(json) = serde_json::to_string_pretty(&outcome) else { return 2 };
+                    println!("{json}");
+                } else {
+                    println!("goodfence check: FAIL (hard_fail=1, warn=0, waived=0)");
+                    println!("HARD FAIL goodfence-baseline-invalid {}:1 deleted policy", err.message);
+                }
+                return 1;
+            }
             let message = format!("goodfence {}: {}", args[0], stop::safe_display_text(&err.to_string()));
             if args[0] == "hook" {
                 stop::adapter::diagnostic(message);
@@ -40,22 +62,15 @@ pub fn dispatch(args: &[String]) -> i32 {
             2
         });
     }
-    #[cfg(windows)]
-    {
-        eprintln!(
-            "goodfence: command `{}` is not yet supported natively on Windows",
-            args[0]
-        );
-        2
+    if args[0] == "skills" && cfg!(windows) && let Some(code) = crate::skills::run(&args[1..]) {
+        return code;
     }
-    #[cfg(not(windows))]
-    {
-        eprintln!(
-            "goodfence-native: command `{}` is not ported (use pinned Python CLI)",
-            args[0]
-        );
-        2
-    }
+    // One stable line for every command the native binary does not implement (Python or WSL has them).
+    eprintln!(
+        "goodfence-unsupported-native: {}; Linux/macOS: uv tool install goodfence; Windows: run goodfence inside WSL",
+        stop::safe_display_text(&args[0])
+    );
+    2
 }
 
 fn dispatch_hook(args: &[String]) -> FenceResult<i32> {
@@ -194,4 +209,41 @@ fn dispatch_lease_check(args: &[String]) -> i32 {
             2
         }
     }
+}
+
+fn evaluate_push(args: &[String], deadline: Instant) -> FenceResult<i32> {
+    let Some(push) = prepush::prepare(args, deadline)? else {
+        return Ok(0);
+    };
+    let mut code = 0;
+    for job in &push.jobs {
+        let result = check::commit::evaluate_commit(&push.admin, &push.db, job, deadline)?;
+        if !result.ok {
+            code = 1;
+            let rules: std::collections::BTreeSet<_> = result.findings.iter()
+                .filter(|f| f.hard()).map(|f| f.rule.as_str()).collect();
+            eprintln!("goodfence pre-push: rc=1 ({} refs) {}", job.refs.len(),
+                rules.into_iter().collect::<Vec<_>>().join(" "));
+        }
+    }
+    prepush::remaining(deadline)?;
+    Ok(code)
+}
+
+/// The clock also bounds a stalled stdin or a long scanner invocation.
+/// No child processes or writes survive a timeout in this read-only command.
+pub(crate) fn dispatch_pre_push(args: &[String], deadline: Instant) -> i32 {
+    let (send, recv) = std::sync::mpsc::channel();
+    let args = args.to_owned();
+    std::thread::spawn(move || {
+        let _ = send.send(evaluate_push(&args, deadline));
+    });
+    let reason = match recv.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        Ok(Ok(rc)) if Instant::now() < deadline => return rc,
+        Ok(Err(e)) if e.code == "goodfence-pre-push" => e.message,
+        _ if Instant::now() >= deadline => "deadline exceeded".into(),
+        _ => "invalid repository, object or policy".into(),
+    };
+    eprintln!("goodfence pre-push: rc=2 {reason}");
+    2
 }

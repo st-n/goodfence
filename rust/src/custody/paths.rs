@@ -294,12 +294,20 @@ fn match_segment(seg: &str, pat: &str) -> bool {
     while si < s.len() {
         if pi < p.len() && p[pi] == '*' {
             (star_pi, pi, star_si) = (Some(pi), pi + 1, si);
+        } else if pi < p.len() && p[pi] == '[' {
+            match match_char_class(&p, pi, s[si]) {
+                Some((true, next_pi)) => (si, pi) = (si + 1, next_pi),
+                None if s[si] == '[' => (si, pi) = (si + 1, pi + 1),
+                _ => {
+                    if let Some(sp) = star_pi {
+                        (star_si, si, pi) = (star_si + 1, star_si + 1, sp + 1);
+                    } else {
+                        return false;
+                    }
+                }
+            }
         } else if pi < p.len() && (p[pi] == '?' || p[pi] == s[si]) {
             (si, pi) = (si + 1, pi + 1);
-        } else if pi < p.len() && p[pi] == '['
-            && let Some((true, next_pi)) = match_char_class(&p, pi, s[si])
-        {
-            (si, pi) = (si + 1, next_pi);
         } else if let Some(sp) = star_pi {
             (star_si, si, pi) = (star_si + 1, star_si + 1, sp + 1);
         } else {

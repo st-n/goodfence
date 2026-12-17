@@ -8,6 +8,8 @@ import importlib.resources
 from pathlib import Path
 
 from goodfence import __version__
+from goodfence.agent.drift import scan_skill_links
+from goodfence.agent.prepush_refs import doctor_hooks_row
 from goodfence.baseline import BASELINE_REL, WAIVERS_REL
 from goodfence.config import load_config
 from goodfence.git_io import (
@@ -54,26 +56,28 @@ def run_doctor(
     skill_ok, skill_msg = _bundled_skill_ok()
     rows.append(("OK" if skill_ok else "FAIL", f"resources: {skill_msg}"))
 
-    # 3. Skill links
-    skill_roots = [
-        ("claude", home / ".claude" / "skills" / "goodfence"),
-        ("codex", home / ".codex" / "skills" / "goodfence"),
-        ("gemini", home / ".gemini" / "skills" / "goodfence"),
-    ]
-    linked = [name for name, p in skill_roots if p.is_symlink() and p.exists()]
-    broken = [name for name, p in skill_roots if p.is_symlink() and not p.exists()]
+    # 3. Skill links: broken fails; stale only warns (exit code unchanged); foreign links are never touched
+    states = scan_skill_links(home)
+    broken = [name for name, (state, _) in states.items() if state == "broken"]
+    stale = {name: folder for name, (state, folder) in states.items() if state == "stale"}
+    linked = [name for name, (state, _) in states.items() if state != "broken"]
     if broken:
         rows.append(("FAIL", f"skills: broken symlink(s): {', '.join(broken)}"))
     elif linked:
         rows.append(("OK", f"skills: linked for {', '.join(linked)}"))
     else:
         rows.append(("WARN", "skills: not linked yet (run `goodfence skills install`)"))
+    if stale:
+        old = ", ".join(f"{name} {folder}" for name, folder in stale.items())
+        rows.append(("WARN", f"skills: stale link ({old}; this is {__version__}); run `goodfence skills install`"))
 
     # 4. Optional repo checks (skipped in --install mode)
     if not install_only:
         probe_dir = (repo or Path.cwd()).resolve()
         toplevel, discovery_error = discover_git_toplevel(probe_dir)
-        if toplevel is None:
+        if discovery_error == "unsupported local Git config core.hookspath":
+            rows.append(("WARN", "hooks: custom core.hooksPath prevents repository checks"))
+        elif toplevel is None:
             rows.append(("FAIL", discovery_error) if discovery_error else ("WARN", f"repo: {probe_dir} is not a git repository"))
         else:
             cfg, cfg_err = load_config(toplevel)
@@ -112,12 +116,8 @@ def run_doctor(
                 common_dir, paths_err = resolve_git_common_dir(toplevel)
                 if hooks is None or common_dir is None:
                     rows.append(("FAIL", f"hooks: {hooks_err or paths_err}"))
-                elif not is_default_hooks_path(hooks, common_dir):
-                    rows.append(("OK", f"hooks: custom core.hooksPath={hooks}"))
-                elif (hooks / "pre-push").is_file():
-                    rows.append(("OK", "hooks: pre-push present (pre-push)"))
                 else:
-                    rows.append(("WARN", "hooks: no pre-push hook (opt-in via `goodfence attach --pre-push`)"))
+                    rows.append(doctor_hooks_row(toplevel, hooks, is_default_hooks_path(hooks, common_dir, toplevel)))
 
     rows = [(level, safe_display_text(message)) for level, message in rows[:15]]
     has_fail = any(level == "FAIL" for level, _ in rows)

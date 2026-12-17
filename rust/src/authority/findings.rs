@@ -1,145 +1,33 @@
 use super::policy::*;
+use super::types::{DiffLines, ExtraSkips, Finding, Outcome, non_waivable};
 use crate::graph::clones::assign;
 use crate::{
     graph::{LayerKey, clones::Family, sha256},
     resolvers::language,
 };
-use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Finding {
-    pub severity: String,
-    pub rule: String,
-    pub file: String,
-    pub line: u32,
-    pub symbol: String,
-    pub expected: String,
-    pub actual: String,
-    pub detail: String,
-    #[serde(skip)]
-    pub anchor: String,
-}
-impl Finding {
-    pub(super) fn new(
-        rule: &str,
-        file: &str,
-        symbol: &str,
-        expected: &str,
-        actual: &str,
-        detail: &str,
-    ) -> Self {
-        Self {
-            severity: "HARD FAIL".into(),
-            rule: format!("goodfence-{rule}"),
-            file: file.into(),
-            line: 1,
-            symbol: symbol.into(),
-            expected: expected.into(),
-            actual: actual.into(),
-            detail: detail.into(),
-            anchor: symbol.into(),
-        }
-    }
-    fn at(mut self, line: u32, anchor: String) -> Self {
-        self.line = line;
-        self.anchor = anchor;
-        self
-    }
-    fn warn(mut self) -> Self {
-        self.severity = "WARN".into();
-        self
-    }
-    pub fn hard(&self) -> bool {
-        self.severity == "HARD FAIL"
-    }
-    pub fn fact(&self) -> serde_json::Value {
-        let mut v = serde_json::json!(self);
-        v["anchor"] = self.anchor.clone().into();
-        v
-    }
-}
-#[derive(Debug, Serialize)]
-pub struct Outcome {
-    pub ok: bool,
-    pub mode: String,
-    pub policy_digest: String,
-    pub hard_fail: usize,
-    pub warn: usize,
-    pub waived: Vec<String>,
-    pub notices: Vec<String>,
-    pub advisory: Vec<String>,
-    pub findings: Vec<Finding>,
-    pub files_by_lang: BTreeMap<String, usize>,
-    pub unresolved_edges: BTreeMap<String, usize>,
-}
 impl Outcome {
-    pub(super) fn finish(
-        policy: &Policy,
-        scan: &Scan,
-        mut findings: Vec<Finding>,
-        waived: Vec<String>,
-        notices: Vec<String>,
-    ) -> Self {
-        findings.sort_by(|a, b| {
-            (!a.hard(), &a.rule, &a.file, a.line, &a.symbol, &a.anchor).cmp(&(
-                !b.hard(),
-                &b.rule,
-                &b.file,
-                b.line,
-                &b.symbol,
-                &b.anchor,
-            ))
-        });
-        findings.dedup();
-        let hard_fail = findings.iter().filter(|f| f.hard()).count();
-        let mut files_by_lang = BTreeMap::new();
-        for f in &scan.files {
-            let key = match language(f.dialect) {
-                "swift" | "kotlin" => "mobile",
-                l => l,
-            };
-            *files_by_lang.entry(key.into()).or_default() += 1;
-        }
-        let unresolved_edges = scan
-            .resolution
-            .packages
-            .iter()
-            .filter(|(_, g)| g.unresolved > 0)
-            .map(|(p, g)| (p.clone(), g.unresolved))
-            .collect();
-        Self {
-            ok: hard_fail == 0,
-            mode: policy.config.mode.clone(),
-            policy_digest: policy.digest.clone(),
-            hard_fail,
-            warn: findings.len() - hard_fail,
-            waived,
-            notices,
-            advisory: vec![],
-            findings,
-            files_by_lang,
-            unresolved_edges,
-        }
+    pub(crate) fn repair(
+        proposal: &Policy,
+        after: &Scan,
+        day: &str,
+        changed: &BTreeSet<String>,
+    ) -> crate::types::FenceResult<Self> {
+        date(day)?;
+        let empty = BTreeMap::new();
+        let (checks, used) = evaluate(
+            proposal,
+            after,
+            day,
+            None,
+            DiffLines { changed, added: &empty },
+            None,
+            true,
+        );
+        let notes = vec!["[OWNER REVIEW REQUIRED] policy-only repair of invalid target policy".into()];
+        Ok(Self::finish(proposal, after, checks, used, notes))
     }
-}
-pub fn non_waivable(rule: &str) -> bool {
-    let key = rule.strip_prefix("goodfence-").unwrap_or(rule);
-    ["policy-", "lease-", "lockfile-", "variant-"]
-        .iter()
-        .any(|prefix| key.starts_with(prefix))
-        || matches!(
-            key,
-            "test-skip-added"
-                | "bare-cr"
-                | "layer-integrity"
-                | "layer-input-integrity"
-                | "layer-debt-stale"
-                | "waiver-expired"
-                | "baseline-invalid"
-                | "bootstrap-inconsistent"
-                | "detector-migration"
-        )
 }
 
 fn clone_checks(p: &Policy, scan: &Scan, out: &mut Vec<Finding>) {
@@ -207,6 +95,11 @@ fn clone_checks(p: &Policy, scan: &Scan, out: &mut Vec<Finding>) {
                 .iter()
                 .map(move |b| (format!("{}{}", f.raw_path, b.symbol), (&f.raw_path, b.start_line)))
         })
+        .chain(scan.scripts.iter().flat_map(|f| {
+            f.bodies
+                .iter()
+                .map(move |b| (format!("{}{}", f.path, b.symbol), (&f.path, b.start_line)))
+        }))
         .collect();
     let site = |f: &Family| {
         sites
@@ -365,10 +258,12 @@ fn structural(p: &Policy, scan: &Scan, out: &mut Vec<Finding>, state: bool) {
         fail.min(p.config.size.fail_lines),
     );
     let mut hits = BTreeMap::<_, Vec<_>>::new();
-    for file in &scan.files {
-        let path = &file.raw_path;
-        let pkg = scan.package(path);
-        let n = file.line_count;
+    for (path, n) in scan
+        .files
+        .iter()
+        .map(|f| (&f.raw_path, f.line_count))
+        .chain(scan.scripts.iter().map(|f| (&f.path, f.facts.line_count)))
+    {
         if n > fail {
             out.push(
                 Finding::new(
@@ -395,6 +290,17 @@ fn structural(p: &Policy, scan: &Scan, out: &mut Vec<Finding>, state: bool) {
                 .warn(),
             );
         }
+    }
+    for file in &scan.scripts {
+        for hit in &file.facts.suppressions {
+            hits.entry(scan.package(&file.path))
+                .or_default()
+                .push((&file.path, hit.line));
+        }
+    }
+    for file in &scan.files {
+        let path = &file.raw_path;
+        let pkg = scan.package(path);
         for d in &file.directives {
             if d.kind == "suppression" {
                 hits.entry(pkg).or_default().push((path, d.line));
@@ -556,126 +462,113 @@ fn structural(p: &Policy, scan: &Scan, out: &mut Vec<Finding>, state: bool) {
     }
 }
 
-/// Return 1-based line numbers added in `new` relative to `old` via Myers O(ND) diff.
-/// Fails closed by marking the unmatched middle window as added if edit distance exceeds `MAX_D`.
-pub(crate) fn added_line_numbers(old: &[u8], new: &[u8]) -> BTreeSet<u32> {
-    let mut added = BTreeSet::new();
-    if old == new || new.is_empty() {
-        return added;
-    }
-    let old_lines: Vec<&[u8]> = old.split_inclusive(|&b| b == b'\n').collect();
-    let new_lines: Vec<&[u8]> = new.split_inclusive(|&b| b == b'\n').collect();
-    let mut prefix = 0usize;
-    let min_len = old_lines.len().min(new_lines.len());
-    while prefix < min_len && old_lines[prefix] == new_lines[prefix] {
-        prefix += 1;
-    }
-    let mut suffix = 0usize;
-    while suffix < min_len - prefix
-        && old_lines[old_lines.len() - 1 - suffix] == new_lines[new_lines.len() - 1 - suffix]
-    {
-        suffix += 1;
-    }
-    let a = &old_lines[prefix..old_lines.len() - suffix];
-    let b = &new_lines[prefix..new_lines.len() - suffix];
-    let (n, m) = (a.len(), b.len());
-    if m == 0 {
-        return added;
-    }
-    if n == 0 {
-        added.extend((prefix + 1..=prefix + m).map(|l| l as u32));
-        return added;
-    }
-    const MAX_D: usize = 2048;
-    let max_d = (n + m).min(MAX_D);
-    let off = max_d as isize;
-    let mut v = vec![-1i32; 2 * max_d + 1];
-    let mut trace: Vec<Vec<i32>> = Vec::new();
-    let mut found = None;
-    'search: for d in 0..=max_d {
-        let d_i = d as isize;
-        let mut snap = Vec::with_capacity(d + 1);
-        for k in (-d_i..=d_i).step_by(2) {
-            let x_init = if d == 0 {
-                Some(0i32)
-            } else {
-                let down = (k < d_i)
-                    .then(|| v[(k + 1 + off) as usize])
-                    .filter(|&x| x >= 0 && (x as isize - k) <= m as isize);
-                let right = (k > -d_i)
-                    .then(|| v[(k - 1 + off) as usize])
-                    .filter(|&x| x >= 0 && x < n as i32)
-                    .map(|x| x + 1);
-                match (down, right) {
-                    (Some(dn), Some(rt)) => Some(if rt <= dn { dn } else { rt }),
-                    (Some(dn), None) => Some(dn),
-                    (None, Some(rt)) => Some(rt),
-                    (None, None) => None,
-                }
-            };
-            let Some(mut x) = x_init else {
-                v[(k + off) as usize] = -1;
-                snap.push(-1);
+fn script_checks(p: &Policy, scan: &Scan, base: Option<&Scan>, out: &mut Vec<Finding>) {
+    use super::script::{TRAP, additions, unpaired};
+    for lang in ["shell", "powershell"] {
+        let cfg = if lang == "shell" {
+            &p.config.shell
+        } else {
+            &p.config.powershell
+        };
+        for file in scan.scripts.iter().filter(|f| f.lang == lang) {
+            let path = &file.path;
+            if let Some(limit) = &file.facts.limit {
+                out.push(
+                    Finding::new(
+                        "parse-limit",
+                        path,
+                        &limit.cause,
+                        "complete script scan",
+                        &limit.cause,
+                        "script parse limit reached",
+                    )
+                    .at(limit.line, path.clone()),
+                );
                 continue;
-            };
-            let mut y = (x as isize - k) as usize;
-            let mut xu = x as usize;
-            while xu < n && y < m && a[xu] == b[y] {
-                xu += 1;
-                y += 1;
             }
-            x = xu as i32;
-            v[(k + off) as usize] = x;
-            snap.push(x);
-            if xu == n && y == m {
-                found = Some(d);
-                break 'search;
+            for (i, hit) in file.facts.bypasses.iter().enumerate().filter(|(_, h)| h.rule == TRAP) {
+                let symbol = format!("{}:{}", hit.kind, hit.gate);
+                out.push(
+                    Finding::new(
+                        "gate-trap-warn",
+                        path,
+                        &symbol,
+                        "preserve error handling",
+                        &hit.statement,
+                        "check the error trap",
+                    )
+                    .at(hit.line, format!("{path}\0{i}"))
+                    .warn(),
+                );
             }
-        }
-        trace.push(snap);
-    }
-    let Some(edit_d) = found else {
-        added.extend((prefix + 1..=prefix + m).map(|l| l as u32));
-        return added;
-    };
-    let mut x = n as i32;
-    let mut y = m as i32;
-    for d in (1..=edit_d).rev() {
-        let prev = &trace[d - 1];
-        let prev_d = (d - 1) as isize;
-        let get = |k: isize| -> Option<i32> {
-            if k < -prev_d || k > prev_d {
-                return None;
-            }
-            let val = prev[((k + prev_d) / 2) as usize];
-            (val >= 0).then_some(val)
-        };
-        let k = x as isize - y as isize;
-        let dn = get(k + 1).filter(|&px| px <= x && (px as isize - k) <= y as isize);
-        let rt = get(k - 1).filter(|&px| px < x && (px as isize + 1 - k) <= y as isize);
-        let (prev_k, prev_x) = match (dn, rt) {
-            (Some(px_d), Some(px_r)) => {
-                if px_r < px_d {
-                    (k + 1, px_d)
-                } else {
-                    (k - 1, px_r)
+            if let (Some(warn), Some(fail)) = (cfg.function_warn_lines, cfg.function_fail_lines) {
+                for b in &file.bodies {
+                    let size = b.end_line - b.start_line + 1;
+                    if size <= warn {
+                        continue;
+                    }
+                    let (rule, limit) = if size > fail {
+                        ("function-size-limit", fail)
+                    } else {
+                        ("function-size-warn", warn)
+                    };
+                    let symbol = format!("{path}{}", b.symbol);
+                    let f = Finding::new(
+                        rule,
+                        path,
+                        &symbol,
+                        &format!("<= {limit} lines"),
+                        &format!("{size} lines"),
+                        "split the script function",
+                    )
+                    .at(b.start_line, symbol);
+                    out.push(if size > fail { f } else { f.warn() });
                 }
             }
-            (Some(px_d), None) => (k + 1, px_d),
-            (None, Some(px_r)) => (k - 1, px_r),
-            (None, None) => {
-                added.extend((prefix + 1..=prefix + m).map(|l| l as u32));
-                return added;
-            }
-        };
-        let prev_y = (prev_x as isize - prev_k) as i32;
-        if prev_k == k + 1 {
-            added.insert((prefix + prev_y as usize + 1) as u32);
         }
-        x = prev_x;
-        y = prev_y;
+        let Some(before) = base else { continue };
+        let prior = scan.prior_scripts.as_deref().unwrap_or(&before.scripts);
+        let (old, new) = unpaired(prior, &scan.scripts, lang);
+        for (&path, facts) in &new {
+            let mut seen: BTreeSet<_> = old
+                .get(path)
+                .into_iter()
+                .flat_map(|f| &f.suppressions)
+                .filter(|s| s.wide())
+                .map(|s| (&s.kind, &s.lint))
+                .collect();
+            for s in &facts.suppressions {
+                if s.wide() && !cfg.allow_suppressions.contains(&s.lint) && seen.insert((&s.kind, &s.lint)) {
+                    let symbol = format!("{}:{}", s.kind, s.lint);
+                    out.push(
+                        Finding::new(
+                            "script-suppression-widened",
+                            path,
+                            &symbol,
+                            "no wider suppression",
+                            &s.lint,
+                            "script suppression coverage increased",
+                        )
+                        .at(s.line, format!("{path}\0{}\0{}", s.kind, s.lint)),
+                    );
+                }
+            }
+        }
+        for (i, (path, hit)) in additions(&old, &new).into_iter().enumerate() {
+            let symbol = format!("{}:{}", hit.kind, hit.gate);
+            out.push(
+                Finding::new(
+                    "gate-bypass-added",
+                    path,
+                    &symbol,
+                    "preserve gate failure",
+                    &hit.statement,
+                    "script masks a gate failure",
+                )
+                .at(hit.line, format!("{path}\0{}\0{symbol}\0{i}", hit.enclosing_function)),
+            );
+        }
     }
-    added
 }
 
 pub(super) fn evaluate(
@@ -683,114 +576,16 @@ pub(super) fn evaluate(
     scan: &Scan,
     day: &str,
     base: Option<&Scan>,
-    changed: &BTreeSet<String>,
-    added_lines: &BTreeMap<String, BTreeSet<u32>>,
+    diff: DiffLines<'_>,
+    extra: Option<&ExtraSkips>,
     state: bool,
 ) -> (Vec<Finding>, Vec<String>) {
     let mut out = vec![];
     let mut notes = vec![];
     structural(p, scan, &mut out, state);
+    script_checks(p, scan, base, &mut out);
     if let Some(before) = base {
-        let mut before_sha = BTreeMap::new();
-        let mut existing = BTreeMap::new();
-        for f in &before.files {
-            before_sha.insert(f.raw_path.as_str(), f.content_sha256.as_str());
-            for d in &f.directives {
-                if d.kind == "skip" {
-                    *existing
-                        .entry((&f.raw_path, &d.rule, &d.detail))
-                        .or_insert(0usize) += 1;
-                }
-            }
-        }
-        let mut order = BTreeMap::new();
-        for f in &scan.files {
-            let path = &f.raw_path;
-            let prior_sha = before_sha.get(path.as_str()).copied();
-            let is_new_file = prior_sha.is_none();
-            let content_changed =
-                prior_sha.is_none_or(|sha| sha != f.content_sha256) || (is_new_file && changed.contains(path));
-            let file_added = added_lines.get(path);
-            for d in f.directives.iter().filter(|d| d.kind == "skip") {
-                let (rule, symbol, actual) = crate::graph::skip(path, d);
-                if rule == "goodfence-bare-cr" {
-                    if !content_changed
-                        && let Some(n) = existing.get_mut(&(path, &d.rule, &d.detail))
-                        && *n > 0
-                    {
-                        *n -= 1;
-                        continue;
-                    }
-                    let mut issue = Finding::new(
-                        "bare-cr",
-                        path,
-                        path,
-                        "LF or CRLF line endings",
-                        actual,
-                        "replace carriage returns that are not followed by a line feed",
-                    );
-                    issue.anchor.clear();
-                    out.push(issue);
-                    continue;
-                }
-                let unverified = matches!(
-                    symbol,
-                    "Python tokenization failed" | "Python unsupported coding cookie"
-                );
-                let hit_line = if unverified {
-                    if content_changed {
-                        file_added.and_then(|s| s.first().copied()).unwrap_or(1)
-                    } else if let Some(n) = existing.get_mut(&(path, &d.rule, &d.detail))
-                        && *n > 0
-                    {
-                        *n -= 1;
-                        continue;
-                    } else {
-                        d.line
-                    }
-                } else {
-                    let span_end = d.end_line.max(d.line);
-                    let touched = if is_new_file {
-                        Some(d.line)
-                    } else {
-                        file_added.and_then(|s| s.range(d.line..=span_end).next().copied())
-                    };
-                    if let Some(line) = touched {
-                        line
-                    } else if let Some(n) = existing.get_mut(&(path, &d.rule, &d.detail))
-                        && *n > 0
-                    {
-                        *n -= 1;
-                        continue;
-                    } else {
-                        d.line
-                    }
-                };
-                let i = order.entry((path, symbol)).or_insert(0);
-                let expected = if unverified || symbol.contains("only") || symbol.contains("DISABLED_") {
-                    "active test"
-                } else {
-                    "active test (or explicit `reproducer:` reason in the skip directive)"
-                };
-                let detail = if unverified {
-                    "cannot verify added lines for test skips"
-                } else {
-                    "diff adds test skip/weakening directive"
-                };
-                out.push(
-                    Finding::new(
-                        "test-skip-added",
-                        path,
-                        symbol,
-                        expected,
-                        actual,
-                        detail,
-                    )
-                    .at(hit_line, format!("{path}\0{symbol}\0{i}")),
-                );
-                *i += 1;
-            }
-        }
+        super::skips::evaluate_skips(&p.config, scan, before, diff, extra, &mut out);
     }
     for (idx, w) in p.waivers.iter().enumerate() {
         let anchor = format!("{idx}\0{}", w.id);

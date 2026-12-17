@@ -555,20 +555,18 @@ def test_tree_lease_uses_candidate_instead_of_live_files(tmp_path):
 
 
 @pytest.fixture(scope="module")
-def native_cli(tmp_path_factory):
-    target = tmp_path_factory.mktemp("native")
-    path = subprocess.check_output([sys.executable, "-I", "-S", runner.__file__, target], text=True)
-    binary = Path(path.strip()).resolve(strict=True)
-    assert binary.is_relative_to(target)
-    return binary
+def native_cli(shared_native_cli):
+    return shared_native_cli
 
 
 def test_n1_corpus(native_cli, tmp_path):
     from tests._kit import git_init_and_commit
+    from tests.ng.S.test_script_parity import assert_script_parity
 
     corpus = runner.build_synthetic_corpus(tmp_path / "corpus")
     git_init_and_commit(corpus, {})
     assert len(runner.assert_parity(native_cli, corpus)) >= 35
+    assert_script_parity(runner.assert_parity, native_cli, tmp_path / "scripts")
 
 
 @pytest.mark.parametrize("case", runner.SCOPES)

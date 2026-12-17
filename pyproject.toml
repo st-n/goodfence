@@ -4,10 +4,11 @@ build-backend = "hatchling.build"
 
 [project]
 name = "goodfence"
-version = "0.12.0"
+version = "0.14.0"
 description = "Zero-dependency structural ratchets, Policy Authority v2, and blind cross-vendor code review for coding agents"
 readme = "README.md"
 license = "Apache-2.0"
+license-files = ["LICENSE", "docs/THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.11"
 dependencies = []
 keywords = ["static-analysis", "code-quality", "ratchet", "polyglot", "ai-agents", "governance"]
@@ -16,6 +17,8 @@ classifiers = [
     "Environment :: Console",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: Apache Software License",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -35,6 +38,7 @@ Issues = "https://github.com/st-n/goodfence/issues"
 [dependency-groups]
 dev = [
     "pytest>=8.0,<10",
+    "pytest-xdist>=3.8,<4",
 ]
 
 [tool.hatch.build.targets.wheel]

@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from goodfence import __version__
+from goodfence.agent.next_steps import print_next_steps
 from goodfence.sarif import safe_display_text
 from goodfence.agent.safeio import (
     UnsafePathError,
@@ -203,4 +204,6 @@ def run_skills_install_cli(
         return 2
     for line in actions:
         print(safe_display_text(line))
+    if not dry_run:
+        print_next_steps()
     return 0

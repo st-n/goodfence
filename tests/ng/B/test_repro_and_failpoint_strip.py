@@ -95,7 +95,8 @@ def test_qa_m5_1_release_binary_passes_zero_failpoint_gate(built_release_receipt
     assert findings == [], f"Release binary unexpectedly failed QA-M5-1: {findings}"
 
 
-def test_qa_m5_1_failpoints_feature_negative_controls(tmp_path: Path) -> None:
+@pytest.mark.parametrize("arm", ["debug", "with_fp", "clean", "pe"])
+def test_qa_m5_1_failpoints_feature_negative_controls(tmp_path: Path, arm: str) -> None:
     """QA-M5-1 negative controls: --features failpoints MUST fail both static scan and env-noop check."""
     # 1. Debug build of unmodified rust/ with --features failpoints exposes failpoint symbols/strings.
     load_snip = (
@@ -113,12 +114,14 @@ def test_qa_m5_1_failpoints_feature_negative_controls(tmp_path: Path) -> None:
         + "findings = vn.verify_zero_failpoints(out, expected_sha256=bn.sha256_file(out))\n"
         + "print(json.dumps({'binary': str(out), 'findings': findings}))\n"
     )
-    proc_dbg = _run_py(["-c", helper, str(RUST_DIR), str(tmp_path / "dbg_fp")])
-    assert proc_dbg.returncode == 0, proc_dbg.stderr
-    res_dbg = json.loads(proc_dbg.stdout)
-    dbg_kinds = {f["kind"] for f in res_dbg["findings"]}
-    assert dbg_kinds & {"failpoint-symbol", "failpoint-string"}, res_dbg
-    assert any(f["kind"] == "failpoint-env-active" and "lease-check" in f["detail"] for f in res_dbg["findings"]), res_dbg
+    if arm == "debug":
+        proc_dbg = _run_py(["-c", helper, str(RUST_DIR), str(tmp_path / "dbg_fp")])
+        assert proc_dbg.returncode == 0, proc_dbg.stderr
+        res_dbg = json.loads(proc_dbg.stdout)
+        dbg_kinds = {f["kind"] for f in res_dbg["findings"]}
+        assert dbg_kinds & {"failpoint-symbol", "failpoint-string"}, res_dbg
+        assert any(f["kind"] == "failpoint-env-active" and "lease-check" in f["detail"] for f in res_dbg["findings"]), res_dbg
+        return
 
     # 2. Release build with reachable failpoints::hit("version") (modeling post-join walk barriers):
     #    - WITH --features failpoints: FAILS BOTH static binary scan AND runtime GOODFENCE_FAILPOINT_SPEC env check!
@@ -134,23 +137,21 @@ def test_qa_m5_1_failpoints_feature_negative_controls(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    check_both = (
-        load_snip
-        + "src, work = Path(sys.argv[1]), Path(sys.argv[2])\n"
-        + "b_fp = bn.build_single_native(src, work / 'with_fp', release=True, features=('failpoints',))\n"
-        + "b_clean = bn.build_single_native(src, work / 'clean', release=True, features=())\n"
-        + "print(json.dumps({\n"
-        + "  'with_fp': vn.verify_zero_failpoints(b_fp, expected_sha256=bn.sha256_file(b_fp)),\n"
-        + "  'clean': vn.verify_zero_failpoints(b_clean, expected_sha256=bn.sha256_file(b_clean)),\n"
-        + "}))\n"
-    )
-    proc_rel = _run_py(["-c", check_both, str(patched_rust), str(tmp_path / "rel_check")])
-    assert proc_rel.returncode == 0, proc_rel.stderr
-    res_rel = json.loads(proc_rel.stdout)
-    fp_kinds = {f["kind"] for f in res_rel["with_fp"]}
-    assert "failpoint-string" in fp_kinds, f"expected failpoint-string in --features failpoints release: {res_rel['with_fp']}"
-    assert "failpoint-env-active" in fp_kinds, f"expected failpoint-env-active in --features failpoints release: {res_rel['with_fp']}"
-    assert res_rel["clean"] == [], f"clean release build must strip failpoints::hit completely: {res_rel['clean']}"
+    if arm in ("with_fp", "clean"):
+        feats = "('failpoints',)" if arm == "with_fp" else "()"
+        one = (
+            load_snip
+            + f"b = bn.build_single_native(Path(sys.argv[1]), Path(sys.argv[2]), release=True, features={feats})\n"
+            + "print(json.dumps(vn.verify_zero_failpoints(b, expected_sha256=bn.sha256_file(b))))\n"
+        )
+        proc_rel = _run_py(["-c", one, str(patched_rust), str(tmp_path / "rel_check")])
+        assert proc_rel.returncode == 0, proc_rel.stderr
+        found = json.loads(proc_rel.stdout)
+        if arm == "clean":
+            assert found == [], found
+        else:
+            assert {"failpoint-string", "failpoint-env-active"} <= {f["kind"] for f in found}, found
+        return
 
     # 3. Synthetic valid Windows PE (PE\0\0 + COFF amd64) with UTF-16LE failpoint marker is caught by static scan.
     fake_pe = tmp_path / "goodfence.exe"
@@ -294,7 +295,7 @@ def test_f2_symlink_never_executed_mz_spoof_rejected_and_canary_detected(tmp_pat
 
 
 def test_f3_authenticode_no_ps_injection_strict_dn_symlink_and_release_signed_truth(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, built_release_receipt: dict
 ) -> None:
     """F3/B05: Reject symlinks, block PS arg injection, strict DN RDN match, real RFC 3161 check, release signed truth."""
     # 1. Symlink rejected in verify_authenticode
@@ -388,8 +389,20 @@ def test_f3_authenticode_no_ps_injection_strict_dn_symlink_and_release_signed_tr
     sign_stub = tmp_path / "sign_only.py"
     sign_stub.write_text("import sys; assert sys.argv[1]\n", encoding="utf-8")
     out_dir = tmp_path / "unverified_sign_out"
+    # Only the compiler call is replaced, by this run's verified double-built binary. Signing and Authenticode stay real.
+    driver = (
+        "import pathlib, runpy, shutil, sys\n"
+        f"rel = runpy.run_path({str(RELEASE_SCRIPT)!r})\n"
+        f"bn = rel['_load_native_modules'](pathlib.Path({str(REPO_ROOT)!r}))[0]\n"
+        "def reuse(rust, out, **kw):\n"
+        "    assert kw['release'] and not kw.get('features')\n"
+        "    out.mkdir(parents=True, exist_ok=True)\n"
+        f"    return pathlib.Path(shutil.copy({built_release_receipt['binary_path']!r}, out / 'goodfence'))\n"
+        "bn.build_single_native = reuse\n"
+        "raise SystemExit(rel['main'](sys.argv[1:]))\n"
+    )
     proc = _run_py([
-        str(RELEASE_SCRIPT),
+        "-c", driver,
         "--repo", str(REPO_ROOT),
         "--out-dir", str(out_dir),
         "--native",
@@ -398,6 +411,7 @@ def test_f3_authenticode_no_ps_injection_strict_dn_symlink_and_release_signed_tr
         "--sign-cmd", sys.executable, str(sign_stub), "{artifact}",
     ])
     assert proc.returncode == 1, f"release.py must fail closed when --sign-cmd is unverified: {proc.stdout}"
+    assert "Authenticode verification failed" in proc.stderr, proc.stderr[-2000:]
 
 
 def test_f6_deterministic_cargo_env_strips_target_rustflags_and_pe_manifest_arch(

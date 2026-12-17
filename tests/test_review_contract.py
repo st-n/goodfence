@@ -403,3 +403,13 @@ def test_out_of_chapter_order_report_still_verifies() -> None:
     assert res.ok is True, res.violations
     assert [f.entry_id for f in res.findings] == ["E0001", "E0002", "E0003"]  # Parser order is report order.
     assert "CHAPTER" not in report.decode() and verify_report(report + b"CHAPTER 1 trust-boundary: E0003\n", manifest, DIGEST).ok is False
+
+
+def test_strip_forbidden_chars_removes_exactly_what_the_contract_refuses() -> None:
+    from goodfence.review.contract import _has_forbidden_chars, strip_forbidden_chars
+
+    hostile = "ok\u202eevil\u200b\u2066x\u034f\ufe0f\U000e0101\x00\x1b\u00e9\n\tend"
+    assert _has_forbidden_chars(hostile)
+    assert strip_forbidden_chars(hostile) == "okevilx\u00e9end"
+    assert not _has_forbidden_chars(strip_forbidden_chars(hostile))
+    assert strip_forbidden_chars("plain text \u65e5\u672c\u8a9e") == "plain text \u65e5\u672c\u8a9e"

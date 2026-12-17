@@ -248,8 +248,8 @@ def _legacy_outputs(root, detector, capture):
 
 
 @pytest.mark.parametrize(("detector", "golden"), [
-    ("goodfence/1", "f455fb7e58a17f83f1e7c3ba174a3f607d1164b3ca92513359927728618f3929"),
-    ("goodfence/2", "17d15e003c3a2d48286d77b1f136a87f101910efda6af05cb06a64c6039a192a"),
+    ("goodfence/1", "7231333a28f16927e5a5bc72c2b6b11ba0666dfd538983e0704b08a7cbf277f1"),
+    ("goodfence/2", "6b49ad822270dd2a426a1bbb51d6283c33adb01d68fb39ac9b6474d950fb50f4"),
 ])
 def test_feature_off_matches_tagged_bytes(tmp_path, capsys, monkeypatch, detector, golden) -> None:
     def no_layer_collector(*args, **kwargs):
@@ -260,3 +260,12 @@ def test_feature_off_matches_tagged_bytes(tmp_path, capsys, monkeypatch, detecto
     assert "layers" not in json.loads(outputs["report-json"][1])
     assert outputs["check-json"][0] == 1
     assert hashlib.sha256(json.dumps(outputs, sort_keys=True).encode()).hexdigest() == golden
+
+
+def test_hook_pre_push_help_exits_zero(capsys) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["hook", "pre-push", "--help"])
+    assert excinfo.value.code == 0
+    out = capsys.readouterr().out
+    assert "usage: goodfence hook pre-push" in out
+    assert "--head" in out

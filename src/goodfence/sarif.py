@@ -24,13 +24,24 @@ SARIF_SCHEMA = "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schem
 SARIF_VERSION = "2.1.0"
 FINGERPRINT_KEY = "goodfence/v1"
 _FINGERPRINT_PREFIX = "goodfence-fp/1"
+_SCRIPT_ERRORS = {
+    "goodfence-gate-bypass-added": "Script masks a gate failure",
+    "goodfence-script-suppression-widened": "Script lint suppression coverage increased",
+    "goodfence-parse-limit": "Script could not be scanned completely",
+    "goodfence-function-size-limit": "Script function exceeds its line limit",
+}
 _ADVISORIES = {
+    "goodfence-function-size-warn": "Script function approaches its line limit",
+    "goodfence-gate-trap-warn": "Error trap may mask a gate failure",
     "goodfence-file-compression": "Changed file shows possible line compression",
     "goodfence-compression-unavailable": "Compression comparison unavailable or incomplete",
 }
 
 
 def _rule_metadata(rule: str) -> dict[str, Any]:
+    if rule in _SCRIPT_ERRORS:
+        return {"id": rule, "shortDescription": {"text": _SCRIPT_ERRORS[rule]},
+                "defaultConfiguration": {"level": "error"}}
     if rule not in _ADVISORIES:
         return {"id": rule}
     return {"id": rule, "shortDescription": {"text": _ADVISORIES[rule]},
@@ -310,14 +321,10 @@ def _emit_check_result(
     for note in waived_notes:
         lines.append(f"  {safe_display_text(note)}")
     if findings:
-        lines.append(f"  {'SEVERITY':<10} {'RULE':<28} {'LOCATION':<34} {'SYMBOL':<24} {'EXPECTED -> ACTUAL'}")
         for f in findings:
-            loc = f"{safe_display_text(f.file)}:{f.line}"
-            extra = f" [{safe_display_text(f.detail)}]" if f.detail else ""
-            lines.append(
-                f"  {safe_display_text(f.severity):<10} {safe_display_text(f.rule):<28} {loc:<34} {safe_display_text(f.symbol):<24} "
-                f"{safe_display_text(f.expected)} -> {safe_display_text(f.actual)}{extra}"
-            )
+            lines.append(f"  {safe_display_text(f.severity)}  {safe_display_text(f.rule)}  {safe_display_text(f.file)}:{f.line}")
+            fields = (("symbol", f.symbol), ("expected", f.expected), ("actual", f.actual), ("note", f.detail))
+            lines.extend(f"    {name + ':':<9} {safe_display_text(value)}" for name, value in fields if value)
     if not _publish_output("\n".join(lines) + "\n", output_path):
         return 2
     return 1 if hard_fails else 0

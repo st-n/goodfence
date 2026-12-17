@@ -1,0 +1,98 @@
+#![forbid(unsafe_code)]
+
+//! Stop session pairing seed (`P3.1`): first denial wins, terminal halts never pair, clears pair once, locks nest.
+
+use super::{TempDirGuard, init_team_repo};
+use crate::git::admin::Admin;
+use crate::stop::SessionStore;
+use std::time::{Duration, Instant};
+
+const SOON: Duration = Duration::from_secs(5);
+
+fn store(tmp: &TempDirGuard) -> SessionStore {
+    let repo = init_team_repo(&tmp.path);
+    let admin = Admin::open(&repo).unwrap();
+    SessionStore::open_with_base(&admin, Some(&tmp.path.join("state"))).unwrap()
+}
+
+fn seed(rule: &str, lang: &str) -> Option<[String; 2]> { Some([rule.to_owned(), lang.to_owned()]) }
+
+fn block(s: &SessionStore, sess: &str, digest: &str, new_turn: bool, seed: Option<[String; 2]>) -> (u64, u64) {
+    let c = s.record_block(sess, digest, new_turn, (3, 6), Instant::now() + SOON, seed).unwrap();
+    (c.identical_blocks, c.total_blocks)
+}
+
+fn session_text(s: &SessionStore, sess: &str) -> String {
+    std::fs::read_to_string(s.dir_path().join(SessionStore::session_file_name(sess))).unwrap()
+}
+
+#[test]
+fn the_first_denial_is_kept_and_a_clear_takes_it_once() {
+    let tmp = TempDirGuard::new("pair_first");
+    let s = store(&tmp);
+    assert_eq!(block(&s, "s", "d1", false, seed("goodfence-cycle-new", "rust")), (1, 1));
+    assert_eq!(block(&s, "s", "d2", false, seed("goodfence-clone-new", "python")), (1, 2));
+    assert!(session_text(&s, "s").contains(r#""impact":["goodfence-cycle-new","rust"]"#), "{}", session_text(&s, "s"));
+    let taken = s.reset_session("s", Instant::now() + SOON).unwrap();
+    assert_eq!(taken, seed("goodfence-cycle-new", "rust"));
+    assert_eq!(s.reset_session("s", Instant::now() + SOON).unwrap(), None);
+    assert_eq!(session_text(&s, "s").trim(), "{}");
+}
+
+#[test]
+fn a_clear_without_a_counted_denial_never_pairs() {
+    let tmp = TempDirGuard::new("pair_none");
+    let s = store(&tmp);
+    assert_eq!(s.reset_session("never-blocked", Instant::now() + SOON).unwrap(), None);
+    assert_eq!(block(&s, "s", "d", false, None), (1, 1));
+    assert_eq!(s.reset_session("s", Instant::now() + SOON).unwrap(), None); // Denied, but not attributable.
+}
+
+#[test]
+fn terminal_halts_end_the_cycle_without_a_pairable_denial() {
+    let tmp = TempDirGuard::new("pair_halt");
+    let s = store(&tmp);
+    for n in 1..=3 {
+        assert_eq!(block(&s, "ident", "same", false, seed("goodfence-cycle-new", "rust")).0, n);
+    }
+    assert_eq!(block(&s, "ident", "same", false, seed("goodfence-cycle-new", "rust")), (4, 4)); // Over the identical cap.
+    assert!(!session_text(&s, "ident").contains("impact"));
+    assert_eq!(s.reset_session("ident", Instant::now() + SOON).unwrap(), None);
+    for n in 1..=7 {
+        block(&s, "total", &format!("d{n}"), false, seed("goodfence-cycle-new", "rust"));
+    }
+    assert!(!session_text(&s, "total").contains("impact")); // The seventh distinct denial exceeds the total cap.
+    assert_eq!(s.reset_session("total", Instant::now() + SOON).unwrap(), None);
+}
+
+#[test]
+fn a_new_turn_starts_a_new_cycle_and_forgets_the_old_seed() {
+    let tmp = TempDirGuard::new("pair_turn");
+    let s = store(&tmp);
+    block(&s, "s", "a", false, seed("goodfence-cycle-new", "rust"));
+    assert_eq!(block(&s, "s", "b", true, seed("goodfence-clone-new", "python")), (1, 1));
+    assert_eq!(s.reset_session("s", Instant::now() + SOON).unwrap(), seed("goodfence-clone-new", "python"));
+    block(&s, "t", "a", false, seed("goodfence-cycle-new", "rust"));
+    assert_eq!(block(&s, "t", "b", true, None), (1, 1));
+    assert_eq!(s.reset_session("t", Instant::now() + SOON).unwrap(), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_and_hash_locks_both_exclude_a_writer() {
+    let tmp = TempDirGuard::new("pair_locks");
+    let s = store(&tmp);
+    block(&s, "s", "d", false, None);
+    let short = || Instant::now() + Duration::from_millis(150);
+    let attempt = |s: &SessionStore| s.record_block("s", "d", false, (3, 6), short(), None);
+    let dir = std::fs::File::open(s.dir_path()).unwrap();
+    dir.lock().unwrap(); // The same flock Python takes on the session directory.
+    assert_eq!(attempt(&s).unwrap_err().code, "goodfence-state-lock-timeout");
+    dir.unlock().unwrap();
+    let hash = s.dir_path().join(format!("{}.lock", SessionStore::session_file_name("s").trim_end_matches(".json")));
+    let held = std::fs::File::open(&hash).unwrap();
+    held.lock().unwrap(); // What a still-running v0.13.0 binary holds.
+    assert_eq!(attempt(&s).unwrap_err().code, "goodfence-state-lock-timeout");
+    held.unlock().unwrap();
+    assert!(attempt(&s).is_ok());
+}

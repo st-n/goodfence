@@ -10,6 +10,8 @@ from typing import Collection
 
 from goodfence.langs._cfamily_literals import (
     _CS_UNICODE_ESCAPE,
+    EXTRA_WS,
+    JS_WS,
     _js_escape_character,
     Body,
     _scan_number as _scan_number,
@@ -271,7 +273,7 @@ def _skip_ws_comments(src: str, j: int, fuel: list[int] | None = None) -> int:
     n = len(src)
     while j < n:
         start = j
-        if src[j].isspace():
+        if src[j] in JS_WS:
             j += 1
         elif src.startswith("//", j):
             j = _line_end(src, j + 2, splice=False, comment_break=_LINE_COMMENT_BREAK)
@@ -363,7 +365,7 @@ def _has_closing_jsx_tag_in_scope(
                 return False
             j = end
             continue
-        if ch.isspace():
+        if ch in JS_WS:
             fuel[0] -= 1
             j += 1
             continue
@@ -412,7 +414,7 @@ def _looks_like_ts_generic_sig_after_gt(
     src: str, gt_idx: int, tag_name: str, fuel: list[int], *, js_regex_literals: bool, typescript: bool
 ) -> bool:
     j = gt_idx + 1
-    while j < len(src) and src[j].isspace():
+    while j < len(src) and src[j] in JS_WS:
         j += 1
     fuel[0] -= j - gt_idx - 1
     # Once the budget is spent, a visible '(' is still an ambiguous candidate.
@@ -641,6 +643,7 @@ def lex_cfamily(
     i = 0
     line = 1
     at_line_start = True
+    extra_ws = EXTRA_WS["js"] if js_regex_literals else EXTRA_WS["cs"] if csharp_strings else EXTRA_WS["sw"] if swift_strings else EXTRA_WS["cpp"] if (cpp_raw_strings or preproc_lines) else ()
 
     def _emit(
         kind: str, start: int, end: int, start_line: int, *,
@@ -759,7 +762,7 @@ def lex_cfamily(
             at_line_start = True
             i += 1
             continue
-        if ch in " \t\r\u2028\u2029" or (csharp_strings and ch == "\u0085"):
+        if ch in " \t\r\u2028\u2029" or ch in extra_ws:
             i += 1
             continue
         start = i

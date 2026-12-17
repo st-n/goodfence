@@ -1,15 +1,44 @@
 use super::findings::evaluate;
 use super::policy::*;
-use super::{
-    findings::{Finding, Outcome},
-    rekey,
-};
+use super::rekey;
+pub(crate) use super::types::{CompareScans, DiffLines, ExtraSkips};
+use super::types::{Finding, Outcome};
 use crate::{
     custody::matches_security_glob,
+    facts_types::FileFacts,
     graph::{clones::verify_ids, sha256},
     types::FenceResult,
 };
 use std::collections::{BTreeMap, BTreeSet};
+
+pub(crate) fn added_lines_for<'a>(
+    files: impl Iterator<Item = &'a FileFacts>,
+    changed: &BTreeSet<String>,
+    old_contains: impl Fn(&str) -> bool,
+    base_bytes: impl Fn(&str) -> Option<&'a [u8]>,
+    cand_bytes: impl Fn(&str) -> Option<&'a [u8]>,
+) -> BTreeMap<String, BTreeSet<u32>> {
+    let mut out = BTreeMap::new();
+    for f in files {
+        let p = &f.raw_path;
+        if out.contains_key(p)
+            || !changed.contains(p)
+            || !f.directives.iter().any(|d| d.kind == "skip")
+        {
+            continue;
+        }
+        let added = if old_contains(p) {
+            match (base_bytes(p), cand_bytes(p)) {
+                (Some(a), Some(b)) => added_line_numbers(a, b),
+                _ => (1..=f.line_count.max(1)).collect(),
+            }
+        } else {
+            (1..=f.line_count.max(1)).collect()
+        };
+        out.insert(p.clone(), added);
+    }
+    out
+}
 
 #[derive(Default)]
 struct Changes {
@@ -110,11 +139,8 @@ impl Changes {
             &b.cycles.gate.values(),
             false,
         );
-        for r in a.rules() {
-            if !b.rules().contains(r) {
-                self.loose.push(format!("layer rule {} changed or removed", r.id));
-            }
-        }
+        self.scripts(a, b);
+        self.layers(a, b);
         for (i, key) in ["warn_lines", "hard_fail_lines"].iter().enumerate() {
             self.limit(
                 &format!("baseline.limits.{key}"),
@@ -231,6 +257,151 @@ impl Changes {
     }
 }
 
+// Same conservative selector proof as layer_config.selector_covers.
+fn subset(left: &[String], right: &[String]) -> bool {
+    left.iter().all(|item| {
+        right.iter().any(|pattern| {
+            item == pattern
+                || pattern == "**"
+                || if !item.contains(['*', '?', '[']) {
+                    crate::custody::paths::matches_posix_glob(item, std::slice::from_ref(pattern))
+                } else {
+                    pattern.strip_suffix("/**").is_some_and(|prefix| {
+                        !prefix.contains(['*', '?', '[']) && item.strip_prefix(prefix).is_some_and(|s| s.starts_with('/'))
+                    })
+                }
+        })
+    })
+}
+
+impl Changes {
+    fn layers(&mut self, old: &Config, new: &Config) {
+        let before: BTreeMap<_, _> = old.rules().iter().map(|r| (&r.id, r)).collect();
+        let after: BTreeMap<_, _> = new.rules().iter().map(|r| (&r.id, r)).collect();
+        for id in before.keys().chain(after.keys()).collect::<BTreeSet<_>>() {
+            let label = format!("layers.forbid `{id}`");
+            let Some(a) = before.get(id) else {
+                self.tight.push(format!("{label} added"));
+                continue;
+            };
+            let Some(b) = after.get(id) else {
+                self.loose.push(format!("{label} removed"));
+                continue;
+            };
+            for (key, left, right, selectors, reverse) in [
+                ("langs", &a.langs, &b.langs, false, false),
+                ("from", &a.from, &b.from, true, false),
+                ("except_from", &a.except_from, &b.except_from, true, true),
+                ("to", &a.to, &b.to, true, false),
+                ("to_external", &a.to_external, &b.to_external, false, false),
+            ] {
+                if left == right {
+                    continue;
+                }
+                if key.starts_with("to") && a.to.is_empty() != b.to.is_empty() {
+                    if key == "to" {
+                        self.loose
+                            .push(format!("{label} destination kind changed (to vs to_external)"));
+                    }
+                    continue;
+                }
+                let within = |x: &[String], y: &[String]| {
+                    if selectors {
+                        subset(x, y)
+                    } else {
+                        x.iter().all(|v| y.contains(v))
+                    }
+                };
+                let name = format!("{label}.{key}");
+                match (within(left, right), within(right, left)) {
+                    (true, true) => {}
+                    (true, false) => {
+                        let out = if reverse { &mut self.loose } else { &mut self.tight };
+                        out.push(format!("{name} widened"));
+                    }
+                    (false, true) => {
+                        let out = if reverse { &mut self.tight } else { &mut self.loose };
+                        out.push(format!("{name} narrowed"));
+                    }
+                    (false, false) => {
+                        let cause = if selectors {
+                            "changed (inclusion unproved)"
+                        } else {
+                            "narrowed"
+                        };
+                        self.loose.push(format!("{name} {cause}"));
+                        let (added, prior) = if reverse { (left, right) } else { (right, left) };
+                        if !selectors
+                            || added
+                                .iter()
+                                .any(|v| !v.contains(['*', '?', '[']) && !subset(std::slice::from_ref(v), prior))
+                        {
+                            let change = if reverse { "narrowed" } else { "widened" };
+                            self.tight.push(format!("{name} {change}"));
+                        }
+                    }
+                }
+            }
+            for (key, left, right, permission) in
+                [("dev", a.dev, b.dev, false), ("waivable", a.waivable, b.waivable, true)]
+            {
+                if left != right {
+                    let out = if permission == right {
+                        &mut self.loose
+                    } else {
+                        &mut self.tight
+                    };
+                    out.push(format!("{label}.{key} changed to {right}"));
+                }
+            }
+        }
+    }
+
+    fn scripts(&mut self, a: &Config, b: &Config) {
+        let set = |values: &[String]| values.iter().cloned().collect();
+        self.sets(
+            "config.hooks.allow_orphan_refs",
+            &set(&a.hooks.allow_orphan_refs),
+            &set(&b.hooks.allow_orphan_refs),
+            true,
+        );
+        for (lang, old, new) in [
+            ("shell", &a.shell, &b.shell),
+            ("powershell", &a.powershell, &b.powershell),
+        ] {
+            self.sets(
+                &format!("config.{lang}.gate_commands"),
+                &set(&old.gate_commands),
+                &set(&new.gate_commands),
+                false,
+            );
+            self.sets(
+                &format!("config.{lang}.allow_suppressions"),
+                &set(&old.allow_suppressions),
+                &set(&new.allow_suppressions),
+                true,
+            );
+            if old.source_roots != new.source_roots {
+                self.loose.push(format!("config.{lang}.source_roots changed"));
+            }
+            for (key, x, y) in [
+                ("function_warn_lines", old.function_warn_lines, new.function_warn_lines),
+                ("function_fail_lines", old.function_fail_lines, new.function_fail_lines),
+            ] {
+                if x != y {
+                    let name = format!("config.{lang}.{key}");
+                    match (x, y) {
+                        (_, None) => self.loose.push(format!("{name} removed")),
+                        (None, _) => self.tight.push(format!("{name} added")),
+                        (Some(l), Some(r)) if r > l => self.loose.push(format!("{name} raised")),
+                        _ => self.tight.push(format!("{name} lowered")),
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn protected(a: &Config, b: &Config, touched: &[&String], out: &mut Vec<Finding>, notes: &mut Vec<String>) {
     let mut globs = a.protected_globs.clone();
     for cfg in [a, b] {
@@ -260,11 +431,6 @@ fn protected(a: &Config, b: &Config, touched: &[&String], out: &mut Vec<Finding>
             }
         }
     }
-}
-
-pub(crate) struct DiffLines<'a> {
-    pub changed: &'a BTreeSet<String>,
-    pub added: &'a BTreeMap<String, BTreeSet<u32>>,
 }
 
 pub fn compare(
@@ -300,6 +466,25 @@ pub(crate) fn compare_with_added(
     diff_lines: DiffLines<'_>,
     day: &str,
 ) -> FenceResult<Outcome> {
+    compare_with_skips(
+        target,
+        proposal,
+        CompareScans { before, after, under_target },
+        diff_lines,
+        None,
+        day,
+    )
+}
+
+pub(crate) fn compare_with_skips(
+    target: &Policy,
+    proposal: &Policy,
+    scans: CompareScans<'_>,
+    diff_lines: DiffLines<'_>,
+    extra: Option<&ExtraSkips>,
+    day: &str,
+) -> FenceResult<Outcome> {
+    let CompareScans { before, after, under_target } = scans;
     let (changed, added_lines) = (diff_lines.changed, diff_lines.added);
     date(day)?;
     let touched: Vec<_> = changed.iter().filter(|s| !FILES.contains(&s.as_str())).collect();
@@ -382,7 +567,8 @@ pub(crate) fn compare_with_added(
     }
     // No mapping and no added lines on the independent P -> P pass.
     let empty_added = BTreeMap::new();
-    let (closure, _) = evaluate(proposal, after, day, None, changed, &empty_added, true);
+    let empty_diff = DiffLines { changed, added: &empty_added };
+    let (closure, _) = evaluate(proposal, after, day, None, empty_diff, None, true);
     out.extend(closure.into_iter().filter(Finding::hard));
     if mixed && !diff.loose.is_empty() {
         for reason in diff.loose {
@@ -406,8 +592,8 @@ pub(crate) fn compare_with_added(
             under_target,
             day,
             Some(before),
-            changed,
-            added_lines,
+            DiffLines { changed, added: added_lines },
+            extra,
             false,
         );
         out.extend(checks);
@@ -418,8 +604,8 @@ pub(crate) fn compare_with_added(
         after,
         day,
         Some(before),
-        changed,
-        added_lines,
+        DiffLines { changed, added: added_lines },
+        extra,
         true,
     );
     out.extend(checks);
@@ -450,4 +636,41 @@ pub(crate) fn compare_with_added(
         proposal
     };
     Ok(Outcome::finish(authority, after, out, waived, notes))
+}
+
+/// Return 1-based line numbers added in `new` relative to `old` via Myers O(ND) diff.
+/// Fails closed by marking the unmatched middle window as added if edit distance exceeds `MAX_D`.
+pub(crate) fn added_line_numbers(old: &[u8], new: &[u8]) -> BTreeSet<u32> {
+    let mut added = BTreeSet::new();
+    if old == new || new.is_empty() {
+        return added;
+    }
+    let old_lines: Vec<&[u8]> = old.split_inclusive(|&b| b == b'\n').collect();
+    let new_lines: Vec<&[u8]> = new.split_inclusive(|&b| b == b'\n').collect();
+    let mut prefix = 0usize;
+    let min_len = old_lines.len().min(new_lines.len());
+    while prefix < min_len && old_lines[prefix] == new_lines[prefix] {
+        prefix += 1;
+    }
+    let mut suffix = 0usize;
+    while suffix < min_len - prefix
+        && old_lines[old_lines.len() - 1 - suffix] == new_lines[new_lines.len() - 1 - suffix]
+    {
+        suffix += 1;
+    }
+    let a = &old_lines[prefix..old_lines.len() - suffix];
+    let b = &new_lines[prefix..new_lines.len() - suffix];
+    let (n, m) = (a.len(), b.len());
+    if m == 0 {
+        return added;
+    }
+    if n == 0 {
+        added.extend((prefix + 1..=prefix + m).map(|l| l as u32));
+        return added;
+    }
+    match crate::myers::diff(a, b) {
+        Some(res) => added.extend(res.inserted_b.into_iter().map(|y| (prefix + y + 1) as u32)),
+        None => added.extend((prefix + 1..=prefix + m).map(|l| l as u32)),
+    }
+    added
 }

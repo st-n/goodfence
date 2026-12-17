@@ -3,9 +3,9 @@
 //! Rust lexer (`rust.py:_lex_rust`).
 
 use crate::cfamily::lang_rules::match_rust_multi_op;
-use crate::cfamily::lex_literals::{
-    JsRole, PaddedText, Tok, TokKind, block_comment_end, count_newlines,
-    next_char, py_is_alpha, py_is_alnum, py_is_digit,
+use crate::cfamily::tokens::{
+    JsRole, PaddedText, Tok, TokKind, block_comment_end, count_newlines, is_rust_extra_ws,
+    next_char, py_is_alnum, py_is_alpha, py_is_digit,
 };
 use memchr::{memchr, memchr2};
 
@@ -127,12 +127,18 @@ pub fn lex_rust(text: &PaddedText) -> Vec<Tok> {
     let mut tokens = Vec::with_capacity(n / 4 + 8);
     while i < n {
         let b = pad[i];
-        if matches!(b, b' ' | b'\t' | b'\r' | b'\n') {
-            let start = i;
-            while i < n && matches!(pad[i], b' ' | b'\t' | b'\r' | b'\n') {
-                i += 1;
+        if matches!(b, b' ' | b'\t' | b'\r' | b'\n' | 0x0b | 0x0c)
+            || (b >= 0x80 && is_rust_extra_ws(next_char(src, i).0))
+        {
+            if b < 0x80 {
+                let start = i;
+                while i < n && matches!(pad[i], b' ' | b'\t' | b'\r' | b'\n' | 0x0b | 0x0c) {
+                    i += 1;
+                }
+                line += count_newlines(&pad[start..i]);
+            } else {
+                i += next_char(src, i).1;
             }
-            line += count_newlines(&pad[start..i]);
             continue;
         }
         let start = i;

@@ -3,7 +3,9 @@
 
 pub(crate) mod admin;
 pub(crate) mod index;
+pub(crate) mod merge;
 pub(crate) mod pack;
+pub(crate) mod raw;
 pub(crate) mod status;
 
 use crate::{custody, sys};
@@ -80,6 +82,18 @@ pub(crate) fn read(
     Ok(data)
 }
 
+/// The target of the symlink at `path`, read with the same no-follow `readlinkat` the scanner used to record it.
+pub(crate) fn read_link(dir: &Dir, path: &str) -> Result<Vec<u8>> {
+    let parent;
+    let (dir, name) = if let Some((prefix, name)) = path.rsplit_once('/') {
+        parent = descend(dir, prefix)?;
+        (&parent, name)
+    } else {
+        (dir, path)
+    };
+    Ok(dir.readlink_child(name)?.into_os_string().into_string().map_err(|_| invalid())?.into_bytes())
+}
+
 pub(crate) fn optional(dir: &Dir, path: &str, limit: u64) -> Result<Option<Vec<u8>>> {
     optional_pinned(dir, path, limit, &mut blake3::Hasher::new())
 }
@@ -124,3 +138,68 @@ pub(crate) type Tree = BTreeMap<String, Leaf>;
 #[cfg(all(test, unix, feature = "failpoints"))]
 #[path = "../../../tests/ng/L/oracle.rs"]
 mod oracle;
+
+// Pin the complete byte stream, retaining only branch names and explicit lookups.
+#[derive(Default)]
+pub(crate) struct Packed {
+    pub names: BTreeMap<String, String>,
+    signature: [u8; 32],
+}
+
+impl Packed {
+    pub fn load(common: &Dir, requested: &str) -> Result<Self> {
+        let mut packed = Self::default();
+        let Some(meta) = entry(common, "packed-refs")? else {
+            return Ok(packed);
+        };
+        let (file, id) = common.open_child_file("packed-refs", Some(&meta.identity))?;
+        check(id.size <= 256 << 20)?;
+        let mut hash = blake3::Hasher::new();
+        frame(&mut hash, &serde_json::to_vec(&id).map_err(|_| invalid())?);
+        let mut offset = 0;
+        let mut buf = vec![0; 65536];
+        let mut line = Vec::new();
+        let mut branches = 0;
+        while offset < id.size {
+            let n = file.read_at(offset, &mut buf)?;
+            check(n != 0)?;
+            offset += n as u64;
+            hash.update(&buf[..n]);
+            for part in buf[..n].split_inclusive(|&b| b == b'\n') {
+                line.extend_from_slice(part);
+                check(line.len() <= 8192)?;
+                if !line.ends_with(b"\n") {
+                    continue;
+                }
+                if !line.starts_with(b"#")
+                    && !line.starts_with(b"^")
+                    && let Some(split) = line.iter().position(|&b| b == b' ')
+                {
+                    let raw = &line[split + 1..line.len() - 1];
+                    let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
+                    let branch = raw.starts_with(b"refs/heads/") || raw.starts_with(b"refs/remotes/");
+                    if branch || raw == requested.as_bytes() {
+                        branches += usize::from(branch);
+                        if branches > 100_000 {
+                            return Err(FenceError::new(
+                                ErrorKind::UnsafeConfig,
+                                "goodfence-pre-push",
+                                "too many branch refs",
+                            ));
+                        }
+                        check(
+                            packed
+                                .names
+                                .insert(utf(raw)?.into(), utf(&line[..split])?.into())
+                                .is_none(),
+                        )?;
+                    }
+                }
+                line.clear();
+            }
+        }
+        check(line.is_empty() && offset == id.size && file.identity()? == id)?;
+        packed.signature = *hash.finalize().as_bytes();
+        Ok(packed)
+    }
+}

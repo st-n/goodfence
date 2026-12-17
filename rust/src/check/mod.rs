@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 //! Snapshot-bound batch evaluation. No subprocesses, policy writes or fallback.
-mod facts;
+pub(crate) mod commit;
+pub(crate) mod facts;
+mod extra_skips;
 mod objects;
 use crate::{
     authority::{self, Config, Outcome, Policy, Scan},
@@ -12,9 +14,11 @@ use crate::{
         clones::{Function, detect_clones},
         invalid, sha256,
     },
-    resolvers::{self, Sources, classify, language},
+    resolvers::{self, Sources, classify_source as classify, language},
     types::{ErrorKind, FenceError, FenceResult},
 };
+use authority::script::ScriptFile;
+use extra_skips::collect_extra_skips;
 pub use facts::encode;
 use rayon::prelude::*;
 use std::{
@@ -41,14 +45,16 @@ pub struct Checked {
     pub advisory: bool,
 }
 
-fn extract(source: &PaddedSource<'_>) -> FenceResult<FileFacts> {
+pub(super) fn extract(source: &PaddedSource<'_>) -> FenceResult<FileFacts> {
     if source.dialect == D::Python2 {
-        crate::python::extract_python_v2(source)
+        let mut f = crate::python::extract_python_v2(source)?;
+        crate::python::active::bind_python(source.data, &mut f);
+        Ok(f)
     } else {
-        crate::cfamily::extract_cfamily(source)
+        crate::cfamily::extract::extract_bound(source)
     }
 }
-fn workers(count: Option<usize>) -> FenceResult<rayon::ThreadPool> {
+pub(super) fn workers(count: Option<usize>) -> FenceResult<rayon::ThreadPool> {
     let n = count.unwrap_or(2);
     if !(1..=256).contains(&n) {
         return Err(invalid("workers must be in 1..256"));
@@ -60,7 +66,7 @@ fn workers(count: Option<usize>) -> FenceResult<rayon::ThreadPool> {
 }
 
 type Extractor = fn(&PaddedSource<'_>) -> FenceResult<FileFacts>;
-fn extract_one(
+pub(super) fn extract_one(
     buf: &mut Vec<u8>,
     path: &str,
     raw: &[u8],
@@ -107,7 +113,7 @@ fn batch(
     })
 }
 
-fn bind(mut file: FileFacts, path: &str) -> FileFacts {
+pub(super) fn bind(mut file: FileFacts, path: &str) -> FileFacts {
     if file.raw_path != path {
         file.raw_path = path.into();
         if file.dialect == D::Python2 {
@@ -201,7 +207,88 @@ fn project<const N: usize>(
             files.push(bind(f.ok_or_else(|| invalid("missing extracted file"))?, path));
         }
     }
+    // I2-53: Compute base active declarations only for changed files whose head has
+    // an explained (`reproducer:`) group skip directive.
+    if N >= 2 {
+        let base_snap = scans[0].0;
+        let mut need_active = std::collections::BTreeSet::new();
+        for view_idx in 1..N {
+            let cand_snap = scans[view_idx].0;
+            for f in &output[view_idx] {
+                if base_snap.records.get(&f.raw_path) != cand_snap.records.get(&f.raw_path)
+                    && f.directives.iter().any(|d| d.rule == "goodfence-test-skip-exempt")
+                {
+                    need_active.insert(f.raw_path.clone());
+                }
+            }
+        }
+        if !need_active.is_empty() {
+            for base_f in &mut output[0] {
+                if !need_active.contains(&base_f.raw_path) {
+                    continue;
+                }
+                let Some(raw) = base_snap.raw_bytes(&base_f.raw_path) else {
+                    continue;
+                };
+                let sigs = if base_f.dialect == D::Python2 {
+                    crate::python::active::python_active_signatures(raw, &base_f.raw_path, base_f.role)
+                } else {
+                    crate::cfamily::brace_replay::cfamily_active_signatures(raw, base_f.dialect)
+                };
+                if !sigs.is_empty() {
+                    let mut d = crate::facts_types::DirectiveFact {
+                        kind: "skip".into(),
+                        rule: "goodfence-base-active".into(),
+                        line: 0,
+                        end_line: 0,
+                        detail: String::new(),
+                    };
+                    crate::facts_types::snapshot::DirectiveFact {
+                        reproducer: false,
+                        identity: sigs,
+                        lines: vec![],
+                    }
+                    .attach(&mut d);
+                    base_f.directives.push(d);
+                }
+            }
+        }
+    }
     Ok(output)
+}
+
+pub(super) fn collect_scripts<'a>(data: &Sources, paths: impl Iterator<Item = &'a str>, cfg: &Config) -> Vec<ScriptFile> {
+    let enabled = cfg.languages();
+    if !enabled.contains("shell") && !enabled.contains("powershell") {
+        return vec![];
+    }
+    let index = authority::script::Paths::new(paths.filter(|p| cfg.includes(p)), enabled.contains("powershell"));
+    data.iter()
+        .filter_map(|(path, raw)| {
+            let (dialect, role) = resolvers::classify(path)?;
+            let lang = dialect.script()?;
+            if !enabled.contains(lang) || !cfg.includes(path) {
+                return None;
+            }
+            let facts = if lang == "shell" {
+                crate::shell::scan(raw, path, &cfg.shell, |p| index.lookup(p, false))
+            } else {
+                crate::pwsh::scan(raw, path, &cfg.powershell, |p| index.lookup(p, true))
+            };
+            Some(ScriptFile::new(path, raw, lang, role, facts))
+        })
+        .collect()
+}
+
+fn snapshot_scripts(s: &objects::Snapshot, cfg: &Config) -> Vec<ScriptFile> {
+    collect_scripts(
+        &s.data,
+        s.records
+            .iter()
+            .filter(|(_, (mode, _))| matches!(mode, 0o100644 | 0o100755))
+            .map(|(p, _)| p.as_str()),
+        cfg,
+    )
 }
 
 /// Move each normalized stream into the reducer once. Replay may instead
@@ -212,17 +299,20 @@ pub fn reduce(
     config: &Config,
     normalized: Option<&[Function]>,
 ) -> FenceResult<Scan> {
-    reduce_with_offsets(files, data, config, normalized, &resolvers::Offsets::new())
+    let scripts = collect_scripts(data, data.keys().map(String::as_str), config);
+    reduce_with_offsets(files, data, config, normalized, &resolvers::Offsets::new(), scripts)
 }
 
-fn reduce_with_offsets(
+pub(super) fn reduce_with_offsets(
     mut files: Vec<FileFacts>,
     data: &Sources,
     config: &Config,
     normalized: Option<&[Function]>,
     offsets: &resolvers::Offsets,
+    mut scripts: Vec<ScriptFile>,
 ) -> FenceResult<Scan> {
-    let resolution = resolvers::with_offsets(&files, data, config.rules(), config.wgsl(), offsets)?;
+    let mut resolution = resolvers::with_offsets(&files, data, config.rules(), config.wgsl(), offsets)?;
+    resolvers::script_edges(&scripts, config.rules(), &mut resolution)?;
     let mut functions = Vec::new();
     for f in &mut files {
         for b in &mut f.bodies {
@@ -255,11 +345,28 @@ fn reduce_with_offsets(
             });
         }
     }
+    for file in &mut scripts {
+        for body in &mut file.bodies {
+            let statements = std::mem::take(&mut body.statements);
+            if !body.valid_stream(&statements) {
+                return Err(invalid("invalid script statement stream"));
+            }
+            functions.push(Function {
+                member: format!("{}{}", file.path, body.symbol),
+                language: file.lang.into(),
+                digest: body.body_digest.clone(),
+                weight: body.clone_weight,
+                statements,
+            });
+        }
+    }
     if normalized.is_some_and(|fs| fs.len() != functions.len()) {
         return Err(invalid("unexpected replay function"));
     }
     Ok(Scan {
         files,
+        scripts,
+        prior_scripts: None,
         resolution,
         families: detect_clones(&functions)?,
         lockfiles: data
@@ -270,7 +377,7 @@ fn reduce_with_offsets(
     })
 }
 
-fn today() -> FenceResult<String> {
+pub(super) fn today() -> FenceResult<String> {
     let days = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| invalid("clock before epoch"))?
@@ -356,54 +463,82 @@ fn acquire(args: &CheckArgs, pool: &rayon::ThreadPool, cache: &mut Cache) -> Fen
 }
 
 fn scan(files: Vec<FileFacts>, s: &objects::Snapshot, policy: &Policy) -> FenceResult<Scan> {
-    reduce_with_offsets(files, &s.data, &policy.config, None, &s.offsets)
+    reduce_with_offsets(
+        files,
+        &s.data,
+        &policy.config,
+        None,
+        &s.offsets,
+        snapshot_scripts(s, &policy.config),
+    )
 }
 
 pub fn check(args: &CheckArgs) -> FenceResult<Checked> {
     evaluate(args).map(|(checked, _)| checked)
 }
 
-fn evaluate(args: &CheckArgs) -> FenceResult<(Checked, Scan)> {
+fn blocked_outcome(rule: &str, file: &str, detail: &str) -> Outcome {
+    let finding = authority::Finding {
+        severity: "HARD FAIL".into(),
+        rule: rule.into(),
+        file: file.into(),
+        line: 1,
+        symbol: file.into(),
+        expected: "valid policy".into(),
+        actual: detail.into(),
+        detail: detail.into(),
+        anchor: file.into(),
+    };
+    Outcome {
+        ok: false,
+        mode: "team".into(),
+        policy_digest: String::new(),
+        hard_fail: 1,
+        warn: 0,
+        waived: vec![],
+        notices: vec![],
+        advisory: vec![],
+        findings: vec![finding],
+        files_by_lang: BTreeMap::new(),
+        unresolved_edges: BTreeMap::new(),
+    }
+}
+
+pub(super) fn evaluate(args: &CheckArgs) -> FenceResult<(Checked, Scan)> {
     let day = args.as_of.clone().map_or_else(today, Ok)?;
     authority::date(&day)?;
     let pool = workers(args.workers)?;
     let mut cache = Cache::default();
-    let mut input = acquire(args, &pool, &mut cache)?;
+    let input = match acquire(args, &pool, &mut cache) {
+        Ok(v) => v,
+        Err(err) if Policy::is_selector_error(&err) => {
+            let outcome = blocked_outcome("goodfence-baseline-invalid", authority::FILES[0], &err.message);
+            return Ok((
+                Checked {
+                    outcome,
+                    receipt_blake3: String::new(),
+                    advisory: !args.ci,
+                },
+                Scan::empty(),
+            ));
+        }
+        Err(err) => return Err(err),
+    };
+    evaluate_inputs(input, Some(&args.root), &day, &pool, cache, args.ci)
+}
+
+// Shared with object-only pre-push evaluation. No worktree reads below this boundary.
+fn evaluate_inputs(
+    mut input: objects::Inputs,
+    root: Option<&Path>,
+    day: &str,
+    pool: &rayon::ThreadPool,
+    cache: Cache,
+    ci: bool,
+) -> FenceResult<(Checked, Scan)> {
     let hits = input.take_hits();
     let base = &input.base;
     let candidate = &input.candidate;
-    let target = Policy::load(&base.data)?;
-    let proposal = Policy::load(&candidate.data)?;
-    if target.config.mode != "team" || proposal.config.mode != "team" {
-        return Err(invalid("local pin verification unavailable"));
-    }
-    let old_view = (base, &target.config);
-    let new_view = (candidate, &proposal.config);
-    let (distinct_base, after, protected) = if base.records == candidate.records {
-        let [files] = project([new_view], hits, &pool, cache)?;
-        (None, scan(files, candidate, &proposal)?, None)
-    } else if target.config == proposal.config {
-        let [a, b] = project([old_view, new_view], hits, &pool, cache)?;
-        (
-            Some(scan(a, base, &target)?),
-            scan(b, candidate, &proposal)?,
-            None,
-        )
-    } else {
-        let [a, b, c] = project(
-            [old_view, new_view, (candidate, &target.config)],
-            hits,
-            &pool,
-            cache,
-        )?;
-        (
-            Some(scan(a, base, &target)?),
-            scan(b, candidate, &proposal)?,
-            Some(scan(c, candidate, &target)?),
-        )
-    };
-    let before = distinct_base.as_ref().unwrap_or(&after);
-    let under_target = protected.as_ref().unwrap_or(&after);
     let (old, new) = (&input.base.records, &input.candidate.records);
     let changed: std::collections::BTreeSet<String> = old
         .keys()
@@ -411,43 +546,137 @@ fn evaluate(args: &CheckArgs) -> FenceResult<(Checked, Scan)> {
         .filter(|p| old.get(*p) != new.get(*p))
         .cloned()
         .collect();
-    let mut added_lines = BTreeMap::new();
-    for f in after
-        .files
-        .iter()
-        .chain(protected.iter().flat_map(|s| s.files.iter()))
-    {
-        let p = &f.raw_path;
-        if added_lines.contains_key(p)
-            || !changed.contains(p)
-            || !old.contains_key(p)
-            || !f.directives.iter().any(|d| d.kind == "skip")
-        {
-            continue;
+    let policy_only = !changed.iter().any(|p| !authority::FILES.contains(&p.as_str()));
+    let proposal = match Policy::load(&candidate.data) {
+        Ok(p) => p,
+        Err(err) if Policy::is_selector_error(&err) => {
+            let outcome = blocked_outcome("goodfence-baseline-invalid", authority::FILES[0], &err.message);
+            return Ok((
+                Checked {
+                    outcome,
+                    receipt_blake3: String::new(),
+                    advisory: !ci,
+                },
+                Scan::empty(),
+            ));
         }
-        let added = match (input.base.raw_bytes(p), input.candidate.raw_bytes(p)) {
-            (Some(old_b), Some(new_b)) => authority::added_line_numbers(old_b, new_b),
-            _ => (1..=f.line_count.max(1)).collect(),
+        Err(err) => return Err(err),
+    };
+    let base_has_goodfence = base.records.keys().any(|p| p.starts_with(".goodfence/"));
+    if authority::bootstrap::is_bootstrap(&base.data, base_has_goodfence) {
+        let (distinct_base, after) = if base.records == candidate.records {
+            let [files] = project([(candidate, &proposal.config)], hits, pool, cache)?;
+            (None, scan(files, candidate, &proposal)?)
+        } else {
+            let [a, b] = project([(base, &proposal.config), (candidate, &proposal.config)], hits, pool, cache)?;
+            (Some(scan(a, base, &proposal)?), scan(b, candidate, &proposal)?)
         };
-        added_lines.insert(p.clone(), added);
+        let before = distinct_base.as_ref().unwrap_or(&after);
+        let mut added_lines = authority::added_lines_for(
+            after.files.iter(), &changed, |p| old.contains_key(p), |p| base.raw_bytes(p), |p| candidate.raw_bytes(p),
+        );
+        let extra_skips = collect_extra_skips(root, ci, &input, &changed, (before, &after, None), &mut added_lines)?;
+        if let Some(outcome) = authority::bootstrap::evaluate(
+            &base.data, &proposal, before, &after,
+            authority::DiffLines { changed: &changed, added: &added_lines },
+            Some(&extra_skips), day,
+        )? {
+            let receipt_blake3 = receipt(&input, day, ci, [&proposal, &proposal]);
+            return Ok((Checked { outcome, receipt_blake3, advisory: !ci }, after));
+        }
+        return Err(invalid("bootstrap evaluation declined"));
     }
-    let outcome = authority::compare_with_added(
+    let target = match Policy::load(&base.data) {
+        Ok(t) => t,
+        Err(err) if Policy::is_selector_error(&err) => {
+            if !policy_only || proposal.config.mode != "team" {
+                let outcome = blocked_outcome("goodfence-baseline-invalid", authority::FILES[0], &err.message);
+                return Ok((
+                    Checked {
+                        outcome,
+                        receipt_blake3: String::new(),
+                        advisory: !ci,
+                    },
+                    Scan::empty(),
+                ));
+            }
+            let [files] = project([(candidate, &proposal.config)], hits, pool, cache)?;
+            let after = scan(files, candidate, &proposal)?;
+            let outcome = Outcome::repair(&proposal, &after, day, &changed)?;
+            let receipt_blake3 = receipt(&input, day, ci, [&proposal, &proposal]);
+            return Ok((
+                Checked {
+                    outcome,
+                    receipt_blake3,
+                    advisory: !ci,
+                },
+                after,
+            ));
+        }
+        Err(err) => return Err(err),
+    };
+    if target.config.mode != "team" || proposal.config.mode != "team" {
+        return Err(invalid("local pin verification unavailable"));
+    }
+    let old_view = (base, &target.config);
+    let new_view = (candidate, &proposal.config);
+    let (distinct_base, mut after, protected) = if base.records == candidate.records {
+        let [files] = project([new_view], hits, pool, cache)?;
+        (None, scan(files, candidate, &proposal)?, None)
+    } else if target.config == proposal.config {
+        let [a, b] = project([old_view, new_view], hits, pool, cache)?;
+        (
+            Some(scan(a, base, &target)?),
+            scan(b, candidate, &proposal)?,
+            None,
+        )
+    } else {
+        let [a, b, c] = project([old_view, new_view, (candidate, &target.config)], hits, pool, cache)?;
+        (
+            Some(scan(a, base, &target)?),
+            scan(b, candidate, &proposal)?,
+            Some(scan(c, candidate, &target)?),
+        )
+    };
+    // Compare like for like even when a language or a gate was just enabled.
+    // The protected pass continues to use the original target configuration.
+    if protected.is_some() {
+        after.prior_scripts = Some(snapshot_scripts(base, &proposal.config));
+    }
+    let before = distinct_base.as_ref().unwrap_or(&after);
+    let under_target = protected.as_ref().unwrap_or(&after);
+    let mut added_lines = authority::added_lines_for(
+        after.files.iter().chain(protected.iter().flat_map(|s| s.files.iter())),
+        &changed, |p| old.contains_key(p), |p| input.base.raw_bytes(p), |p| input.candidate.raw_bytes(p),
+    );
+    let extra_skips = collect_extra_skips(
+        root,
+        ci,
+        &input,
+        &changed,
+        (before, &after, protected.as_ref()),
+        &mut added_lines,
+    )?;
+    let outcome = authority::compare_with_skips(
         &target,
         &proposal,
-        before,
-        &after,
-        under_target,
+        authority::CompareScans {
+            before,
+            after: &after,
+            under_target,
+        },
         authority::DiffLines {
             changed: &changed,
             added: &added_lines,
         },
-        &day,
+        Some(&extra_skips),
+        day,
     )?;
-    let receipt_blake3 = receipt(&input, &day, args.ci, [&target, &proposal]);
+    let receipt_blake3 = receipt(&input, day, ci, [&target, &proposal]);
     let checked = Checked {
         outcome,
         receipt_blake3,
-        advisory: !args.ci,
+        advisory: !ci,
     };
     Ok((checked, after))
 }
@@ -460,6 +689,7 @@ fn write(bytes: &[u8]) -> FenceResult<()> {
 }
 pub fn run_check(args: &CheckArgs) -> FenceResult<i32> {
     let out = check(args)?.outcome;
+    let failed = !out.ok;
     let text = if args.json {
         ascii(&serde_json::to_string_pretty(&out).map_err(|e| invalid(e.to_string()))?) + "\n"
     } else {
@@ -480,10 +710,8 @@ pub fn run_check(args: &CheckArgs) -> FenceResult<i32> {
         lines.join("\n") + "\n"
     };
     write(text.as_bytes())?;
-    Ok(i32::from(!out.ok))
-}
-pub fn run_facts_jsonl(root: &Path, tree: Option<&str>) -> FenceResult<String> {
-    facts_jsonl(root, tree, None, true)
+    if failed { crate::impact::observe_check(&args.root, args.ci, &out.findings); }
+    Ok(i32::from(failed))
 }
 fn facts_jsonl(root: &Path, tree: Option<&str>, count: Option<usize>, enabled: bool) -> FenceResult<String> {
     let pool = workers(count)?;
@@ -492,9 +720,10 @@ fn facts_jsonl(root: &Path, tree: Option<&str>, count: Option<usize>, enabled: b
     let hits = std::mem::take(&mut snapshot.hits);
     let cfg = Config::parse(&snapshot.data)?;
     let [files] = project([(&snapshot, &cfg)], hits, &pool, cache)?;
-    let resolved =
-        resolvers::with_offsets(&files, &snapshot.data, cfg.rules(), cfg.wgsl(), &snapshot.offsets)?;
-    encode(&files, &resolved, &cfg.mode, None)
+    let mut resolved = resolvers::with_offsets(&files, &snapshot.data, cfg.rules(), cfg.wgsl(), &snapshot.offsets)?;
+    let scripts = snapshot_scripts(&snapshot, &cfg);
+    resolvers::script_edges(&scripts, cfg.rules(), &mut resolved)?;
+    facts::encode_snapshot(&files, &scripts, &resolved, &cfg.mode, None)
 }
 
 /// Integration entry point for the dispatcher's check, facts and rekey arms.
@@ -575,8 +804,9 @@ pub(crate) fn dispatch_with_cache_policy(argv: &[String], no_cache: bool) -> Fen
                     return Err(invalid("--tree and --check require the same candidate"));
                 }
                 let (checked, scan) = evaluate(&args)?;
-                encode(
+                facts::encode_snapshot(
                     &scan.files,
+                    &scan.scripts,
                     &scan.resolution,
                     &checked.outcome.mode,
                     Some(&checked.outcome),

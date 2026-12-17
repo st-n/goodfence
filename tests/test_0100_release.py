@@ -17,20 +17,20 @@ INVENTORY = ROOT / "export/INVENTORY.txt"
 
 def verify_activation():
     ranks, defense, pending, limits = arch.manifest(ROOT)
-    assert not pending and set(ranks) == set(limits["runtime"]) and len(ranks) == 95
+    assert not pending and set(ranks) == set(limits["runtime"]) and len(ranks) == 112
     assert set(ranks.values()) == set(range(16)) and len(defense) == 5
     section = arch.generate(ranks, defense).encode()
-    assert sha256(section).hexdigest() == "fbe8276a5a3e9dc2118ca9e7b8d7b995f39d2d3747e1ed3a17a4dcb111c50d0f"
+    assert sha256(section).hexdigest() == "952974ebdc02956fc2fc9d1375e4836f95ca04e8f1d135d8a5503fde0dc75a0e"
     config = (ROOT / ".goodfence/config.toml").read_bytes()
     assert config.endswith(section) and config.count(b"[[layers.forbid]]") == 21
     assert tomllib.loads(config.decode())["languages"] == "auto"
-    assert sha256(INVENTORY.read_bytes()).hexdigest() == "7fe1fa9db594e97dda314fdc6572ce88dbfc045efc2fc41d3af14702998476d9"
+    assert sha256(INVENTORY.read_bytes()).hexdigest() == "714b51e4cd61ee5c512c7de334d336205442be97e17bec797375430339e79aec"
 
 
 def test_activation_bytes():
     verify_activation()
-    assert arch.RANK_HASH == "7a67afb60347ccbe0577764690e755e3997834eebc77cd95a650f43263dcad48"
-    assert arch.LOC_HASH == "2cb6e7b40d114b794088a129c60c458f131abfec5820f5a155428962e2202a23"
+    assert arch.RANK_HASH == "507bc3e88f519ba3c01886f4b0c2287bd46bb94d1ae08acf8947c87dc5996a57"
+    assert arch.LOC_HASH == "b5ba58a7ff42686b5157cff53aee6f9db011d4a3228abf49509cbdeff7702a7c"
     ranks, defense, pending, limits = arch.manifest(ROOT)
     files, runtime, repo = arch.sources(ROOT, ranks, pending, limits)
     assert runtime <= 950 and repo < 1000
@@ -48,7 +48,7 @@ def test_version_and_archives(built_dist):
     with tarfile.open(sdist) as archive:
         source_paths = [member.name for member in archive if member.isfile()]
     expected = INVENTORY.read_text().split("[wheel]\n")[1].strip().split("\n\n[sdist]\n")
-    for paths, text, count in zip((wheel_paths, source_paths), expected, (101, 258), strict=True):
+    for paths, text, count in zip((wheel_paths, source_paths), expected, (119, 306), strict=True):
         assert len(paths) == count
         assert sorted(paths) == text.replace("<VERSION>", __version__).splitlines()
         assert not any("goodfence_oracle" in path for path in paths)

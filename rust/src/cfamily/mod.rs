@@ -3,6 +3,7 @@
 //! Native Rust `_cfamily_lex` & C-family facts extractor (Wave 2 Lane F).
 
 pub mod brace_replay;
+mod callee;
 mod directives;
 pub mod extract;
 mod extract_brace;

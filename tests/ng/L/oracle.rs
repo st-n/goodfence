@@ -734,7 +734,13 @@ fn witness_binary_integrity_and_bounds() {
     let path = fs::read_dir(&r.0).unwrap().flatten().map(|e| e.path())
         .find(|p| p.file_name().unwrap().as_encoded_bytes().starts_with(b".gf-witness-")).unwrap();
     let original = fs::read(&path).unwrap();
-    assert!(original.starts_with(b"GFWT01"));
+    assert!(original.starts_with(b"GFWT02"));
+    // A v0.13.0 witness (old magic) must fail the prefix check and be rebuilt.
+    let mut old_magic = original.clone();
+    old_magic[..6].copy_from_slice(b"GFWT01");
+    write(&path, old_magic);
+    assert_eq!(r.check().opens_count, 1);
+    assert_eq!(fs::read(&path).unwrap(), original);
     for i in [0, 6, 38, 42, original.len() - 1] {
         let mut corrupt = original.clone();
         corrupt[i] ^= 0x80;
