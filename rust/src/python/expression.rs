@@ -433,6 +433,9 @@ impl<'a> Parser<'a> {
                 self.expr(0)?
             }
             if self.eat(":") {
+                if self.out.get(part).is_some_and(|v| v == "Starred") {
+                    return None;
+                }
                 self.out.insert(part, "Slice".into());
                 for part in 0..2 {
                     if self.peek() == "*" {
@@ -446,7 +449,7 @@ impl<'a> Parser<'a> {
                     }
                 }
             }
-            if !tuple && self.peek() == "," {
+            if !tuple && (self.peek() == "," || self.out.get(part).is_some_and(|v| v == "Starred")) {
                 self.out.insert(start, "Tuple".into());
                 tuple = true
             }

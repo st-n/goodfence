@@ -28,7 +28,7 @@ from goodfence.baseline import BASELINE_REL, write_init_files
 from goodfence.config import CONFIG_REL, format_config
 from goodfence.policy import pin_file_path, verify_local_policy_pin, write_local_policy_pin
 from goodfence.sarif import build_sarif_log, compute_fingerprint, safe_display_text
-from tests._kit import git_commit_all, git_init_and_commit, git_run, run_check_json
+from tests._kit import chunked_resaver, git_commit_all, git_init_and_commit, git_run, run_check_json
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -942,30 +942,22 @@ def test_slow_paused_non_atomic_resave_never_silently_passes(repo, capsys, mode,
     if tracked:
         git_commit_all(repo, "add big tracked file")
         target.write_bytes(payload + b"y = 1\n")
-    stop = threading.Event()
     # Every completed tracked resave must stay modified against main (2,601 lines), never byte-identical to it.
     final_payload = payload + b"y = 1\n" if tracked else payload
-    chunks = [final_payload[i:i + 4096] for i in range(0, len(final_payload), 4096)]
-
-    def resaver():
-        while not stop.is_set():
-            with open(target, "wb") as fh:
-                for chunk in chunks:
-                    fh.write(chunk)
-                    fh.flush()
-                    time.sleep(0.0002)
-
-    worker = threading.Thread(target=resaver, daemon=True)
-    worker.start()
-    try:
-        for _ in range(10):
+    with chunked_resaver(target, final_payload) as snapshot:
+        verified = attempts = 0
+        while verified < 10 and attempts < 40:
+            attempts += 1
+            before = snapshot()
             rc, result = run_check_json(repo, "--target", "main", capsys=capsys)
-            assert rc != 0, f"silent rc=0 pass ({mode=}, {tracked=}): {result}"
+            after = snapshot()
+            if before[0] == after[0] and not before[1]:
+                continue
+            verified += 1
+            assert rc != 0, f"silent rc=0 pass ({mode=}, {tracked=}, {before=}, {after=}): {result}"
             if rc == 2:
                 assert "file modified during" in result["error"] or "signal" in result["error"], result
-    finally:
-        stop.set()
-        worker.join(timeout=5)
+        assert verified == 10, f"writer stalled too often ({verified=}, {attempts=})"
 
 
 @pytest.mark.parametrize("mode", ("local", "team"))

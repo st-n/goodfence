@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import hashlib
 import json
 from pathlib import Path
@@ -130,19 +131,27 @@ def test_pwsh_linearity_20k_vs_80k() -> None:
     for name, unit in LINEARITY_PATTERNS.items():
         s20 = (unit * (20_000 // len(unit))).encode("utf-8")
         s80 = (unit * (80_000 // len(unit))).encode("utf-8")
-        # Warm once and take minimum of 3 timings to suppress OS scheduling jitter.
+        # Warm once and take minimum CPU time over 5 runs with GC paused to suppress VM steal & Gen-2 GC jitter.
         scan(s20, "lin.ps1", DEFAULT_SCRIPT_CONFIG, lambda _: Match.NONE)
-        best20 = min(_bench_ns_per_byte(s20) for _ in range(3))
-        best80 = min(_bench_ns_per_byte(s80) for _ in range(3))
+        scan(s80, "lin.ps1", DEFAULT_SCRIPT_CONFIG, lambda _: Match.NONE)
+        best20 = min(_bench_ns_per_byte(s20) for _ in range(5))
+        best80 = min(_bench_ns_per_byte(s80) for _ in range(5))
         assert best80 < best20 * 2.0, f"{name}: 80k ({best80:.1f} ns/B) >= 2x 20k ({best20:.1f} ns/B)"
 
 
 def _bench_ns_per_byte(data: bytes) -> float:
-    t0 = time.perf_counter()
-    facts = scan(data, "lin.ps1", DEFAULT_SCRIPT_CONFIG, lambda _: Match.NONE)
-    dt = time.perf_counter() - t0
+    gc.collect()
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        t0 = time.process_time()
+        facts = scan(data, "lin.ps1", DEFAULT_SCRIPT_CONFIG, lambda _: Match.NONE)
+        dt = time.process_time() - t0
+    finally:
+        if was_enabled:
+            gc.enable()
     assert facts.limit is None
-    return (dt / len(data)) * 1e9
+    return (max(dt, 1e-6) / len(data)) * 1e9
 
 
 def test_pwsh_seeded_fuzz_no_crash() -> None:

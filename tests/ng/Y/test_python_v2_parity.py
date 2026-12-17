@@ -30,29 +30,32 @@ def build():
             "--message-format=json-render-diagnostics",
         ]
     )
-    libs = {
-        r["target"]["name"]: Path(r["filenames"][0])
-        for r in map(json.loads, output.splitlines())
-        if r["reason"] == "compiler-artifact"
-    }
+    libs = {}
+    dep_dirs = set()
+    for row in map(json.loads, output.splitlines()):
+        if row.get("reason") != "compiler-artifact":
+            continue
+        target_name = row["target"]["name"]
+        for fn in row.get("filenames", ()):
+            path = Path(fn)
+            if path.suffix in (".rlib", ".so", ".dylib", ".dll"):
+                dep_dirs.add(path.parent)
+                if path.suffix == ".rlib" and target_name not in libs:
+                    libs[target_name] = path
     target = libs["goodfence_native"].parent
     exe = target / "python_oracle"
-    subprocess.run(
+    cmd = ["rustc", "--edition=2024", HERE / "oracle.rs", "-o", exe]
+    for dep_dir in sorted(dep_dirs):
+        cmd.extend(["-L", f"dependency={dep_dir}"])
+    cmd.extend(
         [
-            "rustc",
-            "--edition=2024",
-            HERE / "oracle.rs",
-            "-o",
-            exe,
-            "-L",
-            f"dependency={target / 'deps'}",
             "--extern",
             f"goodfence_native={libs['goodfence_native']}",
             "--extern",
             f"serde_json={libs['serde_json']}",
-        ],
-        check=True,
+        ]
     )
+    subprocess.run(cmd, check=True)
     return exe
 
 

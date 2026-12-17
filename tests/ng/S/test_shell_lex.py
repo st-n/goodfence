@@ -272,18 +272,24 @@ def test_lex_linearity_20k_vs_80k_bytes() -> None:
 
         def _best_us_per_byte(src: str) -> float:
             best = float("inf")
-            for _ in range(2):
+            for _ in range(5):
                 gc.collect()
-                t0 = time.perf_counter()
-                lex(src)
-                dt = max(time.perf_counter() - t0, 1e-6)
+                was_enabled = gc.isenabled()
+                gc.disable()
+                try:
+                    t0 = time.process_time()
+                    lex(src)
+                    dt = max(time.process_time() - t0, 1e-6)
+                finally:
+                    if was_enabled:
+                        gc.enable()
                 best = min(best, dt / len(src))
             return best
 
         us_per_byte_20 = _best_us_per_byte(s20)
         us_per_byte_80 = _best_us_per_byte(s80)
         assert us_per_byte_80 < us_per_byte_20 * 2.0, (
-            f"{name}: wall time/byte doubled ({us_per_byte_20*1e6:.2f} -> {us_per_byte_80*1e6:.2f} us/B)"
+            f"{name}: cpu time/byte doubled ({us_per_byte_20*1e6:.2f} -> {us_per_byte_80*1e6:.2f} us/B)"
         )
 
 
