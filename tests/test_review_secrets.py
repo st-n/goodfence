@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import gc
 import hashlib
 from itertools import islice, product
 import os
@@ -74,12 +75,18 @@ def test_distinct_low_entropy_url_scan_cost() -> None:
     suffixes = islice(product(alphabet, repeat=6), MAX_SCAN_BYTES // 23 + 1)
     data = b"".join(b"a://1aaaaaaaaa%s@b\n" % bytes(suffix[::-1]) for suffix in suffixes)[:MAX_SCAN_BYTES]
     quarter = data[: MAX_SCAN_BYTES // 4]
-    start_q = time.perf_counter()
-    assert len(clear(quarter, "near-miss-2m")) == len(quarter)
-    elapsed_q = time.perf_counter() - start_q
-    start = time.perf_counter()
-    assert len(clear(data, "near-miss")) == MAX_SCAN_BYTES
-    elapsed = time.perf_counter() - start
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        start_q = time.process_time()
+        assert len(clear(quarter, "near-miss-2m")) == len(quarter)
+        elapsed_q = time.process_time() - start_q
+        start = time.process_time()
+        assert len(clear(data, "near-miss")) == MAX_SCAN_BYTES
+        elapsed = time.process_time() - start
+    finally:
+        if was_enabled:
+            gc.enable()
     assert elapsed < 5.0, f"8 MiB near-miss took {elapsed:.3f}s"
     assert elapsed <= max(elapsed_q * 6.5, 0.25), (
         f"url-cred scaled super-linearly: 2 MiB={elapsed_q:.3f}s, 8 MiB={elapsed:.3f}s"

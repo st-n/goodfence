@@ -294,7 +294,17 @@ pub(crate) fn parse(raw: &str, repo_root: &Path) -> RemoteKey {
                 rest
             };
             let decoded = percent_decode(local_raw);
-            return parse_local(&decoded, repo_root);
+            let local = if cfg!(windows)
+                && decoded.as_bytes().len() >= 3
+                && decoded.as_bytes()[0] == b'/'
+                && decoded.as_bytes()[1].is_ascii_alphabetic()
+                && decoded.as_bytes()[2] == b':'
+            {
+                &decoded[1..]
+            } else {
+                &decoded
+            };
+            return parse_local(local, repo_root);
         }
         let (authority, path_raw) = rest.split_once('/').map_or((rest, ""), |(a, p)| (a, p));
         let hostport = authority.rsplit_once('@').map_or(authority, |(_, hp)| hp);

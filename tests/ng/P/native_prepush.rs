@@ -222,11 +222,15 @@ fn remote_identity_canonical_keys_and_forks() {
     assert!(!gh.matches(&remote::parse("https://github.com:8443/org/repo.git", &repo)));
 
     let local = remote::parse(&bare.display().to_string(), &repo);
+    let bare_uri_path = {
+        let s = bare.display().to_string().replace('\\', "/");
+        if s.starts_with('/') { s } else { format!("/{s}") }
+    };
     for same in [
         format!("{}/", bare.display()),
         format!("{}/.", bare.display()),
-        format!("file://{}", bare.display()),
-        format!("file://localhost{}/", bare.display()),
+        format!("file://{bare_uri_path}"),
+        format!("file://localhost{bare_uri_path}/"),
         "../origin.git".into(),
         dir.join("origin").display().to_string(),
     ] {
@@ -249,7 +253,7 @@ fn remote_identity_applies_insteadof_and_pushinsteadof() {
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::create_dir_all(&bare).unwrap();
     std::fs::create_dir_all(&fork).unwrap();
-    let base_prefix = format!("{}/", dir.display());
+    let base_prefix = format!("{}/", dir.display().to_string().replace('\\', "/"));
 
     // Longest-prefix insteadOf and pushInsteadOf precedence
     let instead = vec![
@@ -317,10 +321,10 @@ fn remote_identity_insteadof_tiebreak_matches_git_semantics() {
     std::fs::create_dir_all(repo.join(".git/objects")).unwrap();
     std::fs::create_dir_all(repo.join(".git/refs")).unwrap();
     std::fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
-    let t_pfx = format!("{}/", t_dir.display());
-    let f_pfx = format!("{}/", f_dir.display());
-    let t_url = t_bare.display().to_string();
-    let f_url = f_bare.display().to_string();
+    let t_pfx = format!("{}/", t_dir.display().to_string().replace('\\', "/"));
+    let f_pfx = format!("{}/", f_dir.display().to_string().replace('\\', "/"));
+    let t_url = t_bare.display().to_string().replace('\\', "/");
+    let f_url = f_bare.display().to_string().replace('\\', "/");
     let t_key = remote::parse(&t_url, &repo);
     let f_key = remote::parse(&f_url, &repo);
 
