@@ -9,6 +9,7 @@ import threading
 import time
 from pathlib import Path
 
+from goodfence import git_io, policy
 from goodfence.cli import main as cli_main
 
 
@@ -82,3 +83,26 @@ def chunked_resaver(target: Path, payload: bytes, *, chunk_size: int = 4096, pau
     finally:
         stop.set()
         worker.join(timeout=5)
+
+
+def observe_resave_scan(monkeypatch, target_rel: str, snapshot):
+    """Observe writer epochs around `target_rel`'s read and final verification without altering check logic."""
+    events: dict[str, tuple[int, bool] | None] = {"read_before": None, "read_after": None, "verify": None}
+    orig_read, orig_verify = git_io._read_source, policy.verify_worktree_reads
+
+    def _wrapped_read(repo, rel, *args, **kwargs):
+        if rel == target_rel and events["read_before"] is None:
+            events["read_before"] = snapshot()
+            try:
+                return orig_read(repo, rel, *args, **kwargs)
+            finally:
+                events["read_after"] = snapshot()
+        return orig_read(repo, rel, *args, **kwargs)
+
+    def _wrapped_verify(*args, **kwargs):
+        events["verify"] = snapshot()
+        return orig_verify(*args, **kwargs)
+
+    monkeypatch.setattr(git_io, "_read_source", _wrapped_read)
+    monkeypatch.setattr(policy, "verify_worktree_reads", _wrapped_verify)
+    return events

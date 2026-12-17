@@ -28,7 +28,7 @@ from goodfence.baseline import BASELINE_REL, write_init_files
 from goodfence.config import CONFIG_REL, format_config
 from goodfence.policy import pin_file_path, verify_local_policy_pin, write_local_policy_pin
 from goodfence.sarif import build_sarif_log, compute_fingerprint, safe_display_text
-from tests._kit import chunked_resaver, git_commit_all, git_init_and_commit, git_run, run_check_json
+from tests._kit import chunked_resaver, git_commit_all, git_init_and_commit, git_run, observe_resave_scan, run_check_json
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -931,12 +931,13 @@ def test_unreadable_untracked_directory_fails_closed(repo, capsys):
 
 @pytest.mark.parametrize("mode", ("team", "local"))
 @pytest.mark.parametrize("tracked", (False, True))
-def test_slow_paused_non_atomic_resave_never_silently_passes(repo, capsys, mode, tracked):
+def test_slow_paused_non_atomic_resave_never_silently_passes(repo, capsys, monkeypatch, mode, tracked):
     assert cli.main(["attach", str(repo), "--target", "main", "--mode", mode]) == 0
     if mode == "team":
         git_commit_all(repo, "init policy")
     capsys.readouterr()
-    target = repo / "pkg" / ("tracked_big.py" if tracked else "untracked_big.py")
+    rel = "pkg/tracked_big.py" if tracked else "pkg/untracked_big.py"
+    target = repo / rel
     payload = "".join(f"x_{i} = {i}\n" for i in range(2600)).encode("utf-8")
     target.write_bytes(payload)
     if tracked:
@@ -944,17 +945,20 @@ def test_slow_paused_non_atomic_resave_never_silently_passes(repo, capsys, mode,
         target.write_bytes(payload + b"y = 1\n")
     # Every completed tracked resave must stay modified against main (2,601 lines), never byte-identical to it.
     final_payload = payload + b"y = 1\n" if tracked else payload
-    with chunked_resaver(target, final_payload) as snapshot:
+    with chunked_resaver(target, final_payload, pause_s=0.00005) as snapshot:
+        events = observe_resave_scan(monkeypatch, rel, snapshot)
         verified = attempts = 0
-        while verified < 10 and attempts < 40:
+        while verified < 10 and attempts < 80:
             attempts += 1
-            before = snapshot()
+            events["read_before"] = events["read_after"] = events["verify"] = None
             rc, result = run_check_json(repo, "--target", "main", capsys=capsys)
-            after = snapshot()
-            if before[0] == after[0] and not before[1]:
+            rb, ra, vb = events["read_before"], events["read_after"], events["verify"]
+            complete = rb is not None and ra is not None and rb[1] and ra[1] and rb[0] == ra[0]
+            mid_scan = ra is not None and vb is not None and vb[0] > ra[0]
+            if vb is not None and not complete and not mid_scan:
                 continue
             verified += 1
-            assert rc != 0, f"silent rc=0 pass ({mode=}, {tracked=}, {before=}, {after=}): {result}"
+            assert rc != 0, f"silent rc=0 pass ({mode=}, {tracked=}, {rb=}, {ra=}, {vb=}): {result}"
             if rc == 2:
                 assert "file modified during" in result["error"] or "signal" in result["error"], result
         assert verified == 10, f"writer stalled too often ({verified=}, {attempts=})"
