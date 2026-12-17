@@ -53,7 +53,7 @@ jobs:
       - name: Build wheel and sdist
         shell: bash
         env:
-          BASE_REF: "origin/${{ github.base_ref }}"
+          BASE_REF: "refs/remotes/origin/${{ github.base_ref }}"
         run: |
           set -euo pipefail
           REPO_ROOT="$PWD"
@@ -114,7 +114,7 @@ jobs:
       - name: Build candidate wheel and sdist
         shell: bash
         env:
-          BASE_REF: "origin/${{ github.base_ref }}"
+          BASE_REF: "refs/remotes/origin/${{ github.base_ref }}"
         run: |
           set -euo pipefail
           REPO_ROOT="$PWD"
@@ -195,7 +195,7 @@ jobs:
       - name: Verify clean-room export inventory & denylist from protected base ref
         shell: bash
         env:
-          BASE_REF: "origin/${{ github.base_ref }}"
+          BASE_REF: "refs/remotes/origin/${{ github.base_ref }}"
         run: |
           set -euo pipefail
           DIST_DIR="$RUNNER_TEMP/candidate-dist"
@@ -243,7 +243,7 @@ jobs:
         shell: bash
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-          BASE_REF: "origin/${{ github.base_ref }}"
+          BASE_REF: "refs/remotes/origin/${{ github.base_ref }}"
           EVENT_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail

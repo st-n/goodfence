@@ -37,7 +37,7 @@ jobs:
           git fetch --no-tags --force origin "refs/tags/$TAG:refs/tags/$TAG" "refs/heads/main:refs/remotes/origin/main"
           [ "$(git cat-file -t "refs/tags/$TAG")" = "tag" ] || fail "Release tag must be an annotated tag object"
           [ "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA" ] || fail "Tag does not point at the triggering commit"
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || fail "Tag commit is not an ancestor of origin/main"
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main || fail "Tag commit is not an ancestor of refs/remotes/origin/main"
           VERSIONS="$(python3 -I -S -c 'import ast, tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"],
             *[n.value.value for n in ast.parse(open("src/goodfence/__init__.py", encoding="utf-8").read()).body
               if isinstance(n, ast.Assign) and [getattr(t, "id", None) for t in n.targets] == ["__version__"]])')"
@@ -81,7 +81,7 @@ jobs:
           python-version: "3.12"
       - name: Stage trusted release tooling from base ref
         env:
-          BASE_REF: origin/main
+          BASE_REF: refs/remotes/origin/main
         run: |
           set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
           git fetch --no-tags --force origin "refs/heads/main:refs/remotes/origin/main"
@@ -184,6 +184,10 @@ jobs:
           test -f dist-win-unsigned/goodfence.exe
           test -f dist-win-unsigned/goodfence.exe.sha256
           (cd dist-win-unsigned && sha256sum -c --strict goodfence.exe.sha256)
+          git show HEAD:LICENSE > dist-win-unsigned/LICENSE
+          git show HEAD:docs/THIRD_PARTY_NOTICES.md > dist-win-unsigned/THIRD_PARTY_NOTICES.md
+          cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" dist-win-unsigned/
+          (cd dist-win-unsigned && sha256sum COPYRIGHT-library.html LICENSE THIRD_PARTY_NOTICES.md > notices.sha256)
       - name: Upload unsigned native Windows binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -191,6 +195,10 @@ jobs:
           path: |
             dist-win-unsigned/goodfence.exe
             dist-win-unsigned/goodfence.exe.sha256
+            dist-win-unsigned/COPYRIGHT-library.html
+            dist-win-unsigned/LICENSE
+            dist-win-unsigned/THIRD_PARTY_NOTICES.md
+            dist-win-unsigned/notices.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -214,10 +222,9 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $entries = @(Get-ChildItem -Force native-win | Sort-Object Name)
-          if ($entries.Count -ne 2 -or $entries[0].Name -ne 'goodfence.exe' -or $entries[1].Name -ne 'goodfence.exe.sha256') {
-            throw "Expected exactly goodfence.exe and goodfence.exe.sha256"
-          }
+          $entries = @(Get-ChildItem -Force native-win)
+          $wanted = 'COPYRIGHT-library.html', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'goodfence.exe', 'goodfence.exe.sha256', 'notices.sha256'
+          if (Compare-Object -CaseSensitive $wanted @($entries.Name)) { throw "Unexpected unsigned Windows artifact set" }
           foreach ($e in $entries) {
             if ($e.PSIsContainer -or ($e.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
               throw "Refusing directory or reparse point: $($e.Name)"
@@ -226,7 +233,24 @@ jobs:
           $expected = (Get-Content -Raw native-win\goodfence.exe.sha256).Trim().Split(' ', [StringSplitOptions]::RemoveEmptyEntries)[0].ToLowerInvariant()
           $actual = (Get-FileHash -Algorithm SHA256 native-win\goodfence.exe).Hash.ToLowerInvariant()
           if ($actual -ne $expected) { throw "Pre-sign SHA-256 mismatch: $actual != $expected" }
+          $noticeNames = 'COPYRIGHT-library.html', 'LICENSE', 'THIRD_PARTY_NOTICES.md'
+          $verifiedNotices = @{}
+          foreach ($line in @(Get-Content native-win\notices.sha256)) {
+            if ($line -notmatch '^([0-9a-f]{64})\s+\*?(.+)$') { throw "Malformed notice digest line: $line" }
+            $digest, $name = $Matches[1], $Matches[2]
+            if ($noticeNames -notcontains $name) { throw "Unexpected notice entry: $name" }
+            if ($verifiedNotices.ContainsKey($name)) { throw "Duplicate notice entry: $name" }
+            $npath = Join-Path native-win $name
+            if ((Get-Item $npath).Length -le 0) { throw "Empty notice file: $name" }
+            if ((Get-FileHash -Algorithm SHA256 $npath).Hash.ToLowerInvariant() -ne $digest) { throw "Notice digest mismatch: $name" }
+            $verifiedNotices[$name] = $digest
+          }
+          if (Compare-Object -CaseSensitive $noticeNames @($verifiedNotices.Keys)) { throw "Notice manifest must list each of the 3 notice files once" }
           "PRE_SIGN_SHA256=$actual" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          foreach ($name in $noticeNames) {
+            $envKey = 'PRE_SIGN_NOTICE_' + ($name -replace '[^A-Za-z0-9]', '_')
+            "$envKey=$($verifiedNotices[$name])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
       - name: Azure OIDC login
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
@@ -255,7 +279,17 @@ jobs:
           if ($post -eq $env:PRE_SIGN_SHA256) { throw "Binary digest unchanged after signing" }
           New-Item -ItemType Directory -Force native-win-signed | Out-Null
           Copy-Item native-win\goodfence.exe native-win-signed\goodfence.exe
-          [IO.File]::WriteAllText((Join-Path (Resolve-Path native-win-signed) "SHA256SUMS-win.txt"), "$post  goodfence.exe`n")
+          $sums = "$post  goodfence.exe`n"
+          foreach ($name in 'COPYRIGHT-library.html', 'LICENSE', 'THIRD_PARTY_NOTICES.md') {
+            Copy-Item (Join-Path native-win $name) (Join-Path native-win-signed $name)
+            $envKey = 'PRE_SIGN_NOTICE_' + ($name -replace '[^A-Za-z0-9]', '_')
+            $expectedNotice = [Environment]::GetEnvironmentVariable($envKey)
+            if ([string]::IsNullOrEmpty($expectedNotice)) { throw "Missing pre-sign notice digest: $name" }
+            $actualNotice = (Get-FileHash -Algorithm SHA256 (Join-Path native-win-signed $name)).Hash.ToLowerInvariant()
+            if ($actualNotice -ne $expectedNotice) { throw "Post-sign notice digest changed: $name" }
+            $sums += "$expectedNotice  $name`n"
+          }
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path native-win-signed) "SHA256SUMS-win.txt"), $sums)
       - name: Upload signed native Windows binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -314,10 +348,13 @@ jobs:
           cd native-win-signed
           shopt -s nullglob dotglob
           all=(*)
-          (( ${#all[@]} == 2 )) || fail "Expected exactly 2 signed Windows files"
-          [[ -f goodfence.exe && ! -L goodfence.exe && -f SHA256SUMS-win.txt && ! -L SHA256SUMS-win.txt ]] || fail "Invalid signed Windows artifact set"
-          listed="$(awk '{print $2}' SHA256SUMS-win.txt)"
-          [[ "$listed" == "goodfence.exe" ]] || fail "SHA256SUMS-win.txt must list only goodfence.exe"
+          (( ${#all[@]} == 5 )) || fail "Expected exactly 5 Windows files"
+          for entry in "${all[@]}"; do
+            [[ -f "$entry" && ! -L "$entry" && -s "$entry" ]] || fail "Expected regular, non-empty Windows files"
+          done
+          listed="$(awk '{print $2}' SHA256SUMS-win.txt | LC_ALL=C sort)"
+          wanted="$(printf '%s\n' COPYRIGHT-library.html LICENSE THIRD_PARTY_NOTICES.md goodfence.exe | LC_ALL=C sort)"
+          [[ "$listed" == "$wanted" ]] || fail "SHA256SUMS-win.txt must list the exe and its 3 notice files"
           sha256sum -c --strict SHA256SUMS-win.txt
       - name: Attest build provenance (wheel, sdist and signed Windows binary)
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -328,6 +365,9 @@ jobs:
             release-dist/goodfence-*-py3-none-any.whl
             release-dist/goodfence-*.tar.gz
             native-win-signed/goodfence.exe
+            native-win-signed/COPYRIGHT-library.html
+            native-win-signed/LICENSE
+            native-win-signed/THIRD_PARTY_NOTICES.md
       - name: Attest CycloneDX SBOM (wheel and sdist)
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         env:
@@ -373,6 +413,6 @@ jobs:
           [[ -s release-notes/RELEASE_NOTES.md ]] || { echo "::error::Missing release notes"; exit 1; }
           shopt -s nullglob dotglob
           files=(release-dist/* native-win-signed/*)
-          (( ${#files[@]} == 6 )) || { echo "::error::Expected exactly 6 release files"; exit 1; }
+          (( ${#files[@]} == 9 )) || { echo "::error::Expected exactly 9 release files"; exit 1; }
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$TAG" \
             --notes-file release-notes/RELEASE_NOTES.md "${files[@]}"
