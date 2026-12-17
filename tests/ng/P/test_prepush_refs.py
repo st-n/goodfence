@@ -340,3 +340,67 @@ def test_merge_git239_fallback_parity_and_immutability(tmp_path, monkeypatch, fm
     assert intercepted == 4  # clean + conflict + criss-cross _ancestor + criss-cross _merge
     assert fallback == direct
     assert _repo_snap(repo) == before
+
+
+@pytest.mark.parametrize("fmt", ["sha1", "sha256"])
+def test_policies_nonstandard_regular_modes_duplicates_and_bad_objects(tmp_path, fmt):
+    repo = tmp_path / f"pol_m1_{fmt}"
+    repo.mkdir()
+    _git_out(repo, "init", "-q", "-b", "main", f"--object-format={fmt}")
+    _git_out(repo, "config", "user.email", "t@example.invalid")
+    _git_out(repo, "config", "user.name", "Test")
+    _git_out(repo, "remote", "add", "origin", str(tmp_path / f"rem_{fmt}.git"))
+
+    def blob(text):
+        return _git_out(repo, "hash-object", "-w", "--stdin", data=text.encode("utf-8"))
+
+    def raw_tree(items):
+        body = b"".join(f"{mode} {name}\0".encode("ascii") + bytes.fromhex(oid) for mode, name, oid in items)
+        return _git_out(repo, "hash-object", "-t", "tree", "-w", "--stdin", "--literally", data=body)
+
+    cfg = blob('schema = 1\nmode = "team"\ntarget = "origin/main"\nlanguages = ["python"]\n')
+    base = blob('schema = 1\ndetector = "goodfence/2"\n')
+    good_py = blob("def ok():\n    return 1\n")
+    bad_py = blob("def ok():\n    return 1  # noqa: E501\n")
+    pad = blob("x\n")
+    sub_tree = _mk_tree(repo, [("100644", "blob", pad, "x")])
+    pad_items = [("100644", f"p{i:04d}.txt", pad) for i in range(2500)]
+
+    git = prepush.Git(repo)
+    # 1. Non-standard regular modes (100664, 100600, 100777) accepted in BOTH small and >64 KiB trees
+    for mode in ("100664", "100600", "100777"):
+        gf_small = raw_tree(sorted([(mode, "baseline.toml", base), (mode, "config.toml", cfg)], key=lambda x: x[1]))
+        gf_big = raw_tree(sorted([(mode, "baseline.toml", base), (mode, "config.toml", cfg), *pad_items], key=lambda x: x[1]))
+        c_small = _mk_commit(repo, _mk_tree(repo, [("040000", "tree", gf_small, ".goodfence")]))
+        c_big = _mk_commit(repo, _mk_tree(repo, [("040000", "tree", gf_big, ".goodfence")]))
+        found, invalid = prepush._policies(git, {"s": c_small, "b": c_big}, set(), {"origin"})
+        assert found == {c_small: prepush.Target("origin", "main"), c_big: prepush.Target("origin", "main")}
+        assert invalid == set()
+
+    # Live end-to-end run_hook_pre_push(["--head"]) MUST enforce (rc=1, never rc=0 bypass) on 100664 policy
+    gf_664 = raw_tree(sorted([("100664", "baseline.toml", base), ("100664", "config.toml", cfg)], key=lambda x: x[1]))
+    c_target = _mk_commit(repo, _mk_tree(repo, [("040000", "tree", gf_664, ".goodfence"), ("100644", "blob", good_py, "a.py")]))
+    c_bad_head = _mk_commit(repo, _mk_tree(repo, [("040000", "tree", gf_664, ".goodfence"), ("100644", "blob", bad_py, "a.py")]), [c_target])
+    _git_out(repo, "update-ref", "refs/remotes/origin/main", c_target)
+    _git_out(repo, "update-ref", "refs/heads/main", c_bad_head)
+    assert prepush.run_hook_pre_push(["--head"], repo=repo) == 1
+
+    # 2. Duplicate policy entries (symlink+regular and regular+regular) refused in BOTH small and >64 KiB trees
+    for dup_pair in ([("120000", "config.toml", cfg), ("100644", "config.toml", cfg)],
+                     [("100644", "config.toml", cfg), ("100644", "config.toml", cfg)]):
+        gf_dup_s = raw_tree([("100644", "baseline.toml", base), *dup_pair])
+        gf_dup_b = raw_tree([("100644", "baseline.toml", base), *dup_pair, *pad_items])
+        for gf_d in (gf_dup_s, gf_dup_b):
+            c_d = _mk_commit(repo, _mk_tree(repo, [("040000", "tree", gf_d, ".goodfence")]))
+            with pytest.raises(prepush.Refusal, match="duplicate policy entry"):
+                prepush._policies(git, {"d": c_d}, set(), {"origin"})
+
+    # 3. Broken regular-mode entry pointing at a tree OID on an unrequired remote ref does not DoS pushes
+    gf_bad_obj = raw_tree([("100644", "baseline.toml", sub_tree), ("100644", "config.toml", sub_tree)])
+    c_bad_obj = _mk_commit(repo, _mk_tree(repo, [("040000", "tree", gf_bad_obj, ".goodfence")]))
+    _git_out(repo, "update-ref", "refs/remotes/origin/broken-ref", c_bad_obj)
+    found, invalid = prepush._policies(git, {"ok": c_target, "bad": c_bad_obj}, {c_target}, {"origin"})
+    assert found == {c_target: prepush.Target("origin", "main")}
+    assert invalid == set()
+    assert prepush.run_hook_pre_push(["--head"], repo=repo) == 1
+

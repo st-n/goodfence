@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import select
 import signal
+import stat
 import sys
 import tempfile
 import threading
@@ -194,17 +195,21 @@ def _policy_tree_blobs(git, tree_sizes, basenames):
     if small and sum(tree_sizes[t] for t in small) <= 4 << 20:
         out = git.read("cat-file", "--batch", data=("\n".join(small) + "\n").encode("ascii"))
         for t, raw_entries in parse_batch_trees(out, small, tree_sizes, len(small[0]) // 2, wanted, Refusal).items():
-            entries[t] = {
-                name_b: oid_hex
-                for canon_mode, name_b, oid_hex in raw_entries
-                if canon_mode in (b"100644", b"100755")
-            }
+            seen: set[bytes] = set()
+            found_map: dict[bytes, str] = {}
+            for canon_mode, name_b, oid_hex in raw_entries:
+                if name_b in seen:
+                    raise Refusal("duplicate policy entry")
+                seen.add(name_b)
+                if len(canon_mode) <= 7 and stat.S_ISREG(int(canon_mode, 8)):
+                    found_map[name_b] = oid_hex
+            entries[t] = found_map
     names = tuple(b.decode("ascii") for b in basenames)
     for t in tree_sizes:
         if t in entries:
             continue
         listing = git.read("ls-tree", "-z", t, "--", *names)
-        found_map: dict[bytes, str] = {}
+        seen, found_map = set(), {}
         for rec in listing.split(b"\0"):
             if not rec:
                 continue
@@ -212,7 +217,14 @@ def _policy_tree_blobs(git, tree_sizes, basenames):
             parts = meta.split()
             if not sep or len(parts) != 3:
                 raise Refusal("incomplete policy lookup")
-            if parts[0] in (b"100644", b"100755") and parts[1] == b"blob" and name_b in wanted:
+            if name_b not in wanted:
+                continue
+            if name_b in seen:
+                raise Refusal("duplicate policy entry")
+            seen.add(name_b)
+            mode_b = parts[0].lstrip(b"0") or b"0"
+            if (len(mode_b) <= 7 and all(48 <= b <= 55 for b in mode_b)
+                    and stat.S_ISREG(int(mode_b, 8)) and parts[1] == b"blob"):
                 found_map[name_b] = parts[2].decode("ascii")
         entries[t] = found_map
     return entries
@@ -239,13 +251,23 @@ def _policies(git, tips, required, remotes):
     if not tree_sizes:
         return {}, set()
     tree_entries = _policy_tree_blobs(git, tree_sizes, basenames)
+    cand_blobs = list(dict.fromkeys(b_oid for e in tree_entries.values() for b_oid in e.values()))
+    valid_blobs: set[str] = set()
+    if cand_blobs:
+        b_rows = git.read("cat-file", "--batch-check", data=("\n".join(cand_blobs) + "\n").encode("ascii")).splitlines()
+        if len(b_rows) != len(cand_blobs):
+            raise Refusal("incomplete policy lookup")
+        valid_blobs = {
+            b_oid for b_oid, row in zip(cand_blobs, b_rows, strict=True)
+            if len((f := row.split())) == 3 and f[1] == b"blob"
+        }
     found, invalid, cache, blobs, targets = {}, set(), {}, {}, {}
     for oid in ids:
         tree_oid = commit_tree.get(oid)
         if not tree_oid:
             continue
         entries = tree_entries[tree_oid]
-        key = tuple(entries.get(b) for b in basenames)
+        key = tuple(b_oid if b_oid in valid_blobs else None for b_oid in (entries.get(b) for b in basenames))
         if not any(key[:2]):
             continue
         if key not in cache:
