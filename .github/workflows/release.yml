@@ -526,7 +526,7 @@ jobs:
           cd dist-win-unsigned
           for f in LICENSE THIRD_PARTY_NOTICES.md COPYRIGHT-library.html; do test -s "$f" || fail "Empty or missing notice $f"; done
           sha256sum COPYRIGHT-library.html LICENSE THIRD_PARTY_NOTICES.md > notices.sha256
-          [[ "$(awk '{print $1}' notices.sha256 | sort -u | wc -l)" == "3" ]] || fail "The three notices must be distinct files"
+          (( $(awk '{print $1}' notices.sha256 | sort -u | wc -l) == 3 )) || fail "The three notices must be distinct files"
           sha256sum -c --strict notices.sha256
       - name: Upload unsigned native Windows binary and notices
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -683,7 +683,7 @@ jobs:
           mkdir ../native-win-final
           cp COPYRIGHT-library.html LICENSE THIRD_PARTY_NOTICES.md goodfence.exe "$ZIP" ../native-win-final/
           { cat SHA256SUMS-win.txt; sha256sum "$ZIP"; } | LC_ALL=C sort -k2 > ../native-win-final/SHA256SUMS-win.txt
-          (cd ../native-win-final && sha256sum -c --strict SHA256SUMS-win.txt && [[ "$(wc -l < SHA256SUMS-win.txt)" == "5" ]])
+          (cd ../native-win-final && sha256sum -c --strict SHA256SUMS-win.txt && (( $(wc -l < SHA256SUMS-win.txt) == 5 )))
       - name: Upload final Windows release set
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -767,7 +767,7 @@ jobs:
             cp "native-$plat/$archive" release-native/
           done
           (cd release-native && sha256sum goodfence-*.tar.gz | LC_ALL=C sort -k2 > SHA256SUMS-native.txt && sha256sum -c --strict SHA256SUMS-native.txt)
-          [[ "$(wc -l < release-native/SHA256SUMS-native.txt)" == "3" ]] || fail "SHA256SUMS-native.txt must list exactly the 3 archives"
+          (( $(wc -l < release-native/SHA256SUMS-native.txt) == 3 )) || fail "SHA256SUMS-native.txt must list exactly the 3 archives"
       - name: Verify the final Windows release set and checksums
         run: |
           set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
@@ -910,7 +910,7 @@ jobs:
               --source-ref "refs/tags/$TAG" --deny-self-hosted-runners
           done
           for f in "$WHEEL" "$SDIST"; do
-            [[ "$(awk -v f="$f" '$2 == f' verify/SHA256SUMS.txt | wc -l)" == "1" ]] || fail "$f must be listed exactly once in the attested SHA256SUMS.txt"
+            (( $(awk -v f="$f" '$2 == f' verify/SHA256SUMS.txt | wc -l) == 1 )) || fail "$f must be listed exactly once in the attested SHA256SUMS.txt"
           done
           (cd verify && awk -v w="$WHEEL" -v s="$SDIST" '$2 == w || $2 == s' SHA256SUMS.txt | sha256sum -c --strict -)
           mv "verify/$WHEEL" "verify/$SDIST" dist/
