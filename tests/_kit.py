@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import json
+import os
 import subprocess
 import threading
 import time
@@ -43,6 +44,69 @@ def git_commit_all(root: Path, message: str) -> str:
     git_run(root, "add", "-A")
     git_run(root, "commit", "-m", message)
     return git_run(root, "rev-parse", "HEAD").stdout.strip()
+
+
+def git_stage_blob(root: Path, rel: str | bytes, content: str | bytes = b"", mode: str = "100644") -> str:
+    """Writes a Git blob and stages it directly into `.git/index` without touching the worktree."""
+    raw = content.encode("utf-8") if isinstance(content, str) else content
+    rel_b = rel.encode("utf-8") if isinstance(rel, str) else rel
+    blob = subprocess.run(
+        ["git", "--no-optional-locks", "-C", str(root), "hash-object", "-w", "--stdin"],
+        input=raw, check=True, capture_output=True,
+    ).stdout.decode("ascii").strip()
+    subprocess.run(
+        [b"git", b"--no-optional-locks", b"-C", os.fsencode(root), b"update-index", b"--add",
+         b"--cacheinfo", f"{mode},{blob},".encode("ascii") + rel_b],
+        check=True, capture_output=True,
+    )
+    return blob
+
+
+def git_commit_tree_files(
+    root: Path, files: dict[str, str | bytes], message: str = "init", *, init: bool = True,
+) -> str:
+    """Creates a Git commit + index directly via `mktree`/`read-tree`, supporting APFS-colliding paths."""
+    if init:
+        root.mkdir(parents=True, exist_ok=True)
+        git_run(root, "init", "-q", "-b", "main")
+        git_run(root, "config", "user.email", "dev@example.com")
+        git_run(root, "config", "user.name", "Test Dev")
+    tree: dict = {}
+    for rel, content in files.items():
+        cur = tree
+        parts = rel.split("/")
+        for part in parts[:-1]:
+            cur = cur.setdefault(part, {})
+        cur[parts[-1]] = content.encode("utf-8") if isinstance(content, str) else content
+
+    def _build(node: dict) -> str:
+        entries = []
+        for name in sorted(node):
+            val = node[name]
+            if isinstance(val, dict):
+                entries.append(f"040000 tree {_build(val)}\t{name}\0".encode("utf-8"))
+            else:
+                oid = subprocess.run(
+                    ["git", "--no-optional-locks", "-C", str(root), "hash-object", "-w", "--stdin"],
+                    input=val, check=True, capture_output=True,
+                ).stdout.decode("ascii").strip()
+                entries.append(f"100644 blob {oid}\t{name}\0".encode("utf-8"))
+        return subprocess.run(
+            ["git", "--no-optional-locks", "-C", str(root), "mktree", "-z"],
+            input=b"".join(entries), check=True, capture_output=True,
+        ).stdout.decode("ascii").strip()
+
+    root_tree = _build(tree)
+    parents = []
+    if not init:
+        parents = ["-p", git_run(root, "rev-parse", "HEAD").stdout.strip()]
+    commit = subprocess.run(
+        ["git", "--no-optional-locks", "-C", str(root), "commit-tree", root_tree, *parents, "-m", message],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    git_run(root, "update-ref", "HEAD", commit)
+    git_run(root, "read-tree", "HEAD")
+    return commit
 
 
 def run_check_json(root: Path, *extra_args: str, capsys) -> tuple[int, dict]:

@@ -11,7 +11,7 @@ from goodfence import lockfile_snapshot as snapshots
 from goodfence.lockfile_cargo import MAX_LOCKFILE_BYTES, CargoInputError, cargo_input_finding
 from goodfence.lockfile_config import CargoLockPolicy, diff_cargo_policy
 from goodfence.lockfile_snapshot import compare_cargo_pair, read_cargo_pairs
-from tests._kit import git_commit_all, git_init_and_commit, git_run
+from tests._kit import git_commit_all, git_init_and_commit, git_run, git_stage_blob
 from tests.test_0110_cargo import HEADER, package
 
 PATH = "Cargo.lock"
@@ -144,15 +144,19 @@ def test_exact_directory_aware_spelling(tmp_path, worktree, kind, reason):
     elif kind == "ancestor":
         leaf.write_text(VALID)
         folder.rename(folder.with_name("DEP"))
-    else:
-        (folder / "cargo.lock").write_text(VALID)
-        if kind == "both":
-            leaf.write_text(VALID)
-    tree = None if worktree else git_commit_all(tmp_path, kind)
-    if kind == "both":
+    elif kind == "both":
+        git_stage_blob(tmp_path, "vendor/dep/cargo.lock", VALID)
+        git_stage_blob(tmp_path, NESTED, VALID)
+        tree = None
+        if not worktree:
+            git_run(tmp_path, "commit", "-m", kind)
+            tree = git_run(tmp_path, "rev-parse", "HEAD").stdout.strip()
         with pytest.raises(OSError, match="Git path collision"):
             read(tmp_path, base, tree, NESTED)
         return
+    else:
+        (folder / "cargo.lock").write_text(VALID)
+    tree = None if worktree else git_commit_all(tmp_path, kind)
     pair = read(tmp_path, base, tree, NESTED)
     assert anchors(pair) == [["base", "missing"], ["candidate", "malformed", reason]]
 

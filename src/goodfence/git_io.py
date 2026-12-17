@@ -14,7 +14,7 @@ import subprocess
 from pathlib import Path
 from types import MappingProxyType
 
-from goodfence.agent.prepush_refs import _ls_files_dir_error, audit_records, index_record, target_specs
+from goodfence.agent.prepush_refs import _ls_files_dir_error, audit_records, index_record, symref_no_recurse, target_specs
 from goodfence.agent.launch import run_bounded, subprocess_deadline
 from goodfence.source_io import (
     sticky_temp, git_ceiling, _read_at,
@@ -226,7 +226,7 @@ def _git(
                 flags += ["-c", f"core.excludesFile={os.fsdecode(output[:-1])}"]
             elif rc != 1:
                 raise OSError(err.decode(errors="replace").strip() or "cannot read core.excludesFile")
-        result = call(args)
+        result = symref_no_recurse(exe, common, admin, args[3], call, _read_at) if args[:3] == ["symbolic-ref", "-q", "--no-recurse"] and len(args) == 4 else call(args)
         if git_records.audit_git_admin(common, admin, _read_at) != config:
             raise OSError("Git administration changed during check")
         return result

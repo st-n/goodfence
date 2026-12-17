@@ -3,7 +3,7 @@
 import pytest
 
 from goodfence import git_io, git_records
-from tests._kit import git_init_and_commit
+from tests._kit import git_commit_tree_files, git_init_and_commit
 
 
 @pytest.mark.parametrize("name", ["RUNNER~1.py", "a.py:stream", "leaf.", "dir /x", "NUL.log",
@@ -16,7 +16,7 @@ def test_nonportable_component(name):
 @pytest.mark.parametrize("left,right", [("App/x", "app/y"), ("K.txt", "K.txt"), ("é/a", "é/b")])
 def test_full_tree_index_and_live_collisions(tmp_path, left, right):
     root = tmp_path / "repo"
-    git_init_and_commit(root, {"vendor/" + left: "", "vendor/" + right: ""})
+    git_commit_tree_files(root, {"vendor/" + left: "", "vendor/" + right: ""})
     assert git_io.list_tree_entries_raw(root, "HEAD")[1]
     assert git_io.list_worktree_paths_raw(root)[1]
     with pytest.raises(git_records.GitRecordError):
@@ -204,3 +204,52 @@ def test_attribute_filter_covers_registry_and_lockfiles():
     for path in (".goodfence/variants.toml", "nested/Cargo.lock", "package-lock.json", "uv.lock"):
         assert git_records.monitored_path(path)
     assert not git_records.monitored_path("assets/art.png")
+
+
+def test_symref_no_recurse_single_hop_and_git_239_fallback(tmp_path):
+    """Single-hop symref fallback for Git < 2.40 preserves non-recursive, dangling, and symlink-ref safety."""
+    import os
+    from goodfence.agent import prepush_refs
+    from tests._kit import git_run
+
+    repo = tmp_path / "repo"
+    head = git_init_and_commit(repo, {"a.txt": "hi\n"})
+    git_run(repo, "update-ref", "refs/remotes/origin/main", head)
+    git_run(repo, "symbolic-ref", "refs/remotes/origin/hop1", "refs/remotes/origin/main")
+    git_run(repo, "symbolic-ref", "refs/remotes/origin/hop2", "refs/remotes/origin/hop1")
+    git_run(repo, "symbolic-ref", "refs/remotes/origin/dangling", "refs/remotes/origin/missing")
+
+    common = repo / ".git"
+    calls: list[list[str]] = []
+
+    def fake_git_239(argv):
+        calls.append(argv)
+        return 129, b"", b"error: unknown option `no-recurse'\n"
+
+    fake_exe = f"/fake/apple-git-2.39-{id(tmp_path)}"
+    try:
+        # Chained symref A -> B -> C MUST return B (single hop), NOT C!
+        rc, out, _ = prepush_refs.symref_no_recurse(
+            fake_exe, common, common, "refs/remotes/origin/hop2", fake_git_239, git_io._read_at
+        )
+        assert (rc, out) == (0, b"refs/remotes/origin/hop1\n")
+        assert len(calls) == 1
+        # Cached: subsequent calls skip spawning unsupported git --no-recurse.
+        rc2, out2, _ = prepush_refs.symref_no_recurse(
+            fake_exe, common, common, "refs/remotes/origin/dangling", fake_git_239, git_io._read_at
+        )
+        assert (rc2, out2) == (0, b"refs/remotes/origin/missing\n")
+        assert len(calls) == 1
+        # Regular (non-symbolic) ref returns rc=1.
+        rc3, out3, _ = prepush_refs.symref_no_recurse(
+            fake_exe, common, common, "refs/remotes/origin/main", fake_git_239, git_io._read_at
+        )
+        assert (rc3, out3) == (1, b"")
+        # Symlinked ref fails closed via O_NOFOLLOW.
+        if os.name == "posix":
+            sym = common / "refs/remotes/origin/symref_link"
+            sym.symlink_to(common / "refs/remotes/origin/hop1")
+            with pytest.raises(OSError):
+                prepush_refs.read_loose_symref(common, common, "refs/remotes/origin/symref_link", git_io._read_at)
+    finally:
+        prepush_refs._SYMREF_NO_RECURSE_UNSUPPORTED.discard(fake_exe)

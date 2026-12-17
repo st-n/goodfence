@@ -12,7 +12,7 @@ from goodfence import compdb
 from goodfence.config import GoodfenceConfig
 from goodfence.config_values import CppSearch, matches_any_glob
 from goodfence.layers import LayerInputReadError, LayerSnapshot
-from tests._kit import git_init_and_commit
+from tests._kit import git_commit_tree_files, git_init_and_commit
 
 
 def write(path, rows):
@@ -122,8 +122,10 @@ def test_ignored_and_blocked_roots(tmp_path):
 
 
 def test_aliases_and_literal_tus(tmp_path):
+    aliases_repo = tmp_path / "aliases" / "repo"
+    git_commit_tree_files(aliases_repo, {"a.cpp": "", "Case/z.h": "", "case/y.h": ""})
     with pytest.raises(LayerInputReadError, match="Git path collision"):
-        snapshot(tmp_path / "aliases", "a.cpp", "Case/z.h", "case/y.h")
+        LayerSnapshot(aliases_repo, GoodfenceConfig())
     snap = snapshot(tmp_path, "a.cpp", "s*/test.cpp", "q?.C", "x[0].cc", "x.hpp")
     for arg in ("-ICase", "-Icase", "-I//server", "-IC:/path", "-I../../../../", "-I/remote/.git"):
         assert run(snap, [row("a.cpp", arg)]).tu_chains == ()

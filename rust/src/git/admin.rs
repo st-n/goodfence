@@ -204,6 +204,15 @@ pub(crate) fn local(path: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
+fn anchor_components_match(expected: &[&str], actual: &[&str], macos: bool) -> bool {
+    expected == actual
+        || (macos
+            && matches!(expected.first().copied(), Some("var" | "tmp" | "etc"))
+            && actual.first().copied() == Some("private")
+            && actual[1..] == expected[..])
+}
+
 /// Bind the supplied directory before consuming any bytes beneath it.
 /// POSIX ancestors may have search permission without directory listing access.
 pub(crate) fn anchor(path: &Path) -> Result<Dir> {
@@ -215,11 +224,15 @@ pub(crate) fn anchor(path: &Path) -> Result<Dir> {
     {
         let dir = Dir::open_root(&absolute)?;
         let key = dir.canonical_root_key()?;
-        let expected = absolute.components().filter_map(|c| match c {
-            Component::Normal(name) => name.to_str(),
-            _ => None,
-        });
-        check(expected.eq(key.components.iter().map(String::as_str)))?;
+        let expected: Vec<&str> = absolute
+            .components()
+            .filter_map(|c| match c {
+                Component::Normal(name) => name.to_str(),
+                _ => None,
+            })
+            .collect();
+        let actual: Vec<&str> = key.components.iter().map(String::as_str).collect();
+        check(anchor_components_match(&expected, &actual, cfg!(target_os = "macos")))?;
         Ok(dir)
     }
     #[cfg(not(unix))]
@@ -441,6 +454,8 @@ impl Admin {
         local(path)?;
         let path = std::path::absolute(path).map_err(|_| config_error())?;
         let root = anchor(&path)?;
+        #[cfg(target_os = "macos")]
+        let path = root.path().to_path_buf();
         let Binding { git, common, forbidden, admin, base } = bind(&root, &path)?;
         let (cfg, config_digest) = configuration(&common, &git, false)?;
         check(!cfg.bare)?;
@@ -601,6 +616,8 @@ impl Admin {
     pub(crate) fn objects(path: &Path) -> Result<Self> {
         let path = std::path::absolute(path).map_err(|_| config_error())?;
         let root = anchor(&path)?;
+        #[cfg(target_os = "macos")]
+        let path = root.path().to_path_buf();
         let (admin, sub) = match entry(&root, ".git")? {
             None => {
                 let is_bare = entry(&root, "HEAD")?.is_some_and(|e| e.kind == EntryKind::File)
@@ -723,5 +740,20 @@ impl<'a> Ancestry<'a> {
             }
         }
         Ok(bases.into_iter().collect())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod anchor_tests {
+    use super::anchor_components_match;
+
+    #[test]
+    fn macos_system_symlink_matching_is_strict() {
+        assert!(anchor_components_match(&["var", "folders", "x"], &["private", "var", "folders", "x"], true));
+        assert!(anchor_components_match(&["tmp", "repo"], &["private", "tmp", "repo"], true));
+        assert!(anchor_components_match(&["etc", "ssl"], &["private", "etc", "ssl"], true));
+        assert!(!anchor_components_match(&["var", "folders", "x"], &["private", "var", "folders", "x"], false));
+        assert!(!anchor_components_match(&["Users", "a", "link"], &["private", "Users", "a", "link"], true));
+        assert!(!anchor_components_match(&["var", "link"], &["private", "var", "elsewhere"], true));
     }
 }

@@ -774,3 +774,32 @@ def test_r3_redteam_python_vs_native_facts_and_check_parity(tmp_path: Path, buil
                for f in nat_doc["findings"])
     assert any(f["file"] == "tests/test_smuggle.py" and f["rule"] == "goodfence-test-skip-added" and f["line"] == 3
                for f in nat_doc["findings"])
+
+
+def test_darwin_reproducible_flags_emitted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Darwin targets emit ZERO_AR_DATE=1 and -Wl,-oso_prefix,<staged_rust>/ for deterministic Mach-O builds."""
+    env = _bn._deterministic_cargo_env(1700000000)
+    assert env["ZERO_AR_DATE"] == "1"
+    assert env["CARGO_INCREMENTAL"] == "0"
+
+    captured: dict[str, object] = {}
+
+    def fake_run(cmd, *, cwd, env, capture_output, text, check):
+        captured["cmd"] = list(cmd)
+        captured["cwd"] = cwd
+        captured["env"] = dict(env)
+        out = Path(cwd) / "target" / "aarch64-apple-darwin" / "release" / "goodfence"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"\xcf\xfa\xed\xfe" + b"\x00" * 64)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(_bn.subprocess, "check_output", lambda *a, **k: "/fake-sysroot\n")
+    monkeypatch.setattr(_bn.subprocess, "run", fake_run)
+    work = tmp_path / "darwin_work"
+    built = _bn.build_single_native(RUST_DIR, work, target_triple="aarch64-apple-darwin", release=True)
+    assert built.is_file()
+    staged_rust = work.resolve() / "rust"
+    cfg_arg = next(a for a in captured["cmd"] if str(a).startswith("build.rustflags="))
+    flags = json.loads(str(cfg_arg).split("=", 1)[1])
+    assert f"link-arg=-Wl,-oso_prefix,{staged_rust.as_posix()}/" in flags
+    assert captured["env"]["ZERO_AR_DATE"] == "1"

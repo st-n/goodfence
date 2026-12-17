@@ -186,6 +186,7 @@ def _deterministic_cargo_env(source_date_epoch: int) -> dict[str, str]:
     env["LC_ALL"] = "C"
     env["TZ"] = "UTC"
     env["SOURCE_DATE_EPOCH"] = str(source_date_epoch)
+    env["ZERO_AR_DATE"] = "1"
     return env
 
 
@@ -229,6 +230,8 @@ def build_single_native(
     resolved_target = target_triple or host_target_triple()
     if "windows" in resolved_target.lower() and "msvc" in resolved_target.lower():
         remaps.extend(["-C", "link-arg=/BREPRO"])
+    elif "darwin" in resolved_target.lower():
+        remaps.extend(["-C", f"link-arg=-Wl,-oso_prefix,{staged_rust.as_posix()}/"])
 
     cmd = ["cargo", "build", "--locked", "--config", f"build.rustflags={_toml_str_array(remaps)}"]
     if release:

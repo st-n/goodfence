@@ -431,9 +431,17 @@ def test_i3_a2_all_operators_and_2000_generated_exprs() -> None:
         v = eval_arith_i64(e)
         rows.append(f"{i}:{'NONE' if v is None else v}")
     assert hashlib.blake2s("\n".join(rows).encode(), digest_size=8).hexdigest() == "0e36f1688952a0bb"
-    if shutil.which("bash"):
+    bash_bin = None
+    for cand in ("/opt/homebrew/bin/bash", "/usr/local/bin/bash", shutil.which("bash")):
+        if cand and Path(cand).is_file():
+            ver = subprocess.run([cand, "-c", 'printf "%s" "${BASH_VERSINFO[0]}"'],
+                                 capture_output=True, text=True, timeout=5, check=False)
+            if ver.returncode == 0 and ver.stdout.strip().isdigit() and int(ver.stdout.strip()) >= 4:
+                bash_bin = cand
+                break
+    if bash_bin:
         script = "\n".join(f'v=$(( {e} )) 2>/dev/null && echo "{i}:$v" || echo "{i}:ERR"' for i, e in enumerate(exprs)) + "\n"
-        r = subprocess.run(["bash"], input=script, capture_output=True, text=True, timeout=30, check=False)
+        r = subprocess.run([bash_bin], input=script, capture_output=True, text=True, timeout=30, check=False)
         oracle = {int(k): (None if v == "ERR" else int(v)) for ln in r.stdout.splitlines() for k, v in [ln.split(":", 1)]}
         for i, e in enumerate(exprs):
             got = eval_arith_i64(e)

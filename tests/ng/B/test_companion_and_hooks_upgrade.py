@@ -694,3 +694,41 @@ def test_n4b_hooks_upgrade_cli_probes_real_native_pre_push(
         assert [e for e in _snapshot_tree(repo) if e[0] != ".git/hooks/pre-push"] == [
             e for e in before if e[0] != ".git/hooks/pre-push"
         ]
+
+
+def test_darwin_root_admin_companion_executable_policy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """macOS root:admin/wheel 0775 framework binaries are allowed; non-root/world/Linux group-writable still fail closed."""
+    if os.name != "posix":
+        return
+    import types
+    comp = sys.modules["_goodfence_native_companion"]
+    dummy = tmp_path / "python3.11"
+    dummy.write_text("", encoding="utf-8")
+
+    def fake_stat(uid: int, gid: int, mode: int):
+        return types.SimpleNamespace(st_uid=uid, st_gid=gid, st_mode=mode)
+
+    fake_grp = types.SimpleNamespace(
+        getgrgid=lambda g: types.SimpleNamespace(gr_name={0: "wheel", 80: "admin", 99: "staff"}[g], gr_mem=["other"])
+    )
+    monkeypatch.setattr(comp, "grp", fake_grp)
+    monkeypatch.setattr(comp.os, "geteuid", lambda: 501)
+    monkeypatch.setattr(comp.os, "getegid", lambda: 20)
+
+    # On darwin: root:admin and root:wheel 0o100775 are permitted.
+    monkeypatch.setattr(comp.sys, "platform", "darwin")
+    for gid in (0, 80):
+        monkeypatch.setattr(comp.os, "stat", lambda _p, g=gid: fake_stat(0, g, 0o100775))
+        comp._check_posix_non_writable(dummy, "companion python executable")
+
+    # On darwin: non-root group-writable, wrong group, and world-writable MUST fail closed.
+    for uid, gid, mode in [(501, 80, 0o100775), (0, 99, 0o100775), (0, 80, 0o100777)]:
+        monkeypatch.setattr(comp.os, "stat", lambda _p, u=uid, g=gid, m=mode: fake_stat(u, g, m))
+        with pytest.raises(CompanionIsolationError):
+            comp._check_posix_non_writable(dummy, "companion python executable")
+
+    # On Linux: root:80 0o100775 MUST still fail closed.
+    monkeypatch.setattr(comp.sys, "platform", "linux")
+    monkeypatch.setattr(comp.os, "stat", lambda _p: fake_stat(0, 80, 0o100775))
+    with pytest.raises(CompanionIsolationError, match="group-writable"):
+        comp._check_posix_non_writable(dummy, "companion python executable")

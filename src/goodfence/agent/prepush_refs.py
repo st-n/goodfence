@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import stat
 import subprocess
 import tempfile
 import tomllib
@@ -145,6 +146,122 @@ def remote_destination(name, remotes, symbolic):
             return name
         name = dest
     return None
+
+
+_SYMREF_NO_RECURSE_UNSUPPORTED: set[str] = set()
+
+
+def read_loose_symref(common: Path, admin: Path, ref: str, read_at) -> tuple[int, bytes, bytes]:
+    """Single-hop non-recursive loose symref reader for Git < 2.40 (pre-reftable)."""
+    if ref != "HEAD" and (not ref.startswith("refs/") or not valid_ref(os.fsencode(ref))):
+        return 128, b"", b"invalid symbolic ref"
+    if (common / "reftable").exists():
+        return 128, b"", b"reftable requires Git >= 2.40 for symbolic-ref --no-recurse"
+    base = admin if ref == "HEAD" else common
+    parts = ref.split("/")
+    if os.name == "posix" and hasattr(os, "O_NOFOLLOW"):
+        fd = os.open(base, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for part in parts[:-1]:
+                nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                os.close(fd)
+                fd = nxt
+            raw, _ = read_at(fd, parts[-1], 8192)
+        except (FileNotFoundError, NotADirectoryError):
+            return 1, b"", b""
+        finally:
+            os.close(fd)
+    else:
+        cur = base
+        for part in parts:
+            cur = cur / part
+            try:
+                st = cur.lstat()
+            except FileNotFoundError:
+                return 1, b"", b""
+            if stat.S_ISLNK(st.st_mode):
+                raise OSError("refusing symlink in Git refs")
+        if not stat.S_ISREG(st.st_mode):
+            return 1, b"", b""
+        if st.st_size > 8192:
+            raise OSError("symbolic ref exceeds 8192 bytes")
+        raw = cur.read_bytes()
+    line = raw.rstrip(b"\r\n")
+    if b"\n" in line or b"\r" in line or b"\0" in line:
+        return 128, b"", b"corrupt symbolic ref"
+    if line.startswith(b"ref:"):
+        target = line[4:].lstrip(b" \t")
+        if not target:
+            return 128, b"", b"corrupt symbolic ref"
+        return 0, target + b"\n", b""
+    return 1, b"", b""
+
+
+def symref_no_recurse(exe: str, common: Path, admin: Path, ref: str, call, read_at) -> tuple[int, bytes, bytes]:
+    """Resolve a single symref hop via `symbolic-ref --no-recurse` or safe loose-ref fallback on Git < 2.40."""
+    if exe not in _SYMREF_NO_RECURSE_UNSUPPORTED:
+        rc, out, err = call(["symbolic-ref", "-q", "--no-recurse", ref])
+        if rc != 129 or b"no-recurse" not in err:
+            return rc, out, err
+        _SYMREF_NO_RECURSE_UNSUPPORTED.add(exe)
+    return read_loose_symref(common, admin, ref, read_at)
+
+
+def read_policy_tree_listings(
+    top: Path, tree: list[str | None], oids: list[str], children: int, tree_cap: int,
+    policy_files: tuple[str, ...], byte_cap: int, tick, git_fn, batch_check_fn, sig_fn, error_cls,
+) -> tuple[dict[str, bytes], dict[str, tuple], dict[str, tuple[str, int]]]:
+    """Read up to `tree_cap` `.goodfence` trees in one `cat-file --batch` + one blob `batch-check`."""
+    cand_rep: dict[str, str] = {}
+    for k in range(-1, children):
+        if (t := tree[k + 1]) is not None and t not in cand_rep and len(cand_rep) < tree_cap:
+            cand_rep[t] = oids[k + 1]
+    if not cand_rep:
+        return {}, {}, {}
+    width = len(oids[0])
+    names = {p.removeprefix(".goodfence/").encode("ascii"): p for p in policy_files}
+    tree_oids = sorted(cand_rep)
+    info, err = batch_check_fn(top, tree_oids)
+    if err or any(info[t][0] != "tree" for t in tree_oids):
+        raise error_cls(err or "policy directory is not a tree object")
+    small = [t for t in tree_oids if info[t][1] <= 1 << 16]
+    listings: dict[str, bytes] = {}
+    if small and sum(info[t][1] for t in small) <= byte_cap:
+        headers = {t: f"{t} tree {info[t][1]}\n".encode("ascii") for t in small}
+        payload = ("\n".join(small) + "\n").encode("ascii")
+        limit = sum(info[t][1] + len(headers[t]) + 1 for t in small)
+        out = git_fn(top, ["cat-file", "--batch"], payload, cap=limit)
+        pos, raw_len = 0, width // 2
+        for t in small:
+            tick()
+            hdr = headers[t]
+            start, end = pos + len(hdr), pos + len(hdr) + info[t][1]
+            if not out.startswith(hdr, pos) or out[end:end + 1] != b"\n":
+                raise error_cls("malformed git cat-file --batch tree response")
+            body, cur, entries = out[start:end], 0, []
+            while cur < len(body):
+                sp = body.find(b" ", cur)
+                nul = body.find(b"\0", sp + 1) if sp > cur else -1
+                if sp <= cur or nul <= sp + 1 or nul + 1 + raw_len > len(body):
+                    raise error_cls("malformed git tree object")
+                mode_b, name_b = body[cur:sp], body[sp + 1:nul]
+                oid_hex = body[nul + 1:nul + 1 + raw_len].hex()
+                cur = nul + 1 + raw_len
+                if name_b in names:
+                    mode = mode_b.decode("ascii").zfill(6)
+                    kind = {"040000": "tree", "160000": "commit"}.get(mode, "blob")
+                    entries.append(f"{mode} {kind} {oid_hex}\t{names[name_b]}\0".encode("ascii"))
+            listings[t], pos = b"".join(entries), end + 1
+    for t in tree_oids:
+        if t not in listings:
+            tick()
+            listings[t] = git_fn(top, ["ls-tree", "-z", "--end-of-options", cand_rep[t], "--", *policy_files])
+    sigs = {t: sig_fn(listings[t], width) for t in cand_rep}
+    blobs = sorted({e[1] for s in sigs.values() for e in s if e and e[0] == "blob"})
+    blob_info, err = batch_check_fn(top, blobs) if blobs else ({}, None)
+    if err:
+        raise error_cls(err)
+    return listings, sigs, blob_info
 
 
 def target_specs(repo, ref, run):

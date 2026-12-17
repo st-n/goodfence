@@ -460,6 +460,7 @@ def test_mc2_repo_local_config_masks_never_hide_changes(tmp_path: Path, monkeypa
         # Clean freshly git-init'd repo with default core.filemode = true stays on the config fast path.
         clean_repo = tmp_path / "clean_init"
         head_clean = git_init_and_commit(clean_repo, {"src/a.py": "x = 1\n"})
+        git_run(clean_repo, "config", "core.ignorecase", "false")
         _, ok_fast = lease_git._scan_config(
             str(clean_repo / ".git/config"),
             lease_git._LOC_BAD_SEC, lease_git._LOC_BAD_KEY, lease_git._LOC_EXACT,

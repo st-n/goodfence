@@ -135,10 +135,12 @@ def history(root: Path, since: datetime.date | None, limit: int) -> dict:
 
 def _window(top, oids, days, state, since, limit, tick) -> dict:
     """Charge distinct policy trees newest-first, stop before tree 129 or the byte cap, then parse each once."""
+    from goodfence.agent.prepush_refs import read_policy_tree_listings
     from goodfence.policy_diff import (POLICY_FILES, load_policy_from_tree, policy_listing_signature, waiver_expiry,
                                        waiver_rows_valid)
     tree = [s[1] if s and s[0] == "040000" else None for s in state] + [None]
     children, flags = min(limit, len(oids)), dict.fromkeys(("commit", "tree", "byte"), False)
+    raw_listings, cand_sigs, blob_info = read_policy_tree_listings(top, tree, oids, children, TREE_CAP, POLICY_FILES, BYTE_CAP, tick, _git, cat_file_batch_check, policy_listing_signature, ImpactError)
     rep, listings, sizes, retained = {}, {}, {}, 0
     for k in range(-1, children):  # k == -1 charges the tip; each child k charges its parent's tree.
         tick()
@@ -146,16 +148,14 @@ def _window(top, oids, days, state, since, limit, tick) -> dict:
             if len(rep) == TREE_CAP:
                 flags["tree"] = True
                 break
-            listing = _git(top, ["ls-tree", "-z", "--end-of-options", oids[k + 1], "--", *POLICY_FILES])
-            sig = policy_listing_signature(listing, len(oids[0]))
+            listing, sig = raw_listings[t], cand_sigs[t]
             unseen = sorted({e[1] for e in sig if e and e[0] == "blob"} - sizes.keys())
-            info, err = cat_file_batch_check(top, unseen)
-            if err or any(info[o][0] != "blob" or info[o][1] > BLOB_CAP for o in unseen):
-                raise ImpactError(err or "policy object is not a blob of at most 1 MiB")
-            if sum(sizes.values()) + sum(info[o][1] for o in unseen) > BYTE_CAP:
+            if any(blob_info[o][0] != "blob" or blob_info[o][1] > BLOB_CAP for o in unseen):
+                raise ImpactError("policy object is not a blob of at most 1 MiB")
+            if sum(sizes.values()) + sum(blob_info[o][1] for o in unseen) > BYTE_CAP:
                 flags["byte"] = True
                 break
-            sizes.update({o: info[o][1] for o in unseen})
+            sizes.update({o: blob_info[o][1] for o in unseen})
             rep[t], listings[t] = oids[k + 1], (listing, sig)
         retained = k + 1
     flags["commit"] = retained == children and len(oids) == limit + 1

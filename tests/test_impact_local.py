@@ -250,7 +250,7 @@ def test_late_veto_under_the_lock_blocks_reports_and_consent(tmp_path, monkeypat
     seed_counts(impact.dump_counts({(now(), "rust", SUPP, "blocked"): 2}))
     real, locked = impact._flock, []
     def late_veto(fd, deadline):
-        locked.append(os.path.samefile(f"/proc/self/fd/{fd}", state()))
+        locked.append(os.path.samestat(os.fstat(fd), os.stat(state())))
         (repo / impact.MARKER).write_text("")  # The veto lands after the unlocked probe, before the lock is held.
         return real(fd, deadline)
     monkeypatch.setattr(impact, "_flock", late_veto)
@@ -271,13 +271,14 @@ def test_bump_never_leaks_its_state_directory_fd(tmp_path, monkeypatch, body, mo
     repo = _bump(tmp_path, monkeypatch)
     (state() / impact.ENABLED).write_text(body)
     os.chmod(state() / impact.ENABLED, mode)
-    before = sorted(os.listdir("/proc/self/fd"))
+    fd_dir = "/proc/self/fd" if os.path.isdir("/proc/self/fd") else "/dev/fd"
+    before = sorted(os.listdir(fd_dir))
     for _ in range(3):
         try:
             impact._bump(repo, "python", SUPP, "blocked")
         except OSError:
             pass
-    assert sorted(os.listdir("/proc/self/fd")) == before and counts() is None
+    assert sorted(os.listdir(fd_dir)) == before and counts() is None
 
 
 def _bump(tmp_path: Path, monkeypatch) -> Path:
