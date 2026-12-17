@@ -157,3 +157,186 @@ def test_audit_records_strips_utf8_bom_and_help1_non_tty(monkeypatch):
 
     monkeypatch.setattr("sys.stdin", io.StringIO("junk\n"))
     assert main(["hook", "pre-push", "-h"]) == 2
+
+
+def _git_out(repo, *args, data=None):
+    import subprocess
+
+    return subprocess.run(
+        ["git", "--no-optional-locks", "-C", str(repo), *args],
+        input=data, check=True, capture_output=True,
+    ).stdout.decode("ascii").strip()
+
+
+def _mk_tree(repo, entries):
+    payload = b"".join(f"{mode} {kind} {oid}\t{name}\0".encode("utf-8") for mode, kind, oid, name in entries)
+    return _git_out(repo, "mktree", "-z", data=payload)
+
+
+def _mk_commit(repo, tree_oid, parents=(), msg="c"):
+    args = ["commit-tree", tree_oid]
+    for p in parents:
+        args += ["-p", p]
+    return _git_out(repo, *args, "-m", msg)
+
+
+def _repo_snap(root):
+    import hashlib
+
+    snap = {}
+    for path in root.rglob("*"):
+        st = path.lstat()
+        digest = hashlib.sha256(path.read_bytes()).digest() if path.is_file() and not path.is_symlink() else None
+        snap[path] = (st.st_mode, st.st_mtime_ns, digest)
+    return snap
+
+
+@pytest.mark.parametrize("fmt", ["sha1", "sha256"])
+def test_policies_portable_tree_inspection_and_no_objectmode(tmp_path, monkeypatch, fmt):
+    from goodfence import git_io
+
+    repo = tmp_path / f"pol_{fmt}"
+    repo.mkdir()
+    _git_out(repo, "init", "-q", "-b", "main", f"--object-format={fmt}")
+    _git_out(repo, "config", "user.email", "t@example.invalid")
+    _git_out(repo, "config", "user.name", "Test")
+    _git_out(repo, "remote", "add", "origin", str(tmp_path / "remote.git"))
+
+    cfg_blob = _git_out(repo, "hash-object", "-w", "--stdin",
+                        data=b'schema = 1\nmode = "team"\ntarget = "origin/main"\nlanguages = ["python"]\n')
+    base_blob = _git_out(repo, "hash-object", "-w", "--stdin", data=b'schema = 1\ndetector = "goodfence/2"\n')
+    dummy_blob = _git_out(repo, "hash-object", "-w", "--stdin", data=b"x\n")
+    link_blob = _git_out(repo, "hash-object", "-w", "--stdin", data=b"other\n")
+    sub_tree = _mk_tree(repo, [("100644", "blob", cfg_blob, "nested")])
+
+    # 1. Valid policy (regular 100644 config + executable 100755 baseline)
+    gf_valid = _mk_tree(repo, [("100644", "blob", cfg_blob, "config.toml"), ("100755", "blob", base_blob, "baseline.toml")])
+    c_valid = _mk_commit(repo, _mk_tree(repo, [("040000", "tree", gf_valid, ".goodfence")]), msg="valid")
+
+    # 2. `.goodfence` itself is a symlink (120000)
+    c_dir_link = _mk_commit(repo, _mk_tree(repo, [
+        ("120000", "blob", link_blob, ".goodfence"),
+        ("040000", "tree", gf_valid, "other"),
+    ]), msg="dir-link")
+
+    # 3. `.goodfence/config.toml` is a symlink (120000) and no valid baseline
+    gf_cfg_link = _mk_tree(repo, [("120000", "blob", cfg_blob, "config.toml")])
+    c_cfg_link = _mk_commit(repo, _mk_tree(repo, [("040000", "tree", gf_cfg_link, ".goodfence")]), msg="cfg-link")
+
+    # 4. `.goodfence/config.toml` is a subtree (040000)
+    gf_cfg_sub = _mk_tree(repo, [("040000", "tree", sub_tree, "config.toml")])
+    c_cfg_sub = _mk_commit(repo, _mk_tree(repo, [("040000", "tree", gf_cfg_sub, ".goodfence")]), msg="cfg-sub")
+
+    # 5. Oversized `.goodfence` tree (> 64 KiB) with valid config+baseline and symlinked waivers.toml
+    big_entries = [
+        ("100644", "blob", cfg_blob, "config.toml"),
+        ("100644", "blob", base_blob, "baseline.toml"),
+        ("120000", "blob", link_blob, "waivers.toml"),
+    ] + [("100644", "blob", dummy_blob, f"pad_{i:04d}_{'x' * 24}") for i in range(1800)]
+    gf_big = _mk_tree(repo, big_entries)
+    assert int(_git_out(repo, "cat-file", "-s", gf_big)) > (1 << 16)
+    c_big = _mk_commit(repo, _mk_tree(repo, [("040000", "tree", gf_big, ".goodfence")]), msg="big")
+
+    seen_ls_tree = []
+    orig_git = git_io._git
+
+    def spy_git(root, args, *a, **kw):
+        assert all("objectmode" not in str(arg) for arg in args), args
+        if args and args[0] == "ls-tree":
+            seen_ls_tree.append(list(args))
+        return orig_git(root, args, *a, **kw)
+
+    monkeypatch.setattr(git_io, "_git", spy_git)
+    git = prepush.Git(repo)
+    tips = {"v": c_valid, "dl": c_dir_link, "cl": c_cfg_link, "cs": c_cfg_sub, "big": c_big}
+    found, invalid = prepush._policies(git, tips, set(), {"origin"})
+
+    assert found == {c_valid: prepush.Target("origin", "main"), c_big: prepush.Target("origin", "main")}
+    assert invalid == set()
+    assert len(seen_ls_tree) == 1 and gf_big in seen_ls_tree[0]
+
+
+@pytest.mark.parametrize("fmt", ["sha1", "sha256"])
+def test_merge_git239_fallback_parity_and_immutability(tmp_path, monkeypatch, fmt):
+    from goodfence import git_io
+
+    repo = tmp_path / f"mrg_{fmt}"
+    repo.mkdir()
+    _git_out(repo, "init", "-q", "-b", "main", f"--object-format={fmt}")
+    _git_out(repo, "config", "user.email", "t@example.invalid")
+    _git_out(repo, "config", "user.name", "Test")
+
+    def blob(text):
+        return _git_out(repo, "hash-object", "-w", "--stdin", data=text.encode("utf-8"))
+
+    b0 = blob("0\n")
+    t_base = _mk_tree(repo, [("100644", "blob", b0, n) for n in ("a.py", "b.py", "c.py")])
+    c_base = _mk_commit(repo, t_base, msg="base")
+
+    # Clean merge: tip edits a.py, head edits b.py
+    c_clean_tip = _mk_commit(repo, _mk_tree(repo, [
+        ("100644", "blob", blob("tip\n"), "a.py"), ("100644", "blob", b0, "b.py"), ("100644", "blob", b0, "c.py"),
+    ]), [c_base], msg="clean-tip")
+    c_clean_head = _mk_commit(repo, _mk_tree(repo, [
+        ("100644", "blob", b0, "a.py"), ("100644", "blob", blob("head\n"), "b.py"), ("100644", "blob", b0, "c.py"),
+    ]), [c_base], msg="clean-head")
+
+    # Conflicting merge: both edit c.py differently
+    c_conf_tip = _mk_commit(repo, _mk_tree(repo, [
+        ("100644", "blob", b0, "a.py"), ("100644", "blob", b0, "b.py"), ("100644", "blob", blob("tip\n"), "c.py"),
+    ]), [c_base], msg="conf-tip")
+    c_conf_head = _mk_commit(repo, _mk_tree(repo, [
+        ("100644", "blob", b0, "a.py"), ("100644", "blob", b0, "b.py"), ("100644", "blob", blob("head\n"), "c.py"),
+    ]), [c_base], msg="conf-head")
+
+    # Criss-cross merge: two merge bases (c_clean_tip, c_clean_head), each merged into opposite sides
+    t_both = _mk_tree(repo, [
+        ("100644", "blob", blob("tip\n"), "a.py"), ("100644", "blob", blob("head\n"), "b.py"), ("100644", "blob", b0, "c.py"),
+    ])
+    c_cc_tip = _mk_commit(repo, _mk_tree(repo, [
+        ("100644", "blob", blob("tip\n"), "a.py"), ("100644", "blob", blob("head\n"), "b.py"),
+        ("100644", "blob", b0, "c.py"), ("100644", "blob", blob("t\n"), "t.py"),
+    ]), [c_clean_tip, c_clean_head], msg="cc-tip")
+    c_cc_head = _mk_commit(repo, _mk_tree(repo, [
+        ("100644", "blob", blob("tip\n"), "a.py"), ("100644", "blob", blob("head\n"), "b.py"),
+        ("100644", "blob", b0, "c.py"), ("100644", "blob", blob("h\n"), "h.py"),
+    ]), [c_clean_head, c_clean_tip], msg="cc-head")
+
+    common = repo / ".git"
+    before = _repo_snap(repo)
+
+    def run_all():
+        with prepush._private_view(common, fmt, c_clean_head) as view:
+            r_clean = prepush._merge(view, c_clean_head, c_clean_tip, [c_base])
+            conf_tree, conf_paths = prepush._merge(view, c_conf_head, c_conf_tip, [c_base])
+            conf_non_conflict = {p: row for p, row in prepush._entries(view, conf_tree).items() if p not in conf_paths}
+            conf_overlaid = view.text("rev-parse", prepush._overlay(
+                view, conf_tree, prepush._entries(view, c_conf_head), conf_paths,
+            ) + "^{tree}")
+            bases = (view.text("merge-base", "--all", c_cc_head, c_cc_tip) or "").splitlines()
+            assert len(bases) == 2
+            anc, anc_paths = prepush._ancestor(view, bases)
+            anc_tree = view.text("rev-parse", f"{anc}^{{tree}}")
+            r_cc = prepush._merge(view, c_cc_head, c_cc_tip, [anc])
+            return r_clean, (conf_paths, conf_non_conflict, conf_overlaid), (anc_tree, anc_paths), r_cc
+
+    direct = run_all()
+    assert direct[0] == (t_both, set())
+    assert direct[1][0] == {b"c.py"}
+    assert direct[2][1] == set() and direct[3][1] == set()
+
+    orig_git = git_io._git
+    intercepted = 0
+
+    def fake_git239(root, args, *a, **kw):
+        nonlocal intercepted
+        if args and args[0] == "merge-tree" and any(str(x).startswith("--merge-base=") for x in args):
+            intercepted += 1
+            return 129, b"", b"error: unknown option `merge-base='\n"
+        return orig_git(root, args, *a, **kw)
+
+    monkeypatch.setattr(git_io, "_git", fake_git239)
+    fallback = run_all()
+    assert intercepted == 4  # clean + conflict + criss-cross _ancestor + criss-cross _merge
+    assert fallback == direct
+    assert _repo_snap(repo) == before

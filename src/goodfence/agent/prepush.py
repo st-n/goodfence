@@ -19,8 +19,8 @@ from goodfence import git_io, policy
 from goodfence.agent.attach import MARKER_REL
 from goodfence.agent.launch import subprocess_deadline
 from goodfence.agent.prepush_refs import (
-    MAX_BYTES, RefUpdate, Refusal, allowed_orphans, candidates, load_toml, parse, remote_destination,
-    same_remote_url, valid_ref,
+    MAX_BYTES, RefUpdate, Refusal, allowed_orphans, candidates, load_toml, parse, parse_batch_trees,
+    remote_destination, same_remote_url, valid_ref,
 )
 from goodfence.agent.safeio import safe_read_repo_file
 from goodfence.config import CONFIG_REL, parse_config
@@ -187,22 +187,65 @@ def _tips(git: Git, pushed):
     return tips
 
 
+def _policy_tree_blobs(git, tree_sizes, basenames):
+    wanted = set(basenames)
+    small = [t for t, sz in tree_sizes.items() if sz <= 1 << 16]
+    entries: dict[str, dict[bytes, str]] = {}
+    if small and sum(tree_sizes[t] for t in small) <= 4 << 20:
+        out = git.read("cat-file", "--batch", data=("\n".join(small) + "\n").encode("ascii"))
+        for t, raw_entries in parse_batch_trees(out, small, tree_sizes, len(small[0]) // 2, wanted, Refusal).items():
+            entries[t] = {
+                name_b: oid_hex
+                for canon_mode, name_b, oid_hex in raw_entries
+                if canon_mode in (b"100644", b"100755")
+            }
+    names = tuple(b.decode("ascii") for b in basenames)
+    for t in tree_sizes:
+        if t in entries:
+            continue
+        listing = git.read("ls-tree", "-z", t, "--", *names)
+        found_map: dict[bytes, str] = {}
+        for rec in listing.split(b"\0"):
+            if not rec:
+                continue
+            meta, sep, name_b = rec.partition(b"\t")
+            parts = meta.split()
+            if not sep or len(parts) != 3:
+                raise Refusal("incomplete policy lookup")
+            if parts[0] in (b"100644", b"100755") and parts[1] == b"blob" and name_b in wanted:
+                found_map[name_b] = parts[2].decode("ascii")
+        entries[t] = found_map
+    return entries
+
+
 def _policies(git, tips, required, remotes):
     # One batch covers all unique objects, even when thousands of tags point at HEAD.
     ids = list(dict.fromkeys(tips.values()))
     if not ids:
         return {}, set()
     paths = policy.POLICY_FILES
-    ask = "".join(f"{oid}:{path}\n" for oid in ids for path in paths)
-    fmt = "--batch-check=%(objectname) %(objecttype) %(objectmode)"
-    rows = git.read("cat-file", fmt, data=ask.encode()).splitlines()
-    if len(rows) != len(ids) * len(paths):
+    basenames = tuple(p.removeprefix(".goodfence/").encode("ascii") for p in paths)
+    ask = "".join(f"{oid}:.goodfence\n" for oid in ids)
+    rows = git.read("cat-file", "--batch-check", data=ask.encode()).splitlines()
+    if len(rows) != len(ids):
         raise Refusal("incomplete policy lookup")
+    commit_tree, tree_sizes = {}, {}
+    for oid, row in zip(ids, rows, strict=True):
+        fields = row.split()
+        if len(fields) == 3 and fields[1] == b"tree" and fields[2].isdigit() and len(fields[0]) in (40, 64):
+            tree_oid = fields[0].decode("ascii")
+            commit_tree[oid] = tree_oid
+            tree_sizes[tree_oid] = int(fields[2])
+    if not tree_sizes:
+        return {}, set()
+    tree_entries = _policy_tree_blobs(git, tree_sizes, basenames)
     found, invalid, cache, blobs, targets = {}, set(), {}, {}, {}
-    for index, oid in enumerate(ids):
-        start = index * len(paths)
-        key = tuple(row.split()[0] if row.endswith((b" blob 100644", b" blob 100755")) else None
-                    for row in rows[start:start + len(paths)])
+    for oid in ids:
+        tree_oid = commit_tree.get(oid)
+        if not tree_oid:
+            continue
+        entries = tree_entries[tree_oid]
+        key = tuple(entries.get(b) for b in basenames)
         if not any(key[:2]):
             continue
         if key not in cache:
@@ -210,7 +253,7 @@ def _policies(git, tips, required, remotes):
             for path, blob in zip(paths, key, strict=True):
                 if blob:
                     if blob not in blobs:
-                        blobs[blob] = git.read("cat-file", "blob", blob.decode())
+                        blobs[blob] = git.read("cat-file", "blob", blob)
                     texts[path] = blobs[blob]
             try:
                 bundle = _authority_bundle({p: raw.decode() for p, raw in texts.items()}, [])
@@ -378,6 +421,19 @@ def _same_remote(git, target, remotes, args, repo_root):
     return False
 
 
+def _merge_fallback_args(git, head, tip, base):
+    person = "goodfence <hook@example.invalid> 0 +0000"
+
+    def syn(oid, label, parent=None):
+        tree = git.text("rev-parse", "--verify", "--end-of-options", f"{oid}^{{tree}}")
+        line = f"parent {parent}\n" if parent else ""
+        body = f"tree {tree}\n{line}author {person}\ncommitter {person}\n\n{label}\n"
+        return git.text("hash-object", "-t", "commit", "-w", "--stdin", data=body.encode())
+
+    b_syn = syn(base, "base")
+    return syn(tip, "tip", b_syn), syn(head, "head", b_syn)
+
+
 def _merge(git, head, tip, bases):
     # merge-tree may freshen existing trees and blobs even in an alternate.
     # Give the writer its own pack of the three input snapshots. Criss-cross
@@ -390,9 +446,12 @@ def _merge(git, head, tip, bases):
         git.read("pack-objects", "--window=0", "--compression=1", str(pack / "pack"), data=objects)
         token = git_io._object_source.set((git.root, json.dumps(directory, ensure_ascii=False)))
         try:
+            base_args = ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z"]
             explicit = ["--merge-base=" + bases[0]] if len(bases) == 1 else []
-            args = ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", *explicit, tip, head]
-            rc, out, _ = git_io._git(git.root, args)
+            rc, out, err = git_io._git(git.root, [*base_args, *explicit, tip, head])
+            if len(bases) == 1 and rc == 129 and (b"merge-base" in err or b"unknown option" in err):
+                t_syn, h_syn = _merge_fallback_args(git, head, tip, bases[0])
+                rc, out, err = git_io._git(git.root, [*base_args, t_syn, h_syn])
             if rc not in (0, 1) or not out.endswith(b"\0"):
                 raise Refusal("merge unavailable")
             merged, *paths = out[:-1].split(b"\0")

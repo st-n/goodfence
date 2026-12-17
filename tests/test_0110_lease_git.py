@@ -493,7 +493,12 @@ def test_mc2_repo_local_config_masks_never_hide_changes(tmp_path: Path, monkeypa
         r2, l2 = _mk_case("ignorecase")
         git_run(r2, "config", "core.ignoreCase", "true")
         (r2 / "scripts/DOOR.sh").write_text("evil\n", encoding="utf-8")
-        assert [i.file for i in _eval(r2, l2).issues] == ["scripts/DOOR.sh"]
+        want_case = (
+            ["scripts/door.sh"]
+            if os.path.samestat(os.lstat(r2 / "scripts/DOOR.sh"), os.lstat(r2 / "scripts/door.sh"))
+            else ["scripts/DOOR.sh"]
+        )
+        assert [i.file for i in _eval(r2, l2).issues] == want_case
 
         # 3. core.symlinks=false cannot mask symlink -> regular file with identical target text
         r3, l3 = _mk_case("symlinks")

@@ -121,7 +121,7 @@ def _regular(info):
 
 
 def _read(fd, name):
-    for _ in range(4):
+    for _ in range(32):
         leaf = os.open(name, _READ, dir_fd=fd)
         try:
             info = os.fstat(leaf)

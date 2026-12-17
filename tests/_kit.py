@@ -55,7 +55,9 @@ def git_stage_blob(root: Path, rel: str | bytes, content: str | bytes = b"", mod
         input=raw, check=True, capture_output=True,
     ).stdout.decode("ascii").strip()
     subprocess.run(
-        [b"git", b"--no-optional-locks", b"-C", os.fsencode(root), b"update-index", b"--add",
+        [b"git", b"--no-optional-locks", b"-C", os.fsencode(root),
+         b"-c", b"core.precomposeunicode=false", b"-c", b"core.ignorecase=false",
+         b"update-index", b"--add",
          b"--cacheinfo", f"{mode},{blob},".encode("ascii") + rel_b],
         check=True, capture_output=True,
     )

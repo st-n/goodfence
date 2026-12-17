@@ -215,6 +215,45 @@ def symref_no_recurse(exe: str, common: Path, admin: Path, ref: str, call, read_
     return read_loose_symref(common, admin, ref, read_at)
 
 
+def parse_raw_tree_entries(
+    body: bytes, raw_len: int, wanted: set[bytes] | frozenset[bytes] | dict[bytes, object], error_cls,
+) -> list[tuple[bytes, bytes, str]]:
+    """Parse raw Git tree bytes, returning `(canon_mode, name, oid_hex)` for entries in `wanted`."""
+    cur, out = 0, []
+    while cur < len(body):
+        sp = body.find(b" ", cur)
+        nul = body.find(b"\0", sp + 1) if sp > cur else -1
+        if sp <= cur or nul <= sp + 1 or nul + 1 + raw_len > len(body):
+            raise error_cls("malformed git tree object")
+        mode_b, name_b = body[cur:sp], body[sp + 1:nul]
+        oid_hex = body[nul + 1:nul + 1 + raw_len].hex()
+        cur = nul + 1 + raw_len
+        if not mode_b or any(b < 48 or b > 55 for b in mode_b):
+            raise error_cls("malformed git tree object")
+        if name_b in wanted:
+            out.append((mode_b.lstrip(b"0") or b"0", name_b, oid_hex))
+    return out
+
+
+def parse_batch_trees(
+    out: bytes, trees: list[str], sizes: dict[str, int], raw_len: int, wanted, error_cls, *, tick=None,
+) -> dict[str, list[tuple[bytes, bytes, str]]]:
+    """Parse `git cat-file --batch` tree records into matched `(canon_mode, name, oid_hex)` lists."""
+    pos, result = 0, {}
+    for t in trees:
+        if tick is not None:
+            tick()
+        hdr = f"{t} tree {sizes[t]}\n".encode("ascii")
+        start, end = pos + len(hdr), pos + len(hdr) + sizes[t]
+        if not out.startswith(hdr, pos) or out[end:end + 1] != b"\n":
+            raise error_cls("malformed git cat-file --batch tree response")
+        result[t] = parse_raw_tree_entries(out[start:end], raw_len, wanted, error_cls)
+        pos = end + 1
+    if pos != len(out):
+        raise error_cls("malformed git cat-file --batch tree response")
+    return result
+
+
 def read_policy_tree_listings(
     top: Path, tree: list[str | None], oids: list[str], children: int, tree_cap: int,
     policy_files: tuple[str, ...], byte_cap: int, tick, git_fn, batch_check_fn, sig_fn, error_cls,
@@ -235,40 +274,24 @@ def read_policy_tree_listings(
     small = [t for t in tree_oids if info[t][1] <= 1 << 16]
     listings: dict[str, bytes] = {}
     if small and sum(info[t][1] for t in small) <= byte_cap:
-        headers = {t: f"{t} tree {info[t][1]}\n".encode("ascii") for t in small}
+        sizes = {t: info[t][1] for t in small}
         payload = ("\n".join(small) + "\n").encode("ascii")
-        limit = sum(info[t][1] + len(headers[t]) + 1 for t in small)
+        limit = sum(sizes[t] + len(f"{t} tree {sizes[t]}\n") + 1 for t in small)
         out = git_fn(top, ["cat-file", "--batch"], payload, cap=limit)
-        pos, raw_len = 0, width // 2
-        for t in small:
-            tick()
-            hdr = headers[t]
-            start, end = pos + len(hdr), pos + len(hdr) + info[t][1]
-            if not out.startswith(hdr, pos) or out[end:end + 1] != b"\n":
-                raise error_cls("malformed git cat-file --batch tree response")
-            body, cur, entries = out[start:end], 0, []
-            while cur < len(body):
-                sp = body.find(b" ", cur)
-                nul = body.find(b"\0", sp + 1) if sp > cur else -1
-                if sp <= cur or nul <= sp + 1 or nul + 1 + raw_len > len(body):
-                    raise error_cls("malformed git tree object")
-                mode_b, name_b = body[cur:sp], body[sp + 1:nul]
-                oid_hex = body[nul + 1:nul + 1 + raw_len].hex()
-                cur = nul + 1 + raw_len
-                if name_b in names:
-                    if not mode_b or any(b < 48 or b > 55 for b in mode_b):
-                        raise error_cls("malformed git tree object")
-                    m = int(mode_b, 8)
-                    if stat.S_ISREG(m):
-                        mode, kind = ("100755" if m & 0o100 else "100644"), "blob"
-                    elif stat.S_ISLNK(m):
-                        mode, kind = "120000", "blob"
-                    elif (m & 0o170000) == 0o160000:
-                        mode, kind = "160000", "commit"
-                    else:
-                        mode, kind = "040000", "tree"
-                    entries.append(f"{mode} {kind} {oid_hex}\t{names[name_b]}\0".encode("ascii"))
-            listings[t], pos = b"".join(entries), end + 1
+        for t, raw_entries in parse_batch_trees(out, small, sizes, width // 2, names, error_cls, tick=tick).items():
+            entries = []
+            for canon_mode, name_b, oid_hex in raw_entries:
+                m = int(canon_mode, 8)
+                if stat.S_ISREG(m):
+                    mode, kind = ("100755" if m & 0o100 else "100644"), "blob"
+                elif stat.S_ISLNK(m):
+                    mode, kind = "120000", "blob"
+                elif (m & 0o170000) == 0o160000:
+                    mode, kind = "160000", "commit"
+                else:
+                    mode, kind = "040000", "tree"
+                entries.append(f"{mode} {kind} {oid_hex}\t{names[name_b]}\0".encode("ascii"))
+            listings[t] = b"".join(entries)
     for t in tree_oids:
         if t not in listings:
             tick()
