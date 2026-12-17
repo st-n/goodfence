@@ -5,13 +5,29 @@ build-backend = "hatchling.build"
 [project]
 name = "goodfence"
 version = "0.14.0"
-description = "Zero-dependency structural ratchets, Policy Authority v2, and blind cross-vendor code review for coding agents"
+description = "Policy gate and structural ratchet that stops coding agents from quietly weakening tests, linters, budgets, or repo rules — SARIF 2.1.0, git hooks, and blind multi-model review across 11 languages"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "docs/THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.11"
 dependencies = []
-keywords = ["static-analysis", "code-quality", "ratchet", "polyglot", "ai-agents", "governance"]
+keywords = [
+    "ai-agents",
+    "coding-agents",
+    "claude-code",
+    "codex",
+    "cursor",
+    "guardrails",
+    "static-analysis",
+    "code-quality",
+    "sarif",
+    "git-hooks",
+    "ratchet",
+    "polyglot",
+    "code-review",
+    "governance",
+    "linter",
+]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
