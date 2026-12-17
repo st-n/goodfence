@@ -1,3 +1,4 @@
+#![cfg(unix)]
 #![allow(clippy::disallowed_methods)] // The test drives the real binary, Python, git and strace.
 //! `P3.1` kill bars that need the real binary or Python: byte-identical counts and attribution, `strace`
 //! syscall budgets, child-check non-recording, and Stop pairing end to end (including across engines).

@@ -230,12 +230,18 @@ def test_assignment_negative_corpus() -> None:
 @pytest.mark.parametrize("separator", [b"_", b".", b"-"])
 def test_assignment_prefix_scan_scales_to_eight_mib(separator: bytes) -> None:
     durations = []
-    for size in (MAX_SCAN_BYTES // 4, MAX_SCAN_BYTES):
-        prefix = b"password\n"
-        sample = prefix + (b"a" + separator) * ((size - len(prefix)) // 2) + b"z"
-        started = time.perf_counter()
-        assert len(clear(sample, "long-key").data) == size
-        durations.append(time.perf_counter() - started)
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        for size in (MAX_SCAN_BYTES // 4, MAX_SCAN_BYTES):
+            prefix = b"password\n"
+            sample = prefix + (b"a" + separator) * ((size - len(prefix)) // 2) + b"z"
+            started = time.process_time()
+            assert len(clear(sample, "long-key").data) == size
+            durations.append(time.process_time() - started)
+    finally:
+        if was_enabled:
+            gc.enable()
     small, large = durations
     assert large < 3.0 and large <= 6 * small + 0.25
 
