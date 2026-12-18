@@ -66,7 +66,8 @@ def test_standalone_binary_text_pins_gh_floor_attestation_and_strictly_newer(tmp
     text = "\n".join(out)
     assert (code, err) == (0, [])
     assert "via standalone binary" in text
-    assert "gh >= 2.49" in text and "Ubuntu's packaged gh 2.46 lacks `gh attestation`" in text
+    assert "gh >= 2.68" in text and "lack `gh attestation verify --source-ref`" in text
+    assert "2.49" not in text and "2.46" not in text  # --source-ref first shipped in gh 2.68.0
     assert "strictly newer than the installed 0.13.0" in text
     assert "gh release download v<new-version> --repo st-n/goodfence" in text
     assert (f"gh attestation verify <file> --repo st-n/goodfence --signer-workflow {SIGNER} "

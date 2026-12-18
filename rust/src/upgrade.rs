@@ -12,7 +12,7 @@ const RUN: &str = "Run:";
 const SKILLS: [&str; 2] = ["Then refresh the agent skill:", "  goodfence skills install"];
 const FOOT: &str = "This command downloaded, executed and replaced nothing.";
 const STANDALONE: [&str; 4] = [
-    "Needs gh >= 2.49: Ubuntu's packaged gh 2.46 lacks `gh attestation`.",
+    "Needs gh >= 2.68: older gh releases lack `gh attestation verify --source-ref`.",
     "The release you download must be strictly newer than the installed {v}; replace the binary only after verification succeeds.",
     "  gh release download v<new-version> --repo st-n/goodfence --dir <new-empty-directory>",
     "  gh attestation verify <file> --repo st-n/goodfence --signer-workflow st-n/goodfence/.github/workflows/release.yml --source-ref refs/tags/v<new-version>",
@@ -196,7 +196,8 @@ mod tests {
         let text = a.out.join("\n");
         assert_eq!(a.code, 0);
         assert!(text.contains("via standalone binary"));
-        assert!(text.contains("gh >= 2.49") && text.contains("2.46") && text.contains("strictly newer than the installed 0.13.0"));
+        assert!(text.contains("gh >= 2.68") && text.contains("--source-ref`.") && text.contains("strictly newer than the installed 0.13.0"));
+        assert!(!text.contains("2.49") && !text.contains("2.46"), "--source-ref first shipped in gh 2.68.0");
         assert!(text.contains(&format!("--repo st-n/goodfence --signer-workflow {SIGNER} --source-ref refs/tags/v<new-version>")));
         assert!(text.ends_with("replaced nothing."));
     }
