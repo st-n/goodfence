@@ -36,14 +36,27 @@ goodfence also catches new copies of existing code, import cycles, forbidden imp
 
 ### Linux and macOS
 
-You need Git, Python 3.11 or later, [uv](https://docs.astral.sh/uv/) and GitHub CLI 2.68 or later signed in with `gh auth login`. Download the release, verify where it was built, and install only if verification succeeds. goodfence is not on PyPI.
+You need Git and Python 3.11 or later. Install from PyPI with [uv](https://docs.astral.sh/uv/) or `pip`:
 
 ```bash gf:norun=needs-published-release
-gh release download v0.13.0 --repo st-n/goodfence --pattern 'goodfence-*.whl' --pattern SHA256SUMS.txt &&
-  gh attestation verify goodfence-0.13.0-py3-none-any.whl --repo st-n/goodfence \
+uv tool install goodfence
+# or: pip install goodfence
+```
+
+On macOS (Apple Silicon) and Linux, you can also install via Homebrew, which ships both `goodfence` (Python) and the attested `goodfence-native` binary:
+
+```bash gf:norun=needs-published-release
+brew install st-n/tap/goodfence
+```
+
+For high-assurance offline verification before installing (requires GitHub CLI 2.68 or later signed in with `gh auth login`), download the release wheel, verify its build provenance attestation, and install only if verification succeeds:
+
+```bash gf:norun=needs-published-release
+gh release download v0.14.1 --repo st-n/goodfence --pattern 'goodfence-*.whl' --pattern SHA256SUMS.txt &&
+  gh attestation verify goodfence-0.14.1-py3-none-any.whl --repo st-n/goodfence \
     --signer-workflow st-n/goodfence/.github/workflows/release.yml \
-    --source-ref refs/tags/v0.13.0 &&
-  uv tool install ./goodfence-0.13.0-py3-none-any.whl
+    --source-ref refs/tags/v0.14.1 &&
+  uv tool install ./goodfence-0.14.1-py3-none-any.whl
 ```
 
 Try it in a disposable clone with full history and no existing `.goodfence/` policy. Nothing is committed or pushed:
@@ -57,12 +70,12 @@ goodfence check --target origin/main
 
 ### Windows
 
-**Read this before you download.** `goodfence.exe` (x86_64) has five commands: `check`, `facts`, `rekey`, `lease-check` and `hook`. It works in a repository that already has a committed goodfence policy. It cannot create one, because it has no `init` or `attach`; do that once with the Python version on Linux, macOS or WSL. It exits with code `2` on `mode = "local"`, `--format sarif`, C++ include rules, HLSL or Godot shaders, and conflicting or complex merges that its built-in three-way merge declines. For some highly repetitive files, its built-in merge can also accept a merge whose result differs from Git; protected CI running the Python engine is authoritative. The first launch of a freshly downloaded copy can take several seconds while Windows Defender scans it.
+**Read this before you download.** `goodfence.exe` (x86_64) implements `check`, `facts`, `rekey`, `lease-check`, `hook` (`stop`, `stop-config`, `pre-push`), `upgrade`, local `impact` admin flags (`--enable-local`, `--disable-local`, `--reset-local`), and `skills install`. Unported commands (`init`, `attach`, `doctor`, `review`, `report`, `bug-report`, and `impact` reporting) print one stable `goodfence-unsupported-native:` line and exit `2`; run the Python engine on Linux, macOS or WSL to create or manage policies. `goodfence.exe` also exits with code `2` on `mode = "local"`, `--format sarif`, C++ include rules, HLSL or Godot shaders, and conflicting or complex merges that its built-in three-way merge declines. For some highly repetitive files, its built-in merge can also accept a merge whose result differs from Git; protected CI running the Python engine is authoritative. The first launch of a freshly downloaded copy can take several seconds while Windows Defender scans it.
 
-With GitHub CLI 2.68 or later signed in (`gh auth login`), download the program together with its license notices:
+With GitHub CLI 2.68 or later signed in (`gh auth login`), download the signed archive (`goodfence-0.14.1-win-x64.zip`, which bundles `goodfence.exe` and all three license notices) or the standalone files together with their checksums:
 
 ```powershell gf:norun=needs-published-release
-gh release download v0.13.0 --repo st-n/goodfence --pattern goodfence.exe --pattern SHA256SUMS-win.txt `
+gh release download v0.14.1 --repo st-n/goodfence --pattern goodfence.exe --pattern SHA256SUMS-win.txt `
   --pattern LICENSE --pattern THIRD_PARTY_NOTICES.md --pattern COPYRIGHT-library.html
 ```
 
@@ -162,7 +175,7 @@ List a language under `[cycles] gate` to turn `warns` into `fails`. The first si
 
 ## Verify a release
 
-The Quickstart checks that our release workflow built the wheel from the `v0.13.0` tag. To check the bytes as well:
+The Quickstart checks that our release workflow built the wheel from the `v0.14.1` tag (PyPI distributions also carry PEP 740 attestations from the same Trusted Publisher workflow). To check the bytes as well (`SHA256SUMS.txt` covers the wheel, sdist and SBOM; `SHA256SUMS-native.txt` covers the `linux-x64`, `linux-arm64` and `macos-arm64` native archives):
 
 ```bash gf:norun=needs-published-release
 sha256sum -c --strict --ignore-missing SHA256SUMS.txt   # Linux
