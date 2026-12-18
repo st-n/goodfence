@@ -1,4 +1,4 @@
-"""Standalone Linux L1 differential and one-change benchmark. Run on CPython 3.14.4."""
+"""Standalone Linux L1 differential and one-change benchmark. Run on CPython 3.14.x (Unicode 16.0.0)."""
 import hashlib
 import json
 import os
@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 
 ROOT = Path(__file__).resolve().parents[3]
 NATIVE = ROOT / "rust/target/release/goodfence"
@@ -33,7 +34,7 @@ def compare(label, repo, lease, touched=(), denied=()):
     args = ["--root", repo, "--lease", lease]
     facts = run([*PYTHON, "facts", "--jsonl", "--lease", lease, "--root", repo])
     header = json.loads(facts.partition(b"\n")[0])
-    assert (header["schema"], header["python_version"]) == ("facts/1", "3.14.4")
+    assert header["schema"] == "facts/1" and header["python_version"].startswith("3.14."), header
     rc = header["exit_code"]
     assert rc == int(bool(denied)), (label, header)
     # facts/1 has a verdict but no per-path denial list. Read those findings from the same oracle.
@@ -232,8 +233,8 @@ def test_lease_witness_veto_rejects_warm_reads(tmp_path, built_release_receipt, 
 
 
 if __name__ == "__main__":
-    if sys.implementation.name != "cpython" or sys.version_info[:3] != (3, 14, 4) or not __debug__:
-        raise SystemExit("L1 requires CPython 3.14.4 with assertions enabled")
+    if sys.implementation.name != "cpython" or sys.version_info[:2] != (3, 14) or unicodedata.unidata_version != "16.0.0" or not __debug__:
+        raise SystemExit("L1 requires CPython 3.14.x with assertions enabled")
     os.umask(0o077)
     for key in list(os.environ):
         if key == "CI" or key.startswith(("GIT_", "GOODFENCE_")):

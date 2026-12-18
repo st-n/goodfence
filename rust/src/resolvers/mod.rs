@@ -14,8 +14,22 @@ pub use unreal::unreal_inventory;
 pub use wgsl::Wgsl;
 
 mod layout;
+use crate::facts_types::snapshot::LangDialect as Input;
 pub use layout::*;
-pub fn classify(p: &str) -> Option<(D, FileRole)> {
+
+pub fn classify(p: &str) -> Option<(Input, FileRole)> {
+    let dialect = match p.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
+        "sh" | "bash" => Input::Shell,
+        "ps1" | "psm1" => Input::PowerShell,
+        "psd1" => return Some((Input::PowerShell, FileRole::Manifest)),
+        _ => return classify_source(p).map(|(d, r)| (d.into(), r)),
+    };
+    let (dir, name) = split(p);
+    let test = common_test_path(dir, stem(name), "");
+    Some((dialect, if test { FileRole::Test } else { FileRole::Production }))
+}
+
+pub fn classify_source(p: &str) -> Option<(D, FileRole)> {
     let (dir, name) = split(p);
     if name == "Cargo.toml" {
         return Some((D::Rust, FileRole::Manifest));
@@ -52,7 +66,12 @@ pub fn classify(p: &str) -> Option<(D, FileRole)> {
                 || s.ends_with("_tests")
                 || s.ends_with("_test")
         }
-        _ => {
+        _ => common_test_path(dir, s, ext),
+    };
+    Some((dialect, if test { FileRole::Test } else { FileRole::Production }))
+}
+
+fn common_test_path(dir: &str, s: &str, ext: &str) -> bool {
             let lower = s.to_ascii_lowercase();
             dir.to_ascii_lowercase().split('/').any(|d| {
                 matches!(
@@ -67,16 +86,6 @@ pub fn classify(p: &str) -> Option<(D, FileRole)> {
                     ext,
                     "cs" | "kt" | "swift" | "cpp" | "cc" | "java" | "h" | "hpp"
                 ) && (s.ends_with("Test") || s.ends_with("Tests"))
-        }
-    };
-    Some((
-        dialect,
-        if test {
-            FileRole::Test
-        } else {
-            FileRole::Production
-        },
-    ))
 }
 
 fn declared(f: &FileFacts, src: &str, keyword: &str) -> Option<String> {
@@ -787,6 +796,59 @@ fn reduce_layers(
             || detail.starts_with("rust-include ")
         {
             *detail = detail.replace("\\\"", "\"");
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn script_edges(
+    scripts: &[crate::authority::script::ScriptFile],
+    rules: &[Rule],
+    out: &mut Resolution,
+) -> FenceResult<()> {
+    use crate::authority::script::EdgeStatus;
+    let mut refs = Vec::new();
+    for file in scripts {
+        let package = format!("{}:root", file.lang);
+        out.suppression_packages.insert(file.path.clone(), package.clone());
+        if file.facts.limit.is_some() {
+            continue;
+        }
+        let graph = out.packages.entry(package).or_default();
+        graph.nodes.insert(file.path.clone());
+        for (index, e) in file.facts.edges.iter().enumerate() {
+            let mut paths = Vec::new();
+            let mut external = None;
+            match (e.status, e.target.as_ref().filter(|t| !t.is_empty())) {
+                (EdgeStatus::Resolved, Some(t)) => {
+                    graph.link(&file.path, t, (file.path.clone(), e.line));
+                    paths.push(t.clone());
+                }
+                (EdgeStatus::External, target) => external = Some(target.unwrap_or(&e.raw).clone()),
+                _ => graph.unresolved += 1,
+            }
+            if !rules.is_empty() {
+                if e.raw.len() > 8192 {
+                    return Err(invalid("operand-byte-limit"));
+                }
+                refs.push(Reference {
+                    source: file.path.clone(),
+                    lang: file.lang.into(),
+                    operand: e.raw.clone(),
+                    site: (e.line, index, e.form(file.lang).into(), String::new()),
+                    paths,
+                    external,
+                    dev: false,
+                });
+            }
+        }
+    }
+    if !refs.is_empty() {
+        let (layers, evidence) = witnesses(rules, &refs)?;
+        out.layers.extend(layers);
+        out.evidence.extend(evidence);
+        if out.layers.values().map(BTreeSet::len).sum::<usize>() > 1_000_000 {
+            return Err(invalid("edge-site-limit"));
         }
     }
     Ok(())

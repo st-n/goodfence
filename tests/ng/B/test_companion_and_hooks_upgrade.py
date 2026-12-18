@@ -483,11 +483,19 @@ def test_f5_hook_ownership_full_body_and_legacy_allowlist_and_worktree(
     # 6. Linked-worktree .git file pointing to gitdir with legacy state -> rejected!
     wt = tmp_path / "worktree"
     wt.mkdir()
-    wt_gitdir = tmp_path / "real_gitdir" / "worktrees" / "wt1"
+    real_common = tmp_path / "real_primary" / ".git"
+    wt_gitdir = real_common / "worktrees" / "wt1"
     wt_gitdir.mkdir(parents=True)
     (wt / ".git").write_text(f"gitdir: {wt_gitdir}\n", encoding="utf-8")
+    (wt_gitdir / "gitdir").write_text(f"{wt / '.git'}\n", encoding="utf-8")
+    (wt_gitdir / "commondir").write_text("../..\n", encoding="utf-8")
     (wt_gitdir / "goodfence-hook-state.json").write_text("{}\n", encoding="utf-8")
     assert any(f["code"] == "goodfence-legacy-hook-state" for f in check_legacy_upgrade_guard(wt))
+    # Forged unverified .git pointer (no back-pointer / commondir) -> rejected as unsafe-gitdir (Carbon F4)
+    forged = tmp_path / "forged_wt"
+    forged.mkdir()
+    (forged / ".git").write_text(f"gitdir: {real_common}\n", encoding="utf-8")
+    assert any(f["code"] == "goodfence-unsafe-gitdir" for f in check_legacy_upgrade_guard(forged))
 
 
 def test_launch_uses_one_authenticated_buffer_and_private_stage(tmp_path, built_dist, monkeypatch):
@@ -626,14 +634,14 @@ def test_n4b_hooks_upgrade_refuses_and_fails_closed_on_probe_errors(
 
     def _case_unknown_subcmd_zero(cmd, **kw):
         if "--version" in cmd:
-            return _proc(cmd, 0, "goodfence 0.12.0-ng.1\n")
+            return _proc(cmd, 0, "goodfence 0.13.0\n")
         return _proc(cmd, 0, "ok\n")
 
     def _case_blocking_probe_fails_open(cmd, **kw):
         if cmd[0] == "git":
             return real_run_probe(cmd, **kw)
         if "--version" in cmd:
-            return _proc(cmd, 0, "goodfence 0.12.0-ng.1\n")
+            return _proc(cmd, 0, "goodfence 0.13.0\n")
         if _hu._PROBE_UNKNOWN_SUBCMD in cmd:
             return _proc(cmd, 2, "", "unknown subcommand\n")
         return _proc(cmd, 0, "pass\n")
@@ -641,7 +649,7 @@ def test_n4b_hooks_upgrade_refuses_and_fails_closed_on_probe_errors(
     for fake_probe, expected_msg in (
         (_case_timeout, "capability probe failed closed"),
         (_case_oserror, "capability probe failed closed"),
-        (_case_non_ng, "native -ng"),
+        (_case_non_ng, "native build at or above 0.13.0"),
         (_case_unknown_subcmd_zero, "unknown hook subcommand"),
         (_case_blocking_probe_fails_open, "blocking probe"),
     ):
@@ -653,10 +661,10 @@ def test_n4b_hooks_upgrade_refuses_and_fails_closed_on_probe_errors(
         assert _snapshot_tree(repo_with_hook) == snap_with
 
 
-def test_n4b_hooks_upgrade_cli_refuses_real_native_binary_lacking_pre_push(
+def test_n4b_hooks_upgrade_cli_probes_real_native_pre_push(
     tmp_path: Path, built_release_receipt: dict
 ) -> None:
-    """N4b-4b: CLI invocation with the real compiled native binary refuses nonzero with clear message and 0 writes."""
+    """N4b-4b: The real native binary must pass the entire contract before installation."""
     native_bin = Path(built_release_receipt["binary_path"])
     native_sha = built_release_receipt["sha256"]
     for name, with_hook in (("with_legacy_hook", True), ("without_hook", False)):
@@ -680,6 +688,47 @@ def test_n4b_hooks_upgrade_cli_refuses_real_native_binary_lacking_pre_push(
             text=True,
             check=False,
         )
-        assert proc.returncode != 0, f"expected nonzero refusal, got rc=0:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
-        assert "refusing" in proc.stderr.lower() and "hook pre-push" in proc.stderr.lower(), proc.stderr
-        assert _snapshot_tree(repo) == before, f"target repo mutated on refusal ({name})"
+        assert proc.returncode == 0, proc.stderr
+        hook = repo / ".git/hooks/pre-push"
+        assert hook.read_text() == _hu.render_native_pre_push_hook(native_bin.resolve(), native_sha)
+        assert [e for e in _snapshot_tree(repo) if e[0] != ".git/hooks/pre-push"] == [
+            e for e in before if e[0] != ".git/hooks/pre-push"
+        ]
+
+
+def test_darwin_root_admin_companion_executable_policy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """macOS root:admin/wheel 0775 framework binaries are allowed; non-root/world/Linux group-writable still fail closed."""
+    if os.name != "posix":
+        return
+    import types
+    comp = sys.modules["_goodfence_native_companion"]
+    dummy = tmp_path / "python3.11"
+    dummy.write_text("", encoding="utf-8")
+
+    def fake_stat(uid: int, gid: int, mode: int):
+        return types.SimpleNamespace(st_uid=uid, st_gid=gid, st_mode=mode)
+
+    fake_grp = types.SimpleNamespace(
+        getgrgid=lambda g: types.SimpleNamespace(gr_name={0: "wheel", 80: "admin", 99: "staff"}[g], gr_mem=["other"])
+    )
+    monkeypatch.setattr(comp, "grp", fake_grp)
+    monkeypatch.setattr(comp.os, "geteuid", lambda: 501)
+    monkeypatch.setattr(comp.os, "getegid", lambda: 20)
+
+    # On darwin: root:admin and root:wheel 0o100775 are permitted.
+    monkeypatch.setattr(comp.sys, "platform", "darwin")
+    for gid in (0, 80):
+        monkeypatch.setattr(comp.os, "stat", lambda _p, g=gid: fake_stat(0, g, 0o100775))
+        comp._check_posix_non_writable(dummy, "companion python executable")
+
+    # On darwin: non-root group-writable, wrong group, and world-writable MUST fail closed.
+    for uid, gid, mode in [(501, 80, 0o100775), (0, 99, 0o100775), (0, 80, 0o100777)]:
+        monkeypatch.setattr(comp.os, "stat", lambda _p, u=uid, g=gid, m=mode: fake_stat(u, g, m))
+        with pytest.raises(CompanionIsolationError):
+            comp._check_posix_non_writable(dummy, "companion python executable")
+
+    # On Linux: root:80 0o100775 MUST still fail closed.
+    monkeypatch.setattr(comp.sys, "platform", "linux")
+    monkeypatch.setattr(comp.os, "stat", lambda _p: fake_stat(0, 80, 0o100775))
+    with pytest.raises(CompanionIsolationError, match="group-writable"):
+        comp._check_posix_non_writable(dummy, "companion python executable")

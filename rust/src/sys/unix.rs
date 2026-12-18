@@ -88,6 +88,32 @@ impl SafeDirHandle {
         Ok(h)
     }
     pub(crate) fn path(&self) -> &Path { &self.path }
+    /// A fresh open file description of the same directory: `flock` is per description, so each lock needs its own.
+    pub(crate) fn reopen(&self) -> FenceResult<Self> {
+        let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC;
+        let fd = unsafe { libc::openat(self.fd, c".".as_ptr(), flags) };
+        if fd < 0 { return Err(last_e("goodfence-reopen")); }
+        Ok(Self { fd, path: self.path.clone() })
+    }
+    /// Non-blocking exclusive `flock` on the directory descriptor (the lock Python takes in `safeio._flock`).
+    pub(crate) fn try_flock(&self) -> FenceResult<bool> {
+        loop {
+            if unsafe { libc::flock(self.fd, libc::LOCK_EX | libc::LOCK_NB) } == 0 { return Ok(true); }
+            match io::Error::last_os_error().raw_os_error() {
+                Some(libc::EWOULDBLOCK) => return Ok(false),
+                Some(libc::EINTR) => {}
+                _ => return Err(last_e("goodfence-flock")),
+            }
+        }
+    }
+    pub(crate) fn funlock(&self) { unsafe { libc::flock(self.fd, libc::LOCK_UN); } }
+    /// Remove one entry relative to this descriptor, then make the removal durable.
+    pub(crate) fn unlink_child(&self, name: &str) -> FenceResult<()> {
+        paths::validate_single_component(name)?;
+        if unsafe { libc::unlinkat(self.fd, cstr(name.as_bytes())?.as_ptr(), 0) } != 0 { return Err(last_e("goodfence-unlink")); }
+        if unsafe { libc::fsync(self.fd) } != 0 { return Err(last_e("goodfence-dir-fsync")); }
+        Ok(())
+    }
     pub(crate) fn dir_identity(&self) -> FenceResult<FileIdentity> { Ok(stat_parts(&fstat_fd(self.fd)?).1) }
     pub(crate) fn stat_child(&self, name: &str) -> FenceResult<DirEntryMeta> {
         paths::validate_single_component(name)?;
@@ -240,6 +266,15 @@ pub(crate) fn verify_private_file_handle(file: &SafeFileHandle) -> FenceResult<(
     let st = fstat_fd(file.fd)?;
     if st.st_uid != current_euid() || mode_bits(st.st_mode) & 0o170_077 != 0o100_000 {
         return Err(fe(ErrorKind::UnsafeAcl, "goodfence-private-file", "owner-only regular file required"));
+    }
+    Ok(())
+}
+
+/// Owner-only regular file with a single link, the Python `private_leaf` contract for local counts.
+pub(crate) fn verify_private_leaf(file: &SafeFileHandle) -> FenceResult<()> {
+    verify_private_file_handle(file)?;
+    if fstat_fd(file.fd)?.st_nlink != 1 {
+        return Err(fe(ErrorKind::UnsafeAcl, "goodfence-private-file", "single-link file required"));
     }
     Ok(())
 }

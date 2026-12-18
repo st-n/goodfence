@@ -501,3 +501,11 @@ def test_scope_narrowing_withholds_affected_classes(tmp_path, after_cfg, withhel
 def test_cli_usage_errors_exit_2_without_stdout(argv):
     rc, out, err = run(*argv)
     assert (rc, out) == (2, "") and err.startswith("goodfence impact: ")
+
+
+def test_script_hard_failures_are_counted_separately_from_test_skips():
+    for rule in ("goodfence-gate-bypass-added", "goodfence-parse-limit",
+                 "goodfence-script-suppression-widened", "goodfence-function-size-limit"):
+        for file, lang in (("a.sh", "shell"), ("a.bash", "shell"), ("a.PS1", "powershell"), ("a.psm1", "powershell")):
+            assert impact.attribute([(rule, file, "HARD FAIL")]) == (rule, lang)
+    assert impact.attribute([("goodfence-gate-trap-warn", "a.sh", "WARN")]) is None

@@ -402,3 +402,15 @@ def test_waiver_source_row_identity_posix_uri_encoding_and_missing_root_fatal_sa
     file_sarif = json.loads(capsys.readouterr().out)
     assert file_sarif["runs"][0]["invocations"][0]["executionSuccessful"] is False
     assert str(not_a_dir) not in json.dumps(file_sarif)
+
+
+def test_script_rules_have_independent_ids_and_default_levels():
+    warnings = {"goodfence-function-size-warn", "goodfence-gate-trap-warn"}
+    errors = {"goodfence-function-size-limit", "goodfence-gate-bypass-added",
+              "goodfence-script-suppression-widened", "goodfence-parse-limit"}
+    findings = [Finding("WARN" if rule in warnings else "HARD FAIL", rule, "a.sh", 1, "run", "ok", "failed")
+                for rule in sorted(warnings | errors)]
+    run = build_sarif_log(findings)["runs"][0]
+    levels = {r["id"]: r["defaultConfiguration"]["level"] for r in run["tool"]["driver"]["rules"]}
+    assert levels == {r: "warning" if r in warnings else "error" for r in warnings | errors}
+    assert {r["ruleId"] for r in run["results"]} == warnings | errors

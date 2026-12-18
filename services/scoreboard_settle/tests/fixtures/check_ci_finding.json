@@ -1,0 +1,26 @@
+{
+  "ok": false,
+  "mode": "team",
+  "policy_digest": "650834e4fdc4093303f4927696c264c4ae55229b6004652d22d18cd248c383d2",
+  "hard_fail": 1,
+  "warn": 0,
+  "waived": [],
+  "notices": [],
+  "advisory": [],
+  "findings": [
+    {
+      "severity": "HARD FAIL",
+      "rule": "goodfence-suppression-grown",
+      "file": "a.py",
+      "line": 2,
+      "symbol": "suppressions.python:root",
+      "expected": "<= 0",
+      "actual": "1",
+      "detail": "lint suppression count increased above baseline ceiling"
+    }
+  ],
+  "files_by_lang": {
+    "python": 1
+  },
+  "unresolved_edges": {}
+}

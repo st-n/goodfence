@@ -22,10 +22,13 @@ from goodfence.review.pack import EvidencePack, compute_pack_digest
 from goodfence.review.providers import (
     ProviderSpec,
     build_cli_argv,
+    FrameNonceCollisionError,
     build_cli_env,
     frame_nonce_for_pack,
     load_providers_config,
     prepare_provider,
+    render_http_user_message,
+    render_pack_blocks,
     run_provider,
 )
 from goodfence.review.secrets import UserConfigError, clear
@@ -756,3 +759,27 @@ def test_readonly_teardown_short_timeout_and_nonzero_oversize_priority(
     fail_big_spec = ProviderSpec("fb", "cli", "m", client="custom", argv=(str(fail_big_stub),), isolation="none")
     res_fb = _run_prov(fail_big_spec, pack, prompt, timeout_s=5.0, base_env=base_env)
     assert res_fb.status == "error" and res_fb.raw_report is None
+
+
+def test_report_cap_parameter_and_pack_block_framing_keep_round_one_bytes(tmp_path: Path) -> None:
+    """`max_report_bytes` bounds stdout and `{out_file}` reports; Round-1 framing is the shared blocks under its nonce."""
+    pack = _dummy_pack()
+    prompt = clear(build_review_prompt(pack.digest).encode("utf-8"), "prompt")
+    tool = tmp_path / "flood"
+    tool.write_text(f"#!{sys.executable}\nimport sys\nsys.stdin.buffer.read()\nsys.stdout.buffer.write(b'Z' * 5000)\n", encoding="utf-8")
+    os.chmod(tool, 0o700)
+    spec = ProviderSpec("fl", "cli", "m", client="custom", isolation="none", argv=(str(tool),))
+    env = {"PATH": os.environ.get("PATH", "")}
+    for cap in (100, 4096):
+        res = _run_prov(spec, pack, prompt, timeout_s=5.0, base_env=env, max_report_bytes=cap)
+        assert res.status == "ok" and res.raw_report is not None and len(res.raw_report) == cap + 1
+    assert len(_run_prov(spec, pack, prompt, timeout_s=5.0, base_env=env).raw_report) == 5000
+
+    nonce = frame_nonce_for_pack(pack.digest)
+    blocks = render_pack_blocks(pack, nonce)
+    assert [b.split(" ")[1] for b in blocks] == ["MANIFEST", "E0001"]
+    assert all(b.endswith(f">>>END {nonce}\n") for b in blocks)
+    intro = f"Review sealed pack {pack.digest}. Respond strictly with `REVIEW {CONTRACT_VERSION} pack={pack.digest}`.\n"
+    assert render_http_user_message(pack) == "\n".join([intro, *blocks])
+    with pytest.raises(FrameNonceCollisionError):
+        render_pack_blocks(pack, "x = 1")  # the E0001 body contains this "nonce"

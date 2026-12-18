@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 use super::*;
+use super::raw::{BareCr, Raw};
 use crate::lease::witness::Witness;
 use admin::{Admin, config_error};
 use gix_attributes::{
@@ -16,7 +17,7 @@ pub(crate) struct View {
     pub base: Tree,
     pub index: Tree,
     pub work: Tree,
-    pub raw: BTreeMap<String, [u8; 32]>,
+    pub raw: BTreeMap<String, Raw>,
     pub base_id: String,
     pub head_id: String,
     pub index_digest: [u8; 32],
@@ -119,8 +120,22 @@ fn monitored(path: &str) -> bool {
                     | "compute"
                     | "gdshader"
                     | "gdshaderinc"
+                    | "sh"
+                    | "bash"
+                    | "ps1"
+                    | "psm1"
+                    | "psd1"
             )
         })
+}
+
+#[test]
+fn monitors_script_and_manifest_attributes() {
+    for ext in ["sh", "bash", "ps1", "psm1", "psd1"] {
+        let path = format!("src/app.{ext}");
+        assert!(monitored(&path) && monitored(&path.to_uppercase()));
+    }
+    assert!(!monitored("assets/art.png"));
 }
 
 struct Attributes(Search, MetadataCollection, bool);
@@ -141,12 +156,13 @@ impl Attributes {
                 true,
             )
             .map_err(|_| config_error())?;
-        for (path, bytes) in controls
+        let mut attr_files: Vec<(&str, &[u8])> = controls
             .iter()
             .filter(|(p, _)| basename(p) == ".gitattributes")
             .map(|(p, b)| (p.as_str(), b.as_slice()))
-            .chain([("attributes", info)])
-        {
+            .collect();
+        attr_files.sort_by_key(|&(p, _)| (p.bytes().filter(|&b| b == b'/').count(), p));
+        for (path, bytes) in attr_files.into_iter().chain([("attributes", info)]) {
             for row in gix_attributes::parse(bytes) {
                 row.map_err(|_| config_error())?;
             }
@@ -164,6 +180,10 @@ impl Attributes {
     }
 
     fn rules(&self, path: &str, case: Case, autocrlf: bool) -> Result<Transform> {
+        self.effective(path, case, autocrlf, false)
+    }
+
+    fn effective(&self, path: &str, case: Case, autocrlf: bool, audit: bool) -> Result<Transform> {
         if !self.2 {
             return Ok(Transform {
                 auto: autocrlf,
@@ -180,6 +200,7 @@ impl Attributes {
         };
         for m in out.iter() {
             match m.assignment.to_string().as_str() {
+                s if audit && !matches!(s.split('=').next(), Some("filter" | "working-tree-encoding")) => (),
                 "text" | "crlf" | "crlf=input" => rule.text = true,
                 "-text" | "-crlf" => rule.binary = true,
                 "text=auto" => rule.auto = true,
@@ -201,6 +222,19 @@ impl Attributes {
         }
         Ok(rule)
     }
+}
+
+pub(crate) fn audit(admin: &Admin, db: &Database, files: &Tree) -> Result<()> {
+    let attributes = Attributes::new(&attrs(db, files, admin.cfg.hash)?, &admin.info_attrs)?;
+    let case = if admin.cfg.case_fold {
+        Case::Fold
+    } else {
+        Case::Sensitive
+    };
+    for path in files.keys().filter(|p| monitored(p)) {
+        attributes.effective(path, case, false, true)?;
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -508,7 +542,7 @@ pub(crate) fn scan_with<T>(
             let bytes = target.as_bytes();
             let oid = gix_object::compute_hash(hash, Kind::Blob, bytes).map_err(|_| invalid())?;
             work.insert(path.clone(), Leaf::new(0o120000, oid)?);
-            raw.insert(path.clone(), *blake3::hash(bytes).as_bytes());
+            raw.insert(path.clone(), Raw { digest: *blake3::hash(bytes).as_bytes(), bare_cr: BareCr::Unknown });
             continue;
         }
         let indexed = idx.files.get(path);
@@ -516,10 +550,10 @@ pub(crate) fn scan_with<T>(
         if idx.stable(path, id)
             && let Some(e) = indexed
             && (!policy || live.is_none())
-            && let Some((leaf, digest)) = cache.hit(path, id, transform, e)
+            && let Some((leaf, hit)) = cache.hit(path, id, transform, e)
         {
             work.insert(path.clone(), leaf);
-            raw.insert(path.clone(), digest);
+            raw.insert(path.clone(), hit);
             continue;
         }
         if live
@@ -562,7 +596,7 @@ pub(crate) fn scan_with<T>(
             mode,
             gix_object::compute_hash(hash, Kind::Blob, &clean).map_err(|_| invalid())?,
         )?;
-        let digest = *blake3::hash(bytes).as_bytes();
+        let hit = Raw { digest: *blake3::hash(bytes).as_bytes(), bare_cr: BareCr::of(bytes) };
         if let Some(l) = &mut live
             && (l.keep)(path)
         {
@@ -571,10 +605,10 @@ pub(crate) fn scan_with<T>(
             l.bytes.insert(path.clone(), contents);
         }
         if indexed == Some(&leaf) && (!policy || live.is_none()) {
-            cache.record(path, id, transform, leaf.clone(), digest, control.cloned());
+            cache.record(path, id, transform, leaf.clone(), hit, control.cloned());
         }
         work.insert(path.clone(), leaf);
-        raw.insert(path.clone(), digest);
+        raw.insert(path.clone(), hit);
     }
     let view = View {
         base,

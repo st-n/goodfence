@@ -1,4 +1,4 @@
-"""Agent `Stop` hook state machine and per-worktree `pre-push` hook (`goodfence hook`)."""
+"""Agent `Stop` hook state machine (`goodfence hook`)."""
 
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ def _parse_payload(raw: bytes | str) -> dict[str, Any]:
 
 @git_revision_snapshot()
 def _check_worktree_attachment(toplevel: Path):
-    """Stop takes a policy snapshot. Pre-push leaves authority evaluation to its checker."""
+    """Stop takes a policy snapshot."""
     attached, team_target, error = _attachment(toplevel)
     return attached, (lambda: _team_authority(toplevel, team_target)) if attached and not error else None, error
 
@@ -413,25 +413,26 @@ def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None):
         print(f"goodfence stop hook: {cause}", file=sys.stderr)
         return 2
 
-    toplevel, discovery_error = discover_git_toplevel(probe)
-    if discovery_error:
-        return _err(discovery_error)
-    if toplevel is None:
-        return 0
-    attached, snapshot, attach_err = _check_worktree_attachment(toplevel)
-    if attach_err:
-        return _err(f"attachment lookup error: {attach_err}")
-    if not attached:
-        return 0
-    try:
-        raw = json.dumps(payload) if payload is not None else raw_stdin
-        data = _parse_payload(raw if raw is not None else _read_stdin(deadline))
-    except (ValueError, RecursionError):
-        return _err("malformed hook JSON payload on stdin")
-    sess = _session_key(data)
-    explicit_new_turn = data.get("stop_hook_active") is False
-    authority = snapshot() if snapshot else None
-    state_target = _resolve_hook_state_target(toplevel)
+    with git_revision_snapshot():
+        toplevel, discovery_error = discover_git_toplevel(probe)
+        if discovery_error:
+            return _err(discovery_error)
+        if toplevel is None:
+            return 0
+        attached, snapshot, attach_err = _check_worktree_attachment(toplevel)
+        if attach_err:
+            return _err(f"attachment lookup error: {attach_err}")
+        if not attached:
+            return 0
+        try:
+            raw = json.dumps(payload) if payload is not None else raw_stdin
+            data = _parse_payload(raw if raw is not None else _read_stdin(deadline))
+        except (ValueError, RecursionError):
+            return _err("malformed hook JSON payload on stdin")
+        sess = _session_key(data)
+        explicit_new_turn = data.get("stop_hook_active") is False
+        authority = snapshot() if snapshot else None
+        state_target = _resolve_hook_state_target(toplevel)
     remaining = deadline - time.monotonic()
     checker_timeout = max(0.5, remaining - min(1.0, remaining * 0.1))
     metrics = not (os.environ.get("CI") or os.environ.get("GOODFENCE_NO_LOCAL_METRICS"))
@@ -468,9 +469,10 @@ def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None):
         for f in result["findings"]
     ):
         return _err("checker emitted malformed findings")
-    _, refreshed, error = _check_worktree_attachment(toplevel)
-    if error or not refreshed or refreshed() != authority:
-        return _err("team authority changed during check")
+    with git_revision_snapshot():
+        _, refreshed, error = _check_worktree_attachment(toplevel)
+        if error or not refreshed or refreshed() != authority:
+            return _err("team authority changed during check")
     hard_fails = [f for f in result["findings"] if f["severity"] == "HARD FAIL"]
     warns = result.get("warn", len(result["findings"]) - len(hard_fails))
     if (type(result.get("hard_fail")) is not int or result["hard_fail"] != len(hard_fails)
@@ -516,7 +518,7 @@ def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None):
 
 @subprocess_deadline(120)
 def run_hook_pre_push(*, repo: Path | None = None) -> int:
-    """Check only the current worktree. A failed attachment lookup blocks the push."""
+    """Legacy Python worktree API. Git dispatches directly to agent.prepush."""
     with _hook_signal_handlers():
         toplevel, err = discover_git_toplevel((repo or Path.cwd()).absolute())
         if toplevel is not None:

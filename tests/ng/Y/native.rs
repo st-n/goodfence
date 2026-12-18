@@ -364,3 +364,89 @@ fn pep263_skip_cookies_bare_cr_smuggling_and_deep_ifexp_parity() {
     assert_eq!(f_multi.directives.len(), 1);
     assert_eq!((f_multi.directives[0].line, f_multi.directives[0].end_line), (2, 4));
 }
+
+#[test]
+fn i3_d_python_callees_and_scope_bindings() {
+    let extract_bound = |path: &str, role: FileRole, raw: &[u8]| {
+        let mut buf = raw.to_vec();
+        let src = PaddedSource::from_vec(path, LangDialect::Python2, role, &mut buf);
+        crate::check::extract(&src).unwrap()
+    };
+    fn skips(f: &crate::facts_types::FileFacts) -> Vec<&crate::facts_types::DirectiveFact> {
+        f.directives.iter().filter(|d| d.rule == "goodfence-test-skip-added").collect()
+    }
+
+    // D2: Parenthesised callee, super().skipTest, raise pytest.skip.Exception, raise (SkipTest)
+    for src in [
+        "import pytest\ndef test_a(): (pytest.skip)('x')\n",
+        "import unittest\nclass C(unittest.TestCase):\n    def test_a(self): super().skipTest('x')\n",
+        "import pytest\ndef test_a(): raise pytest.skip.Exception('x')\n",
+        "from unittest import SkipTest\ndef test_a(): raise (SkipTest)('x')\n",
+    ] {
+        let f = extract_bound("tests/test_d2.py", FileRole::Test, src.as_bytes());
+        assert_eq!(skips(&f).len(), 1, "{src}");
+    }
+    // Negative control: bare references without call/raise do not trigger
+    let f_ref = extract_bound(
+        "tests/test_ref.py",
+        FileRole::Test,
+        b"import pytest\nx = pytest.skip\ny = pytest.skip.Exception\n",
+    );
+    assert!(skips(&f_ref).is_empty());
+
+    // D7: Class-body hidden test* members (annotated, tuple, chain, semicolon, for, if, with, try)
+    let base_cls = extract_bound(
+        "tests/test_c.py",
+        FileRole::Test,
+        b"import pytest\n@pytest.mark.skip\nclass S:\n    def test_old(self): pass\n",
+    );
+    let base_detail = skips(&base_cls)[0].detail.as_str();
+    for body in [
+        "    test_live: object = lambda self: None\n",
+        "    test_live, other = (lambda self: None, 1)\n",
+        "    a = test_live = lambda self: None\n",
+        "    x = 1; test_live = lambda self: None\n",
+        "    for test_live in [lambda self: None]: pass\n",
+        "    if True:\n        test_live = lambda self: None\n",
+        "    with ctx() as test_live: pass\n",
+        "    try:\n        test_live = lambda self: None\n    except Exception: pass\n",
+    ] {
+        let src = format!("import pytest\n@pytest.mark.skip\nclass S:\n    def test_old(self): pass\n{body}");
+        let f = extract_bound("tests/test_c.py", FileRole::Test, src.as_bytes());
+        assert_eq!(skips(&f).len(), 1, "{body}");
+        assert_ne!(skips(&f)[0].detail, base_detail, "{body}");
+    }
+
+    // D7: Same-file inheritance `class Sub(Base)` changes Base's bound members
+    let inh_head = extract_bound(
+        "tests/test_inh.py",
+        FileRole::Test,
+        b"import pytest\n@pytest.mark.skip\nclass S:\n    def test_old(self): pass\nclass Sub(S):\n    def test_live(self): pass\n",
+    );
+    assert_ne!(skips(&inh_head)[0].detail, base_detail);
+
+    // D7: Unconditional vs conditional setUp skip and module-level allow_module_level=True
+    let setup_uncond = extract_bound(
+        "tests/test_s.py",
+        FileRole::Test,
+        b"import unittest\nclass C(unittest.TestCase):\n    def setUp(self): self.skipTest('x')\n    def test_a(self): pass\n",
+    );
+    let setup_cond = extract_bound(
+        "tests/test_s.py",
+        FileRole::Test,
+        b"import unittest\nclass C(unittest.TestCase):\n    def setUp(self):\n        if cond: self.skipTest('x')\n    def test_a(self): pass\n",
+    );
+    assert_ne!(skips(&setup_uncond)[0].detail, skips(&setup_cond)[0].detail);
+
+    let mod_uncond = extract_bound(
+        "tests/test_m.py",
+        FileRole::Test,
+        b"import pytest\npytest.skip('x', allow_module_level=True)\ndef test_a(): pass\n",
+    );
+    let mod_cond = extract_bound(
+        "tests/test_m.py",
+        FileRole::Test,
+        b"import pytest\nif cond:\n    pytest.skip('x', allow_module_level=True)\ndef test_a(): pass\n",
+    );
+    assert_ne!(skips(&mod_uncond)[0].detail, skips(&mod_cond)[0].detail);
+}

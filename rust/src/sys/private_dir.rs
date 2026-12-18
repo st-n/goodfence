@@ -31,7 +31,7 @@ fn created(result: io::Result<()>) -> FenceResult<()> {
 }
 
 #[cfg(unix)]
-fn child(parent: &SafeDirHandle, name: &str) -> FenceResult<SafeDirHandle> {
+fn child(parent: &SafeDirHandle, name: &str, create: bool) -> FenceResult<SafeDirHandle> {
     use crate::custody::metadata::is_sticky_temp_mode;
     use std::ffi::CString;
     let st = fstat_fd(parent.fd)?;
@@ -39,6 +39,7 @@ fn child(parent: &SafeDirHandle, name: &str) -> FenceResult<SafeDirHandle> {
     if (st.st_uid != current_euid() && st.st_uid != 0) || (mode & 0o022 != 0 && !is_sticky_temp_mode(mode)) {
         return Err(refused());
     }
+    if !create { return parent.open_child_dir(name); }
     if let Ok(existing) = parent.open_child_dir(name) {
         return Ok(existing);
     }
@@ -94,8 +95,9 @@ pub(crate) fn verify_state_parent(path: &Path) -> FenceResult<()> {
 }
 
 #[cfg(windows)]
-fn child(parent: &SafeDirHandle, name: &str) -> FenceResult<SafeDirHandle> {
+fn child(parent: &SafeDirHandle, name: &str, create: bool) -> FenceResult<SafeDirHandle> {
     verify_state_parent(parent.path())?;
+    if !create { return parent.open_child_dir(name); }
     if let Ok(existing) = parent.open_child_dir(name) {
         return Ok(existing);
     }
@@ -109,7 +111,12 @@ fn child(parent: &SafeDirHandle, name: &str) -> FenceResult<SafeDirHandle> {
 impl SafeDirHandle {
     pub(crate) fn create_private_child(&self, name: &str) -> FenceResult<Self> {
         paths::validate_single_component(name)?;
-        private(child(self, name)?)
+        private(child(self, name, true)?)
+    }
+    /// Open an existing owner-private child directory. Nothing is created.
+    pub(crate) fn open_private_child(&self, name: &str) -> FenceResult<Self> {
+        paths::validate_single_component(name)?;
+        private(child(self, name, false)?)
     }
 }
 
@@ -124,6 +131,15 @@ fn private(dir: SafeDirHandle) -> FenceResult<SafeDirHandle> {
 
 /// Bind every component without following links, including existing parents.
 pub fn create_private_dir(path: &Path) -> FenceResult<SafeDirHandle> {
+    bind_private_dir(path, true)
+}
+
+/// As `create_private_dir`, but every component must already exist.
+pub fn open_private_dir(path: &Path) -> FenceResult<SafeDirHandle> {
+    bind_private_dir(path, false)
+}
+
+fn bind_private_dir(path: &Path, create: bool) -> FenceResult<SafeDirHandle> {
     paths::reject_hostile_os_path(path)?;
     let path = std::path::absolute(path).map_err(|_| refused())?;
     if path.file_name().is_none() || path.components().any(|c| c == Component::ParentDir) {
@@ -137,7 +153,7 @@ pub fn create_private_dir(path: &Path) -> FenceResult<SafeDirHandle> {
         };
         let name = name.to_str().ok_or_else(refused)?;
         paths::validate_single_component(name)?;
-        dir = child(&dir, name)?;
+        dir = child(&dir, name, create)?;
     }
     private(dir)
 }

@@ -14,6 +14,7 @@ import subprocess
 from pathlib import Path
 from types import MappingProxyType
 
+from goodfence.agent.prepush_refs import _ls_files_dir_error, audit_records, index_record, symref_no_recurse, target_specs
 from goodfence.agent.launch import run_bounded, subprocess_deadline
 from goodfence.source_io import (
     sticky_temp, git_ceiling, _read_at,
@@ -42,6 +43,7 @@ _ISOLATED_FLAGS = (
     "--no-replace-objects", "-c", "core.hooksPath=/dev/null", "-c", "diff.external=",
     "-c", "protocol.allow=never", "-c", "core.attributesFile=/dev/null",
 )
+_object_source: ContextVar[tuple[Path, str] | None] = ContextVar("object_source", default=None)
 _FALLBACK_PATH = ("/usr/local/bin", "/opt/homebrew/bin", *os.defpath.split(os.pathsep))
 
 
@@ -136,6 +138,8 @@ def _spawn_git(
             GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1", GIT_ALLOW_PROTOCOL="",
             GIT_GRAFT_FILE=os.devnull, GIT_ATTR_NOSYSTEM="1",
         )
+    if not ambient and (source := _object_source.get()) and repo == source[0]:
+        env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = source[1]
     if config_env:
         env["GIT_CONFIG_COUNT"] = str(len(config_env))
         for index, (key, value) in enumerate(config_env.items()):
@@ -152,9 +156,7 @@ def _ambient_config(exe: str, repo: Path, args: list[str]) -> tuple[int, bytes, 
     return _spawn_git(exe, repo, args, ambient=True)
 
 
-_safe_directories: ContextVar[dict[tuple[str, Path], list[str]] | None] = ContextVar(
-    "git_safe_directories", default=None,
-)
+_safe_directories: ContextVar[dict[tuple[str, Path], list[str]] | None] = ContextVar("git_safe_directories", default=None)
 
 
 def _safe_directory_flags(exe: str, root: Path) -> list[str]:
@@ -191,15 +193,15 @@ def _safe_directory(exe: str, root: Path) -> list[str]:
 
 @subprocess_deadline(120)
 def _git(
-    repo: Path, args: list[str], *, input_data: bytes | None = None, ambient: bool = False,
+    repo: Path, args: list[str], *, input_data: bytes | None = None, ambient: bool = False, bare: bool = False,
     limit: int = _MAX_SOURCE, prefix: bool = False,
 ) -> tuple[int, bytes, bytes]:
     try:
-        root = _nearest_worktree(repo)
+        root = repo if bare else _nearest_worktree(repo)
         if root is None:
             raise ValueError("not a git repository")
         dot_git = root / ".git"
-        admin = _admin_hint(dot_git, b"gitdir: ") or dot_git.resolve()
+        admin = root if bare else _admin_hint(dot_git, b"gitdir: ") or dot_git.resolve()
         common = _admin_hint(admin / "commondir") or admin
         config = git_records.audit_git_admin(common, admin, _read_at)
         exe = _pinned_git(os.environ.get("PATH", ""), (root, admin, common))
@@ -207,12 +209,9 @@ def _git(
             return _ambient_config(exe, repo, args)
         flags = [*_ISOLATED_FLAGS, "-c", "merge.default=", "-c", "merge.renormalize=false"]
         flags += _safe_directory_flags(exe, root)
-
-        config_env = config[1]
-
         def call(argv: list[str]) -> tuple[int, bytes, bytes]:
             return _spawn_git(exe, repo, [*flags, *argv], input_data=input_data, limit=limit,
-                              prefix=prefix, config_env=config_env)
+                              prefix=prefix, config_env=config[1])
 
         if _has_no_lazy_fetch(exe):
             flags.append("--no-lazy-fetch")
@@ -227,7 +226,7 @@ def _git(
                 flags += ["-c", f"core.excludesFile={os.fsdecode(output[:-1])}"]
             elif rc != 1:
                 raise OSError(err.decode(errors="replace").strip() or "cannot read core.excludesFile")
-        result = call(args)
+        result = symref_no_recurse(exe, common, admin, args[3], call, _read_at) if args[:3] == ["symbolic-ref", "-q", "--no-recurse"] and len(args) == 4 else call(args)
         if git_records.audit_git_admin(common, admin, _read_at) != config:
             raise OSError("Git administration changed during check")
         return result
@@ -266,13 +265,14 @@ def resolve_git_common_dir(repo: Path) -> tuple[Path | None, str | None]:
     return _git_path(repo, ["--path-format=absolute", "--git-common-dir"])
 
 
-def is_default_hooks_path(hooks: Path, common: Path) -> bool:
+def is_default_hooks_path(hooks: Path, common: Path, repo: Path | None = None) -> bool:
+    if repo and _git(repo, ["config", "--get", "core.hooksPath"], ambient=True)[0] != 1:
+        return False
     default = common / "hooks"
     try:
         return hooks.samefile(default)
     except FileNotFoundError:
         return hooks.resolve() == default.resolve()
-
 
 def resolve_git_worktree_paths(repo: Path) -> tuple[list[Path], str | None]:
     paths: list[Path] = []
@@ -363,13 +363,7 @@ def _audit_attributes(repo, paths, tree=None):
                                      input_data=body)
         if rc or err or not out.endswith(b"\0"):
             raise ValueError(err.decode(errors="replace") or "Git attribute lookup failed")
-        fields = iter(out[:-1].split(b"\0"))
-        for path in records:
-            for key in (b"filter", b"working-tree-encoding"):
-                if (next(fields, None), next(fields, None)) != (path, key) or next(fields, None) not in (b"unspecified", b"unset"):
-                    raise ValueError(f"unsupported {key.decode()} attribute for {os.fsdecode(path)!r}")
-        if next(fields, None) is not None:
-            raise ValueError("invalid Git attribute records")
+        audit_records(records, out)
 
 
 _RawTree = Mapping[bytes, tuple[str, str, str]]
@@ -474,9 +468,7 @@ def is_shallow_repo(repo: Path) -> bool:
     return shallow_status(repo)[0]
 
 
-_revisions: ContextVar[dict[tuple[Path, str], tuple[str | None, str | None]] | None] = ContextVar(
-    "git_revision_snapshot", default=None,
-)
+_revisions: ContextVar[dict | None] = ContextVar("git_revision_snapshot", default=None)
 
 
 @contextmanager
@@ -500,8 +492,7 @@ def pin_revision_snapshot() -> None:
 
 
 def _oid_line(out: str) -> str | None:
-    oid = out.removesuffix("\n")
-    return oid if out.endswith("\n") and _OID.fullmatch(oid) else None
+    return out[:-1] if out.endswith("\n") and _OID.fullmatch(out[:-1]) else None
 
 
 def resolve_commit(repo: Path, ref: str) -> tuple[str | None, str | None]:
@@ -512,11 +503,20 @@ def _resolve_commit(repo, ref, snapshot):
     key = (repo, ref)
     if snapshot is not None and key in snapshot:
         return snapshot[key]
-    rc, out, err = run_git(repo, ["rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"])
-    oid = _oid_line(out) if rc == 0 else None
-    result = (oid, None) if oid is not None else (
-        None, err.strip() or f"invalid commit response for `{ref}`",
-    )
+    try:
+        specs = (git_records.hex_target(repo, ref, run_git) if re.fullmatch("[0-9a-fA-F]{4,64}", ref)
+                 else target_specs(repo, ref, run_git))
+    except ValueError as exc:
+        return None, str(exc)
+    commits = set()
+    for spec in specs:
+        rc, out, err = run_git(repo, ["rev-parse", "--verify", "--end-of-options", f"{spec}^{{commit}}"])
+        if rc or not (oid := _oid_line(out)):
+            result = (None, err.strip() or f"invalid commit response for `{ref}`")
+            break
+        commits.add(oid)
+    else:
+        result = (commits.pop(), None) if len(commits) == 1 else (None, "ambiguous or missing target")
     if snapshot is not None:
         snapshot[key] = result
     return result
@@ -540,21 +540,16 @@ def resolve_target_ref(
     cli_target: str | None = None,
     config_target: str | None = None,
 ) -> tuple[str | None, str | None]:
-    if cli_target and cli_target.strip():
-        return cli_target.strip(), None
-    if config_target and config_target.strip():
-        return config_target.strip(), None
-    rc, out, _ = run_git(repo, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
-    if rc == 0 and out.strip():
-        return out.strip(), None
-    rc_full, out_full, _ = run_git(repo, ["symbolic-ref", "refs/remotes/origin/HEAD"])
-    if rc_full == 0 and out_full.strip():
-        return out_full.strip(), None
-    return (
-        None,
-        "cannot determine protected target ref: pass `--target <ref>`, set `target` in `.goodfence/config.toml`, "
-        "or configure `refs/remotes/origin/HEAD` (refusing unsafe HEAD~1/@{upstream} fallback)",
-    )
+    for target in (cli_target, config_target):
+        if target and target.strip():
+            return target.strip(), None
+    try:
+        if choices := target_specs(repo, "origin/HEAD", run_git):
+            return choices[0], None
+    except ValueError as exc:
+        return None, str(exc)
+    return None, ("cannot determine protected target ref: pass `--target <ref>`, set `target` in `.goodfence/config.toml`, "
+                  "or configure `refs/remotes/origin/HEAD` (refusing unsafe HEAD~1/@{upstream} fallback)")
 
 
 def resolve_merge_base(
@@ -571,7 +566,7 @@ def resolve_merge_base(
     resolved_target, err = resolve_target_ref(repo, cli_target=target_ref, config_target=config_target)
     if err is not None or resolved_target is None:
         return None, err or "missing target ref"
-    rc, out, mb_err = run_git(repo, ["merge-base", "HEAD", resolved_target])
+    rc, out, mb_err = merge_base_of(repo, "HEAD", resolved_target)
     if rc != 0 or not out.strip():
         detail = mb_err.strip() or f"ref `{resolved_target}` not found or unrelated to HEAD"
         return None, f"cannot resolve `git merge-base HEAD {resolved_target}`: {detail}"
@@ -824,14 +819,6 @@ def walk_tree_files(
     return sources, None
 
 
-def _ls_files_dir_error(err: bytes) -> str | None:
-    try:
-        git_records.check_diagnostics(err)
-    except git_records.GitRecordError as exc:
-        return str(exc)
-    return None
-
-
 def list_worktree_paths_raw(repo: Path) -> tuple[dict[bytes, str] | None, str | None]:
     """List Git worktree spellings losslessly, retaining the index's Git-link markers."""
     toplevel, err = discover_git_toplevel(repo)
@@ -842,7 +829,7 @@ def list_worktree_paths_raw(repo: Path) -> tuple[dict[bytes, str] | None, str | 
     for staged, (rc, output, stderr) in ((True, tracked), (False, others)):
         if rc:
             return None, stderr.decode(errors="replace").strip() or "git ls-files failed"
-        if dir_error := _ls_files_dir_error(stderr):
+        if dir_error := _ls_files_dir_error(stderr, git_records.check_diagnostics):
             return None, dir_error
         if output and not output.endswith(b"\0"):
             return None, "incomplete git ls-files output"
@@ -850,14 +837,12 @@ def list_worktree_paths_raw(repo: Path) -> tuple[dict[bytes, str] | None, str | 
             return None, f"git ls-files exceeds {_MAX_ENTRIES} entries"
         for record in output[:-1].split(b"\0") if output else ():
             if staged:
-                meta, sep, path = record.partition(b"\t")
-                if not sep or not path:
-                    return None, "invalid git ls-files stage record"
-                mode = meta.partition(b" ")[0]
-                if mode not in (b"100644", b"100755", b"120000", b"160000"):
-                    return None, "invalid git ls-files mode"
-                if mode == b"160000":
-                    paths[path] = "gitlink"
+                try:
+                    path, kind = index_record(record)
+                except ValueError as exc:
+                    return None, str(exc)
+                if kind:
+                    paths[path] = kind
                     continue
             else:
                 path = record
@@ -902,7 +887,7 @@ def walk_repo_files(
         rc, output, err = run_git_bytes(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
         if rc != 0:
             raise ValueError(err.decode(errors="replace").strip() or "git ls-files failed")
-        if dir_err := _ls_files_dir_error(err):
+        if dir_err := _ls_files_dir_error(err, git_records.check_diagnostics):
             raise ValueError(dir_err)
         if output and not output.endswith(b"\0"):
             raise ValueError("incomplete git ls-files output")
@@ -948,3 +933,16 @@ def _after_sticky_boundary(ancestors, device: int) -> None:
             if sticky_temp(info) and (git.st_uid not in (0, os.geteuid()) or not (_admin_hint(marker, b"gitdir: ") or (marker / "HEAD").lstat())):
                 continue
             raise PermissionError("Git repository discovery crossed a sticky world-writable directory")
+
+
+def irregular_path(repo, policy_files, tree=None):
+    if tree:
+        entries, err = list_tree_entries_raw(repo, tree)
+        paths = (os.fsdecode(p) for p, (mode, _, _) in entries.items() if mode not in ("100644", "100755"))
+    else:
+        entries, err = list_worktree_paths_raw(repo)
+        paths = (os.fsdecode(p) for p, kind in (entries or {}).items() if kind)
+    for path in paths:
+        if path in policy_files or git_records.source_path(path):
+            return f"monitored path is not a regular file: `{path}`"
+    return err

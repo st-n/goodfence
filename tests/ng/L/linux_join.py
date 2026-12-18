@@ -13,7 +13,26 @@ BUILD = RUST / "target/release"
 
 
 def compile_sealer(out):
-    subprocess.run(["cargo", "build", "--locked", "--release", "--manifest-path", RUST / "Cargo.toml"], check=True)
+    output = subprocess.check_output(
+        [
+            "cargo", "build", "--locked", "--release",
+            "--manifest-path", RUST / "Cargo.toml",
+            "--message-format=json-render-diagnostics",
+        ],
+        text=True,
+    )
+    lib_path = None
+    dep_dirs = set()
+    for row in map(json.loads, output.splitlines()):
+        if row.get("reason") != "compiler-artifact":
+            continue
+        for fn in row.get("filenames", ()):
+            path = Path(fn)
+            if path.suffix in (".rlib", ".so", ".dylib", ".dll"):
+                dep_dirs.add(path.parent)
+                if path.suffix == ".rlib" and row["target"]["name"] == "goodfence_native":
+                    lib_path = path
+    assert lib_path is not None, "cargo build did not emit goodfence_native rlib"
     src = """
 #![forbid(unsafe_code)]
 use goodfence_native::lease;
@@ -32,9 +51,11 @@ fn main() {
     shim = out / "seal.rs"
     shim.write_text(src)
     binary = out / "seal"
-    subprocess.run(["rustc", "--edition=2024", "-C", "panic=abort", shim, "-o", binary,
-                    "-L", f"dependency={BUILD / 'deps'}", "--extern",
-                    f"goodfence_native={BUILD / 'libgoodfence_native.rlib'}"], check=True)
+    cmd = ["rustc", "--edition=2024", "-C", "panic=abort", shim, "-o", binary]
+    for dep_dir in sorted(dep_dirs):
+        cmd.extend(["-L", f"dependency={dep_dir}"])
+    cmd.extend(["--extern", f"goodfence_native={lib_path}"])
+    subprocess.run(cmd, check=True)
     return binary
 
 

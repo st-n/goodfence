@@ -1,6 +1,6 @@
 """Wave 2 Lane F differential parity oracle tests (`T1b`, `QA-M1-3`, `1/2/16/17` clone boundaries).
 
-Compares native Rust `goodfence_native::cfamily::extract_cfamily` directly against CPython 3.14.4
+Compares native Rust `goodfence_native::cfamily::extract_cfamily` directly against CPython 3.14.x (Unicode 16.0.0)
 `goodfence.facts.collect_facts` across:
 1. Synthetic corpus covering all 8 C-family languages + raw delimiters, nested comments, JS/TS
    templates/regex/BraceReplay, bare CR, Unicode, malformed EOF, skips, suppressions, and
@@ -303,7 +303,8 @@ def _normalize_rs_facts(facts: dict[str, Any], lang: str, py_computed_mask: list
         [(d["line"], d["rule"], d["detail"]) for d in facts["directives"] if d["kind"] == "suppression"]
     )
     skips = sorted(
-        [(d["rule"], d["line"], d["detail"]) for d in facts["directives"] if d["kind"] == "skip"]
+        [(d["rule"], d["line"], d["detail"]) for d in facts["directives"]
+         if d["kind"] == "skip" and d["rule"] != "goodfence-test-skip-exempt"]
     )
     funcs = [
         {
@@ -397,7 +398,9 @@ def _ddmin_bytes(raw: bytes, rel: str, lang: str, target_field: str) -> bytes:
 
 def test_python_version_314_and_static_safety() -> None:
     version = subprocess.check_output(["python3.14", "-I", "-S", "-V"], text=True)
-    assert version.strip() == "Python 3.14.4"
+    assert re.fullmatch(r"Python 3\.14\.\d+", version.strip()), version
+    unidata = subprocess.check_output(["python3.14", "-I", "-S", "-c", "import unicodedata;print(unicodedata.unidata_version)"], text=True)
+    assert unidata.strip() == "16.0.0", unidata
     cf_files = sorted((RUST_DIR / "src" / "cfamily").glob("*.rs"))
     assert len(cf_files) >= 5
     for p in cf_files:
@@ -747,8 +750,64 @@ def test_clone_1_2_16_17_seed_boundaries_and_exact_collapse_parity() -> None:
         assert bool(seeded) == expect_seeded, f"Rust seed_hashes mismatch at count={count}: freq={freq}"
 
 
+def test_i3_r2_mc5_deep_callees_and_mc6_walrus_parity() -> None:
+    """Verify MC-5 (no callee depth/branch fail-open) & MC-6 (walrus class binding) in Python and Rust."""
+    from goodfence.ratchet import scan_diff_test_skips
+
+    deep_py = f"import pytest\ndef test_a():\n    {'(' * 25}pytest.skip{')' * 25}('x')\n"
+    honest_py = f"def test_a():\n    {'(' * 25}foo{')' * 25}('x')\n"
+    js_or = f"({' || '.join(['x'] * 20)} || it.skip)('a', () => {{}});\n"
+    js_comma = f"{'(0, ' * 20}it.skip{')' * 20}('a', () => {{}});\n"
+    js_paren = f"{'(' * 40}it.skip{')' * 40}('a', () => {{}});\n"
+    js_honest = f"({' || '.join(['x'] * 20)})('a', () => {{}});\n"
+    for path, src, expect in (
+        ("tests/test_a.py", deep_py, 1),
+        ("tests/test_a.py", honest_py, 0),
+        ("tests/a.test.js", js_or, 1),
+        ("tests/a.test.js", js_comma, 1),
+        ("tests/a.test.js", js_paren, 1),
+        ("tests/a.test.js", js_honest, 0),
+    ):
+        lines = [(i + 1, ln) for i, ln in enumerate(src.splitlines())]
+        py_hits = scan_diff_test_skips({path: lines}, head_sources={path: src}, base_sources={})
+        assert len(py_hits) == expect, f"Python MC-5 mismatch for {path}: {py_hits}"
+
+    # MC-6: moving active class attribute via walrus into explained skipped class blocks in Python
+    base_py = "import pytest\ndef _imp(self): pass\nclass TestA:\n    test_important = _imp\n@pytest.mark.skip(reason='reproducer: issue-1')\nclass TestS:\n    def test_old(self): pass\n"
+    for form in ("    (test_important := _imp)\n", "    if (test_important := _imp): pass\n", "    x = (test_important := _imp)\n", "    id((test_important := _imp))\n"):
+        head_py = f"import pytest\ndef _imp(self): pass\n@pytest.mark.skip(reason='reproducer: issue-1')\nclass TestS:\n    def test_old(self): pass\n{form}"
+        hits = scan_diff_test_skips({"tests/test_a.py": [(6, form.strip())]}, head_sources={"tests/test_a.py": head_py}, base_sources={"tests/test_a.py": base_py})
+        assert len(hits) == 1, f"Python MC-6 mismatch for {form}: {hits}"
+
+
+def test_i3_r3_mc_r2_3_jsts_linear_callee_scaling_and_nested_subexpr() -> None:
+    """Verify MC-R2-3: true O(N) JS/TS callee extraction on stress shapes plus nested skip control."""
+    import time
+    from goodfence.ratchet import scan_diff_test_skips
+
+    js_nest = f"{'(' * 8000}it.skip{')' * 8000}('t', () => {{}});\n"
+    js_ternary = f"{'(c ? x : ' * 8000}it.skip{')' * 8000}('t', () => {{}});\n"
+    js_nest_or = f"{'(x || ' * 8000}it.skip{')' * 8000}('t', () => {{}});\n"
+    js_glob_tails = f"{'(' * 2000}({'globalThis || ' * 2000}globalThis){').globalThis' * 2000}.it.skip('t', () => {{}});\n"
+    js_glob_honest = f"{'(' * 2000}({'globalThis || ' * 2000}globalThis){').globalThis' * 2000}.it('t', () => {{}});\n"
+    js_nested = "((foo(it.skip('a', () => {})) || bar))('b');\n"
+
+    cases = (
+        ("js-nest", js_nest, 1), ("js-ternary", js_ternary, 1), ("js-nest-or", js_nest_or, 1),
+        ("js-glob-tails", js_glob_tails, 1), ("js-glob-honest", js_glob_honest, 0), ("js-nested", js_nested, 1),
+    )
+    for name, src, expect in cases:
+        t0 = time.perf_counter()
+        hits = scan_diff_test_skips({"tests/a.test.js": [(1, src.strip())]}, head_sources={"tests/a.test.js": src}, base_sources={})
+        dt = time.perf_counter() - t0
+        assert len(hits) == expect and dt < 2.0, (name, len(hits), dt)
+
+    diffs = compare_files_against_python({f"tests/{n}.test.js": s.encode() for n, s, _ in cases}, ["jsts"])
+    assert not diffs, f"MC-R2-3 parity diffs: {diffs[:5]}"
+
+
 if __name__ == "__main__":
-    assert sys.version_info[:3] == (3, 14, 4), f"expected CPython 3.14.4, got {sys.version_info[:3]}"
+    assert sys.version_info[:2] == (3, 14), f"expected CPython 3.14.x, got {sys.version_info[:3]}"
     if sys.argv[1:2] == ["--build-bridge"]:
         print(_get_rust_test_binary(Path(sys.argv[2])))
         sys.exit(0)

@@ -3,7 +3,12 @@
 //! TypeScript type-position, case-label, ternary, and generic angle-list analysis (`_cfamily_expr.py`).
 
 use crate::cfamily::lex::{JsRole, Tok, TokKind};
-use crate::cfamily::lex_literals::{py_is_alnum, py_is_space};
+use crate::cfamily::lang_rules::{
+    is_js_after_expr_close, is_js_annotation_lead, is_js_as_type_stop, is_js_expr_prefix, is_js_expr_start,
+    is_js_modifier, is_js_not_operand, is_js_stmt_prefix, is_js_stmt_word, is_js_type_inner_stop,
+    is_js_type_list_stop, is_js_type_prefix_word, is_js_type_word, is_js_void_type_next,
+};
+use crate::cfamily::tokens::{py_is_alnum, py_is_space};
 use rustc_hash::FxHashMap;
 
 pub(crate) struct JsGroups<'a> {
@@ -11,95 +16,6 @@ pub(crate) struct JsGroups<'a> {
     pub(crate) angles: &'a FxHashMap<usize, usize>,
     pub(crate) opens: &'a FxHashMap<usize, usize>,
     pub(crate) angle_opens: &'a FxHashMap<usize, usize>,
-}
-
-pub(crate) fn is_js_type_word(s: &str) -> bool {
-    matches!(s, "typeof" | "keyof" | "readonly" | "unique" | "infer")
-}
-
-fn is_js_not_operand(s: &str) -> bool {
-    is_js_type_word(s)
-        || matches!(
-            s,
-            "as" | "satisfies" | "extends" | "implements" | "in" | "instanceof" | "is" | "return"
-                | "case" | "default" | "new" | "await" | "yield" | "delete" | "throw" | "else"
-                | "do" | "type" | "interface" | "class" | "let" | "const" | "var" | "export"
-        )
-}
-
-fn is_js_expr_prefix(s: &str) -> bool {
-    matches!(
-        s,
-        "as" | "await" | "delete" | "extends" | "in" | "instanceof" | "new" | "satisfies" | "typeof" | "void" | "yield"
-    )
-}
-
-pub(crate) fn is_js_as_type_stop(s: &str) -> bool {
-    matches!(
-        s,
-        "," | "=" | ";" | "&&" | "||" | "??" | "?" | ":" | "+" | "-" | "*" | "/" | "%" | "**"
-            | "==" | "!=" | "===" | "!==" | "<" | "<=" | ">" | ">=" | "in" | "instanceof"
-    )
-}
-
-fn is_js_after_expr_close(s: &str) -> bool {
-    matches!(
-        s,
-        "&&" | "||" | "??" | "?" | ":" | "," | ")" | "]" | "." | "?." | "*" | "%" | "**" | "=="
-            | "!=" | "===" | "!==" | "instanceof" | "=>" | "extends"
-    )
-}
-
-fn is_js_stmt_prefix(s: &str) -> bool {
-    matches!(s, "return" | "throw" | "else" | "do" | "case" | "default" | "of" | "export")
-}
-
-fn is_js_expr_start(s: &str) -> bool {
-    matches!(s, "[" | "{" | "!" | "~" | "+" | "-" | "++" | "--" | "<" | ">" | "/" | "/=" | "..." | "#" | "@")
-}
-
-fn is_js_modifier(s: &str) -> bool {
-    matches!(
-        s,
-        "readonly" | "declare" | "public" | "private" | "protected" | "static" | "abstract" | "override" | "accessor"
-    )
-}
-
-fn is_js_annotation_lead(s: &str) -> bool {
-    is_js_modifier(s) || matches!(s, "let" | "const" | "var" | "(" | "," | "{" | ";")
-}
-
-fn is_js_type_list_stop(s: &str) -> bool {
-    matches!(
-        s,
-        "+" | "-" | "*" | "/" | "%" | "**" | "??" | "!" | "~" | "++" | "--" | "<=" | ">=" | "<<"
-            | "^" | "?." | "..." | "@" | "#" | "in" | "instanceof" | "as" | "satisfies" | "class"
-            | "function" | "await" | "yield" | "delete" | "new" | "+=" | "-=" | "*=" | "/=" | "%="
-            | "**=" | "|=" | "&=" | "^=" | "<<=" | ">>=" | ">>>=" | "&&=" | "||=" | "??="
-    )
-}
-
-fn is_js_type_inner_stop(s: &str) -> bool {
-    if matches!(s, "+" | "-" | "..." | "in" | "as") {
-        return false;
-    }
-    is_js_type_list_stop(s) || matches!(s, "&&" | "||" | "==" | "!=" | "===" | "!==")
-}
-
-fn is_js_type_prefix_word(s: &str) -> bool {
-    is_js_type_word(s) || matches!(s, "extends" | "is" | "asserts" | "in" | "as" | "import")
-}
-
-fn is_js_void_type_next(s: &str) -> bool {
-    matches!(s, "," | ">" | ">>" | ">>>" | "|" | "&" | ")" | "]" | "}" | "=" | "?" | ":" | ";" | "=>" | "extends")
-}
-
-fn is_js_stmt_word(s: &str) -> bool {
-    matches!(
-        s,
-        "return" | "if" | "for" | "while" | "do" | "switch" | "throw" | "try" | "const" | "let"
-            | "var" | "break" | "continue" | "debugger"
-    )
 }
 
 #[inline]

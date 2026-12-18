@@ -245,6 +245,8 @@ fn supervise_until(
     if now >= deadline { return fail_outcome("Stop deadline exceeded", None, None, Some(sess), None); }
     let post_margin = (deadline.saturating_duration_since(now) / 10).min(Duration::from_millis(500));
     let checker_deadline = deadline.checked_sub(post_margin).unwrap_or(deadline);
+    // Local counts are prepared alongside the checker. The child never counts (`GOODFENCE_NO_LOCAL_METRICS=1`).
+    let ready = crate::impact::Ready::start(&toplevel);
     let checked = match runner.run_check(&toplevel, snapshot.mode.as_str(), checker_deadline, STOP_RAYON_WORKERS) {
         Ok(c) => c,
         Err(e) => return fail_outcome(e.message, None, None, Some(sess), None),
@@ -257,20 +259,27 @@ fn supervise_until(
         return fail_outcome("Stop deadline exceeded", child_pid, report_digest, Some(sess), None);
     }
     if checked.verdict.ok {
-        if let Err(e) = update_session(deadline, || store.reset_session(&sess, deadline)) {
-            return fail_outcome(e.message, child_pid, report_digest, Some(sess), None);
+        let taken = match update_session(deadline, || store.reset_session(&sess, deadline)) {
+            Ok(taken) => taken,
+            Err(e) => return fail_outcome(e.message, child_pid, report_digest, Some(sess), None),
+        };
+        if let Some(ready) = ready.as_ref().filter(|_| sess != "default" && !payload.explicit_new_turn) {
+            ready.observe(deadline, taken.as_ref(), "fixed"); // A new turn discards the prior attribution instead.
         }
         return StopOutcome { exit_code: 0, halt_cause: None, child_pid, report_digest, session_id: Some(sess), block_counts: None, stderr_summary: String::new() };
     }
     let Some(digest) = checked.verdict.findings_digest.as_deref() else {
         return fail_outcome("missing findings digest", child_pid, report_digest, Some(sess), None);
     };
+    let hard = || checked.verdict.hard_fails.iter().map(|f| (f.rule.as_str(), f.file.as_str()));
+    let seed = ready.as_ref().filter(|_| sess != "default").and_then(|r| r.seed(hard()));
     let counts = match update_session(deadline, || {
-        store.record_block(&sess, digest, payload.explicit_new_turn, MAX_IDENTICAL_BLOCKS_PER_SESSION, MAX_TOTAL_BLOCKS_PER_CYCLE, deadline)
+        store.record_block(&sess, digest, payload.explicit_new_turn, (MAX_IDENTICAL_BLOCKS_PER_SESSION, MAX_TOTAL_BLOCKS_PER_CYCLE), deadline, seed.clone())
     }) {
         Ok(c) => c,
         Err(e) => return fail_outcome(e.message, child_pid, report_digest, Some(sess), None),
     };
+    if let Some(ready) = &ready { ready.observe(deadline, ready.seed(hard()).as_ref(), "blocked"); }
     if counts.identical_blocks > MAX_IDENTICAL_BLOCKS_PER_SESSION || counts.total_blocks > MAX_TOTAL_BLOCKS_PER_CYCLE {
         let primary = checked.verdict.hard_fails.iter().find(|f| crate::authority::non_waivable(&f.rule))
             .or_else(|| checked.verdict.hard_fails.first()).map(|f| f.rule.as_str()).unwrap_or("unknown");

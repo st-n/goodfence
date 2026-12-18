@@ -4,21 +4,21 @@
 
 use crate::cfamily::brace_replay::extract_jsts_imports;
 use crate::cfamily::directives::{
-    extract_cpp_suppressions_and_imports, extract_csharp_suppressions_and_imports,
-    extract_jsts_suppressions, extract_mobile_suppressions_and_imports,
-    extract_wgsl_suppressions_and_imports, scan_skips,
+    extract_cpp_suppressions_and_imports, extract_csharp_suppressions_and_imports, extract_jsts_suppressions,
+    scan_skips,
 };
 use crate::cfamily::extract_brace::extract_brace_functions;
 use crate::cfamily::extract_rust::{
     extract_rust_allows, extract_rust_functions, extract_rust_imports, rust_production_tokens,
 };
 use crate::cfamily::lang_rules::{FamilyKind, LexOpts, compute_body_digest, family_of, sha256_hex};
+use crate::cfamily::lex::{
+    PaddedText, Tok, TokKind, block_comment_end, count_newlines, lex_cfamily, lex_rust, lex_wgsl_shader_tokens,
+};
 use crate::cfamily::statements::RawFunc;
 use crate::cfamily::tokens::{match_delim, strip_directive_comments};
-use crate::cfamily::lex::{PaddedText, Tok, TokKind, count_newlines, lex_cfamily, lex_rust, lex_wgsl_shader_tokens};
 use crate::facts_types::{
-    BodyFact, DirectiveFact, FileFacts, FileRole, ImportFact, PaddedSource,
-    ParseErrorFact, Statement,
+    BodyFact, DirectiveFact, FileFacts, FileRole, ImportFact, PaddedSource, ParseErrorFact, Statement,
 };
 use crate::types::{ErrorKind, FenceError, FenceResult};
 
@@ -168,6 +168,16 @@ fn normalize_text(raw: &[u8], is_wgsl: bool) -> Result<(String, &'static str), (
 
 /// Top-level stateless C-family extractor matching `src/goodfence/facts.py` (`facts/1`).
 pub fn extract_cfamily(src: &PaddedSource<'_>) -> FenceResult<FileFacts> {
+    let mut facts = extract_bound(src)?;
+    for d in &mut facts.directives {
+        if d.kind == "skip" {
+            d.detail = crate::facts_types::snapshot::DirectiveFact::split(d).1.to_owned();
+        }
+    }
+    Ok(facts)
+}
+
+pub(crate) fn extract_bound(src: &PaddedSource<'_>) -> FenceResult<FileFacts> {
     let Some(family) = family_of(src.dialect) else {
         return Err(FenceError::new(
             ErrorKind::UnsupportedOnPlatform,
@@ -405,4 +415,267 @@ pub fn extract_cfamily(src: &PaddedSource<'_>) -> FenceResult<FileFacts> {
         directives,
         errors,
     })
+}
+
+fn mobile_first_on_line(code: &[Tok], i: usize, src: &str) -> bool {
+    i == 0 || code[i - 1].line + count_newlines(code[i - 1].raw(src).as_bytes()) < code[i].line
+}
+
+fn mobile_same_decl_line(src: &str, pad: &[u8], left: Tok, right: Tok) -> bool {
+    if left.line == right.line {
+        return true;
+    }
+    let mut j = left.end;
+    while j < right.start {
+        if matches!(pad[j], b' ' | b'\t' | b'\r') {
+            j += 1;
+        } else if pad[j] == b'/' && j + 1 < src.len() && pad[j + 1] == b'*' {
+            j = block_comment_end(pad, src.len(), j, true);
+        } else {
+            return false;
+        }
+    }
+    true
+}
+
+fn kotlin_path(src: &str, pad: &[u8], code: &[Tok], i: usize, wildcard: bool) -> String {
+    if i + 1 >= code.len() || !mobile_same_decl_line(src, pad, code[i], code[i + 1]) {
+        return String::new();
+    }
+    let mut j = i + 1;
+    let line = code[j].line;
+    let mut parts: Vec<&str> = Vec::new();
+    while j < code.len() && code[j].line == line && code[j].kind == TokKind::Ident && code[j].raw(src) != "as" {
+        parts.push(code[j].raw(src).trim_matches('`'));
+        if j + 2 >= code.len() || code[j + 1].line != line || code[j + 1].raw(src) != "." {
+            break;
+        }
+        j += 2;
+        if wildcard && code[j].line == line && code[j].raw(src) == "*" {
+            parts.push("*");
+            break;
+        }
+    }
+    parts.join(".")
+}
+
+pub(crate) fn extract_mobile_suppressions_and_imports(
+    toks: &[Tok],
+    code: &[Tok],
+    src: &str,
+    pad: &[u8],
+    is_swift: bool,
+) -> (Vec<DirectiveFact>, Vec<ImportFact>) {
+    let mut supps = Vec::new();
+    let mut imports = Vec::new();
+    if is_swift {
+        for &tok in toks {
+            if tok.kind != TokKind::Comment {
+                continue;
+            }
+            let raw = tok.raw(src);
+            let mut pos = 0;
+            while let Some(rel) = raw[pos..].find("swiftlint:disable") {
+                let start = pos + rel;
+                let mut k = start + "swiftlint:disable".len();
+                for sub in &[":next", ":this", ":previous"] {
+                    if raw[k..].starts_with(sub) {
+                        k += sub.len();
+                        break;
+                    }
+                }
+                let ws_start = k;
+                while k < raw.len()
+                    && raw.as_bytes()[k].is_ascii_whitespace()
+                    && !matches!(raw.as_bytes()[k], b'\r' | b'\n')
+                {
+                    k += 1;
+                }
+                if k == ws_start {
+                    pos = start + 1;
+                    continue;
+                }
+                let end = raw[k..].find(['\r', '\n', '*']).map_or(raw.len(), |r| k + r);
+                if end > k {
+                    let line = tok.line + count_newlines(&raw.as_bytes()[..start]);
+                    supps.push(DirectiveFact {
+                        kind: "suppression".to_string(),
+                        rule: "swiftlint:disable".to_string(),
+                        line,
+                        end_line: 0,
+                        detail: raw[k..end].trim().to_string(),
+                    });
+                }
+                pos = end;
+            }
+        }
+    } else {
+        for (i, &tok) in code.iter().enumerate() {
+            if tok.raw(src) != "@" {
+                continue;
+            }
+            let mut j = i + 1;
+            if j + 1 < code.len() && code[j].raw(src).trim_matches('`') == "file" && code[j + 1].raw(src) == ":" {
+                j += 2;
+            }
+            if j + 1 >= code.len() || code[j].raw(src).trim_matches('`') != "Suppress" || code[j + 1].raw(src) != "(" {
+                continue;
+            }
+            let close = match_delim(code, j + 1, src);
+            if code[close].raw(src) != ")" {
+                continue;
+            }
+            if close == code.len() - 1 {
+                let mut bal = 0isize;
+                for t in &code[j + 1..=close] {
+                    match t.raw(src) {
+                        "(" => bal += 1,
+                        ")" => bal -= 1,
+                        _ => {}
+                    }
+                }
+                if bal != 0 {
+                    continue;
+                }
+            }
+            let detail: String = src[code[j + 1].end..code[close].start]
+                .trim()
+                .chars()
+                .take(48)
+                .collect();
+            supps.push(DirectiveFact {
+                kind: "suppression".to_string(),
+                rule: "@Suppress".to_string(),
+                line: tok.line,
+                end_line: 0,
+                detail,
+            });
+        }
+    }
+    for (i, &tok) in code.iter().enumerate() {
+        if tok.raw(src) != "import" || i + 1 >= code.len() {
+            continue;
+        }
+        let testable = is_swift
+            && i >= 2
+            && code[i - 2].raw(src) == "@"
+            && code[i - 1].raw(src) == "testable"
+            && code[i - 2].line == tok.line
+            && code[i - 1].line == tok.line;
+        if !testable && !mobile_first_on_line(code, i, src) {
+            continue;
+        }
+        if is_swift {
+            let mut j = i + 1;
+            if !mobile_same_decl_line(src, pad, tok, code[j]) {
+                continue;
+            }
+            if matches!(
+                code[j].raw(src),
+                "struct" | "class" | "enum" | "protocol" | "func" | "typealias" | "var" | "let"
+            ) {
+                j += 1;
+                if j == code.len() || !mobile_same_decl_line(src, pad, code[j - 1], code[j]) {
+                    continue;
+                }
+            }
+            if code[j].kind == TokKind::Ident {
+                imports.push(ImportFact {
+                    raw_spec: code[j].raw(src).trim_matches('`').to_string(),
+                    kind: "import".into(),
+                    line: tok.line,
+                    is_type_only: false,
+                });
+            }
+        } else {
+            let path = kotlin_path(src, pad, code, i, true);
+            if !path.is_empty() {
+                imports.push(ImportFact {
+                    raw_spec: path,
+                    kind: "import".into(),
+                    line: tok.line,
+                    is_type_only: false,
+                });
+            }
+        }
+    }
+    (supps, imports)
+}
+
+pub(crate) fn extract_wgsl_suppressions_and_imports(toks: &[Tok], src: &str) -> (Vec<DirectiveFact>, Vec<ImportFact>) {
+    let mut supps = Vec::new();
+    let mut imports = Vec::new();
+    let code: Vec<Tok> = toks.iter().copied().filter(|t| t.kind != TokKind::Comment).collect();
+    for (i, &tok) in code.iter().enumerate() {
+        if tok.raw(src) == "diagnostic" && i + 5 < code.len() {
+            let prev = if i > 0 { Some(code[i - 1]) } else { None };
+            let attr = prev.is_some_and(|p| p.raw(src) == "@");
+            let prev_ok = prev.is_none()
+                || attr
+                || prev.is_some_and(|p| p.kind == TokKind::Preproc || matches!(p.raw(src), ";" | "{" | "}"));
+            if prev_ok
+                && code[i + 1].raw(src) == "("
+                && code[i + 2].raw(src) == "off"
+                && code[i + 3].raw(src) == ","
+                && code[i + 4].kind == TokKind::Ident
+            {
+                let mut j = i + 5;
+                while j + 1 < code.len() && code[j].raw(src) == "." && code[j + 1].kind == TokKind::Ident {
+                    j += 2;
+                }
+                let detail: String = code[i + 4..j].iter().map(|t| t.raw(src)).collect();
+                if j < code.len() && code[j].raw(src) == "," {
+                    j += 1;
+                }
+                if j < code.len() && code[j].raw(src) == ")" {
+                    supps.push(DirectiveFact {
+                        kind: "suppression".to_string(),
+                        rule: if attr {
+                            "@diagnostic".to_string()
+                        } else {
+                            "diagnostic".to_string()
+                        },
+                        line: if attr { prev.unwrap().line } else { tok.line },
+                        end_line: 0,
+                        detail,
+                    });
+                }
+            }
+        }
+        if tok.kind == TokKind::Preproc {
+            let pt = PaddedText::from_string(tok.raw(src).to_string());
+            let opts = LexOpts {
+                wgsl: true,
+                shader_numbers: true,
+                ..LexOpts::default_opts()
+            };
+            let (body, _) = lex_cfamily(&pt, &opts, false);
+            let bcode: Vec<Tok> = body.into_iter().filter(|t| t.kind != TokKind::Comment).collect();
+            if bcode.len() >= 3 && bcode[1].raw(pt.as_str()) == "import" {
+                let spec: String = bcode[2..].iter().map(|t| t.raw(pt.as_str())).collect();
+                imports.push(ImportFact {
+                    raw_spec: spec,
+                    kind: "oil-import".into(),
+                    line: tok.line,
+                    is_type_only: false,
+                });
+            }
+        } else if tok.raw(src) == "import" && i + 1 < code.len() {
+            let mut j = i + 1;
+            let mut spec = String::new();
+            while j < code.len() && code[j].raw(src) != ";" {
+                spec.push_str(code[j].raw(src));
+                j += 1;
+            }
+            if !spec.is_empty() {
+                imports.push(ImportFact {
+                    raw_spec: spec,
+                    kind: "wesl-import".into(),
+                    line: tok.line,
+                    is_type_only: false,
+                });
+            }
+        }
+    }
+    (supps, imports)
 }

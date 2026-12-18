@@ -205,3 +205,275 @@ impl BodyFact {
             && statements.iter().map(|s| u64::from(s.weight)).sum::<u64>() == u64::from(self.clone_weight)
     }
 }
+
+/// The extraction ABI has a closed C-family dispatch. Snapshot inputs also
+/// include policy-dependent scanners, which must never enter the blob cache.
+pub mod snapshot {
+    use super::LangDialect as Core;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub enum LangDialect {
+        Source(Core),
+        Shell,
+        PowerShell,
+    }
+    impl From<Core> for LangDialect {
+        fn from(d: Core) -> Self {
+            Self::Source(d)
+        }
+    }
+    impl LangDialect {
+        pub fn tag(self) -> u8 {
+            match self {
+                Self::Source(d) => d as u8,
+                Self::Shell => Core::Jsx as u8 + 1,
+                Self::PowerShell => Core::Jsx as u8 + 2,
+            }
+        }
+        pub fn script(self) -> Option<&'static str> {
+            match self {
+                Self::Shell => Some("shell"),
+                Self::PowerShell => Some("powershell"),
+                Self::Source(_) => None,
+            }
+        }
+    }
+    /// Internal, per-hit metadata. The raw extractor's label/snippet stays
+    /// separate from the multiset identity and the sparse directive lines.
+    #[derive(Debug, Default, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+    pub struct DirectiveFact {
+        pub reproducer: bool,
+        pub identity: Vec<String>,
+        pub lines: Vec<u32>,
+    }
+    impl DirectiveFact {
+        // Only the snapshot adapter writes this private frame. Raw extractors
+        // always start their detail with a fixed, non-NUL diagnostic label.
+        pub fn attach(&self, raw: &mut super::DirectiveFact) {
+            let frame = serde_json::to_string(self).expect("plain directive fields");
+            raw.detail = format!("\0{frame}\0{}", raw.detail);
+        }
+        pub fn split(raw: &super::DirectiveFact) -> (&str, &str) {
+            raw.detail
+                .strip_prefix('\0')
+                .and_then(|s| s.split_once('\0'))
+                .unwrap_or(("", &raw.detail))
+        }
+        pub fn read(raw: &super::DirectiveFact) -> Self {
+            serde_json::from_str(Self::split(raw).0).unwrap_or_else(|_| Self {
+                identity: vec![String::new()],
+                ..Self::default()
+            })
+        }
+    }
+
+    use std::collections::{BTreeMap, BTreeSet};
+    type Id = [u8; 32];
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) enum BindMode {
+        Enclosing,
+        NextDecl,
+        EnclosingAttr,
+        EnclosingClass,
+    }
+
+    pub(crate) fn member_sig(name: &str, group: bool) -> String {
+        let mut h = blake3::Hasher::new();
+        h.update(&[u8::from(group)]);
+        h.update(name.as_bytes());
+        h.finalize().to_hex().to_string()
+    }
+
+    // Use indices into already lexed code. No scope identity depends on a
+    // line number, token offset or the contents of an assertion.
+    #[derive(Default)]
+    pub(crate) struct Declarations {
+        pub entries: BTreeMap<usize, (usize, String, bool)>,
+        pub marks: BTreeSet<usize>,
+        pub class_bases: BTreeMap<usize, Vec<String>>,
+        pub setup_class: BTreeMap<usize, usize>,
+        pub module_uncond: BTreeSet<usize>,
+    }
+    pub(crate) struct Bindings {
+        owners: Vec<(Id, bool)>,
+        scopes: BTreeMap<usize, (Id, bool)>,
+        members: BTreeMap<Id, Vec<(Id, bool)>>,
+        meta: BTreeMap<Id, (String, bool)>,
+        marks: BTreeSet<usize>,
+        wide_class: BTreeMap<usize, Id>,
+        module_uncond: BTreeSet<usize>,
+    }
+    impl Declarations {
+        pub fn bind(self, n: usize) -> Bindings {
+            let mut owners = Vec::with_capacity(n);
+            let mut scopes = BTreeMap::new();
+            let mut members: BTreeMap<Id, Vec<(Id, bool)>> = BTreeMap::new();
+            let mut meta: BTreeMap<Id, (String, bool)> = BTreeMap::new();
+            let mut stack: Vec<(usize, Id, bool)> = vec![];
+            for i in 0..n {
+                while stack.last().is_some_and(|(end, _, _)| *end <= i) {
+                    stack.pop();
+                }
+                let (owner, owner_group) = stack.last().map_or(([0; 32], true), |e| (e.1, e.2));
+                owners.push((owner, owner_group));
+                if let Some((end, name, group)) = self.entries.get(&i) {
+                    let mut h = blake3::Hasher::new();
+                    h.update(&owner).update(name.as_bytes());
+                    let id = *h.finalize().as_bytes();
+                    members.entry(owner).or_default().push((id, *group));
+                    meta.insert(id, (name.clone(), *group));
+                    scopes.insert(i, (id, *group));
+                    stack.push((*end, id, *group));
+                }
+            }
+            for (sub_idx, bases) in self.class_bases {
+                let Some(&(sub_id, true)) = scopes.get(&sub_idx) else {
+                    continue;
+                };
+                for bname in bases {
+                    for (&base_id, (name, is_group)) in &meta {
+                        if *is_group && *name == bname && base_id != sub_id {
+                            members.entry(base_id).or_default().push((sub_id, true));
+                        }
+                    }
+                }
+            }
+            let wide_class = self
+                .setup_class
+                .into_iter()
+                .filter_map(|(tok_idx, cls_idx)| {
+                    scopes.get(&cls_idx).map(|&(cls_id, _)| (tok_idx, cls_id))
+                })
+                .collect();
+            Bindings {
+                owners,
+                scopes,
+                members,
+                meta,
+                marks: self.marks,
+                wide_class,
+                module_uncond: self.module_uncond,
+            }
+        }
+    }
+    impl Bindings {
+        pub fn is_setup_class(&self, i: usize) -> bool {
+            self.wide_class.contains_key(&i)
+        }
+
+        pub fn is_module_uncond(&self, i: usize) -> bool {
+            self.module_uncond.contains(&i)
+        }
+
+        pub fn resolve(&self, i: usize, mode: BindMode) -> (Id, bool) {
+            if mode == BindMode::EnclosingClass
+                && let Some(&cls_id) = self.wide_class.get(&i)
+            {
+                return (cls_id, true);
+            }
+            let (mut owner, owner_group) = self.owners[i];
+            let mut group = self.marks.contains(&i);
+            if !group {
+                match mode {
+                    BindMode::EnclosingAttr => group = owner_group,
+                    BindMode::NextDecl => {
+                        if let Some((_, &target)) = self.scopes.range(i..).next() {
+                            (owner, group) = target;
+                        }
+                    }
+                    BindMode::Enclosing => {
+                        if let Some(&target) = self.scopes.get(&i) {
+                            (owner, group) = target;
+                        }
+                    }
+                    BindMode::EnclosingClass => {}
+                }
+            }
+            (owner, group)
+        }
+
+        fn span_digest<'a>(&self, owner: Id, span: impl Iterator<Item = &'a str>) -> blake3::Hash {
+            let mut h = blake3::Hasher::new();
+            h.update(&owner);
+            for word in span {
+                h.update(&(word.len() as u64).to_be_bytes()).update(word.as_bytes());
+            }
+            h.finalize()
+        }
+
+        fn descendants(&self, owner: Id) -> Vec<Id> {
+            let mut out = vec![];
+            let mut pending = vec![owner];
+            let mut visited = BTreeSet::new();
+            while let Some(parent) = pending.pop() {
+                if !visited.insert(parent) {
+                    continue;
+                }
+                for &(id, nested) in self.members.get(&parent).into_iter().flatten() {
+                    out.push(id);
+                    if nested {
+                        pending.push(id);
+                    }
+                }
+            }
+            out
+        }
+
+        pub fn identity<'a>(&self, i: usize, mode: BindMode, span: impl Iterator<Item = &'a str>) -> Vec<String> {
+            let (owner, group) = self.resolve(i, mode);
+            let digest = self.span_digest(owner, span);
+            let mut keys = vec![digest.to_hex().to_string()];
+            if group {
+                // Account for each covered declaration, allowing pure removals.
+                for id in self.descendants(owner) {
+                    let mut member = blake3::Hasher::new();
+                    member.update(digest.as_bytes()).update(&id);
+                    keys.push(member.finalize().to_hex().to_string());
+                }
+            }
+            keys
+        }
+
+        pub fn exempt_group_identity<'a>(
+            &self,
+            i: usize,
+            mode: BindMode,
+            span: impl Iterator<Item = &'a str>,
+        ) -> Option<Vec<String>> {
+            let (owner, group) = self.resolve(i, mode);
+            if !group {
+                return None;
+            }
+            let digest = self.span_digest(owner, span);
+            let mut keys = vec![digest.to_hex().to_string()];
+            for id in self.descendants(owner) {
+                let mut member = blake3::Hasher::new();
+                member.update(digest.as_bytes()).update(&id);
+                let cov = member.finalize().to_hex().to_string();
+                if let Some((name, is_group)) = self.meta.get(&id) {
+                    keys.push(format!("{cov}\t{}", member_sig(name, *is_group)));
+                }
+            }
+            Some(keys)
+        }
+
+        pub fn active_signatures(&self, directives: &[(usize, BindMode)]) -> Vec<String> {
+            let mut covered = BTreeSet::new();
+            for &(i, mode) in directives {
+                let (owner, group) = self.resolve(i, mode);
+                covered.insert(owner);
+                if group {
+                    covered.extend(self.descendants(owner));
+                }
+            }
+            let mut sigs = BTreeSet::new();
+            for (id, (name, group)) in &self.meta {
+                if !covered.contains(id) {
+                    sigs.insert(member_sig(name, *group));
+                }
+            }
+            sigs.into_iter().collect()
+        }
+    }
+}

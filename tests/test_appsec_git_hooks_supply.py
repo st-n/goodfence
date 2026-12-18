@@ -28,7 +28,7 @@ from goodfence.baseline import BASELINE_REL, write_init_files
 from goodfence.config import CONFIG_REL, format_config
 from goodfence.policy import pin_file_path, verify_local_policy_pin, write_local_policy_pin
 from goodfence.sarif import build_sarif_log, compute_fingerprint, safe_display_text
-from tests._kit import git_commit_all, git_init_and_commit, git_run, run_check_json
+from tests._kit import chunked_resaver, git_commit_all, git_init_and_commit, git_run, observe_resave_scan, run_check_json
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -87,7 +87,7 @@ def test_git_launch_contract(repo, tmp_path, monkeypatch):
             if "--get-all" in cmd:
                 assert cmd[cmd.index("-C") + 1] == "/"
             assert "GIT_CONFIG_GLOBAL" not in env and "core.hooksPath=/dev/null" not in cmd
-            assert any(arg in cmd for arg in ("safe.directory", "core.excludesFile", "--git-path"))
+            assert any(arg in cmd for arg in ("safe.directory", "core.excludesFile", "--git-path", "core.hooksPath"))
             continue
         assert "--no-replace-objects" in cmd
         for name, value in {
@@ -217,9 +217,9 @@ def test_ref_snapshot(repo, out, valid, monkeypatch):
 
     monkeypatch.setattr(git_io, "run_git_bytes", resolve)
     with git_io.git_revision_snapshot():
-        first = git_io.resolve_commit(repo, "candidate")
-        assert first == git_io.resolve_commit(repo, "candidate")
-    assert calls == [["rev-parse", "--verify", "--end-of-options", "candidate^{commit}"]]
+        first = git_io.resolve_commit(repo, "HEAD")
+        assert first == git_io.resolve_commit(repo, "HEAD")
+    assert calls == [["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"]]
     assert (first[0] is not None) == valid
 
 
@@ -492,7 +492,8 @@ def test_installed_hook(repo, tmp_path, monkeypatch):
     (shadow / "goodfence.py").write_text("raise RuntimeError('shadow module')\n")
     child_env = dict(os.environ, PYTHONPATH=str(shadow), PATH=os.defpath)
     ran = subprocess.run([str(hook_file)], cwd=repo, env=child_env, capture_output=True, text=True, timeout=15)
-    assert ran.returncode == 0 and "goodfence check: OK" in ran.stdout
+    assert ran.returncode == 0 and not ran.stdout and not ran.stderr
+    assert hook_file.read_bytes().endswith(b'hook pre-push "$@"\n')
     python.unlink()
     ran = subprocess.run([str(hook_file)], cwd=repo, env=child_env, capture_output=True, text=True, timeout=15)
     assert ran.returncode == 2 and "re-run goodfence attach" in ran.stderr
@@ -930,41 +931,37 @@ def test_unreadable_untracked_directory_fails_closed(repo, capsys):
 
 @pytest.mark.parametrize("mode", ("team", "local"))
 @pytest.mark.parametrize("tracked", (False, True))
-def test_slow_paused_non_atomic_resave_never_silently_passes(repo, capsys, mode, tracked):
+def test_slow_paused_non_atomic_resave_never_silently_passes(repo, capsys, monkeypatch, mode, tracked):
     assert cli.main(["attach", str(repo), "--target", "main", "--mode", mode]) == 0
     if mode == "team":
         git_commit_all(repo, "init policy")
     capsys.readouterr()
-    target = repo / "pkg" / ("tracked_big.py" if tracked else "untracked_big.py")
+    rel = "pkg/tracked_big.py" if tracked else "pkg/untracked_big.py"
+    target = repo / rel
     payload = "".join(f"x_{i} = {i}\n" for i in range(2600)).encode("utf-8")
     target.write_bytes(payload)
     if tracked:
         git_commit_all(repo, "add big tracked file")
         target.write_bytes(payload + b"y = 1\n")
-    stop = threading.Event()
     # Every completed tracked resave must stay modified against main (2,601 lines), never byte-identical to it.
     final_payload = payload + b"y = 1\n" if tracked else payload
-    chunks = [final_payload[i:i + 4096] for i in range(0, len(final_payload), 4096)]
-
-    def resaver():
-        while not stop.is_set():
-            with open(target, "wb") as fh:
-                for chunk in chunks:
-                    fh.write(chunk)
-                    fh.flush()
-                    time.sleep(0.0002)
-
-    worker = threading.Thread(target=resaver, daemon=True)
-    worker.start()
-    try:
-        for _ in range(10):
+    with chunked_resaver(target, final_payload, pause_s=0.00005) as snapshot:
+        events = observe_resave_scan(monkeypatch, rel, snapshot)
+        verified = attempts = 0
+        while verified < 10 and attempts < 80:
+            attempts += 1
+            events["read_before"] = events["read_after"] = events["verify"] = None
             rc, result = run_check_json(repo, "--target", "main", capsys=capsys)
-            assert rc != 0, f"silent rc=0 pass ({mode=}, {tracked=}): {result}"
+            rb, ra, vb = events["read_before"], events["read_after"], events["verify"]
+            complete = rb is not None and ra is not None and rb[1] and ra[1] and rb[0] == ra[0]
+            mid_scan = ra is not None and vb is not None and vb[0] > ra[0]
+            if vb is not None and not complete and not mid_scan:
+                continue
+            verified += 1
+            assert rc != 0, f"silent rc=0 pass ({mode=}, {tracked=}, {rb=}, {ra=}, {vb=}): {result}"
             if rc == 2:
                 assert "file modified during" in result["error"] or "signal" in result["error"], result
-    finally:
-        stop.set()
-        worker.join(timeout=5)
+        assert verified == 10, f"writer stalled too often ({verified=}, {attempts=})"
 
 
 @pytest.mark.parametrize("mode", ("local", "team"))

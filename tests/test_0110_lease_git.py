@@ -460,6 +460,7 @@ def test_mc2_repo_local_config_masks_never_hide_changes(tmp_path: Path, monkeypa
         # Clean freshly git-init'd repo with default core.filemode = true stays on the config fast path.
         clean_repo = tmp_path / "clean_init"
         head_clean = git_init_and_commit(clean_repo, {"src/a.py": "x = 1\n"})
+        git_run(clean_repo, "config", "core.ignorecase", "false")
         _, ok_fast = lease_git._scan_config(
             str(clean_repo / ".git/config"),
             lease_git._LOC_BAD_SEC, lease_git._LOC_BAD_KEY, lease_git._LOC_EXACT,
@@ -492,7 +493,12 @@ def test_mc2_repo_local_config_masks_never_hide_changes(tmp_path: Path, monkeypa
         r2, l2 = _mk_case("ignorecase")
         git_run(r2, "config", "core.ignoreCase", "true")
         (r2 / "scripts/DOOR.sh").write_text("evil\n", encoding="utf-8")
-        assert [i.file for i in _eval(r2, l2).issues] == ["scripts/DOOR.sh"]
+        want_case = (
+            ["scripts/door.sh"]
+            if os.path.samestat(os.lstat(r2 / "scripts/DOOR.sh"), os.lstat(r2 / "scripts/door.sh"))
+            else ["scripts/DOOR.sh"]
+        )
+        assert [i.file for i in _eval(r2, l2).issues] == want_case
 
         # 3. core.symlinks=false cannot mask symlink -> regular file with identical target text
         r3, l3 = _mk_case("symlinks")
@@ -560,8 +566,8 @@ def test_r3_mc4_head_pinning_mc1_membership_and_index_sig_binding(
         spawned += 1
         return real_spawn(cmd, env)
     with monkeypatch.context() as mp:
-        mp.setattr(lease_git, "_spawn_child", _counting_spawn)
         mp.setattr(lease_git.git_records, "ambient_paths", lambda: ())
+        mp.setattr(lease_git, "_spawn_child", _counting_spawn)
         with LeaseSession(str(repo), str(l_fn), defer_resolve=True) as sess_fn:
             res_fn = check_lease(sess_fn)
     assert spawned <= 4

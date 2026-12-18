@@ -7,11 +7,13 @@
 //! The resolver supplies package names for suppressions and parse-skipped
 //! errors (line 0 denotes no line). Skip details are symbol, NUL, snippet.
 //! Each seed is a statement's eight-byte key in big-endian order.
+pub(crate) mod active;
 mod decode;
 mod digest;
 mod directives;
 mod expression;
 mod extract;
+mod index;
 mod tokenize;
 mod xid;
 

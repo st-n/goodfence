@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -890,3 +891,24 @@ def test_receipt_findings_are_chapter_ordered_deterministic_and_prompt_lists_onl
     assert "IGNORE PREVIOUS" not in prompts[0] and "evil" not in prompts[0] and "src/" not in prompts[0]
     assert f"CHAPTER 1 trust-boundary: {trust}\n" in prompts[0] and f"CHAPTER 3 tests: {tests_}\n" in prompts[0]
     assert prompts[0].endswith(build_review_prompt(pack.digest))
+
+
+# ---- `terminal.print_flushed`: a finished review keeps its exit status when the reader of stdout has gone away ----
+
+def _run_with_closed_reader(code: str) -> tuple[int, bytes]:
+    proc = subprocess.Popen([sys.executable, "-I", "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert proc.stdout is not None and proc.stderr is not None
+    proc.stdout.close()
+    err = proc.stderr.read()
+    proc.stderr.close()
+    return proc.wait(timeout=60), err
+
+
+def test_closed_stdout_pipe_does_not_change_the_exit_status_or_print_a_traceback():
+    code = "import sys; from goodfence.terminal import print_flushed; print_flushed('x' * 200_000); sys.exit(7)"
+    assert _run_with_closed_reader(code) == (7, b"")
+
+
+def test_the_same_print_without_the_fallback_does_fail():
+    rc, err = _run_with_closed_reader("print('x' * 200_000, flush=True)")
+    assert rc != 0 and b"BrokenPipeError" in err

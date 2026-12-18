@@ -70,3 +70,31 @@ fn import_scopes_survive_binary_replay() {
             .into()
     );
 }
+
+#[test]
+fn cache_v2_keeps_directive_identity_sparse_lines_and_reproducer_support() {
+    let mut raw = DirectiveFact {
+        kind: "skip".into(),
+        rule: "goodfence-test-skip-added".into(),
+        line: 1,
+        end_line: 4,
+        detail: "display".into(),
+    };
+    let binding = snapshot::DirectiveFact {
+        reproducer: true,
+        identity: vec!["independent of display".into()],
+        lines: vec![1, 4],
+    };
+    binding.attach(&mut raw);
+    let mut buf = vec![];
+    raw.put(&mut buf);
+    let decoded = DirectiveFact::read(&mut buf.as_slice()).unwrap();
+    assert_eq!(binding, snapshot::DirectiveFact::read(&decoded));
+    assert_eq!(snapshot::DirectiveFact::split(&decoded).1, "display");
+    assert!(DirectiveFact::read(&mut &buf[..buf.len() - 1]).is_none());
+    let script = |d: snapshot::LangDialect| key(b"same", None, d, Test);
+    assert_ne!(
+        script(snapshot::LangDialect::Shell),
+        script(snapshot::LangDialect::PowerShell)
+    );
+}

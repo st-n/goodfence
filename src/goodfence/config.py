@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
-import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from goodfence.agent.prepush_refs import load_toml
+
 from goodfence.config_values import (
     AUTO_GATE_KEYS, AUTO_LANGS, GATE_KEYS, LANG_KEYS, SHADER_LANGS,
-    CONFIG_REL, CPP_LAYER_ONLY, CppLayerConfig, CppSearch, _TOML_ESCAPES,
+    CONFIG_REL, ConfigDiagnostic, SchemaError, CPP_LAYER_ONLY, CppLayerConfig, CppSearch, _TOML_ESCAPES,
     _compile_globs, _match_glob_pattern, _strip_leading_dot_slash, matches_any_glob, toml_str,
 )
 from goodfence.engine_config import EngineOptions, format_engine, parse_engine
 from goodfence.lockfile_config import CargoLockPolicy, format_cargo_policy, parse_cargo_policy
 from goodfence.model import LayerRule
+from goodfence.script_config import ScriptConfig, format_scripts, parse_hooks, parse_script
 
 CONFIG_SCHEMA = 1
 _CANONICAL_POLICY_FILES = frozenset({
@@ -69,7 +71,7 @@ VALID_MODES: frozenset[str] = frozenset({"local", "team"})
 
 ALLOWED_ROOT_KEYS: frozenset[str] = frozenset({
     "schema", "mode", "target", "languages", "exclude_dirs", "generated_globs",
-    "vendor_globs", "protected_globs", "size", "cycles", "layers", "lockfiles",
+    "vendor_globs", "protected_globs", "size", "cycles", "layers", "lockfiles", "shell", "powershell", "hooks",
 })
 ALLOWED_SIZE_KEYS: frozenset[str] = frozenset({"warn_lines", "fail_lines", "compression"})
 ALLOWED_CYCLES_KEYS: frozenset[str] = frozenset({"gate"})
@@ -116,6 +118,9 @@ class GoodfenceConfig:
     compression: str = field(default="off", kw_only=True)
     engine: EngineOptions = field(default=EngineOptions(), kw_only=True)
     cpp: CppLayerConfig | None = field(default=None, kw_only=True)
+    shell: ScriptConfig = field(default=ScriptConfig(), kw_only=True)
+    powershell: ScriptConfig = field(default=ScriptConfig(), kw_only=True)
+    allow_orphan_refs: tuple[str, ...] = field(default=(), kw_only=True)
     cargo_lock: CargoLockPolicy = field(default=CargoLockPolicy(), kw_only=True)
     protected_globs: tuple[str, ...] = ()
 
@@ -139,7 +144,7 @@ def _format_unknown_key_error(section: str, key: str, hints: dict[str, str], all
 def parse_config(text: str) -> tuple[GoodfenceConfig | None, str | None]:
     """Parses and strictly validates `.goodfence/config.toml`, rejecting unknown keys with hints."""
     try:
-        doc = tomllib.loads(text)
+        doc = load_toml(text)
     except Exception as exc:
         return None, f"malformed {CONFIG_REL}: {exc}"
     if not isinstance(doc, dict):
@@ -274,9 +279,17 @@ def parse_config(text: str) -> tuple[GoodfenceConfig | None, str | None]:
                         raise ValueError(f"{CONFIG_REL}: {rule.id} roles require only csharp and unity = true")
                     if rule.to_role and not rule.to_globs:
                         raise ValueError(f"{CONFIG_REL}: {rule.id} to_role requires to")
+        except SchemaError as exc:
+            return None, ConfigDiagnostic(str(exc))
         except ValueError as exc:
             return None, str(exc)
 
+    try:
+        shell = parse_script(doc, "shell")
+        powershell = parse_script(doc, "powershell")
+        refs = parse_hooks(doc)
+    except ValueError as exc:
+        return None, ConfigDiagnostic(f"{CONFIG_REL}: {exc}")
     try:
         cargo_lock = parse_cargo_policy(doc.get("lockfiles", {}))
     except ValueError as exc:
@@ -299,7 +312,7 @@ def parse_config(text: str) -> tuple[GoodfenceConfig | None, str | None]:
             layer_rules=layer_rules,
             cpp=cpp,
             engine=engine,
-            cargo_lock=cargo_lock,
+            cargo_lock=cargo_lock, shell=shell, powershell=powershell, allow_orphan_refs=refs,
         ),
         None,
     )
@@ -335,6 +348,8 @@ def format_config(
     engine: EngineOptions = EngineOptions(),
     compression: str = "off",
     cargo_lock: CargoLockPolicy = CargoLockPolicy(),
+    shell: ScriptConfig = ScriptConfig(), powershell: ScriptConfig = ScriptConfig(),
+    allow_orphan_refs: tuple[str, ...] = (),
 ) -> str:
     """Formats a deterministic `.goodfence/config.toml` with locked polyglot defaults."""
     if compression not in ("off", "warn"):
@@ -363,6 +378,7 @@ def format_config(
         f"gate = [{gate_s}]",
         "",
     ]
+    lines.extend(format_scripts(shell, powershell, allow_orphan_refs))
     if cpp is not None:
         from goodfence.layer_config import format_cpp_config
 

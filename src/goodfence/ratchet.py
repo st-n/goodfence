@@ -8,7 +8,6 @@ import ast
 import io
 import re
 import tokenize
-from unicodedata import normalize
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -16,7 +15,7 @@ from typing import Any
 from goodfence.cycles import evaluate_scan_warnings as evaluate_scan_warnings
 from goodfence.langs._cfamily import Tok, lex_cfamily, match_delim
 from goodfence.langs._cfamily_lex import TYPESCRIPT_EXTS
-from goodfence.langs._cfamily_literals import csharp_identifier, js_identifier
+from goodfence.langs._cfamily_literals import EXTRA_WS, csharp_identifier, js_identifier
 from goodfence.langs._rust_syntax import _ident as _rust_ident
 from goodfence.langs.cpp import CPP_EXTS, cpp_dialect
 from goodfence.langs.csharp import CSHARP_EXTS, _qualified_name, attribute_name_start
@@ -27,6 +26,18 @@ from goodfence.langs.python import (
 )
 from goodfence.langs.rust import RustToken, lex_rust
 from goodfence.model import Finding
+from goodfence.script_ratchet import (
+    JS_CALLS, JS_GLOBALS, JS_ROOTS, SkipBindings, added_line_numbers, canon_ident,
+    delim_closes, has_reproducer, join_cpp_splices, jsts_header_end, parse_jsts_callee,
+)
+from goodfence.policy_layers import (
+    DEFAULT_HARD_FAIL_LINES as DEFAULT_HARD_FAIL_LINES,
+    DEFAULT_WARN_LINES as DEFAULT_WARN_LINES,
+    PY_PREFIX_KW,
+    evaluate_file_sizes as evaluate_file_sizes,
+    has_allow_module_level_true,
+    read_py_callee,
+)
 from goodfence.waivers import (
     NON_WAIVABLE_RULES as NON_WAIVABLE_RULES,
     WAIVERS_REL as WAIVERS_REL,
@@ -35,10 +46,6 @@ from goodfence.waivers import (
     load_and_check_waivers as load_and_check_waivers,
 )
 
-DEFAULT_WARN_LINES = 1200
-DEFAULT_HARD_FAIL_LINES = 2500
-
-_REPRODUCER_RE = re.compile(r"reproducer\s*:", re.IGNORECASE)
 _BARE_CR_RE = re.compile(r"\r(?!\n)")
 _LEXED_EXTS = PYTHON_EXTS | CSHARP_EXTS | MOBILE_EXTS | {".rs"} | JSTS_EXTS | CPP_EXTS
 
@@ -50,28 +57,6 @@ def merge_compression_warnings(
     warnings = {f.file: f for f in target if counts.get(f.file, 0) <= fail_lines}
     warnings.update((f.file, f) for f in proposed)
     return list(warnings.values())
-
-
-def evaluate_file_sizes(
-    file_line_counts: dict[str, int],
-    *,
-    warn_lines: int = DEFAULT_WARN_LINES,
-    hard_fail_lines: int = DEFAULT_HARD_FAIL_LINES,
-) -> list[Finding]:
-    """Checks source files against soft warning and hard-fail line-count backstops."""
-    findings: list[Finding] = []
-    for rel, lines in sorted(file_line_counts.items()):
-        if lines > hard_fail_lines:
-            findings.append(Finding(
-                "HARD FAIL", "goodfence-file-size-limit", rel, 1, rel, f"<= {hard_fail_lines} lines",
-                f"{lines} lines", "split along real stage seams instead of growing monoliths", anchor=f"{rel}\x00fail",
-            ))
-        elif lines > warn_lines:
-            findings.append(Finding(
-                "WARN", "goodfence-file-size-warn", rel, 1, rel, f"<= {warn_lines} lines",
-                f"{lines} lines", "approaching hard-fail file-size limit", anchor=f"{rel}\x00warn",
-            ))
-    return findings
 
 
 # ---------------------------------------------------------------------------
@@ -86,6 +71,23 @@ class _SkipHit:
     snippet: str
     exempt: bool
     supports_reproducer: bool = True
+    identity: tuple[bytes, ...] = (b"",)
+    group_members: tuple[tuple[bytes, bytes], ...] = ()
+
+
+def _make_hit(
+    bindings: SkipBindings, start: int, mode: str, span: Sequence[Any], label: str, exempt: bool, *,
+    covered: list[tuple[int, str]], snippet: str | None = None, use_end_line: bool = False,
+    supports_reproducer: bool = True,
+) -> _SkipHit:
+    covered.append((start, mode))
+    return _SkipHit(
+        label, _token_lines(span, use_end_line=use_end_line),
+        _snippet_from_tokens(span) if snippet is None else snippet, exempt,
+        supports_reproducer=supports_reproducer,
+        identity=(b"",) if exempt else bindings.key(start, span, mode=mode),
+        group_members=bindings.exempt_group_members(start, span, mode=mode) if exempt else (),
+    )
 
 
 def _synthesize_source(added_lines: list[tuple[int, str]]) -> str:
@@ -123,7 +125,7 @@ def _has_reproducer_in_str_tokens(toks: list[Tok] | list[RustToken], *, stop_at_
                 continue
             if brace_depth > 0:
                 continue
-        if tok.kind == "STR" and _REPRODUCER_RE.search(tok.raw):
+        if tok.kind == "STR" and has_reproducer(tok.raw):
             return True
     return False
 
@@ -159,14 +161,6 @@ def _split_top_level_commas(toks: Sequence[Any]) -> list[list[Any]]:
     return parts
 
 
-def _py_canon(raw: str) -> str:
-    return raw if raw.isascii() else normalize("NFKC", raw)
-
-
-def _strip_backticks(raw: str) -> str:
-    return raw.strip("`")
-
-
 def _read_dotted_ident(
     toks: Sequence[Tok], start: int, canon: Callable[[str], str] | None = None,
 ) -> tuple[tuple[str, ...], int]:
@@ -186,24 +180,29 @@ def _read_dotted_ident(
 _PY_FSTRING_MIDDLE = getattr(tokenize, "FSTRING_MIDDLE", None)
 
 
-def _scan_python_skips(src: str) -> list[_SkipHit]:
+def _scan_python_skips(src: str, *, active_out: list[frozenset[bytes]] | None = None) -> list[_SkipHit]:
     """Tokenizes Python source via `tokenize` (incl. 3.12+ f-strings) and matches structural skip forms."""
     src = src.removeprefix("\ufeff")
-    if tokenized_without_skip_names(src):
+    if active_out is None and tokenized_without_skip_names(src):
         return []
     scan_src, phys_to_lf = normalize_bare_cr_with_map(src)
     toks: list[Tok] = []
+    line_starts: set[int] = set()
+    at_start = True
     feed = py_311_ident_feed(scan_src)
     lines = scan_src.split("\n") if feed != scan_src else None
     try:
         tokens = tokenize.generate_tokens(io.StringIO(feed).readline)
-        if scan_src.isascii() and not any(name in scan_src for name in _SKIP_NAMES):
+        if active_out is None and scan_src.isascii() and not any(name in scan_src for name in _SKIP_NAMES):
             # Cache hits provide no proof that tokenize succeeded. Drain the
             # stream to preserve the fail-closed handling below.
             deque(tokens, maxlen=0)
             return []
         for t in tokens:
-            if t.type in (tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING, tokenize.ENDMARKER):
+            if t.type == tokenize.NEWLINE:
+                at_start = True
+                continue
+            if t.type in (tokenize.COMMENT, tokenize.NL, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING, tokenize.ENDMARKER):
                 continue
             raw = lines[t.start[0] - 1][t.start[1] : t.end[1]] if lines is not None and t.type == tokenize.NAME else t.string
             if t.type == tokenize.STRING or (_PY_FSTRING_MIDDLE is not None and t.type == _PY_FSTRING_MIDDLE):
@@ -212,6 +211,9 @@ def _scan_python_skips(src: str) -> list[_SkipHit]:
                 kind = "IDENT"
             else:
                 kind = "OP"
+            if at_start:
+                line_starts.add(len(toks))
+                at_start = False
             toks.append(Tok(kind, raw, phys_to_lf[t.start[0]] if phys_to_lf else t.start[0], t.start[1],
                             phys_to_lf[t.end[0]] if phys_to_lf else t.end[0]))
     except (tokenize.TokenError, SyntaxError, UnicodeDecodeError):
@@ -225,6 +227,8 @@ def _scan_python_skips(src: str) -> list[_SkipHit]:
                 "valid Python source could not be scanned for test skips", False, supports_reproducer=False,
             )]
 
+    py_canon = lambda s: canon_ident(s, "python")
+    bindings = SkipBindings(toks, "python", line_starts=line_starts)
     n = len(toks)
     skip_decorator_chains = {
         ("mark", "skip"), ("mark", "skipif"), ("mark", "xfail"),
@@ -245,7 +249,7 @@ def _scan_python_skips(src: str) -> list[_SkipHit]:
             mod_start = k + 1
             while mod_start < n and toks[mod_start].raw == ".":
                 mod_start += 1
-            mod_chain, imp_idx = _read_dotted_ident(toks, mod_start, _py_canon)
+            mod_chain, imp_idx = _read_dotted_ident(toks, mod_start, py_canon)
             if imp_idx < n and toks[imp_idx].kind == "IDENT" and toks[imp_idx].raw == "import":
                 j = imp_idx + 1
                 in_paren = j < n and toks[j].raw == "("
@@ -271,8 +275,8 @@ def _scan_python_skips(src: str) -> list[_SkipHit]:
                 for item in _split_top_level_commas(items_toks):
                     if not item or item[0].kind != "IDENT":
                         continue
-                    orig = _py_canon(item[0].raw)
-                    local = _py_canon(item[2].raw) if len(item) >= 3 and item[1].raw == "as" and item[2].kind == "IDENT" else orig
+                    orig = py_canon(item[0].raw)
+                    local = py_canon(item[2].raw) if len(item) >= 3 and item[1].raw == "as" and item[2].kind == "IDENT" else orig
                     if mod_name == "unittest" or mod_name.startswith("unittest."):
                         if orig in ("skip", "skipIf", "skipUnless", "expectedFailure"):
                             imported_skip_decs.add(local)
@@ -291,11 +295,11 @@ def _scan_python_skips(src: str) -> list[_SkipHit]:
             and toks[k + 1].raw == "="
             and toks[k + 2].kind == "IDENT"
         ):
-            rhs_chain, rhs_end = _read_dotted_ident(toks, k + 2, _py_canon)
+            rhs_chain, rhs_end = _read_dotted_ident(toks, k + 2, py_canon)
             if rhs_chain[-2:] in skip_decorator_chains and (
                 rhs_end >= n or toks[rhs_end].raw != "("
             ):
-                imported_skip_decs.add(_py_canon(toks[k].raw))
+                imported_skip_decs.add(py_canon(toks[k].raw))
         k += 1
 
     def _is_skip_chain(chain_t: tuple[str, ...]) -> bool:
@@ -315,28 +319,38 @@ def _scan_python_skips(src: str) -> list[_SkipHit]:
             closes[stack.pop()] = idx
     import_skip_idx = {idx for lo, hi in import_spans for idx in range(lo, hi)}
     hits: list[_SkipHit] = []
+    covered: list[tuple[int, str]] = []
     i = 0
     while i < n:
         if i in import_skip_idx:
             i += 1
             continue
         prefix = toks[i].raw == "@" or (
-            toks[i].kind == "IDENT" and toks[i].raw == "raise" and i + 1 < n and toks[i + 1].kind == "IDENT"
+            toks[i].kind == "IDENT" and toks[i].raw == "raise" and i + 1 < n and (toks[i + 1].kind == "IDENT" or toks[i + 1].raw == "(")
         )
         start = i + int(prefix)
-        if start >= n or toks[start].kind != "IDENT" or (not prefix and i and toks[i - 1].raw == "."):
+        if start >= n or (not prefix and i and (toks[i - 1].raw == "." or (toks[i].raw == "(" and (
+            toks[i - 1].raw in (")", "]") or toks[i - 1].kind == "STR" or (toks[i - 1].kind == "IDENT" and toks[i - 1].raw not in PY_PREFIX_KW)
+        )))):
             i += 1
             continue
-        chain_t, j = _read_dotted_ident(toks, start, _py_canon)
+        parsed_py = read_py_callee(toks, start, n, closes, py_canon)
+        if parsed_py is None:
+            i += 1
+            continue
+        chain_t, j = parsed_py
         has_call = j < n and toks[j].raw == "("
         end_idx = closes.get(j, n - 1) if has_call else j - 1
 
         label = "Python pytest/unittest skip"
+        is_exc = chain_t in (("pytest", "skip", "Exception"), ("pytest", "xfail", "Exception")) or (
+            len(chain_t) == 2 and chain_t[0] in imported_skip_calls and chain_t[1] == "Exception"
+        )
         if toks[i].raw == "@":
             skip = _is_skip_chain(chain_t) or (len(chain_t) == 1 and chain_t[0] in imported_skip_decs)
         elif prefix:
-            skip = chain_t[-1] == "SkipTest" or (len(chain_t) == 1 and chain_t[0] in imported_skiptest)
-            label = "Python unittest.SkipTest"
+            skip = chain_t[-1] == "SkipTest" or (len(chain_t) == 1 and chain_t[0] in imported_skiptest) or is_exc
+            label = "Python pytest.skip()" if is_exc else "Python unittest.SkipTest"
         else:
             direct = has_call and (
                 chain_t in (("pytest", "skip"), ("pytest", "xfail"))
@@ -351,9 +365,13 @@ def _scan_python_skips(src: str) -> list[_SkipHit]:
             i += 1
             continue
         span = toks[i:end_idx + 1]
-        exempt = has_call and _has_reproducer_in_str_tokens(toks[j + 1:end_idx])
-        hits.append(_SkipHit(label, _token_lines(span, use_end_line=True), _snippet_from_tokens(span), exempt))
+        arg_slice = toks[j + 1:end_idx] if has_call else ()
+        mode = bindings.py_mode(i, toks[i].raw == "@", prefix and toks[i].raw == "raise", has_call and has_allow_module_level_true(arg_slice, py_canon))
+        exempt = has_call and _has_reproducer_in_str_tokens(arg_slice)
+        hits.append(_make_hit(bindings, i, mode, span, label, exempt, covered=covered, use_end_line=True))
         i = end_idx + 1
+    if active_out is not None:
+        active_out.append(bindings.active_signatures(covered))
     return hits
 
 
@@ -373,56 +391,50 @@ def _rust_attr_ignore_args(inner: list[RustToken]) -> list[RustToken] | None:
     return None
 
 
-def _scan_rust_skips(src: str) -> list[_SkipHit]:
-    code = [t for t in lex_rust(src) if t.kind != "COMMENT"]
+def _scan_rust_skips(src: str, *, active_out: list[frozenset[bytes]] | None = None) -> list[_SkipHit]:
+    code = [t for t in lex_rust(src) if t.kind != "COMMENT" and not (t.kind == "OP" and t.raw in EXTRA_WS["rs"])]
+    bindings = SkipBindings(code, "rust")
     hits: list[_SkipHit] = []
+    covered: list[tuple[int, str]] = []
     n = len(code)
     i = 0
     while i < n:
-        if code[i].raw == "#" and i + 1 < n and code[i + 1].raw == "[":
-            cb = _match_rust_delim(code, i + 1)
-            inner = code[i + 2 : cb]
-            ignore_args = _rust_attr_ignore_args(inner)
-            if ignore_args is not None:
-                span_toks = code[i : cb + 1]
-                exempt = _has_reproducer_in_str_tokens(ignore_args)
-                hits.append(_SkipHit("Rust #[ignore]", _token_lines(span_toks), _snippet_from_tokens(span_toks), exempt))
-            i = cb + 1
-            continue
+        if code[i].raw == "#":
+            inner_attr = i + 2 < n and code[i + 1].raw == "!" and code[i + 2].raw == "["
+            bracket = i + 2 if inner_attr else i + 1
+            if inner_attr or (bracket < n and code[bracket].raw == "["):
+                cb = _match_rust_delim(code, bracket)
+                ignore_args = _rust_attr_ignore_args(code[bracket + 1 : cb])
+                if ignore_args is not None:
+                    mode = "enclosing_attr" if inner_attr else "next"
+                    hits.append(_make_hit(
+                        bindings, i, mode, code[i : cb + 1], "Rust #[ignore]",
+                        _has_reproducer_in_str_tokens(ignore_args), covered=covered,
+                    ))
+                i = cb + 1
+                continue
         i += 1
+    if active_out is not None:
+        active_out.append(bindings.active_signatures(covered))
     return hits
 
 
-def _jsts_header_toks(toks: list[Tok]) -> list[Tok]:
-    """Extracts JS/TS call header and argument tokens outside callback `{ ... }` bodies."""
-    out: list[Tok] = []
-    brace_depth = 0
-    for tok in toks:
-        if tok.raw == "{":
-            brace_depth += 1
-            continue
-        if tok.raw == "}":
-            brace_depth = max(0, brace_depth - 1)
-            continue
-        if brace_depth == 0:
-            out.append(tok)
-    return out
-
-
-_JSTS_SKIP_CALLS = ("xit", "xtest", "xdescribe", "fit", "fdescribe")
+_JSTS_SKIP_CALLS = JS_CALLS
 _JSTS_SKIP_MEMBERS = ("skip", "skipIf", "todo", "only")
-# Sound prefilter: run the lexer on any skip name, \u/\x escape, or root + `[` (incl. `this[`).
-_JSTS_SKIP_HINT = re.compile("|".join((*_JSTS_SKIP_CALLS, *_JSTS_SKIP_MEMBERS)) + r"|\\[ux]")
-_JSTS_COMPUTED_ROOT = re.compile(r"\b(?:test|it|describe|this)\b")
+# Sound prefilter: run the lexer on any skip name, \u/\x escape, or root/global + `[`.
+_JSTS_SKIP_HINT = re.compile("|".join((*JS_CALLS, *_JSTS_SKIP_MEMBERS)) + r"|\\[ux]")
+_JSTS_COMPUTED_ROOT = re.compile(r"\b(?:" + "|".join((*JS_ROOTS, *JS_GLOBALS)) + r")\b")
 
 
 def _jsts_has_direct_reproducer(arg_toks: Sequence[Tok]) -> bool:
     """Accept `reproducer:` only in a literal that is itself a direct call argument."""
-    return any(_REPRODUCER_RE.search(lit) for lit in jsts_direct_str_literals(arg_toks))
+    return any(has_reproducer(lit) for lit in jsts_direct_str_literals(arg_toks))
 
 
-def _scan_jsts_skips(src: str, *, jsx: bool = False, typescript: bool = False) -> list[_SkipHit]:
-    if not (_JSTS_SKIP_HINT.search(src) or ("[" in src and _JSTS_COMPUTED_ROOT.search(src))):
+def _scan_jsts_skips(
+    src: str, *, jsx: bool = False, typescript: bool = False, active_out: list[frozenset[bytes]] | None = None,
+) -> list[_SkipHit]:
+    if active_out is None and not (_JSTS_SKIP_HINT.search(src) or ("[" in src and _JSTS_COMPUTED_ROOT.search(src))):
         return []
     expressions: list[list[Tok]] = []
     code = [
@@ -433,108 +445,63 @@ def _scan_jsts_skips(src: str, *, jsx: bool = False, typescript: bool = False) -
         )
         if t.kind != "COMMENT"
     ]
-    hits = _jsts_skip_tokens(code, expressions)
+    assertions = typescript and not jsx
+    hits = _jsts_skip_tokens(code, expressions, typescript=typescript, assertions=assertions, active_out=active_out)
     for expression in expressions:
-        hits.extend(_jsts_skip_tokens(expression, expressions))
+        hits.extend(_jsts_skip_tokens(expression, expressions, typescript=typescript, assertions=assertions))
     return hits
 
 
-def _jsts_skip_tokens(code: list[Tok], expressions: Sequence[Sequence[Tok]] = ()) -> list[_SkipHit]:
+def _jsts_skip_tokens(
+    code: list[Tok],
+    expressions: Sequence[Sequence[Tok]] = (),
+    *,
+    typescript: bool = False,
+    assertions: bool = False,
+    active_out: list[frozenset[bytes]] | None = None,
+) -> list[_SkipHit]:
+    eval_bracket = lambda br, cb, names: jsts_computed_members(code, br, cb, names, expressions)
+    decode_str = lambda tok: next(iter(jsts_direct_str_literals([tok])), None)
+    closes = delim_closes(code)
+    bindings = SkipBindings(
+        code, "jsts", typescript=typescript, assertions=assertions, eval_bracket=eval_bracket, decode_str=decode_str,
+    )
     hits: list[_SkipHit] = []
+    covered: list[tuple[int, str]] = []
+    js_cache: dict = {}
     n = len(code)
     i = 0
     while i < n:
-        prev_raw = code[i - 1].raw if i > 0 else ""
-        ident = js_identifier(code[i].raw) if code[i].kind == "IDENT" else ""
-
-        # Mocha `this.skip(...)` and computed `this['skip'](...)` / `this['sk'+'ip'](...)`
-        if ident == "this" and prev_raw not in (".", "?."):
-            k = i + 1
-            hit_this = False
-            if k + 1 < n and code[k].raw in (".", "?.") and code[k + 1].kind == "IDENT":
-                hit_this = js_identifier(code[k + 1].raw) == "skip"
-                k += 2
-            elif k < n and (code[k].raw == "[" or (code[k].raw == "?." and k + 1 < n and code[k + 1].raw == "[")):
-                br = k if code[k].raw == "[" else k + 1
-                cb = match_delim(code, br)
-                hit_this = "skip" in jsts_computed_members(code, br, cb, ("skip",), expressions)
-                k = cb + 1
-            if hit_this and k < n and code[k].raw == "?.":
-                k += 1
-            if hit_this and k < n and code[k].raw == "(":
-                close_p = match_delim(code, k)
-                span_toks = _jsts_header_toks(code[i : close_p + 1])
-                exempt = _jsts_has_direct_reproducer(code[k + 1 : close_p])
-                hits.append(_SkipHit("JS/TS this.skip()", _token_lines(span_toks), _snippet_from_tokens(span_toks), exempt))
-                first_body = next((m for m in range(k + 1, close_p) if code[m].raw in ("{", "=>")), -1)
-                i = first_body + 1 if first_body != -1 else close_p + 1
-                continue
-
-        # Structural member/call chain on `test` / `it` / `describe` (dotted and computed keys)
-        if ident in ("test", "it", "describe") and prev_raw not in (".", "?."):
-            j = i + 1
-            members: list[str] = []
-            calls: list[tuple[int, int]] = []
-            while j < n:
-                if code[j].raw in (".", "?.") and j + 1 < n and code[j + 1].kind == "IDENT":
-                    members.append(js_identifier(code[j + 1].raw))
-                    j += 2
-                    continue
-                if code[j].raw == "[" or (code[j].raw == "?." and j + 1 < n and code[j + 1].raw == "["):
-                    br = j if code[j].raw == "[" else j + 1
-                    cb = match_delim(code, br)
-                    members.extend(jsts_computed_members(code, br, cb, _JSTS_SKIP_MEMBERS, expressions))
-                    j = cb + 1
-                    continue
-                if code[j].raw == "(" or (code[j].raw == "?." and j + 1 < n and code[j + 1].raw == "("):
-                    op = j if code[j].raw == "(" else j + 1
-                    cp = match_delim(code, op)
-                    calls.append((op, cp))
-                    j = cp + 1
-                    if j < n and code[j].raw in (".", "?.", "(", "["):
-                        continue
-                    break
-                break
-            if any(m in _JSTS_SKIP_MEMBERS for m in members) and (calls or "todo" in members):
-                chain_end = j - 1
-                span_toks = _jsts_header_toks(code[i : chain_end + 1])
-                is_only = "only" in members
-                exempt = (not is_only) and any(_jsts_has_direct_reproducer(code[lo + 1 : hi]) for lo, hi in calls)
-                hits.append(
-                    _SkipHit(
-                        "JS/TS test.skip/.only/xit", _token_lines(span_toks), _snippet_from_tokens(span_toks),
-                        exempt, supports_reproducer=not is_only,
-                    )
-                )
-                scan_from = calls[0][0] + 1 if calls else chain_end + 1
-                first_body = next((k for k in range(scan_from, chain_end + 1) if code[k].raw in ("{", "=>")), -1)
-                i = first_body + 1 if first_body != -1 else chain_end + 1
-                continue
-
-        # `xit(...)` / `xit?.(...)`, `xtest`, `xdescribe`, `fit`, `fdescribe`
-        if ident in _JSTS_SKIP_CALLS and prev_raw not in (".", "?."):
-            op = i + 2 if i + 1 < n and code[i + 1].raw == "?." else i + 1
-            if op < n and code[op].raw == "(":
-                close_p = match_delim(code, op)
-                span_toks = _jsts_header_toks(code[i : close_p + 1])
-                is_skip = ident.startswith("x")
-                exempt = is_skip and _jsts_has_direct_reproducer(code[op + 1 : close_p])
-                hits.append(
-                    _SkipHit(
-                        "JS/TS test.skip/.only/xit", _token_lines(span_toks), _snippet_from_tokens(span_toks),
-                        exempt, supports_reproducer=is_skip,
-                    )
-                )
-                first_body = next((k for k in range(op + 1, close_p) if code[k].raw in ("{", "=>")), -1)
-                i = first_body + 1 if first_body != -1 else close_p + 1
-                continue
+        start = i
         i += 1
+        parsed = parse_jsts_callee(code, start, closes, typescript, assertions, eval_bracket, js_cache)
+        if parsed is None:
+            continue
+        ident, this, simple, members, calls, tagged, j = parsed
+        names = ("skip",) if this else _JSTS_SKIP_MEMBERS
+        has_call = bool(calls) or tagged is not None
+        if not (simple or any(m in names for m in members)) or (not has_call and (this or "todo" not in members)):
+            continue
+        focused = "only" in members or (simple and not ident.startswith("x"))
+        exempt = not focused and any(_jsts_has_direct_reproducer(code[lo + 1:hi]) for lo, hi in calls)
+        # Bind against the full declaration index, but attribute edits only to header tokens.
+        header = code[start:jsts_header_end(code, calls, j, closes)]
+        label = "JS/TS this.skip()" if this else "JS/TS test.skip/.only/xit"
+        hits.append(_make_hit(
+            bindings, start, "enclosing", header, label, exempt, covered=covered, supports_reproducer=not focused,
+        ))
+        args = calls[0][0] + 1 if calls else j
+        i = next((k + 1 for k in range(args, j) if code[k].raw in ("{", "=>")), j)
+    if active_out is not None:
+        active_out.append(bindings.active_signatures(covered))
     return hits
 
 
-def _scan_csharp_skips(src: str) -> list[_SkipHit]:
+def _scan_csharp_skips(src: str, *, active_out: list[frozenset[bytes]] | None = None) -> list[_SkipHit]:
     code = [t for t in lex_cfamily(src, csharp_strings=True, preproc_lines=True) if t.kind not in ("COMMENT", "PREPROC")]
+    bindings = SkipBindings(code, "csharp")
     hits: list[_SkipHit] = []
+    covered: list[tuple[int, str]] = []
     skip_param_attrs = {"Fact", "Theory", "InlineData", "MemberData", "ClassData"}
     n = len(code)
     i = 0
@@ -561,12 +528,10 @@ def _scan_csharp_skips(src: str) -> list[_SkipHit]:
                     )
                 )
                 if is_skip:
-                    span_toks = [code[i], *attr, code[cb]]
-                    hits.append(_SkipHit(
+                    hits.append(_make_hit(
+                        bindings, i, "next", [code[i], *attr, code[cb]],
                         "C# [Ignore] / [Explicit] / [Fact(Skip=...)]",
-                        _token_lines(span_toks),
-                        _snippet_from_tokens(attr),
-                        _has_reproducer_in_str_tokens(arg_toks),
+                        _has_reproducer_in_str_tokens(arg_toks), covered=covered, snippet=_snippet_from_tokens(attr),
                     ))
             i = cb + 1
             continue
@@ -576,27 +541,33 @@ def _scan_csharp_skips(src: str) -> list[_SkipHit]:
             chain, j = _read_dotted_ident(code, i, csharp_identifier)
             if len(chain) >= 2 and chain[-2] == "Assert" and chain[-1] in ("Ignore", "Inconclusive") and j < n and code[j].raw == "(":
                 cp = match_delim(code, j)
-                span_toks = code[i : cp + 1]
-                arg_toks = code[j + 1 : cp]
-                exempt = _has_reproducer_in_str_tokens(arg_toks)
-                hits.append(_SkipHit("C# Assert.Ignore/Inconclusive", _token_lines(span_toks), _snippet_from_tokens(span_toks), exempt))
+                hits.append(_make_hit(
+                    bindings, i, "enclosing", code[i : cp + 1], "C# Assert.Ignore/Inconclusive",
+                    _has_reproducer_in_str_tokens(code[j + 1 : cp]), covered=covered,
+                ))
                 i = cp + 1
                 continue
         i += 1
+    if active_out is not None:
+        active_out.append(bindings.active_signatures(covered))
     return hits
 
 
-def _scan_cpp_skips(src: str, *, dialect: str = "cpp") -> list[_SkipHit]:
-    code = [
+def _scan_cpp_skips(src: str, *, dialect: str = "cpp", active_out: list[frozenset[bytes]] | None = None) -> list[_SkipHit]:
+    raw_code = [
         t for t in lex_cfamily(src, cpp_raw_strings=(dialect != "c"), preproc_lines=True)
         if t.kind not in ("COMMENT", "PREPROC")
     ]
+    code = join_cpp_splices(raw_code, src)
+    bindings = SkipBindings(code, "cpp")
     hits: list[_SkipHit] = []
+    covered: list[tuple[int, str]] = []
     gtest_macros = frozenset({"TEST", "TEST_F", "TEST_P", "TYPED_TEST", "TYPED_TEST_P"})
     n = len(code)
     i = 0
     while i < n:
-        if code[i].kind == "IDENT" and code[i].raw == "GTEST_SKIP" and i + 1 < n and code[i + 1].raw == "(":
+        ident = canon_ident(code[i].raw, "cpp") if code[i].kind == "IDENT" else ""
+        if ident == "GTEST_SKIP" and i + 1 < n and code[i + 1].raw == "(":
             cp = match_delim(code, i + 1)
             end = cp + 1
             if end < n and code[end].raw == "<<":
@@ -607,108 +578,149 @@ def _scan_cpp_skips(src: str, *, dialect: str = "cpp") -> list[_SkipHit]:
                 if end < n and code[end].raw == ";":
                     end += 1
             span_toks = code[i:end]
-            exempt = _has_reproducer_in_str_tokens(span_toks)
-            hits.append(_SkipHit("C/C++ DISABLED_ / GTEST_SKIP", _token_lines(span_toks), _snippet_from_tokens(span_toks), exempt))
+            hits.append(_make_hit(
+                bindings, i, "enclosing", span_toks, "C/C++ DISABLED_ / GTEST_SKIP",
+                _has_reproducer_in_str_tokens(span_toks), covered=covered,
+            ))
             i = cp + 1
             continue
-        if code[i].kind == "IDENT" and code[i].raw in gtest_macros and i + 1 < n and code[i + 1].raw == "(":
+        if ident in gtest_macros and i + 1 < n and code[i + 1].raw == "(":
             cp = match_delim(code, i + 1)
             arg_parts = _split_top_level_commas(code[i + 2 : cp])
             has_disabled = any(
-                part and part[0].kind == "IDENT" and part[0].raw.startswith("DISABLED_")
+                part and part[0].kind == "IDENT" and canon_ident(part[0].raw, "cpp").startswith("DISABLED_")
                 for part in arg_parts[:2]
             )
             if has_disabled:
-                span_toks = code[i : cp + 1]
-                hits.append(
-                    _SkipHit(
-                        "C/C++ DISABLED_ / GTEST_SKIP", _token_lines(span_toks), _snippet_from_tokens(span_toks),
-                        exempt=False, supports_reproducer=False,
-                    )
-                )
+                hits.append(_make_hit(
+                    bindings, i, "enclosing", code[i : cp + 1], "C/C++ DISABLED_ / GTEST_SKIP",
+                    False, covered=covered, supports_reproducer=False,
+                ))
             i = cp + 1
             continue
         i += 1
+    if active_out is not None:
+        active_out.append(bindings.active_signatures(covered))
     return hits
 
 
-def _scan_swift_kotlin_skips(src: str, *, is_swift: bool) -> list[_SkipHit]:
+def _match_swift_xctskip(code: Sequence[Tok], i: int, mob_canon: Callable[[str], str]) -> tuple[int, int] | None:
+    n = len(code)
+    is_xct = lambda k: k < n and code[k].kind == "IDENT" and mob_canon(code[k].raw) in ("XCTSkip", "XCTSkipIf", "XCTSkipUnless")
+    is_init = lambda k: k + 1 < n and code[k].raw == "." and code[k + 1].kind == "IDENT" and mob_canon(code[k + 1].raw) == "init"
+    if code[i].raw == "(":
+        outer = match_delim(code, i)
+        if outer <= i + 1 or outer >= n or code[outer].raw != ")": return None
+        lo, hi = i + 1, outer
+        while lo + 1 < hi and code[lo].raw == "(" and match_delim(code, lo) == hi - 1: lo, hi = lo + 1, hi - 1
+        if not is_xct(lo) or (lo + 3 if lo + 2 < hi and is_init(lo + 1) else lo + 1) != hi: return None
+        call_pos = outer + 1
+    elif is_xct(i): call_pos = i + 3 if i + 2 < n and is_init(i + 1) else i + 1
+    else: return None
+    if call_pos + 1 < n and is_init(call_pos): call_pos += 2
+    return (call_pos + 1, match_delim(code, call_pos)) if call_pos < n and code[call_pos].raw == "(" else None
+
+
+def _scan_swift_kotlin_skips(
+    src: str, *, is_swift: bool, active_out: list[frozenset[bytes]] | None = None,
+) -> list[_SkipHit]:
+    lang = "swift" if is_swift else "kotlin"
+    mob_canon = lambda s: canon_ident(s, lang)
     toks = lex_cfamily(src, nested_block_comments=True, swift_strings=is_swift, kotlin_strings=not is_swift)
     code = [t for t in toks if t.kind != "COMMENT"]
+    bindings = SkipBindings(code, lang)
     hits: list[_SkipHit] = []
+    covered: list[tuple[int, str]] = []
     n = len(code)
     i = 0
     while i < n:
-        if code[i].raw == "@" and i + 1 < n and code[i + 1].kind == "IDENT":
-            chain, j = _read_dotted_ident(code, i + 1, _strip_backticks)
-            head = chain[-1] if chain else ""
-            if head in ("Ignore", "Disabled"):
-                end_idx = j - 1
-                arg_toks: list[Tok] = []
-                if j < n and code[j].raw == "(":
+        if code[i].raw == "@":
+            pos = i + 1
+            if not is_swift and pos + 1 < n and code[pos].kind == "IDENT" and code[pos + 1].raw == ":":
+                pos += 2
+            if not is_swift and pos < n and code[pos].raw == "[":
+                cb = match_delim(code, pos)
+                k = pos + 1
+                while k < cb:
+                    if code[k].kind != "IDENT":
+                        k = min(match_delim(code, k), cb) + 1 if code[k].raw in ("(", "[", "{") else k + 1
+                        continue
+                    chain, j = _read_dotted_ident(code, k, mob_canon)
+                    head = chain[-1] if chain else ""
+                    if j < cb and code[j].raw == "(":
+                        cp = min(match_delim(code, j), cb)
+                        item_end, arg_toks = cp, code[j + 1 : cp]
+                    else:
+                        item_end, arg_toks = j - 1, []
+                    if head in ("Ignore", "Disabled"):
+                        hits.append(_make_hit(
+                            bindings, i, "next", [code[i], code[pos], *code[k : item_end + 1], code[cb]],
+                            "Swift/Kotlin test skip", _has_reproducer_in_str_tokens(arg_toks), covered=covered,
+                        ))
+                    k = item_end + 1
+                i = cb + 1
+                continue
+            if pos < n and code[pos].kind == "IDENT":
+                chain, j = _read_dotted_ident(code, pos, mob_canon)
+                head = chain[-1] if chain else ""
+                if head in ("Ignore", "Disabled"):
+                    end_idx, arg_toks = (match_delim(code, j), []) if j < n and code[j].raw == "(" else (j - 1, [])
+                    if end_idx >= j:
+                        arg_toks = code[j + 1 : end_idx]
+                    hits.append(_make_hit(
+                        bindings, i, "next", code[i : end_idx + 1], "Swift/Kotlin test skip",
+                        _has_reproducer_in_str_tokens(arg_toks), covered=covered,
+                    ))
+                    i = end_idx + 1
+                    continue
+                if is_swift and head in ("Test", "Suite") and j < n and code[j].raw == "(":
                     cp = match_delim(code, j)
                     arg_toks = code[j + 1 : cp]
-                    end_idx = cp
-                span_toks = code[i : end_idx + 1]
-                exempt = _has_reproducer_in_str_tokens(arg_toks)
-                hits.append(_SkipHit("Swift/Kotlin test skip", _token_lines(span_toks), _snippet_from_tokens(span_toks), exempt))
-                i = end_idx + 1
-                continue
-            if is_swift and head in ("Test", "Suite") and j < n and code[j].raw == "(":
-                cp = match_delim(code, j)
-                arg_toks = code[j + 1 : cp]
-                for k in range(len(arg_toks) - 1):
-                    if (
-                        arg_toks[k].raw == "."
-                        and arg_toks[k + 1].kind == "IDENT"
-                        and _strip_backticks(arg_toks[k + 1].raw) == "disabled"
-                    ):
-                        dis_args: list[Tok] = []
-                        if k + 2 < len(arg_toks) and arg_toks[k + 2].raw == "(":
-                            d_cp = match_delim(arg_toks, k + 2)
-                            dis_args = arg_toks[k + 3 : d_cp]
-                        span_toks = code[i : cp + 1]
-                        exempt = _has_reproducer_in_str_tokens(dis_args)
-                        hits.append(_SkipHit("Swift @Test(.disabled)", _token_lines(span_toks), _snippet_from_tokens(span_toks), exempt))
-                        break
-                i = cp + 1
-                continue
-        if (
-            is_swift
-            and code[i].kind == "IDENT"
-            and _strip_backticks(code[i].raw) in ("XCTSkip", "XCTSkipIf", "XCTSkipUnless")
-            and i + 1 < n
-            and code[i + 1].raw == "("
-        ):
-            cp = match_delim(code, i + 1)
-            span_toks = code[i : cp + 1]
-            arg_toks = code[i + 2 : cp]
-            exempt = _has_reproducer_in_str_tokens(arg_toks)
-            hits.append(_SkipHit("Swift/Kotlin test skip", _token_lines(span_toks), _snippet_from_tokens(span_toks), exempt))
+                    for k in range(len(arg_toks) - 1):
+                        if arg_toks[k].raw == "." and arg_toks[k + 1].kind == "IDENT" and mob_canon(arg_toks[k + 1].raw) == "disabled":
+                            dis_args = arg_toks[k + 3 : match_delim(arg_toks, k + 2)] if k + 2 < len(arg_toks) and arg_toks[k + 2].raw == "(" else []
+                            hits.append(_make_hit(
+                                bindings, i, "next", code[i : cp + 1], "Swift @Test(.disabled)",
+                                _has_reproducer_in_str_tokens(dis_args), covered=covered,
+                            ))
+                            break
+                    i = cp + 1
+                    continue
+        if is_swift and (xct := _match_swift_xctskip(code, i, mob_canon)) is not None:
+            arg_lo, cp = xct
+            hits.append(_make_hit(
+                bindings, i, "enclosing", code[i : cp + 1], "Swift/Kotlin test skip",
+                _has_reproducer_in_str_tokens(code[arg_lo:cp]), covered=covered,
+            ))
             i = cp + 1
             continue
         i += 1
+    if active_out is not None:
+        active_out.append(bindings.active_signatures(covered))
     return hits
 
 
-def _lex_file_skips(ext: str, src: str, *, rel: str) -> list[_SkipHit]:
+def _lex_file_skips(
+    ext: str, src: str, *, rel: str, active_out: list[frozenset[bytes]] | None = None,
+) -> list[_SkipHit]:
     if ext in PYTHON_EXTS:
-        return _scan_python_skips(src)
+        return _scan_python_skips(src, active_out=active_out)
     if ext == ".rs":
-        return _scan_rust_skips(src)
+        return _scan_rust_skips(src, active_out=active_out)
     if ext in JSTS_EXTS:
-        return _scan_jsts_skips(src, jsx=ext in JSX_EXTS, typescript=ext in TYPESCRIPT_EXTS)
+        return _scan_jsts_skips(src, jsx=ext in JSX_EXTS, typescript=ext in TYPESCRIPT_EXTS, active_out=active_out)
     if ext in CSHARP_EXTS:
-        return _scan_csharp_skips(src)
+        return _scan_csharp_skips(src, active_out=active_out)
     if ext in CPP_EXTS:
-        return _scan_cpp_skips(src, dialect=cpp_dialect(rel))
+        return _scan_cpp_skips(src, dialect=cpp_dialect(rel), active_out=active_out)
     if ext in MOBILE_EXTS:
-        return _scan_swift_kotlin_skips(src, is_swift=ext == ".swift")
+        return _scan_swift_kotlin_skips(src, is_swift=ext == ".swift", active_out=active_out)
     return []
 
 
 def _decode_skip_hits(
-    rel: str, ext: str, raw: str | bytes, lexed: bool, *, scan: bool = True,
+    rel: str, ext: str, raw: str | bytes, lexed: bool, *,
+    scan: bool = True, keep_exempt: bool = False, active_out: list[frozenset[bytes]] | None = None,
 ) -> tuple[str | None, list[_SkipHit]]:
     bad = False
     if isinstance(raw, bytes):
@@ -729,7 +741,8 @@ def _decode_skip_hits(
             "Python unsupported coding cookie", None,
             "non-UTF-8 coding cookie cannot be verified for test skips", False, supports_reproducer=False,
         )]
-    return src, [h for h in _lex_file_skips(ext, src, rel=rel) if not h.exempt]
+    hits = _lex_file_skips(ext, src, rel=rel, active_out=active_out)
+    return src, [h for h in hits if not h.exempt or (keep_exempt and h.group_members)]
 
 
 def scan_diff_test_skips(
@@ -741,40 +754,83 @@ def scan_diff_test_skips(
     """Checks changed files for bare CRs and enforces symmetric diff + multiset test-skip ratchets."""
     findings: list[Finding] = []
     sources = head_sources or {}
+    meta = base_sources.get("\x00meta") if base_sources is not None else None
+    origin, deleted_base = meta if isinstance(meta, tuple) else ({}, {})
+    removed_active: frozenset[bytes] | None = None
+
+    def _get_removed_active() -> frozenset[bytes]:
+        nonlocal removed_active
+        if removed_active is not None: return removed_active
+        rem: set[bytes] = set()
+        if base_sources is not None:
+            for p, rb in (*((k, v) for k, v in base_sources.items() if k != "\x00meta"), *deleted_base.items()):
+                bp = origin.get(p, p); be = Path(bp).suffix.lower()
+                if be not in _LEXED_EXTS or not isinstance(rb, (str, bytes)): continue
+                ba: list[frozenset[bytes]] = []
+                _decode_skip_hits(bp, be, rb, True, active_out=ba)
+                if not ba or not ba[0]: continue
+                ha: list[frozenset[bytes]] = []
+                if (rh := sources.get(p)) is not None and (he := Path(p).suffix.lower()) in _LEXED_EXTS: _decode_skip_hits(p, he, rh, True, active_out=ha)
+                rem.update(ba[0] - (ha[0] if ha else frozenset()))
+        removed_active = frozenset(rem)
+        return removed_active
+
     for rel in sorted(added_lines_by_file.keys() | sources.keys()):
         added_lines = added_lines_by_file.get(rel, [])
-        raw_head = sources.get(rel)
-        added_nums = {ln for ln, _ in added_lines}
-        scan_skips = bool(added_nums) or (
-            base_sources is not None and raw_head is not None and raw_head != base_sources.get(rel)
-        )
-        ext = Path(rel).suffix.lower()
-        lexed = ext in _LEXED_EXTS
+        raw_head = sources.get(rel); added_nums = {ln for ln, _ in added_lines}
+        scan_skips = bool(added_nums) or (base_sources is not None and raw_head is not None and raw_head != base_sources.get(rel))
+        ext = Path(rel).suffix.lower(); lexed = ext in _LEXED_EXTS
         src, hits = _decode_skip_hits(
-            rel, ext, _synthesize_source(added_lines) if raw_head is None else raw_head, lexed, scan=scan_skips,
+            rel, ext, _synthesize_source(added_lines) if raw_head is None else raw_head, lexed,
+            scan=scan_skips, keep_exempt=base_sources is not None,
         )
-        if src is None:
-            continue
+        if src is None: continue
         if (lexed or "\x00" not in src) and _BARE_CR_RE.search(src):
             findings.append(Finding(
                 "HARD FAIL", "goodfence-bare-cr", rel, 1, rel, "LF or CRLF line endings", "bare carriage return",
                 "replace carriage returns that are not followed by a line feed",
             ))
-        base_counts: Counter[tuple[str, str]] | None = None
-        ordinals: dict[str, int] = {}
+        if hits and base_sources is not None and raw_head is not None: added_nums = added_line_numbers(base_sources.get(rel, b""), raw_head)
+        has_exempt = any(h.exempt for h in hits)
+        base_counts: Counter[tuple[str, bytes]] | None = None
+        base_exempt: Counter[tuple[str, bytes]] = Counter(); base_active: frozenset[bytes] = frozenset(); ordinals: dict[str, int] = {}
+
+        def _load_base() -> None:
+            nonlocal base_counts, base_exempt, base_active
+            raw_base = base_sources.get(rel) if base_sources is not None else None
+            base_rel = origin.get(rel, rel); base_ext = Path(base_rel).suffix.lower()
+            act: list[frozenset[bytes]] = []
+            bhits = _decode_skip_hits(base_rel, base_ext, raw_base, base_ext in _LEXED_EXTS, keep_exempt=True, active_out=act if has_exempt else None)[1] if raw_base is not None else []
+            base_counts = Counter((bh.label, key) for bh in bhits if not bh.exempt for key in bh.identity)
+            base_exempt = Counter((bh.label, cov) for bh in bhits if bh.exempt for cov, _ in bh.group_members)
+            base_active = act[0] if act else frozenset()
+
         for hit in hits:
-            if hit.lines is None:
+            if hit.exempt:
+                if base_sources is None or rel not in base_sources or hit.lines is None or (hit.lines & added_nums):
+                    continue
+                if base_counts is None:
+                    _load_base()
+                moved = False
+                for cov, sig in hit.group_members:
+                    key = (hit.label, cov)
+                    if base_exempt[key] > 0:
+                        base_exempt[key] -= 1
+                    elif sig in base_active or sig in _get_removed_active():
+                        moved = True
+                if not moved:
+                    continue
+                hit_line = min(hit.lines)
+            elif hit.lines is None:
                 hit_line = min(added_nums) if added_nums else 1
             elif overlap := hit.lines & added_nums:
                 hit_line = min(overlap)
             elif base_sources is not None:
                 if base_counts is None:
-                    raw_base = base_sources.get(rel)
-                    bhits = _decode_skip_hits(rel, ext, raw_base, lexed)[1] if raw_base is not None else []
-                    base_counts = Counter((bh.label, bh.snippet) for bh in bhits)
-                key = (hit.label, hit.snippet)
-                if base_counts[key] > 0:
-                    base_counts[key] -= 1
+                    _load_base()
+                required = Counter((hit.label, key) for key in hit.identity)
+                if all(base_counts[key] >= count for key, count in required.items()):
+                    base_counts.subtract(required)
                     continue
                 hit_line = min(hit.lines)
             else:

@@ -78,6 +78,77 @@ fn chain<'a>(t: &[Token<'a>], start: usize) -> (Vec<&'a str>, usize) {
     (names, end)
 }
 
+fn is_py_prefix_kw(w: &str) -> bool {
+    matches!(
+        w,
+        "return"
+            | "raise"
+            | "yield"
+            | "await"
+            | "assert"
+            | "if"
+            | "elif"
+            | "else"
+            | "for"
+            | "in"
+            | "while"
+            | "with"
+            | "and"
+            | "or"
+            | "not"
+            | "lambda"
+            | "del"
+            | "as"
+    )
+}
+
+fn read_py_callee<'a>(
+    t: &[Token<'a>],
+    start: usize,
+    limit: usize,
+    closes: &FxHashMap<usize, usize>,
+) -> Option<(Vec<&'a str>, usize)> {
+    let mut frames: Vec<(usize, usize)> = Vec::new();
+    let (mut cur, mut hi) = (start, limit);
+    while cur < hi && t[cur].raw == "(" {
+        let &cp = closes.get(&cur)?;
+        if cp >= hi {
+            return None;
+        }
+        frames.push((cp, hi));
+        cur += 1;
+        hi = cp;
+    }
+    if cur >= hi || t[cur].kind != Name {
+        return None;
+    }
+    let name = t[cur].raw;
+    let mut pos = cur + 1;
+    if name == "super"
+        && pos < hi
+        && t[pos].raw == "("
+        && let Some(&cp) = closes.get(&pos)
+        && cp < hi
+    {
+        pos = cp + 1;
+    }
+    let mut names = vec![name];
+    loop {
+        while pos + 1 < hi && t[pos].raw == "." && t[pos + 1].kind == Name {
+            names.push(t[pos + 1].raw);
+            pos += 2;
+        }
+        let Some((cp, outer_hi)) = frames.pop() else {
+            return Some((names, pos));
+        };
+        if pos != cp {
+            return None;
+        }
+        pos = cp + 1;
+        hi = outer_hi;
+    }
+}
+
 fn decorator(names: &[&str]) -> bool {
     matches!(
         names,
@@ -182,10 +253,25 @@ pub(super) fn skips(tokens: &[Token], out: &mut Vec<DirectiveFact>) {
         let start = i;
         i += 1;
         let prefix = matches!(raw(start), "@" | "raise");
-        if imports.contains(&start) || (!prefix && start > 0 && raw(start - 1) == ".") {
+        if imports.contains(&start) {
             continue;
         }
-        let (names, j) = chain(&t, start + prefix as usize);
+        if !prefix && start > 0 {
+            if raw(start - 1) == "." {
+                continue;
+            }
+            if raw(start) == "("
+                && (matches!(raw(start - 1), ")" | "]")
+                    || matches!(t[start - 1].kind, Str | FMiddle)
+                    || (t[start - 1].kind == Name && !is_py_prefix_kw(raw(start - 1))))
+            {
+                continue;
+            }
+        }
+        let Some((names, j)) = read_py_callee(&t, start + prefix as usize, t.len(), &closes)
+        else {
+            continue;
+        };
         let Some(last) = names.last() else { continue };
         let alias = if names.len() == 1 {
             aliases.get(last).copied()
@@ -193,8 +279,10 @@ pub(super) fn skips(tokens: &[Token], out: &mut Vec<DirectiveFact>) {
             None
         };
         let dec = decorator(&names)
-            || matches!(&*names,[..,m,"skip"|"skipif"|"xfail"] if aliases.get(m)==Some(&"mark"));
+            || matches!(&*names, [.., m, "skip" | "skipif" | "xfail"] if aliases.get(m) == Some(&"mark"));
         let call = raw(j) == "(";
+        let is_exc = matches!(&*names, ["pytest", "skip" | "xfail", "Exception"])
+            || matches!(&*names, [c, "Exception"] if aliases.get(c) == Some(&"call"));
         let direct = call
             && (matches!(
                 &*names,
@@ -204,6 +292,7 @@ pub(super) fn skips(tokens: &[Token], out: &mut Vec<DirectiveFact>) {
             "raise" if *last == "SkipTest" || alias == Some("exception") => {
                 "Python unittest.SkipTest"
             }
+            "raise" if is_exc => "Python pytest.skip()",
             "@" if dec || alias == Some("decorator") => "Python pytest/unittest skip",
             "raise" | "@" => continue,
             _ if direct && names == ["pytest", "xfail"] => "Python pytest.xfail()",
@@ -216,19 +305,12 @@ pub(super) fn skips(tokens: &[Token], out: &mut Vec<DirectiveFact>) {
         } else {
             j
         };
-        if call
+        let exempt = call
             && i > j + 2
             && t[j + 1..i - 1].iter().any(|v| {
                 matches!(v.kind, Str | FMiddle)
-                    && v.raw
-                        .to_ascii_lowercase()
-                        .split("reproducer")
-                        .skip(1)
-                        .any(|s| s.trim_start().starts_with(':'))
-            })
-        {
-            continue;
-        }
+                    && crate::cfamily::brace_replay::contains_reproducer_ci(v.raw)
+            });
         let snippet = original[start..i]
             .iter()
             .map(|v| v.raw)
@@ -241,7 +323,12 @@ pub(super) fn skips(tokens: &[Token], out: &mut Vec<DirectiveFact>) {
             .unwrap_or(t[start].line);
         out.push(DirectiveFact {
             kind: "skip".into(),
-            rule: "goodfence-test-skip-added".into(),
+            rule: if exempt {
+                "goodfence-test-skip-exempt"
+            } else {
+                "goodfence-test-skip-added"
+            }
+            .into(),
             line: t[start].line,
             end_line,
             detail: format!("{label}\0{}", snippet.chars().take(80).collect::<String>()),

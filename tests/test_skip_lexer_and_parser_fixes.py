@@ -675,9 +675,9 @@ def test_jsx_lookahead_is_bounded() -> None:
         gc.collect()
         gc.disable()
         try:
-            start = time.perf_counter()
+            start = time.process_time()
             lex_cfamily(src, **_LEX["tsx"])
-            return time.perf_counter() - start
+            return time.process_time() - start
         finally:
             if was_enabled:
                 gc.enable()
@@ -835,9 +835,9 @@ def test_nested_template_slices_and_time_stay_linear() -> None:
     def cost(depth: int) -> float:
         literal = "`${" * depth + "x" + "}`" * depth
         src = Source(literal)
-        start = time.perf_counter()
+        start = time.process_time()
         token, = lex_cfamily(src, **_LEX["ts"])
-        elapsed = time.perf_counter() - start
+        elapsed = time.process_time() - start
         assert token.raw == literal
         assert src.sliced == len(src)
         return elapsed

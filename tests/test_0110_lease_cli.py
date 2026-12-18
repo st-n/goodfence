@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ import sys
 import pytest
 
 from goodfence.lease_git import LEASE_DEADLINE_SECONDS, run_lease_check
-from tests._kit import git_init_and_commit, git_run
+from tests._kit import git_init_and_commit, git_run, git_stage_blob
 
 _BANNED_EXACT = (
     "dataclasses", "pathlib", "concurrent.futures",
@@ -140,8 +141,13 @@ def test_cli_json_and_text_outputs_exit_codes_and_l89_l90(
     assert "\x1b" not in txt_fail
     (repo / ctrl_name).unlink()
 
-    raw_name = os.fsdecode(b"nonutf_\xff.py")
-    (repo / raw_name).write_bytes(b"x\n")
+    raw_bytes = b"nonutf_\xff.py"
+    try:
+        (repo / os.fsdecode(raw_bytes)).write_bytes(b"x\n")
+    except OSError as exc:
+        if exc.errno != errno.EILSEQ:
+            raise
+        git_stage_blob(repo, raw_bytes, b"x\n")
     rc_bin = run_lease_check(["--root", str(repo), "--lease", str(lease), "--json"])
     raw_json = capsys.readouterr().out
     assert rc_bin == 1

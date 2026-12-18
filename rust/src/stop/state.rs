@@ -149,8 +149,18 @@ impl SessionStore {
 
     fn mutate_locked<T>(&self, session_id: &str, deadline: Instant, f: impl FnOnce(&mut SessionData) -> T) -> FenceResult<T> {
         verify_owner_private_dir(&self.dir, &self.dir_path)?;
-        let hash = sha256_hex(session_id.as_bytes());
-        let (state_name, lock_path) = (format!("{hash}.json"), self.dir_path.join(format!("{hash}.lock")));
+        // Python (`safeio._locked_rmw_at`) serializes on the directory descriptor, so Unix takes that lock first.
+        // A fresh descriptor keeps it distinct from other threads' locks. `<hash>.lock` below still serializes
+        // against v0.13.0 binaries; it can go in v0.15.0. Dropped last, so released after `lock_file`.
+        #[cfg(unix)]
+        let (lock_dir, dir_lock);
+        #[cfg(unix)]
+        {
+            lock_dir = self.dir.reopen()?;
+            dir_lock = lock_dir.state_lock_until(deadline)?;
+        }
+        let state_name = Self::session_file_name(session_id);
+        let lock_path = self.dir_path.join(&state_name).with_extension("lock");
         let mut opts = OpenOptions::new();
         opts.read(true).write(true).create(true);
         #[cfg(unix)]
@@ -195,11 +205,16 @@ impl SessionStore {
             Ok(res)
         })();
         let _ = lock_file.unlock();
+        #[cfg(unix)]
+        drop(dir_lock);
         outcome
     }
 
+    /// Count one denial. `seed` is the first attribution of a cycle: stored only when none exists, and never on a
+    /// terminal halt, which ends the cycle without a pairable denial.
     pub fn record_block(
-        &self, session_id: &str, digest: &str, reset_cycle: bool, max_identical: u64, max_total: u64, deadline: Instant,
+        &self, session_id: &str, digest: &str, reset_cycle: bool, (max_identical, max_total): (u64, u64), deadline: Instant,
+        seed: Option<[String; 2]>,
     ) -> FenceResult<BlockCounts> {
         self.mutate_locked(session_id, deadline, |sess| {
             if reset_cycle { sess.blocks.clear(); sess.total_blocks = 0; sess.impact = None; }
@@ -208,16 +223,23 @@ impl SessionStore {
             let total = sess.total_blocks.saturating_add(1);
             sess.blocks.insert(key, identical);
             sess.total_blocks = total;
-            if identical > max_identical || total > max_total { sess.impact = None; }
+            if identical > max_identical || total > max_total {
+                sess.impact = None;
+            } else if sess.impact.is_none() {
+                sess.impact = seed;
+            }
             BlockCounts { identical_blocks: identical, total_blocks: total }
         })
     }
 
-    pub fn reset_session(&self, session_id: &str, deadline: Instant) -> FenceResult<()> {
+    /// Clear the session after a clean pass. The stored seed comes back only if a denial was actually counted.
+    pub fn reset_session(&self, session_id: &str, deadline: Instant) -> FenceResult<Option<[String; 2]>> {
         self.mutate_locked(session_id, deadline, |sess| {
+            let taken = if sess.total_blocks > 0 { sess.impact.take() } else { None };
             sess.blocks.clear();
             sess.total_blocks = 0;
             sess.impact = None;
+            taken
         })
     }
 }

@@ -10,13 +10,12 @@ import tomllib
 from pathlib import Path
 
 from goodfence import __version__ as __version__
-from goodfence.agent.safeio import UnsafePathError, safe_rmw_repo_file
+from goodfence.agent.safeio import safe_rmw_repo_file
 from goodfence.baseline import (
     BASELINE_REL,
     DETECTOR_VERSION,
     VARIANTS_REL,
     WAIVERS_REL,
-    cycle_summaries_to_dict,
     format_baseline_toml,
     format_empty_variants_toml,
     format_empty_waivers_toml,
@@ -772,8 +771,7 @@ def _dispatch(argv: list[str], hook_dispatch) -> int:
         except ValueError as exc:
             return _emit_error(str(exc), exit_code=2, as_json=args.as_json)
     if args.command == "review":
-        return run_review_cli(
-            repo,
+        review = dict(
             with_providers=args.with_providers,
             target_ref=args.target,
             out_dir=args.out,
@@ -781,6 +779,15 @@ def _dispatch(argv: list[str], hook_dispatch) -> int:
             dry_run=args.dry_run,
             include_context=args.include_context,
         )
+        if args.arbitrate is not None:
+            from goodfence.review.arbitrate import run_arbitrated_review_cli
+
+            return run_arbitrated_review_cli(
+                repo, arbitrate=args.arbitrate, allow_self_arbitration=args.allow_self_arbitration, **review,
+            )
+        if args.allow_self_arbitration:
+            return _emit_error("--allow-self-arbitration requires --arbitrate", exit_code=2)
+        return run_review_cli(repo, **review)
     if args.command == "waive":
         return cmd_waive(
             repo,

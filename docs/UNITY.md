@@ -2,7 +2,7 @@
 
 Use the repository root containing `Assets/` as the Unity project root. Start with C# enabled in an existing `.goodfence/config.toml`. The six-language `auto` selection includes C#. Review the proposed policy before installing it.
 
-```sh
+```sh gf:norun=needs-engine-project
 goodfence unity-import --root ./Game
 cd Game
 goodfence unity-import --write
@@ -13,7 +13,7 @@ The offline proposal writes TOML to stdout and bounded inventory diagnostics to 
 
 Require **both** checks in CI with a trusted checker and a protected target ref.
 
-```sh
+```sh gf:norun=needs-engine-project
 goodfence unity-import --verify
 goodfence check --ci --target origin/main
 ```

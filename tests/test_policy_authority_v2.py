@@ -524,7 +524,7 @@ def test_ci_requires_explicit_target_and_rejects_policy_symlink_and_key_deletion
         rc_del, data_del = run_check_json(root, "--ci", "--target", "main", capsys=capsys)
         assert rc_del == 1 and any(f["rule"] == "goodfence-policy-mixed" for f in data_del["findings"])
 
-        # Symlink inside .goodfence/ -> rejected as goodfence-policy-alias
+        # I2-39 treats a tracked nonregular policy entry as an input error.
         git_run(root, "checkout", "main")
         git_run(root, "checkout", "-b", "feat/symlink-policy")
         (root / "outside.toml").write_text('schema = 1\nmode = "team"\n', encoding="utf-8")
@@ -532,7 +532,7 @@ def test_ci_requires_explicit_target_and_rejects_policy_symlink_and_key_deletion
         os.symlink("../outside.toml", root / ".goodfence/config.toml")
         git_commit_all(root, "symlinked config.toml")
         rc_sym, data_sym = run_check_json(root, "--ci", "--target", "main", capsys=capsys)
-        assert rc_sym == 1 and any(f["rule"] == "goodfence-policy-alias" for f in data_sym["findings"])
+        assert rc_sym == 2 and "monitored path is not a regular file" in data_sym["error"]
 
 
 def test_strict_config_unknown_keys_with_hints_and_dotdir_glob_prefix() -> None:

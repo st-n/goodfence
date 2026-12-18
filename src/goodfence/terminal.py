@@ -1,5 +1,7 @@
-"""Interactive approval for policy changes and local opt-in."""
+"""Terminal helpers: interactive approval for policy changes, display escaping, and closed-pipe-safe printing."""
 
+from contextlib import suppress
+import os
 import sys
 
 
@@ -30,3 +32,14 @@ def safe_display_text(text: str) -> str:
         else:
             parts.append(ch)
     return "".join(parts)
+
+
+def print_flushed(text: str) -> None:
+    """Print and flush a final summary; a closed stdout pipe must not turn a finished run into a failure."""
+    try:
+        print(text, flush=True)
+    except BrokenPipeError:
+        # The caller's files are already published; redirect the real stdout so shutdown can flush any buffered text.
+        if sys.stdout is sys.__stdout__:
+            with suppress(OSError), open(os.devnull, "wb") as sink:
+                os.dup2(sink.fileno(), sys.stdout.fileno())

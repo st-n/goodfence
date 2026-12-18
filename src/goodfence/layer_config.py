@@ -9,14 +9,14 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 
 from goodfence.config_values import (
-    CONFIG_REL, CppLayerConfig, CppSearch, SHADER_LANGS, matches_any_glob, toml_str,
+    CONFIG_REL, SchemaError, CppLayerConfig, CppSearch, SHADER_LANGS, SCRIPT_LANGS, matches_any_glob, toml_str,
     _DRIVE, _MAX_ENTRIES, _MAX_LITERAL_BYTES, _ORDINARY_PATH, _RULE_ID, _array, _has_control,
     _is_selector, _roots, _selectors, _strings, _valid_literal, is_layer_path,
     assembly_name, dll_name, engine_path, namespace_name, package_name, shader_header,
 )
 from goodfence.model import LayerKey, LayerRule
 
-LAYER_SUPPORTED_LANGS = ("rust", "python", "jsts", "cpp", *SHADER_LANGS, "csharp")
+LAYER_SUPPORTED_LANGS = ("rust", "python", "jsts", "cpp", *SHADER_LANGS, "csharp", *SCRIPT_LANGS)
 LAYER_RULE_FORBIDDEN = "goodfence-layer-forbidden"
 LAYER_RULE_UNRESOLVED = "goodfence-layer-unresolved"
 LAYER_RULE_STALE = "goodfence-layer-debt-stale"
@@ -32,6 +32,8 @@ _EXTERNAL = {
     "jsts": re.compile(rf"(?:@{_JS_COMPONENT}/)?{_JS_COMPONENT}"),
 }
 _FORMS = {
+    "shell": frozenset({"shell-source"}),
+    "powershell": frozenset({"ps-dot-source", "ps-import-module", "ps-using-module"}),
     "wgsl": frozenset({"wesl-import", "wesl-use", "oil-import"}),
     "hlsl": frozenset({"hlsl-include"}),
     "gdshader": frozenset({"gd-include"}),
@@ -90,6 +92,8 @@ def compact_json(value: object) -> str:
 
 
 def is_external_name(lang: str, value: str) -> bool:
+    if lang in SCRIPT_LANGS:
+        return bool(value and value.isprintable() and not set("*?[]") & set(value))
     if lang == "wgsl":
         return package_name(value)
     if lang == "hlsl":
@@ -150,7 +154,7 @@ def _header_matches(name: str, selector: str) -> bool:
 def _cpp_config(table: Mapping[str, object], required: bool) -> CppLayerConfig | None:
     label = f"{CONFIG_REL}: layers.cpp"
     if required != ("cpp" in table):
-        raise ValueError(f"{label} required exactly when cpp rules are present")
+        raise SchemaError(f"{label} required exactly when cpp rules are present")
     if not required:
         return None
     row = table["cpp"]
@@ -211,7 +215,8 @@ def parse_layers(table: Mapping[str, object], enabled_languages: Sequence[str] |
         langs = _strings(row, "langs", at)
         for lang in langs:
             if lang not in LAYER_SUPPORTED_LANGS or lang not in enabled_languages:
-                raise ValueError(f"{at}.langs unsupported or disabled language: {lang!r}")
+                error = SchemaError if lang in ("swift", "kotlin") else ValueError
+                raise error(f"{at}.langs unsupported or disabled language: {lang!r}")
         if ("to" in row) == ("to_external" in row):
             raise ValueError(f"{at} requires exactly one of to or to_external")
         from_globs = _selectors(row, "from", at)

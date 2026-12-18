@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import errno
 import json
 import os
 from pathlib import Path
@@ -22,7 +23,7 @@ from goodfence.lockfile_cargo import CARGO_RULES
 from goodfence.lockfile_config import CargoLockPolicy
 from goodfence.model import LayerRule
 from goodfence.waivers import NON_WAIVABLE_RULES, load_and_check_waivers
-from tests._kit import git_commit_all, git_init_and_commit, git_run
+from tests._kit import git_commit_all, git_init_and_commit, git_run, git_stage_blob
 
 TODAY = datetime.date(2026, 12, 13)
 REG = "registry+https://github.com/rust-lang/crates.io-index"
@@ -142,9 +143,8 @@ def test_x17_x18_x19_early_returns_preserve_independent_findings(tmp_path):
     ext = _ext_dir(tmp_path)
     lease1 = _write_lease(ext, base1, ["src/**"], name="l1.toml")
     git_run(repo1, "checkout", "-b", "alias")
-    (repo1 / ".Goodfence").mkdir()
-    (repo1 / ".Goodfence/config.toml").write_text("schema = 1\n", encoding="utf-8")
-    git_commit_all(repo1, "alias")
+    git_stage_blob(repo1, ".Goodfence/config.toml", "schema = 1\n")
+    git_run(repo1, "commit", "-m", "alias")
     out1 = policy.evaluate_policy_check(
         repo1, None, target_ref="main", ci_mode=True, as_of=TODAY, lease_path=str(lease1),
     )
@@ -507,7 +507,17 @@ def test_nongit_lease_nonutf8_serialization_and_standalone_parity(tmp_path, caps
     repo, base = _setup_repo(tmp_path, name="binrepo")
     lease_b = _write_lease(ext, base, ["src/**"], name="bin.toml")
     raw_name = b"bad_\xff.txt"
-    os.write(os.open(os.fsencode(repo) + b"/" + raw_name, os.O_CREAT | os.O_WRONLY, 0o600), b"x\n")
+    try:
+        fd = os.open(os.fsencode(repo) + b"/" + raw_name, os.O_CREAT | os.O_WRONLY, 0o600)
+    except OSError as exc:
+        if exc.errno != errno.EILSEQ:
+            raise
+        git_stage_blob(repo, raw_name, b"x\n")
+    else:
+        try:
+            os.write(fd, b"x\n")
+        finally:
+            os.close(fd)
 
     assert cli.main(["lease-check", "--root", str(repo), "--lease", str(lease_b), "--json"]) == 1
     standalone = json.loads(capsys.readouterr().out)
@@ -561,9 +571,8 @@ def test_integration_mutant_kills(tmp_path, monkeypatch):
     ext = _ext_dir(tmp_path)
     lease = _write_lease(ext, base, ["src/**"])
     git_run(repo, "checkout", "-b", "alias")
-    (repo / ".Goodfence").mkdir()
-    (repo / ".Goodfence/config.toml").write_text("schema = 1\n", encoding="utf-8")
-    git_commit_all(repo, "alias")
+    git_stage_blob(repo, ".Goodfence/config.toml", "schema = 1\n")
+    git_run(repo, "commit", "-m", "alias")
     live = policy.evaluate_policy_check(
         repo, None, target_ref="main", ci_mode=True, as_of=TODAY, lease_path=str(lease),
     )

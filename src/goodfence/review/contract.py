@@ -13,7 +13,6 @@ CONTRACT_VERSION = "goodfence-review/1"
 MAX_REPORT_BYTES = 65536  # 64 KiB
 MAX_FINDING_BODY_BYTES = 4000
 MAX_TITLE_CHARS = 200
-VALID_SEVERITIES = frozenset({"MUST_CHANGE", "SHOULD_CHANGE", "NIT"})
 
 _HEADER_RE = re.compile(r"^REVIEW goodfence-review/1 pack=([0-9a-f]{64})$")
 _FINDING_RE = re.compile(r"^FINDING (MUST_CHANGE|SHOULD_CHANGE|NIT) (E[0-9]{4}) (base|head) ([0-9]{1,9})-([0-9]{1,9}) (.+)$")
@@ -179,6 +178,11 @@ def _has_forbidden_chars(text: str, *, body: bool = False) -> bool:
     return _INVISIBLE_RE.search(text) is not None or any(
         char not in allowed and unicodedata.category(char) in _FORBIDDEN_CATEGORIES for char in text
     )
+
+
+def strip_forbidden_chars(text: str) -> str:
+    """Drops every character `_has_forbidden_chars(text)` refuses, so host-side comparisons ignore invisible text."""
+    return "".join(c for c in _INVISIBLE_RE.sub("", text) if unicodedata.category(c) not in _FORBIDDEN_CATEGORIES)
 
 
 def _validate_citation(

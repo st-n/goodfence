@@ -21,13 +21,13 @@ const HEADER: usize = 38;
 
 // Only byte-identical Git views use the OID namespace. A transformed or
 // untracked input uses the SHA-256 of the exact bytes seen by the scanner.
-pub(crate) fn key(content: &[u8], storage: Option<&Key>, d: LangDialect, role: FileRole) -> Key {
+pub(crate) fn key(content: &[u8], storage: Option<&Key>, d: impl Into<snapshot::LangDialect>, role: FileRole) -> Key {
     let mut h = blake3::Hasher::new();
-    h.update(b"goodfence-fact-cache-v1").update(content);
+    h.update(b"goodfence-fact-cache-v2").update(content);
     if let Some(digest) = storage {
         h.update(digest);
     }
-    h.update(&[storage.is_some() as u8, d as u8, role as u8])
+    h.update(&[storage.is_some() as u8, d.into().tag(), role as u8])
         .update(b"goodfence/2\0native-extractor/1\0")
         .update(env!("CARGO_PKG_VERSION").as_bytes())
         .update(env!("GF_EXTRACTOR_REV").as_bytes());
@@ -183,7 +183,10 @@ impl Cache {
         mtime_ns < self.old.idx_mtime_ns && change_time_ns < self.old.idx_change_time_ns
     }
 
-    pub fn get(&self, k: &Key, d: LangDialect, r: FileRole) -> Option<Entry> {
+    pub fn get(&self, k: &Key, dialect: snapshot::LangDialect, r: FileRole) -> Option<Entry> {
+        let snapshot::LangDialect::Source(d) = dialect else {
+            return None;
+        };
         decode(self.old.get(k)?, d, r)
     }
 
@@ -363,7 +366,34 @@ fields!(
     ImportKind, name, scope, argument, self_alias, local_type, graph_only, position, region, paths
 );
 fields!(ImportFact, raw_spec, kind, line, is_type_only);
-fields!(DirectiveFact, kind, rule, line, end_line, detail);
+fields!(snapshot::DirectiveFact, reproducer, identity, lines);
+impl Field for DirectiveFact {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.kind.put(out);
+        self.rule.put(out);
+        self.line.put(out);
+        self.end_line.put(out);
+        let (frame, display) = snapshot::DirectiveFact::split(self);
+        display.to_owned().put(out);
+        (!frame.is_empty()).put(out);
+        if !frame.is_empty() {
+            snapshot::DirectiveFact::read(self).put(out);
+        }
+    }
+    fn read(input: &mut &[u8]) -> Option<Self> {
+        let mut raw = Self {
+            kind: Field::read(input)?,
+            rule: Field::read(input)?,
+            line: Field::read(input)?,
+            end_line: Field::read(input)?,
+            detail: Field::read(input)?,
+        };
+        if bool::read(input)? {
+            <snapshot::DirectiveFact as Field>::read(input)?.attach(&mut raw);
+        }
+        Some(raw)
+    }
+}
 fields!(ParseErrorFact, cause, line, rule, detail);
 fields!(Statement, key, weight, tokens);
 fields!(
