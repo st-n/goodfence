@@ -295,7 +295,7 @@ pub(crate) fn parse(raw: &str, repo_root: &Path) -> RemoteKey {
             };
             let decoded = percent_decode(local_raw);
             let local = if cfg!(windows)
-                && decoded.as_bytes().len() >= 3
+                && decoded.len() >= 3
                 && decoded.as_bytes()[0] == b'/'
                 && decoded.as_bytes()[1].is_ascii_alphabetic()
                 && decoded.as_bytes()[2] == b':'
