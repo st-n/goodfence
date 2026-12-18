@@ -2,7 +2,12 @@
 
 All notable changes to `goodfence` are documented in this file.
 
-## [0.14.0] - 2026-12-17
+## [0.14.1] - 2026-12-17
+
+- **Release workflow fix (first published `0.14.x` release).** Fixed Windows `sign-windows` verification in `.github/workflows/release.yml` to pin binary-mode `sha256sum -b` and accept canonical GNU `sha256sum` binary-mode lines (`<sha256> *<name>`) in `notices.sha256` alongside text-mode lines. The `v0.14.0` tag remains untouched and unpublished; `v0.14.1` ships the complete `0.14.0` feature set with zero code changes beyond the version bump.
+- **Version.** `0.14.1`.
+
+## [0.14.0] - 2026-12-17 (unpublished; aborted in `sign-windows`)
 
 - **`goodfence review --arbitrate PROVIDER`.** Advisory Round 2: one adjudicator rules `ADOPTED`, `MODIFIED` or `REJECTED` on every verified Round-1 finding under `goodfence-arbitration/1`, with quoted evidence, a scrubbed and randomized dossier, and a receipt upgraded to `goodfence-review-receipt/3`. It never lowers the Round-1 exit code. Without the flag the receipt is unchanged. See [Review](docs/REVIEW.md).
 - **`goodfence upgrade` and `goodfence bug-report`.** `upgrade` is an offline install advisor (Python and native) that never downloads or spawns anything. `bug-report` prints a redacted, closed-schema `goodfence-bug/1` bundle plus a pre-filled issue URL and sends nothing; an internal error also saves one local crash file unless `CI`, `GOODFENCE_NO_LOCAL_METRICS` or the repository marker vetoes it.
