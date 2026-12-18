@@ -26,7 +26,7 @@ The list below collects the known misses and accepted boundaries in this release
 - **Native external Stop cache (`GFKI01`/`GFKP01`):** The native engine keeps its owner-private external Stop cache enabled by default. Anyone able to forge cache entries already runs as the operator UID and can alter the hook, binary, policy pins, or Git index directly; a keyed checksum does not close a same-UID boundary because the same UID can read the key. Disabling the cache (`--no-cache`) increases local Stop latency; Zone B CI remains authoritative and cacheless.
 - **Windows child-directory ACLs and Authenticated Users exception:** Native Windows custody checks the repository root, its ancestors, and the lease leaf and immediate parent, but does not walk child directories beneath the repository root. Any foreign write allow ACE (explicit or inherited) fails closed. The sole exception is Authenticated Users (`S-1-5-11`), restricted strictly to volume roots (such as `C:\` or `D:\`), where it warns unless `--strict-host` is set; inherited `S-1-5-11` write grants on non-root directories fail closed.
 - **Python vs. native group-write and foreign-ancestor custody:** Python accepts any repository directory owned by root or the effective UID that is not world-writable (`src/goodfence/source_io.py:58` (`_trusted`)), whereas native accepts group-write on a repository root or ancestor only for a verified user-private group (and never on lease paths). Native also fails closed when a repository sits under an ancestor directory owned by another non-root user, whereas Python permits traversing foreign-owned non-world-writable ancestors.
-- **Native binary verification:** Capability probes detect missing commands or flags, not tampering. Verify `goodfence.exe` authenticity using GitHub build attestations, Authenticode signature checks, and `SHA256SUMS-win.txt` as documented in [SECURITY.md](../SECURITY.md#windows).
+- **Native binary verification:** Capability probes detect missing commands or flags, not tampering. Verify `goodfence.exe` authenticity using GitHub build attestations, Authenticode signature checks, and `SHA256SUMS-win.txt`, and verify Unix native archives (`linux-x64`, `linux-arm64`, `macos-arm64`) using GitHub build provenance attestations and `SHA256SUMS-native.txt`, as documented in [SECURITY.md](../SECURITY.md#verify-a-release).
 
 ## Task-scope leases and Cargo lockfile ratchets
 
@@ -80,7 +80,7 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 
 - **Same-UID trust.** Every local control assumes the workstation operator controls writes under their UID. A process running as that UID can rewrite pins, hook state, settings and the interpreter. Local guardrails give fast feedback to cooperative and semi-cooperative agents; they are not a sandbox.
 - **Git is data, not code.** Every Git call runs through one spawner that drops inherited `GIT_*` variables and pins an isolated configuration. Repository content never selects a hook, filter, external diff, text conversion or transport.
-- **Minimal runtime supply chain.** The Python CLI uses only the Python standard library and Git. The Windows binary embeds its locked Rust crates (listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+- **Minimal runtime supply chain.** The Python CLI uses only the Python standard library and Git. The native binaries (`goodfence.exe` and the Unix native archives) embed their locked Rust crates (listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 - **Fail closed.** Unreadable, oversized, ambiguous or non-regular inputs produce a refusal rather than a pass (except one documented residual where an unreadable blob during supplementary extra-skip collection is skipped instead of aborting the whole check).
 
 ---
@@ -271,7 +271,7 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 
 ### Entry points
 
-Pushing a `v*` tag triggers the release pipeline in `.github/workflows/release.yml`. A manual `workflow_dispatch` runs only the build as a dry run, skipping tag verification, attestation and publication.
+Pushing a `v*` tag triggers the release pipeline in `.github/workflows/release.yml`. A manual `workflow_dispatch` runs only the Python and four native builds as a dry run, skipping tag verification, Windows signing, attestation and publication.
 
 ### Attacker model
 
@@ -279,27 +279,34 @@ A contributor may try to release an unreviewed commit, substitute a build depend
 
 ### Artifacts
 
-Each GitHub Release carries nine files:
+Each GitHub Release carries fourteen uploaded release assets (in addition to GitHub's automatic source archives):
 
 | File | Content |
 |---|---|
 | `goodfence-<V>-py3-none-any.whl` | Python wheel (includes `LICENSE` and `docs/THIRD_PARTY_NOTICES.md`) |
 | `goodfence-<V>.tar.gz` | Source distribution |
-| `goodfence-<V>.cdx.json` | CycloneDX 1.6 JSON SBOM covering the wheel and source archive only (not `goodfence.exe`), listing zero runtime dependencies and the hashed build closure as `excluded` components |
+| `goodfence-<V>.cdx.json` | CycloneDX 1.6 JSON SBOM covering the wheel and source archive only (not the native binaries), listing zero runtime dependencies and the hashed build closure as `excluded` components |
 | `SHA256SUMS.txt` | SHA-256 of the three files above |
+| `goodfence-<V>-linux-x64.tar.gz` | Reproducible native Linux `x86_64` archive (glibc 2.28 baseline) + notices |
+| `goodfence-<V>-linux-arm64.tar.gz` | Reproducible native Linux `aarch64` archive (glibc 2.28 baseline) + notices |
+| `goodfence-<V>-macos-arm64.tar.gz` | Reproducible native macOS `arm64` archive (ad-hoc signed) + notices |
+| `SHA256SUMS-native.txt` | SHA-256 of the three Unix native archives above |
 | `goodfence.exe` | Authenticode-signed Windows `x86_64` native binary |
+| `goodfence-<V>-win-x64.zip` | Deterministic ZIP containing the signed `goodfence.exe` and its three notice files |
 | `LICENSE` | Apache-2.0 license text shipped beside `goodfence.exe` |
 | `THIRD_PARTY_NOTICES.md` | Byte-identical third-party notices shipped beside `goodfence.exe` |
 | `COPYRIGHT-library.html` | Rust standard-library notices from the build toolchain |
-| `SHA256SUMS-win.txt` | SHA-256 of `goodfence.exe` and its three notice files |
+| `SHA256SUMS-win.txt` | SHA-256 of `goodfence.exe`, `goodfence-<V>-win-x64.zip`, and the three notice files |
 
 ### Pipeline
 
 1. **Tag.** Requires a signed, annotated `v<MAJOR>.<MINOR>.<PATCH>` tag whose version matches the package and whose commit is reachable from `main`.
-2. **`build`** (`contents: read`, no OIDC token). Builds wheel and sdist twice from hash-pinned build constraints with `SOURCE_DATE_EPOCH` set and requires byte-identical output. Runs the Zone C verifier against `export/INVENTORY.txt`, generates the SBOM twice and compares the results, and writes `SHA256SUMS.txt`. A separate job builds `goodfence.exe` and collects `LICENSE`, `THIRD_PARTY_NOTICES.md` (via `git show HEAD:...` to preserve LF line endings), and `COPYRIGHT-library.html`.
-3. **Windows signing.** Verifies the unsigned binary and that `notices.sha256` lists the exact three distinct non-empty notice files with valid digests before signing `goodfence.exe` via Artifact Signing with an RFC 3161 timestamp, then re-checks each copied notice against its pre-sign digest when writing `SHA256SUMS-win.txt`.
-4. **`attest`** (`id-token: write`, `attestations: write`; no checkout and no repository code). Re-checks both checksum files and all nine release files (refusing if any notice file is missing, empty or changed), then records GitHub build provenance attestations for the wheel, sdist, `goodfence.exe`, and its three notice files, plus the CycloneDX SBOM attestation for the wheel and sdist. We claim no SLSA level.
-5. **`publish`** (`contents: write` only, no OIDC token). Re-checks all nine files and creates a **draft** release (`gh release create --draft`). The owner verifies and publishes the draft by hand.
+2. **`build` & native builders** (`contents: read`, no OIDC token). Builds wheel and sdist twice from hash-pinned build constraints with `SOURCE_DATE_EPOCH` set and requires byte-identical output. Runs the Zone C verifier against `export/INVENTORY.txt`, generates the SBOM twice and compares the results, and writes `SHA256SUMS.txt`. Separate jobs double-build the reproducible `linux-x64`, `linux-arm64`, `macos-arm64`, and unsigned `win-x64` native binaries and collect `LICENSE`, `THIRD_PARTY_NOTICES.md` (via `git show HEAD:...` to preserve LF line endings), and `COPYRIGHT-library.html`.
+3. **Windows signing (`sign-windows`, `release` environment).** Verifies the unsigned binary and that `notices.sha256` lists the exact three distinct non-empty notice files with valid digests before signing `goodfence.exe` via Azure Artifact Signing with an RFC 3161 timestamp, then verifies Authenticode + timestamp and writes `SHA256SUMS-win.txt`.
+4. **WinGet ZIP packing (`package-win-zip`, no signing credentials).** Re-verifies the signed Windows set on Ubuntu, packs `goodfence-<V>-win-x64.zip` twice deterministically, re-extracts and checks every file against `SHA256SUMS-win.txt`, and appends the ZIP digest.
+5. **`attest`** (`id-token: write`, `attestations: write`; no checkout and no repository code). Re-checks `SHA256SUMS.txt`, `SHA256SUMS-win.txt`, and the per-archive native digests, generates `SHA256SUMS-native.txt`, verifies all fourteen uploaded assets, then records GitHub build provenance attestations for the wheel, sdist, checksums, Unix native archives, `goodfence.exe`, `goodfence-<V>-win-x64.zip`, and the three notice files, plus the CycloneDX SBOM attestation for the wheel and sdist. We claim no SLSA level.
+6. **`publish-release`** (`contents: write` only, no OIDC token). Re-checks all fourteen files and creates a **draft** release (`gh release create --draft`). The owner verifies and publishes the draft by hand.
+7. **`publish-pypi`** (`id-token: write`, `pypi` environment with required owner reviewer, no checkout). Fails closed unless the GitHub Release for the tag is published (not draft), verifies the wheel, sdist, and `SHA256SUMS.txt` attestations, and publishes to PyPI via Trusted Publishing (`pypa/gh-action-pypi-publish`) with PEP 740 attestations.
 
 ### Verifying a release
 
@@ -318,7 +325,7 @@ Verification requires GitHub CLI 2.68 or later (`--source-ref`). Complete Linux,
 Operators must enable these controls on the hosting service:
 - branch protection on `main`: required pull requests and checks, CODEOWNERS review, and no force-push or deletion;
 - a tag ruleset on `v*`: owner-only creation, with update and deletion blocked;
-- a `release` environment with a required reviewer, limited to `v*` tags;
+- a `release` environment limited to `v*` tags (for Azure Artifact Signing; no extra reviewer gate sits on `sign-windows` or `attest`, so human release checkpoints are the SSH-signed `v*` tag push, manual review and publication of the draft GitHub Release, and the `pypi` environment below) and a `pypi` environment with a required owner reviewer limited to `v*` tags;
 - the owner's tag-signing SSH key registered with the hosting service.
 
-**Non-goals.** Compromise of the hosting service, its OIDC issuer or transparency log, or the owner's account and signing key. Package-index publication is not part of this pipeline; goodfence is not published on PyPI.
+**Non-goals.** Compromise of the hosting service, PyPI, their OIDC issuers or transparency logs, or the owner's account and signing key.

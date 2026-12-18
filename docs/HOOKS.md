@@ -134,7 +134,7 @@ allow_orphan_refs = ["refs/heads/gh-pages"]
 
 | Behavior | Python CLI (`goodfence`) | Windows binary (`goodfence.exe`) |
 |---|---|---|
-| Available commands | All commands | `check`, `facts`, `rekey`, `lease-check`, `hook` |
+| Available commands | All commands | `check`, `facts --jsonl`, `rekey --preview`, `lease-check`, `hook`, `upgrade`, local `impact` admin flags (`--enable-local`, `--disable-local`, `--reset-local`), and Windows `skills install` (`SKILL.md` only) |
 | Both branches changed one file | Uses `git merge-tree` | Uses built-in Myers three-way merge; exits `2` on conflicting or complex merges it declines, and may occasionally accept a repetitive merge differently from Git (Python-engine CI is authoritative) |
 | Invalid lease file | Exits `1` | Exits `2` |
 | `[layers.cpp]`, `hlsl`, `gdshader`, `mode = "local"`, `--format sarif` | Supported | Exits `2` |

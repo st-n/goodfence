@@ -4,12 +4,12 @@ In protected CI, `goodfence` checks a proposed merge using policy and baseline b
 
 ## Two engines
 
-goodfence has two implementations that share the same policy files, rule IDs and structural model (the Linux/macOS release ships the Python wheel; Windows ships `goodfence.exe`):
+goodfence has two implementations that share the same policy files, rule IDs and structural model (Linux and macOS releases ship both the Python wheel and attested `linux-x64`, `linux-arm64`, and `macos-arm64` native archives; Windows ships `goodfence.exe` and `goodfence-<V>-win-x64.zip`):
 
 | Engine | Implementation | Commands | Notes |
 |---|---|---|---|
-| Python CLI (`goodfence`) | Python 3.11+ standard library and Git (zero third-party runtime packages; POSIX) | All commands (`attach`, `init`, `check`, `facts`, `rekey`, `lease-check`, `hook`, `report`, `accept`, `migrate`, `waive`, `variant`, `policy`, `review`, `impact`, `doctor`, `cpp-import`, `unity-import`, `skills`) | Reference engine; supports all 11 language IDs, SARIF 2.1.0, local mode and offline importers |
-| Native binary (`goodfence.exe`; Linux binary built from source for tests/benchmarks, not shipped) | Compiled Rust binary (`rust/`) | `check`, `facts`, `rekey`, `lease-check`, `hook` | Runs without Python; exits `2` on `[layers.cpp]`, `hlsl`, `gdshader`, `mode = "local"`, or `--format sarif` |
+| Python CLI (`goodfence`) | Python 3.11+ standard library and Git (zero third-party runtime packages; POSIX) | All commands (`attach`, `init`, `check`, `facts`, `rekey`, `lease-check`, `hook`, `report`, `accept`, `migrate`, `waive`, `variant`, `policy`, `review`, `impact`, `doctor`, `cpp-import`, `unity-import`, `skills`, `upgrade`, `bug-report`, `allowlist-hash`) | Reference engine; supports all 11 language IDs, SARIF 2.1.0, local mode and offline importers |
+| Native binary (`goodfence.exe` on Windows; `goodfence-native` / Unix tarballs on Linux `x86_64`/`arm64` and macOS `arm64`) | Compiled Rust binary (`rust/`) | `check`, `facts --jsonl`, `rekey --preview`, `lease-check`, `hook`, `upgrade`, local `impact` admin flags (`--enable-local`, `--disable-local`, `--reset-local`), and Windows `skills install` (`SKILL.md` only) | Runs without Python; exits `2` on unported commands, `[layers.cpp]`, `hlsl`, `gdshader`, `mode = "local"`, or `--format sarif` |
 
 New policies use the `goodfence/2` detector tag. Existing `goodfence/1` policies retain their original Python AST clone token units.
 
