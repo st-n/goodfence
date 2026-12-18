@@ -43,3 +43,12 @@ def print_flushed(text: str) -> None:
         if sys.stdout is sys.__stdout__:
             with suppress(OSError), open(os.devnull, "wb") as sink:
                 os.dup2(sink.fileno(), sys.stdout.fileno())
+
+
+def print_stderr(text: str) -> None:
+    """Best-effort diagnostic line: a closed or broken stderr is ignored, and nothing stays buffered for shutdown."""
+    with suppress(OSError, ValueError):
+        if sys.stderr is not None and sys.stderr is sys.__stderr__:
+            os.write(sys.stderr.fileno(), (text + "\n").encode("utf-8", "backslashreplace"))
+        elif sys.stderr is not None:
+            print(text, file=sys.stderr)

@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tarfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -16,9 +17,10 @@ import pytest
 from goodfence import cli as cr_cli
 from goodfence.agent.attach import run_attach_cli
 from goodfence.agent.doctor import run_doctor
+from goodfence.agent import hook, launch
 from goodfence.agent.hook import run_hook_stop
 from goodfence.agent.skills import BEGIN_MARKER, END_MARKER, install_skills, read_bundled_skill_text
-from tests._kit import git_init_and_commit, git_run
+from tests._kit import git_init_and_commit, git_run, run_antigravity as agy, stop_team_repo, stop_verdict as verdict
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -402,3 +404,117 @@ def test_doctor_stop_hooks_symlinked_settings_are_unverified_not_missing(tmp_pat
     (home / ".gemini" / "config").mkdir(parents=True)
     assert _stop_row(home) == ("WARN", "stop-hooks: missing for antigravity (run `goodfence hook stop-config "
                                        "--host antigravity`); cannot verify (symlinked) for claude-code")
+
+
+@pytest.fixture
+def team(tmp_path, monkeypatch):
+    monkeypatch.setenv("GOODFENCE_NO_LOCAL_METRICS", "1")
+    return stop_team_repo(tmp_path / "repo")
+
+
+def test_antigravity_clean_block_and_session_caps(team, monkeypatch, capsys):
+    rule = []
+    monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **k: verdict(*rule))
+    payload = {"conversationId": "conv-1", "cwd": str(team), "terminationReason": "NO_TOOL_CALL",
+               "workspacePaths": [str(team)], "continuationActive": False, "fullyIdle": True}
+    again = {**payload, "continuationActive": True}  # the agent continued because of the previous block
+    assert agy(capsys, payload=payload)[:2] == (0, {})
+    rule.append("clone-new")
+    for n, turn in ((1, payload), (2, again), (3, again)):
+        rc, record, err = agy(capsys, payload=turn)
+        assert rc == 0 and set(record) == {"decision", "reason"} and record["decision"] == "continue"
+        assert f"(block {n}/3, total {n}/6)" in record["reason"] and "[goodfence-clone-new] code.py:1" in record["reason"]
+        assert "HARD FAIL" in err
+    rc, record, err = agy(capsys, payload=again)  # the 4th identical block is a terminal halt: allow, log
+    assert (rc, record) == (0, {}) and "Stop correction limit reached for goodfence-clone-new" in err
+    other = {**payload, "conversationId": "conv-2"}
+    assert agy(capsys, payload=other)[1]["decision"] == "continue"  # conversations are isolated
+    rule.clear()
+    assert agy(capsys, payload=again)[:2] == (0, {})  # a clean pass resets the cycle
+    rule.append("clone-new")
+    assert "(block 1/3, total 1/6)" in agy(capsys, payload=again)[1]["reason"]
+
+
+def test_antigravity_new_turn_rearms_after_the_cap(team, monkeypatch, capsys):
+    """`continuationActive` is Antigravity's `stop_hook_active`: `false` on the same conversation is a new turn."""
+    monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **k: verdict("clone-new"))
+    turn = {"conversationId": "rearm", "cwd": str(team), "terminationReason": "NO_TOOL_CALL", "continuationActive": False}
+    again = {**turn, "continuationActive": True}
+    for n, payload in ((1, turn), (2, again), (3, again)):
+        assert f"(block {n}/3, total {n}/6)" in agy(capsys, payload=payload)[1]["reason"]
+    rc, record, err = agy(capsys, payload=again)
+    assert (rc, record) == (0, {}) and "Stop correction limit reached" in err
+    rc, record, _ = agy(capsys, payload=turn)  # Turn 2: checked and blocked again, not allowed by turn 1's cap
+    assert rc == 0 and record["decision"] == "continue" and "(block 1/3, total 1/6)" in record["reason"]
+    absent = {k: v for k, v in turn.items() if k != "continuationActive"}  # absent is not a new turn
+    assert "(block 2/3, total 2/6)" in agy(capsys, payload=absent)[1]["reason"]
+
+
+def test_antigravity_stdin_and_gate_share_one_deadline(team, monkeypatch, capsys):
+    seen = {}
+
+    def slow_stdin(deadline):
+        seen["stdin"] = deadline
+        time.sleep(0.3)  # a slow host pipe spends the shared budget
+        return json.dumps({"cwd": str(team)}).encode()
+
+    def checker(*args, timeout_s, **kwargs):
+        seen["checker"], seen["timeout"] = launch._deadline.get(), timeout_s
+        return verdict()
+
+    monkeypatch.setattr(hook, "_read_stdin", slow_stdin)
+    monkeypatch.setattr(hook, "run_goodfence_subprocess", checker)
+    start = time.monotonic()
+    assert agy(capsys, timeout_s=1.5)[:2] == (0, {})
+    assert seen["stdin"] <= start + 1.5 + 0.1  # min(deadline, now + 2 s), not a fresh budget
+    assert seen["checker"] <= start + 1.5 + 0.1, "stdin + checker exceed one --timeout budget"
+    assert seen["timeout"] < 1.5 - 0.3
+
+
+def test_antigravity_record_is_at_most_4096_bytes(team, monkeypatch, capsys):
+    rows = [{"severity": "HARD FAIL", "rule": "goodfence-clone-new", "line": 1, "file": f"f{i}.py",
+             "symbol": "\u00e9" * 40 + "\U0001F600", "expected": "clean", "actual": "violation", "detail": ""}
+            for i in range(17)]
+    result = {"ok": False, "mode": "team", "hard_fail": 17, "findings": rows}
+    monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **k: subprocess.CompletedProcess([], 1, json.dumps(result), ""))
+    capsys.readouterr()
+    assert hook.stop_transport("antigravity", payload={"cwd": str(team)}) == 0
+    out, err = capsys.readouterr()
+    assert out.isascii() and 4000 < len(out.encode()) <= 4096 and out.endswith("}\n")
+    reason = json.loads(out)["reason"]
+    assert reason and err.startswith(reason) and len(reason) < len(err)
+
+
+def test_antigravity_broken_stderr_still_delivers_the_block(team, monkeypatch, capsys):
+    class Broken:
+        def write(self, text):
+            raise BrokenPipeError(32, "EPIPE")
+
+        def flush(self):
+            raise BrokenPipeError(32, "EPIPE")
+
+    monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **k: verdict("clone-new"))
+    capsys.readouterr()
+    monkeypatch.setattr(sys, "stderr", Broken())
+    assert hook.stop_transport("antigravity", payload={"cwd": str(team)}) == 0
+    assert json.loads(capsys.readouterr().out)["decision"] == "continue"
+
+
+def test_antigravity_reads_the_process_cwd_only_without_a_workspace(team, monkeypatch, capsys):
+    class NoCwd(type(Path())):
+        @classmethod
+        def cwd(cls):
+            raise FileNotFoundError(2, "process cwd was deleted")
+
+    monkeypatch.setattr(hook, "Path", NoCwd)
+    monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **k: verdict("clone-new"))
+    assert agy(capsys, payload={"cwd": str(team)})[1]["decision"] == "continue"
+    assert agy(capsys, repo=team, payload={})[1]["decision"] == "continue"
+    rc, record, err = agy(capsys, payload={})  # no workspace: the cwd lookup fails inside the gate, logged
+    assert (rc, record) == (0, {}) and "process cwd was deleted" in err
+
+
+def test_antigravity_infrastructure_halt_allows_and_logs(team, monkeypatch, capsys):
+    monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **k: subprocess.CompletedProcess([], 32, "", "boom"))
+    rc, record, err = agy(capsys, payload={"cwd": str(team)})
+    assert (rc, record) == (0, {}) and "checker configuration/git error" in err

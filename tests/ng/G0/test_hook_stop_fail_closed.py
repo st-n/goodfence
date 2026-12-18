@@ -12,24 +12,16 @@ import pytest
 from goodfence.agent import hook, launch
 from goodfence.baseline import BASELINE_REL, write_init_files
 from goodfence.config import CONFIG_REL, format_config
-from tests._kit import git_commit_all, git_init_and_commit, git_run
+from tests._kit import git_commit_all, git_init_and_commit, git_run, run_antigravity as agy, stop_team_repo, stop_verdict
 
 
 @pytest.fixture
 def team(tmp_path, monkeypatch):
-    tmp_path = tmp_path / "repo"
-    git_init_and_commit(tmp_path, {CONFIG_REL: format_config(mode="team", target="main"), "code.py": "a=1"})
-    write_init_files(tmp_path, [], {}, {})
-    git_commit_all(tmp_path, "team authority")
     monkeypatch.setenv("GOODFENCE_NO_LOCAL_METRICS", "1")
-    return tmp_path
+    return stop_team_repo(tmp_path / "repo")
 
 
-def verdict(rule=None):
-    rows = [{"severity": "HARD FAIL", "rule": "goodfence-" + rule, "line": 1, "file": "code.py",
-             "symbol": "x", "expected": "clean", "actual": "violation", "detail": ""}] if rule else []
-    result = {"ok": not rows, "mode": "team", "hard_fail": len(rows), "findings": rows}
-    return subprocess.CompletedProcess([], len(rows), json.dumps(result), "")
+verdict = stop_verdict
 
 
 def assert_halt(repo, host, capsys):
@@ -275,15 +267,6 @@ def test_team_marker_removal_during_clean_check_denies(team, monkeypatch):
     assert not marker.exists()
 
 
-def agy(capsys, **kwargs):
-    """Run the Antigravity transport and return (rc, parsed stdout record, stderr)."""
-    capsys.readouterr()
-    rc = hook.stop_transport("antigravity", **kwargs)
-    captured = capsys.readouterr()
-    assert captured.out.endswith("\n") and captured.out.count("\n") == 1
-    return rc, json.loads(captured.out), captured.err
-
-
 def test_antigravity_stop_config_is_a_named_flat_stop_hook(capsys):
     import shlex
     from goodfence.cli import main
@@ -304,28 +287,6 @@ def test_antigravity_never_blocks_a_non_tool_call_termination(team, monkeypatch,
     assert agy(capsys, payload=payload) == (0, {}, "")
 
 
-def test_antigravity_clean_block_and_session_caps(team, monkeypatch, capsys):
-    rule = []
-    monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **k: verdict(*rule))
-    payload = {"conversationId": "conv-1", "cwd": str(team), "terminationReason": "NO_TOOL_CALL",
-               "workspacePaths": [str(team)], "continuationActive": False, "fullyIdle": True}
-    assert agy(capsys, payload=payload)[:2] == (0, {})
-    rule.append("clone-new")
-    for n in (1, 2, 3):
-        rc, record, err = agy(capsys, payload=payload)
-        assert rc == 0 and set(record) == {"decision", "reason"} and record["decision"] == "continue"
-        assert f"(block {n}/3, total {n}/6)" in record["reason"] and "[goodfence-clone-new] code.py:1" in record["reason"]
-        assert "HARD FAIL" in err
-    rc, record, err = agy(capsys, payload=payload)  # the 4th identical block is a terminal halt: allow, log
-    assert (rc, record) == (0, {}) and "Stop correction limit reached for goodfence-clone-new" in err
-    other = {**payload, "conversationId": "conv-2"}
-    assert agy(capsys, payload=other)[1]["decision"] == "continue"  # conversations are isolated
-    rule.clear()
-    assert agy(capsys, payload=payload)[:2] == (0, {})  # a clean pass resets the cycle
-    rule.append("clone-new")
-    assert "(block 1/3, total 1/6)" in agy(capsys, payload=payload)[1]["reason"]
-
-
 @pytest.mark.parametrize("fields", [
     lambda repo: {"cwd": str(repo)},
     lambda repo: {"workspacePaths": [str(repo), "/"]},
@@ -338,17 +299,29 @@ def test_antigravity_takes_the_workspace_from_the_payload(team, monkeypatch, cap
     assert agy(capsys, payload=fields(team), repo=Path("/tmp"))[:2] == (0, {})  # an explicit --repo wins
 
 
-@pytest.mark.parametrize("raw", [b"{", b"[]", b'{"a":1,"a":2}', b'{"stop_hook_active":1}', b"x" * (1024**2 + 1)])
+@pytest.mark.parametrize("raw", [
+    b"{", b"[]", b'{"a":1,"a":2}', b'{"stop_hook_active":1}', b"x" * (1024**2 + 1), b'{"continuationActive":"no"}',
+    b'{"continuationActive":null}', b'{"conversationId":"\\ud800"}', '{"cwd":"/"}'.encode("utf-16"),
+    '{"cwd":"/"}'.encode("utf-32"), b"\xef\xbb\xbf{}",
+])
 def test_antigravity_malformed_payload_allows_and_logs(team, monkeypatch, capsys, raw):
     monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **k: pytest.fail("checker ran"))
     rc, record, err = agy(capsys, raw_stdin=raw, repo=team)
     assert (rc, record) == (0, {}) and "malformed Antigravity Stop payload" in err
 
 
-def test_antigravity_infrastructure_halt_allows_and_logs(team, monkeypatch, capsys):
-    monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **k: subprocess.CompletedProcess([], 32, "", "boom"))
-    rc, record, err = agy(capsys, payload={"cwd": str(team)})
-    assert (rc, record) == (0, {}) and "checker configuration/git error" in err
+@pytest.mark.parametrize("engine", ["python", "native"])
+@pytest.mark.parametrize("stderr", ["broken", "closed"])
+def test_antigravity_broken_or_closed_stderr_keeps_the_record(engine, stderr, request):
+    cmd = [sys.executable, "-I", "-m", "goodfence"] if engine == "python" else [str(request.getfixturevalue("shared_native_cli"))]
+    cmd += ["hook", "stop", "--host", "antigravity"]
+    read_fd, write_fd = os.pipe()
+    os.close(read_fd)
+    with os.fdopen(write_fd, "wb") as broken:
+        if stderr == "closed":  # Python then has `sys.stderr is None`, and `print(file=None)` would go to stdout
+            cmd, broken = ["sh", "-c", 'exec "$@" 2>&-', "sh", *cmd], None
+        result = subprocess.run(cmd, cwd="/", input=b"{", stdout=subprocess.PIPE, stderr=broken, timeout=30)
+    assert (result.returncode, result.stdout) == (0, b"{}\n")
 
 
 def test_antigravity_broken_stdout_exits_two(team):
@@ -373,8 +346,9 @@ def test_antigravity_python_native_differential_parity(tmp_path, shared_native_c
         state = tmp_path / f"state-{engine}"
         state.mkdir(mode=0o700, exist_ok=True)
         env = {**os.environ, "GOODFENCE_STATE_DIR": str(state), "GOODFENCE_NO_LOCAL_METRICS": "1"}
+        raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
         done = subprocess.run([*engines[engine], "hook", "stop", "--host", "antigravity", *extra], cwd="/tmp",
-                              input=json.dumps(payload).encode(), capture_output=True, env=env, timeout=60)
+                              input=raw, capture_output=True, env=env, timeout=60)
         return done.returncode, done.stdout
 
     def both(payload, *extra):
@@ -382,14 +356,20 @@ def test_antigravity_python_native_differential_parity(tmp_path, shared_native_c
         assert python == native, (payload, python, native)
         return python
 
-    turn = {"conversationId": "parity", "cwd": str(repo), "terminationReason": "NO_TOOL_CALL",
+    turn = {"conversationId": "parity \u00e9\U0001F600", "cwd": str(repo), "terminationReason": "NO_TOOL_CALL",
             "workspacePaths": [str(repo)], "continuationActive": False, "fullyIdle": True}
+    again = {**turn, "continuationActive": True}
     assert both(turn) == (0, b"{}\n")  # clean pass
     (repo / "tests/test_a.py").write_text("import pytest\n\n\n@pytest.mark.skip\ndef test_a():\n    assert True\n")
     assert both({**turn, "terminationReason": "USER_CANCELED"}) == (0, b"{}\n")
+    for raw in (json.dumps(turn).encode("utf-16"), json.dumps({**turn, "conversationId": "\ud800"}).encode(),
+                json.dumps({**turn, "continuationActive": "false"}).encode()):
+        assert both(raw) == (0, b"{}\n")  # malformed in both engines: allowed and logged, never gated
     for n in (1, 2, 3):  # cwd first, then the workspacePaths[0] fallback; the process cwd is /tmp
-        rc, out = both(turn if n == 1 else {k: v for k, v in turn.items() if k != "cwd"})
+        rc, out = both(turn if n == 1 else {k: v for k, v in again.items() if k != "cwd"})
         record = json.loads(out)
         assert rc == 0 and record["decision"] == "continue" and set(record) == {"decision", "reason"}
         assert f"(block {n}/3, total {n}/6)" in record["reason"] and "[goodfence-test-skip-added]" in record["reason"]
-    assert both(turn) == (0, b"{}\n")  # 4th identical block: terminal halt allows the stop
+    assert both(again) == (0, b"{}\n")  # 4th identical block: terminal halt allows the stop
+    rc, out = both(turn)  # Turn 2 on the same conversation re-arms the gate
+    assert rc == 0 and "(block 1/3, total 1/6)" in json.loads(out)["reason"]
