@@ -306,8 +306,10 @@ def test_doctor_stop_hooks_configured_missing_and_undetected(tmp_path: Path) -> 
     home = tmp_path / "home"
     home.mkdir()
     assert _stop_row(home) == ("OK", "stop-hooks: no supported agent harness detected")
+    (home / ".gemini" / "skills").mkdir(parents=True)  # Gemini CLI alone is not Antigravity CLI
+    assert _stop_row(home) == ("OK", "stop-hooks: no supported agent harness detected")
     (home / ".claude").mkdir()
-    (home / ".gemini").mkdir()
+    (home / ".gemini" / "config").mkdir()
     assert _stop_row(home) == ("WARN", "stop-hooks: missing for claude-code, antigravity "
                                        "(run `goodfence hook stop-config --host <host>`)")
     _hook_settings(home, "claude-code", "/usr/bin/python3 -I -m goodfence hook stop --host claude-code")
@@ -326,7 +328,7 @@ def test_doctor_stop_hooks_configured_missing_and_undetected(tmp_path: Path) -> 
 def test_doctor_stop_hooks_refuse_unsafe_settings_read_only(tmp_path: Path, damage: str) -> None:
     home = tmp_path / "home"
     path = _hook_settings(home, "codex", "goodfence hook stop --host codex")
-    expected = {"corrupt": "codex (invalid JSON)", "symlink": "codex (symlink refused)", "fifo": "codex (unreadable)",
+    expected = {"corrupt": "codex (invalid JSON)", "symlink": None, "fifo": "codex (unreadable)",
                 "directory": "codex (unreadable)", "oversize": "codex (unreadable)", "array": "codex",
                 "duplicate-shape": "codex"}[damage]
     if damage == "corrupt":
@@ -350,5 +352,53 @@ def test_doctor_stop_hooks_refuse_unsafe_settings_read_only(tmp_path: Path, dama
     before = sorted((str(p), p.lstat().st_mode, p.lstat().st_mtime_ns) for p in home.rglob("*"))
     level, message = _stop_row(home)  # a FIFO would hang a reader that opened it blocking
     assert (level, message) == ("WARN", f"stop-hooks: missing for {expected} "
-                                        "(run `goodfence hook stop-config --host codex`)")
+                                        "(run `goodfence hook stop-config --host codex`)" if expected else
+                                "stop-hooks: cannot verify (symlinked) for codex")
     assert sorted((str(p), p.lstat().st_mode, p.lstat().st_mtime_ns) for p in home.rglob("*")) == before
+
+
+@pytest.mark.parametrize("host, doc", [
+    ("antigravity", {"goodfence-stop": {"enabled": False, "Stop": [{"command": "goodfence hook stop --host antigravity"}]}}),
+    ("antigravity", {"goodfence-stop": {"enabled": "yes", "Stop": [{"command": "goodfence hook stop --host antigravity"}]}}),
+    ("antigravity", {"goodfence-stop": {"Stop": [{"command": "/opt/goodfence hook stop --host claude-code"}]}}),
+    ("antigravity", {"goodfence-stop": {"Stop": [{"command": "/opt/goodfence hook stop"}]}}),
+    ("codex", {"hooks": {"Stop": [{"hooks": [{"command": "echo goodfence-off"}]}]}}),
+    ("codex", {"hooks": {"Stop": [{"hooks": [{"command": "goodfence hook stop --host antigravity"}]}]}}),
+    ("claude-code", {"hooks": {"Stop": [{"hooks": [{"command": "goodfence hook stop-config --host claude-code"}]}]}}),
+    ("claude-code", {"hooks": {"Stop": [{"hooks": [{"command": "/srv/goodfence/bin/run hook stop"}]}]}}),
+])
+def test_doctor_stop_hooks_need_an_enabled_goodfence_stop_for_the_host(tmp_path: Path, host: str, doc) -> None:
+    from goodfence.agent.drift import STOP_HOOK_FILES
+
+    home = tmp_path / "home"
+    path = home / STOP_HOOK_FILES[host][1]
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    assert _stop_row(home) == ("WARN", f"stop-hooks: missing for {host} (run `goodfence hook stop-config --host {host}`)")
+
+
+@pytest.mark.parametrize("host, command", [
+    ("antigravity", "/opt/goodfence/bin/goodfence-native hook stop --host antigravity"),
+    ("antigravity", "'/opt/my tools/python3' -I -m goodfence hook stop --host=antigravity"),
+    ("claude-code", "/usr/bin/python3 -I -m goodfence hook stop --host claude"),
+    ("claude-code", "uvx goodfence hook stop"),
+    ("codex", '"C:\\Program Files\\goodfence\\goodfence.exe" hook stop --host codex'),
+])
+def test_doctor_stop_hooks_accept_goodfence_stop_spellings(tmp_path: Path, host: str, command: str) -> None:
+    home = tmp_path / "home"
+    _hook_settings(home, host, command)
+    assert _stop_row(home) == ("OK", f"stop-hooks: configured for {host}")
+
+
+def test_doctor_stop_hooks_symlinked_settings_are_unverified_not_missing(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    _hook_settings(home, "codex", "goodfence hook stop --host codex")
+    path = _hook_settings(home, "claude-code", "goodfence hook stop --host claude-code")
+    real = tmp_path / "dotfiles" / "settings.json"  # a dotfile manager (stow) links the leaf into place
+    real.parent.mkdir()
+    path.rename(real)
+    path.symlink_to(real)
+    assert _stop_row(home) == ("WARN", "stop-hooks: cannot verify (symlinked) for claude-code")
+    (home / ".gemini" / "config").mkdir(parents=True)
+    assert _stop_row(home) == ("WARN", "stop-hooks: missing for antigravity (run `goodfence hook stop-config "
+                                       "--host antigravity`); cannot verify (symlinked) for claude-code")

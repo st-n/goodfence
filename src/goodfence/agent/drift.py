@@ -11,6 +11,7 @@ import errno
 import json
 import os
 import re
+import shlex
 import stat
 from pathlib import Path
 from typing import Any
@@ -66,22 +67,26 @@ def scan_skill_links(home: Path, version: str = __version__) -> dict[str, tuple[
     return {client: state for client, state in found.items() if state is not None}
 
 
-# Per `--host`: the harness directory that marks it installed and the file holding its Stop hooks.
+# Per `--host`: the directory that marks the harness installed and the file holding its Stop hooks.
+# `~/.gemini` alone is Gemini CLI; only Antigravity CLI has `~/.gemini/config`.
 STOP_HOOK_FILES = {
     "claude-code": (".claude", ".claude/settings.json"),
     "codex": (".codex", ".codex/hooks.json"),
-    "antigravity": (".gemini", ".gemini/config/hooks.json"),
+    "antigravity": (".gemini/config", ".gemini/config/hooks.json"),
 }
-CONFIGURED, MISSING = "configured", "missing"
+# The `--host` values a host's file may name. Antigravity fails open on any other record, so it must name itself.
+_HOSTS = {"claude-code": ("claude-code", "claude", None), "codex": ("codex", None), "antigravity": ("antigravity",)}
+CONFIGURED, MISSING, SYMLINKED = "configured", "missing", "symlinked"
 _MAX_HOOK_SETTINGS = 1024**2
 
 
 def _stop_handlers(host: str, doc: Any) -> list[Any]:
-    """Claude Code and Codex nest `hooks.Stop[].hooks[]`; Antigravity names each hook with a flat `Stop` list."""
+    """Claude Code and Codex nest `hooks.Stop[].hooks[]`; Antigravity names each hook with a flat `Stop` list
+    and skips a named hook that is not enabled."""
     if not isinstance(doc, dict):
         return []
     if host == "antigravity":
-        lists = [hook.get("Stop") for hook in doc.values() if isinstance(hook, dict)]
+        lists = [hook.get("Stop") for hook in doc.values() if isinstance(hook, dict) and hook.get("enabled", True) is True]
         return [h for handlers in lists if isinstance(handlers, list) for h in handlers]
     hooks = doc.get("hooks")
     groups = hooks.get("Stop") if isinstance(hooks, dict) else None
@@ -89,8 +94,28 @@ def _stop_handlers(host: str, doc: Any) -> list[Any]:
     return [h for g in groups if isinstance(g, dict) and isinstance(g.get("hooks"), list) for h in g["hooks"]]
 
 
+def runs_goodfence_stop(command: Any, host: str) -> bool:
+    """Whether `command` runs `<goodfence> hook stop` for `host`: the word before `hook` is a goodfence program or
+    module, and every `--host` names `host` (Antigravity requires one; the others may use the plain gate)."""
+    if not isinstance(command, str):
+        return False
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        words = command.split()
+    starts = [i for i in range(1, len(words) - 1) if words[i:i + 2] == ["hook", "stop"]
+              and "goodfence" in words[i - 1].replace("\\", "/").rpartition("/")[2]]
+    if not starts:
+        return False
+    rest = words[starts[0] + 2:]
+    named = [rest[i + 1] if i + 1 < len(rest) else "" for i, w in enumerate(rest) if w == "--host"]
+    named += [w.partition("=")[2] for w in rest if w.startswith("--host=")]
+    return all(h in _HOSTS[host] for h in named or [None])
+
+
 def stop_hook_state(home: Path, host: str) -> str:
-    """`configured` when a Stop handler's command names goodfence, `missing`, or why the file was not read."""
+    """`configured` when an enabled Stop handler runs goodfence for `host`, `missing`, `symlinked` (a dotfile
+    manager's link is never followed, so it cannot be verified) or why the file was not read."""
     try:
         doc = json.loads(safe_read_home_file(home / STOP_HOOK_FILES[host][1], follow_leaf=False, limit=_MAX_HOOK_SETTINGS))
     except FileNotFoundError:
@@ -98,12 +123,12 @@ def stop_hook_state(home: Path, host: str) -> str:
     except (ValueError, RecursionError):
         return "invalid JSON"
     except OSError as exc:
-        return "symlink refused" if exc.errno == errno.ELOOP else "unreadable"
-    commands = [h.get("command") for h in _stop_handlers(host, doc) if isinstance(h, dict)]
-    return CONFIGURED if any(isinstance(c, str) and "goodfence" in c for c in commands) else MISSING
+        return SYMLINKED if exc.errno == errno.ELOOP else "unreadable"
+    handlers = _stop_handlers(host, doc)
+    return CONFIGURED if any(isinstance(h, dict) and runs_goodfence_stop(h.get("command"), host) for h in handlers) else MISSING
 
 
 def scan_stop_hooks(home: Path) -> dict[str, str]:
-    """Per harness whose directory exists under `home`: its `stop_hook_state`. Others are omitted."""
+    """Per harness whose marker directory exists under `home`: its `stop_hook_state`. Others are omitted."""
     return {host: stop_hook_state(home, host) for host, (folder, _) in STOP_HOOK_FILES.items()
             if os.path.isdir(home / folder)}
