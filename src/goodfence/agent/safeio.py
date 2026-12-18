@@ -519,7 +519,7 @@ def read_stdin_bounded(deadline: float, *, limit: int = 1024**2, wait_s: float =
         raise
     if sys.stdin.isatty():
         return b""
-    direct = stat.S_ISREG(mode) or stat.S_ISCHR(mode)
+    direct = stat.S_ISREG(mode)
     end = deadline if direct else min(deadline, time.monotonic() + wait_s)
     raw = bytearray()
     while len(raw) <= limit:

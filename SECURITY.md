@@ -28,7 +28,7 @@ We claim no SLSA level. The CycloneDX component list covers the wheel and the so
 
 ### Linux and macOS
 
-You need GitHub CLI 2.68 or later; older versions lack `--source-ref`.
+You need GitHub CLI 2.102 or later (`2.68` added `--source-ref`; `2.102` fixed case-insensitive ref matching, `GHSA-4mq3-hpgx-9cx8`).
 
 ```bash gf:norun=needs-published-release
 (

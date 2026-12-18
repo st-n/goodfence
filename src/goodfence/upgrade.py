@@ -24,7 +24,7 @@ RUN = "Run:"
 SKILLS = ("Then refresh the agent skill:", "  goodfence skills install")
 FOOT = "This command downloaded, executed and replaced nothing."
 STANDALONE = (
-    "Needs gh >= 2.68: older gh releases lack `gh attestation verify --source-ref`.",
+    "Needs gh >= 2.102: gh 2.68 added `--source-ref` and 2.102 fixed GHSA-4mq3-hpgx-9cx8 ref verification.",
     "The release you download must be strictly newer than the installed {v}; replace the binary only after verification succeeds.",
     "  gh release download v<new-version> --repo st-n/goodfence --dir <new-empty-directory>",
     f"  gh attestation verify <file> --repo st-n/goodfence --signer-workflow {SIGNER} --source-ref refs/tags/v<new-version>",

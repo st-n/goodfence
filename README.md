@@ -50,7 +50,7 @@ On macOS and Linux, you can also install via Homebrew. Apple Silicon macOS and L
 brew install st-n/tap/goodfence
 ```
 
-For verified installation directly from the GitHub Release before installing (requires `uv`, internet access, and GitHub CLI 2.68 or later signed in with `gh auth login`), download the release wheel, verify its online GitHub build provenance attestation, and install only if verification succeeds:
+For verified installation directly from the GitHub Release before installing (requires `uv`, internet access, and GitHub CLI 2.102 or later signed in with `gh auth login`), download the release wheel, verify its online GitHub build provenance attestation, and install only if verification succeeds:
 
 ```bash gf:norun=needs-published-release
 gh release download v0.14.1 --repo st-n/goodfence --pattern 'goodfence-*.whl' --pattern SHA256SUMS.txt &&
@@ -73,7 +73,7 @@ goodfence check --target origin/main
 
 **Read this before you download.** `goodfence.exe` (x86_64) works in repositories that already have a committed `.goodfence/` team policy (initialize `.goodfence/` once with the Python engine on Linux, macOS, or WSL). It implements `check`, `facts --jsonl`, `rekey --preview`, `lease-check`, `hook` (`stop`, `stop-config`, `pre-push`), `upgrade` (prints install-specific upgrade advice), local `impact` admin flags (`--enable-local`, `--disable-local`, `--reset-local`), and Windows `skills install` (`SKILL.md` only). Unported commands (such as `init`, `attach`, `doctor`, `review`, `report`, `bug-report`, `impact` reporting, `accept`, `migrate`, `policy`, `waive`, `variant`, `cpp-import`, and `unity-import`) print one stable `goodfence-unsupported-native:` line and exit `2`. `goodfence.exe` also exits with code `2` on `mode = "local"`, `--format sarif`, C++ include rules (`[layers.cpp]`), HLSL or Godot shaders, and conflicting or complex merges that its built-in three-way merge declines. For some highly repetitive files, its built-in merge can also accept a merge whose result differs from Git; protected CI running the Python engine is authoritative. The first launch of a freshly downloaded copy can take several seconds while Windows Defender scans it.
 
-With GitHub CLI 2.68 or later signed in (`gh auth login`), download the Windows release set — including the attested archive (`goodfence-0.14.1-win-x64.zip`, which bundles the Authenticode-signed `goodfence.exe` and all three license notices), the standalone files, and `SHA256SUMS-win.txt`:
+With GitHub CLI 2.102 or later signed in (`gh auth login`), download the Windows release set — including the attested archive (`goodfence-0.14.1-win-x64.zip`, which bundles the Authenticode-signed `goodfence.exe` and all three license notices), the standalone files, and `SHA256SUMS-win.txt`:
 
 ```powershell gf:norun=needs-published-release
 gh release download v0.14.1 --repo st-n/goodfence --dir goodfence-0.14.1 `

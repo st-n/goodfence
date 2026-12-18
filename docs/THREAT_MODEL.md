@@ -313,7 +313,7 @@ Each GitHub Release carries fourteen uploaded release assets (in addition to Git
 
 ### Verifying a release
 
-Verification requires GitHub CLI 2.68 or later (`--source-ref`). Complete Linux, macOS, Windows PowerShell, and signed-tag commands live in [SECURITY.md](../SECURITY.md#verify-a-release).
+Verification requires GitHub CLI 2.102 or later (`--source-ref` with the `GHSA-4mq3-hpgx-9cx8` fix). Complete Linux, macOS, Windows PowerShell, and signed-tag commands live in [SECURITY.md](../SECURITY.md#verify-a-release).
 
 ### Export verifier scope
 

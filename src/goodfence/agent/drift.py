@@ -94,17 +94,24 @@ def _stop_handlers(host: str, doc: Any) -> list[Any]:
     return [h for g in groups if isinstance(g, dict) and isinstance(g.get("hooks"), list) for h in g["hooks"]]
 
 
+def _is_goodfence_prefix(prefix: list[str]) -> bool:
+    def prog(w: str) -> str: return w.replace("\\", "/").rpartition("/")[2].lower().removesuffix(".exe")
+    i = 1 if prefix and prog(prefix[0]) == "env" else 0
+    while i < len(prefix) and "=" in prefix[i] and not prefix[i].startswith(("=", "-")): i += 1
+    cmd = prefix[i:]
+    p0 = prog(cmd[0]) if cmd else ""
+    return ((len(cmd) == 1 and p0 in {"goodfence", "goodfence-native"})
+            or (len(cmd) == 2 and p0 == "uvx" and cmd[1] == "goodfence")
+            or (len(cmd) >= 3 and (p0 == "py" or p0.startswith("python")) and cmd[-2:] == ["-m", "goodfence"] and all(a.startswith("-") and a != "-c" for a in cmd[1:-2])))
+
+
 def runs_goodfence_stop(command: Any, host: str) -> bool:
-    """Whether `command` runs `<goodfence> hook stop` for `host`: the word before `hook` is a goodfence program or
-    module, and every `--host` names `host` (Antigravity requires one; the others may use the plain gate)."""
-    if not isinstance(command, str):
-        return False
+    """Whether `command` executes `<goodfence> hook stop` for `host` with matching `--host`."""
     try:
-        words = shlex.split(command)
+        words = shlex.split(command) if isinstance(command, str) else []
     except ValueError:
-        words = command.split()
-    starts = [i for i in range(1, len(words) - 1) if words[i:i + 2] == ["hook", "stop"]
-              and "goodfence" in words[i - 1].replace("\\", "/").rpartition("/")[2]]
+        return False
+    starts = [i for i in range(1, len(words) - 1) if words[i:i + 2] == ["hook", "stop"] and _is_goodfence_prefix(words[:i])]
     if not starts:
         return False
     rest = words[starts[0] + 2:]
@@ -124,8 +131,7 @@ def stop_hook_state(home: Path, host: str) -> str:
         return "invalid JSON"
     except OSError as exc:
         return SYMLINKED if exc.errno == errno.ELOOP else "unreadable"
-    handlers = _stop_handlers(host, doc)
-    return CONFIGURED if any(isinstance(h, dict) and runs_goodfence_stop(h.get("command"), host) for h in handlers) else MISSING
+    return CONFIGURED if any(isinstance(h, dict) and runs_goodfence_stop(h.get("command"), host) for h in _stop_handlers(host, doc)) else MISSING
 
 
 def scan_stop_hooks(home: Path) -> dict[str, str]:
