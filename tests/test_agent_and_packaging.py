@@ -369,6 +369,8 @@ def test_doctor_stop_hooks_refuse_unsafe_settings_read_only(tmp_path: Path, dama
     ("claude-code", {"hooks": {"Stop": [{"hooks": [{"command": "goodfence hook stop-config --host claude-code"}]}]}}),
     ("antigravity", {"goodfence-stop": {"Stop": [{"command": "echo goodfence hook stop --host antigravity"}]}}),
     ("antigravity", {"goodfence-stop": {"Stop": [{"command": "/opt/example-goodfence-helper hook stop --host antigravity"}]}}),
+    ("antigravity", {"goodfence-stop": {"Stop": [{"command": "python3 -Ic -m goodfence hook stop --host antigravity"}]}}),
+    ("antigravity", {"goodfence-stop": {"Stop": [{"command": "python3 - -m goodfence hook stop --host antigravity"}]}}),
     ("claude-code", {"hooks": {"Stop": [{"hooks": [{"command": "/srv/goodfence/bin/run hook stop"}]}]}}),
 ])
 def test_doctor_stop_hooks_need_an_enabled_goodfence_stop_for_the_host(tmp_path: Path, host: str, doc) -> None:

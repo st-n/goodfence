@@ -102,7 +102,7 @@ def _is_goodfence_prefix(prefix: list[str]) -> bool:
     p0 = prog(cmd[0]) if cmd else ""
     return ((len(cmd) == 1 and p0 in {"goodfence", "goodfence-native"})
             or (len(cmd) == 2 and p0 == "uvx" and cmd[1] == "goodfence")
-            or (len(cmd) >= 3 and (p0 == "py" or p0.startswith("python")) and cmd[-2:] == ["-m", "goodfence"] and all(a.startswith("-") and a != "-c" for a in cmd[1:-2])))
+            or (len(cmd) >= 3 and (p0 == "py" or p0.startswith("python")) and cmd[-2:] == ["-m", "goodfence"] and all(len(a) > 1 and a[0] == "-" and set(a[1:]) <= set("BISEsuOq") for a in cmd[1:-2])))
 
 
 def runs_goodfence_stop(command: Any, host: str) -> bool:
