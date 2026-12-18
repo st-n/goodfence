@@ -525,7 +525,7 @@ jobs:
           cp "$(cygpath -u "$(rustc --print sysroot)")/share/doc/rust/COPYRIGHT-library.html" dist-win-unsigned/COPYRIGHT-library.html
           cd dist-win-unsigned
           for f in LICENSE THIRD_PARTY_NOTICES.md COPYRIGHT-library.html; do test -s "$f" || fail "Empty or missing notice $f"; done
-          sha256sum COPYRIGHT-library.html LICENSE THIRD_PARTY_NOTICES.md > notices.sha256
+          sha256sum -b COPYRIGHT-library.html LICENSE THIRD_PARTY_NOTICES.md > notices.sha256
           (( $(awk '{print $1}' notices.sha256 | sort -u | wc -l) == 3 )) || fail "The three notices must be distinct files"
           sha256sum -c --strict notices.sha256
       - name: Upload unsigned native Windows binary and notices
@@ -577,7 +577,7 @@ jobs:
           if ($listed.Count -ne 3) { throw "notices.sha256 must list exactly 3 files" }
           $seen = @{}
           foreach ($line in $listed) {
-            if ($line -cnotmatch '^([0-9a-f]{64})  (\S+)$') { throw "Malformed notices.sha256 line: $line" }
+            if ($line -cnotmatch '^([0-9a-f]{64}) [ *](\S+)$') { throw "Malformed notices.sha256 line: $line" }
             $digest, $name = $Matches[1], $Matches[2]
             if ($notices -cnotcontains $name) { throw "Unexpected notice file: $name" }
             $file = Get-Item (Join-Path native-win $name)
