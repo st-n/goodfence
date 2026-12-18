@@ -97,6 +97,8 @@ def stop_config(host: str) -> str:
     """Print-ready host configuration. Never edit the user's agent settings."""
     command = shlex.join([os.path.abspath(sys.executable), "-I", "-m", "goodfence", "hook", "stop", "--host", host])
     hook = {"type": "command", "command": command, "timeout": DEFAULT_STOP_TIMEOUT_S + 10}
+    if host == "antigravity":  # ~/.gemini/config/hooks.json: a named hook with a flat Stop handler list
+        return json.dumps({"goodfence-stop": {"Stop": [hook]}})
     return json.dumps({"hooks": {"Stop": [{"hooks": [hook]}]}})
 
 

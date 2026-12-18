@@ -7,7 +7,7 @@ pub(crate) mod authority;
 mod gate;
 pub(crate) mod state;
 
-pub use adapter::{DEFAULT_STOP_TIMEOUT_S, HOST_KILL_TREE_MARGIN_S, MIN_HOST_STOP_TIMEOUT_S, stop_config, stop_transport};
+pub use adapter::{ANTIGRAVITY_ALLOW, AntigravityStop, DEFAULT_STOP_TIMEOUT_S, HOST_KILL_TREE_MARGIN_S, MIN_HOST_STOP_TIMEOUT_S, stop_config, stop_transport};
 pub use authority::{AuthorityMode, AuthoritySnapshot, POLICY_FILES};
 pub use crate::authority::non_waivable as is_non_waivable_rule;
 pub use gate::{
@@ -21,12 +21,15 @@ use crate::types::FenceResult;
 
 /// Top-level native Stop entry point (`host == None` -> Gate; `host == Some` -> Host Transport `QA-M5-2`).
 pub fn run_hook_stop(args: &StopArgs) -> FenceResult<i32> {
-    run_with_cache_policy(args, false)
+    run_hook_stop_from_cli(args, true, false)
 }
 
-pub(crate) fn run_with_cache_policy(args: &StopArgs, no_cache: bool) -> FenceResult<i32> {
-    if let Some(host) = args.host.as_deref() { adapter::validate_transport_host(host)?; }
-    Ok(adapter::deliver(gate::run_worker(args, no_cache), args.host.is_some()))
+/// `root_explicit == false` lets the Antigravity transport take the workspace from its payload (`--root` absent).
+pub(crate) fn run_hook_stop_from_cli(args: &StopArgs, root_explicit: bool, no_cache: bool) -> FenceResult<i32> {
+    match args.host.as_deref().map(adapter::validate_transport_host).transpose()? {
+        Some("antigravity") => Ok(adapter::antigravity(args, root_explicit, no_cache)),
+        host => Ok(adapter::deliver(gate::run_worker(args, no_cache), host.is_some())),
+    }
 }
 
 #[cfg(test)]

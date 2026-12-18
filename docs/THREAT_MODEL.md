@@ -172,11 +172,11 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 | Host timeout reserves `10 s` to kill the checker process group, reap it and deliver a halt <!-- gf:limit --> | `src/goodfence/agent/attach.py:96` (`stop_config`) |
 | `1 MiB` payload and state caps <!-- gf:limit --> | `src/goodfence/agent/hook.py:45-46` |
 | One deadline for discovery, input, checker and state | `src/goodfence/agent/hook.py:366` (`run_hook_stop`) |
-| Attachment checked before stdin is read | `src/goodfence/agent/hook.py:98` (`_check_worktree_attachment`) |
+| Attachment checked before stdin is read; the Antigravity transport must first read its payload (same `1 MiB` cap and deadline) to learn the workspace, because Antigravity runs hooks from the directory of `hooks.json` | `src/goodfence/agent/hook.py:98` (`_check_worktree_attachment`), `src/goodfence/agent/hook.py:396` (`_antigravity`) |
 | Cap enforcement on the recorded digest and total counts | `src/goodfence/agent/hook.py:225` (`_record_block_counts`) |
 | Stop binds the team marker and verifies policy presence, modes and bytes against HEAD, index and protected target before and after checking | `src/goodfence/agent/hook.py:289` (`_team_authority`) |
 | Private per-session counters locked and atomically replaced outside worktrees and Git administration | `src/goodfence/agent/safeio.py:345` (`mutate_private_state`) |
-| Gate refusal remains exit `2` at the cap and on errors; only the host adapter may exit `0` after flushing `continue=false` | `src/goodfence/agent/hook.py:371` (`stop_transport`) |
+| Gate refusal remains exit `2` at the cap and on errors; only a host adapter may exit `0`, after flushing one complete record: `continue=false` for Claude Code and Codex; for Antigravity, which fails open on any non-zero exit, `decision=continue` for a correction block and `{}` (stop allowed, cause on stderr) for a pass or a terminal halt | `src/goodfence/agent/hook.py:384` (`stop_transport`), `src/goodfence/agent/hook.py:396` (`_antigravity`) |
 | Pre-push checks Git objects for the proposed refs within a `120 s` deadline <!-- gf:limit --> | `src/goodfence/agent/prepush.py:648` (`run_hook_pre_push`) |
 | `PYTHON*` scrubbed except `PYTHONDONTWRITEBYTECODE` | `src/goodfence/agent/launch.py:18` (`build_safe_python_env`) |
 | `python -P -m goodfence`, no `sys.path` edits | `src/goodfence/agent/launch.py:28` (`build_safe_cmd`) |

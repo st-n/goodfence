@@ -1,10 +1,11 @@
 #![forbid(unsafe_code)]
 
-use super::{TempDirGuard, fn_runner, init_team_repo};
+use super::{TempDirGuard, fn_runner, init_team_repo, verdict_raw};
 use crate::stop::adapter::{
-    MIN_HOST_STOP_TIMEOUT_S, format_halt_json, stop_config, stop_transport_with_io_and_state, write_halt_record,
-    write_halt_to_stdout,
+    MIN_HOST_STOP_TIMEOUT_S, antigravity_transport_with_io_and_state, format_halt_json, parse_antigravity_payload,
+    stop_config, stop_transport_with_io_and_state, write_halt_record, write_halt_to_stdout,
 };
+use crate::stop::{ANTIGRAVITY_ALLOW, AntigravityStop};
 use crate::stop::{StopArgs, supervise_stop};
 use crate::supervisor::{
     ChildSpec, MAX_CHILD_STDERR_BYTES, MAX_CHILD_STDOUT_BYTES, run_child_with_deadline, verified_current_exe,
@@ -656,4 +657,92 @@ fn session_retry_is_limited_to_pre_write_enumeration() {
     assert_eq!(attempt("goodfence-enum-stat", now), (false, 1));
     assert_eq!(attempt("goodfence-atomic-rename", later), (false, 1));
     assert_eq!(attempt("goodfence-private-churn", later), (false, 1));
+}
+
+#[test]
+fn antigravity_payload_contract_termination_workspace_and_session() {
+    for reason in ["USER_CANCELED", "ERROR", "MAX_INVOCATIONS"] {
+        let raw = format!(r#"{{"conversationId":"c","cwd":"/repo","terminationReason":"{reason}"}}"#);
+        assert_eq!(parse_antigravity_payload(raw.as_bytes()).unwrap(), AntigravityStop::Allow, "{reason}");
+    }
+    for raw in [&br#"{"terminationReason":null}"#[..], br#"{"terminationReason":7}"#] {
+        assert_eq!(parse_antigravity_payload(raw).unwrap(), AntigravityStop::Allow);
+    }
+    let gate = |raw: &[u8]| match parse_antigravity_payload(raw).unwrap() {
+        AntigravityStop::Gate { probe, payload } => (probe, String::from_utf8(payload).unwrap()),
+        AntigravityStop::Allow => panic!("expected a gate"),
+    };
+    let full = br#"{"conversationId":"conv-1","cwd":"/ws/a","workspacePaths":["/ws/b"],"terminationReason":"NO_TOOL_CALL","continuationActive":false,"fullyIdle":true}"#;
+    assert_eq!(gate(full), (Some(PathBuf::from("/ws/a")), r#"{"session_id":"conv-1"}"#.to_owned()));
+    assert_eq!(gate(br#"{"workspacePaths":["/ws/b","/ws/c"]}"#).0, Some(PathBuf::from("/ws/b")));
+    assert_eq!(gate(br#"{"cwd":"rel","workspacePaths":["/ws/b"]}"#).0, Some(PathBuf::from("/ws/b")));
+    assert_eq!(gate(br#"{"cwd":"","workspacePaths":[]}"#), (None, "{}".to_owned()));
+    assert_eq!(gate(br#"{"conversationId":"  "}"#), (None, "{}".to_owned()));
+    assert_eq!(gate(b""), (None, "{}".to_owned()));
+    for bad in [&b"{"[..], b"[]", br#"{"a":1,"a":2}"#, br#"{"stop_hook_active":1}"#, b"\xff"] {
+        assert!(parse_antigravity_payload(bad).is_err(), "{bad:?}");
+    }
+    assert!(parse_antigravity_payload(&vec![b' '; crate::stop::MAX_HOOK_PAYLOAD_BYTES + 1]).is_err());
+}
+
+#[test]
+fn antigravity_transport_records_clean_block_cap_halt_and_workspace() {
+    let tmp = TempDirGuard::new("agy");
+    let repo = init_team_repo(&tmp.path);
+    let state_base = tmp.path.join("state");
+    // Antigravity runs the hook from the directory of hooks.json: the process root is not the workspace.
+    let args = StopArgs { root: PathBuf::from("/"), host: Some("antigravity".into()), deadline_ms: 5_000 };
+    let rule = std::sync::Mutex::new(None::<&str>);
+    let runner = fn_runner(|_, mode, _, _| Ok(verdict_raw(mode, *rule.lock().unwrap())));
+    let payload = format!(r#"{{"conversationId":"agy-1","cwd":"{}","terminationReason":"NO_TOOL_CALL"}}"#, repo.display());
+    let run = |raw: &str, explicit: bool| {
+        let mut out = Vec::new();
+        let rc = antigravity_transport_with_io_and_state(&args, explicit, &runner, raw.as_bytes(), Some(&state_base), &mut out);
+        (rc, String::from_utf8(out).unwrap())
+    };
+
+    assert_eq!(run(&payload, false), (0, ANTIGRAVITY_ALLOW.to_owned()));
+    *rule.lock().unwrap() = Some("goodfence-clone-new");
+    for n in 1..=3 {
+        let (rc, out) = run(&payload, false);
+        let record: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(rc, 0);
+        assert!(out.is_ascii() && out.ends_with("}\n") && out.matches('\n').count() == 1);
+        assert_eq!(record.as_object().unwrap().len(), 2);
+        assert_eq!(record["decision"], "continue");
+        let reason = record["reason"].as_str().unwrap();
+        assert!(reason.contains(&format!("(block {n}/3, total {n}/6)")) && reason.contains("[goodfence-clone-new] code.py:1"));
+    }
+    // The 4th identical block is a terminal halt: Antigravity is allowed to stop (`{}`), never blocked again.
+    assert_eq!(run(&payload, false), (0, ANTIGRAVITY_ALLOW.to_owned()));
+    let other = payload.replace("agy-1", "agy-2");
+    assert!(run(&other, false).1.contains(r#""decision":"continue""#), "conversations are isolated");
+    // An explicit --root wins over the payload; `/` is outside any repository.
+    assert_eq!(run(&other, true), (0, ANTIGRAVITY_ALLOW.to_owned()));
+    // A non-NO_TOOL_CALL termination is never blocked.
+    assert_eq!(run(&other.replace("NO_TOOL_CALL", "USER_CANCELED"), false), (0, ANTIGRAVITY_ALLOW.to_owned()));
+    // Malformed stdin and infrastructure refusals allow the stop.
+    assert_eq!(run("{", false), (0, ANTIGRAVITY_ALLOW.to_owned()));
+    let failing = fn_runner(|_, _, _, _| {
+        Err(crate::types::FenceError::new(crate::types::ErrorKind::IoRefusal, "goodfence-infra", "synthetic infra failure"))
+    });
+    let mut out = Vec::new();
+    assert_eq!(antigravity_transport_with_io_and_state(&args, false, &failing, other.as_bytes(), Some(&state_base), &mut out), 0);
+    assert_eq!(out, ANTIGRAVITY_ALLOW.as_bytes());
+    // A record that cannot be delivered is a refusal.
+    for mode in ["broken_pipe", "short", "flush_err"] {
+        let mut w = FailingWriter::new(mode);
+        assert_eq!(antigravity_transport_with_io_and_state(&args, false, &runner, other.as_bytes(), Some(&state_base), &mut w), 2, "{mode}");
+    }
+}
+
+#[test]
+fn antigravity_stop_config_is_a_named_flat_stop_hook() {
+    let doc: Value = serde_json::from_str(&stop_config("antigravity").unwrap()).unwrap();
+    let handlers = doc["goodfence-stop"]["Stop"].as_array().unwrap();
+    assert_eq!(doc.as_object().unwrap().len(), 1);
+    assert_eq!(handlers.len(), 1);
+    assert_eq!(handlers[0]["type"], "command");
+    assert_eq!(handlers[0]["timeout"], MIN_HOST_STOP_TIMEOUT_S);
+    assert!(handlers[0]["command"].as_str().unwrap().ends_with(" hook stop --host antigravity"));
 }

@@ -107,7 +107,7 @@ pub fn parse_hook_payload(raw: &[u8]) -> FenceResult<HookPayload> {
     Ok(HookPayload { session_id, explicit_new_turn })
 }
 
-fn read_stdin_bounded(deadline: Instant) -> FenceResult<Vec<u8>> {
+pub(super) fn read_stdin_bounded(deadline: Instant) -> FenceResult<Vec<u8>> {
     if std::io::stdin().is_terminal() { return Ok(Vec::new()); }
     let now = Instant::now();
     if now >= deadline { return Err(FenceError::new(ErrorKind::IoRefusal, "goodfence-stdin-timeout", "hook stdin deadline exceeded")); }
@@ -168,13 +168,18 @@ pub(super) fn bounded<T: Send + 'static>(deadline: Instant, work: impl FnOnce() 
 }
 
 pub(super) fn run_worker(args: &StopArgs, no_cache: bool) -> StopOutcome {
+    run_worker_with(args, no_cache, None)
+}
+
+/// `stdin_payload == Some` replaces the host stdin with a payload the adapter already read and translated.
+pub(super) fn run_worker_with(args: &StopArgs, no_cache: bool, stdin_payload: Option<Vec<u8>>) -> StopOutcome {
     let deadline = worker_deadline(args);
     let args = args.clone();
     let warnings = Arc::new(OnceLock::new());
     let report = warnings.clone();
     let outcome = bounded(deadline, move || {
         let runner: &dyn CheckerRunner = if no_cache { &Uncached } else { &SelfExecChecker };
-        supervise_until(&args, runner, None, None, deadline, &report)
+        supervise_until(&args, runner, stdin_payload.as_deref(), None, deadline, &report)
     }).unwrap_or_else(|| {
         crate::supervisor::block_new_spawns();
         crate::supervisor::kill_registered_trees();
