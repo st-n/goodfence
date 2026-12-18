@@ -16,6 +16,8 @@ pub const MAX_TOTAL_BLOCKS_PER_CYCLE: u64 = 6;
 pub const MAX_HOOK_PAYLOAD_BYTES: usize = 1024 * 1024;
 const WORKER_LIMIT_MS: u64 = 19_000;
 const MAX_ERROR_DETAIL: usize = 1024;
+/// A host that never closes stdin gets at most this long, inside the Stop deadline.
+const STDIN_WAIT: Duration = Duration::from_secs(2);
 
 /// Render untrusted single-line strings with visible control, format, and bidi escapes (`terminal.py:17`).
 pub fn safe_display_text(text: &str) -> String {
@@ -107,11 +109,11 @@ pub fn parse_hook_payload(raw: &[u8]) -> FenceResult<HookPayload> {
     Ok(HookPayload { session_id, explicit_new_turn })
 }
 
-fn read_stdin_bounded(deadline: Instant) -> FenceResult<Vec<u8>> {
+pub(super) fn read_stdin_bounded(deadline: Instant) -> FenceResult<Vec<u8>> {
     if std::io::stdin().is_terminal() { return Ok(Vec::new()); }
     let now = Instant::now();
     if now >= deadline { return Err(FenceError::new(ErrorKind::IoRefusal, "goodfence-stdin-timeout", "hook stdin deadline exceeded")); }
-    let wait = deadline.saturating_duration_since(now).min(Duration::from_secs(2));
+    let wait = deadline.saturating_duration_since(now).min(STDIN_WAIT);
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let (mut stdin, mut buf, mut chunk, mut res) = (std::io::stdin().lock(), Vec::new(), [0u8; 8192], Ok(()));
@@ -150,12 +152,20 @@ pub fn supervise_stop(args: &StopArgs, runner: &dyn CheckerRunner, stdin_payload
 pub fn supervise_stop_with_state_base(
     args: &StopArgs, runner: &dyn CheckerRunner, stdin_payload: Option<&[u8]>, state_base_override: Option<&Path>,
 ) -> StopOutcome {
+    supervise_stop_by(args, runner, stdin_payload, state_base_override, worker_deadline(args))
+}
+
+/// The gate under a deadline the caller already started (the Antigravity adapter spends part of it on stdin).
+pub(super) fn supervise_stop_by(
+    args: &StopArgs, runner: &dyn CheckerRunner, stdin_payload: Option<&[u8]>, state_base_override: Option<&Path>, deadline: Instant,
+) -> StopOutcome {
     let warnings = OnceLock::new();
-    let outcome = supervise_until(args, runner, stdin_payload, state_base_override, worker_deadline(args), &warnings);
+    let outcome = supervise_until(args, runner, stdin_payload, state_base_override, deadline, &warnings);
     with_warnings(outcome, &warnings)
 }
 
-fn worker_deadline(args: &StopArgs) -> Instant {
+/// The one Stop budget: discovery, stdin, checker and state, leaving `1 s` of the `20 s` for delivery.
+pub(super) fn worker_deadline(args: &StopArgs) -> Instant {
     Instant::now() + Duration::from_millis(args.effective_deadline_ms().min(WORKER_LIMIT_MS))
 }
 
@@ -168,13 +178,18 @@ pub(super) fn bounded<T: Send + 'static>(deadline: Instant, work: impl FnOnce() 
 }
 
 pub(super) fn run_worker(args: &StopArgs, no_cache: bool) -> StopOutcome {
-    let deadline = worker_deadline(args);
+    run_worker_with(args, no_cache, None, worker_deadline(args))
+}
+
+/// `stdin_payload == Some` replaces the host stdin with a payload the adapter already read and translated
+/// under the same `deadline`, so the read and the gate share one budget.
+pub(super) fn run_worker_with(args: &StopArgs, no_cache: bool, stdin_payload: Option<Vec<u8>>, deadline: Instant) -> StopOutcome {
     let args = args.clone();
     let warnings = Arc::new(OnceLock::new());
     let report = warnings.clone();
     let outcome = bounded(deadline, move || {
         let runner: &dyn CheckerRunner = if no_cache { &Uncached } else { &SelfExecChecker };
-        supervise_until(&args, runner, None, None, deadline, &report)
+        supervise_until(&args, runner, stdin_payload.as_deref(), None, deadline, &report)
     }).unwrap_or_else(|| {
         crate::supervisor::block_new_spawns();
         crate::supervisor::kill_registered_trees();

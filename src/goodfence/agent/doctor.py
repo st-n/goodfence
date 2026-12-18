@@ -8,7 +8,7 @@ import importlib.resources
 from pathlib import Path
 
 from goodfence import __version__
-from goodfence.agent.drift import scan_skill_links
+from goodfence.agent.drift import CONFIGURED, MISSING, SYMLINKED, scan_skill_links, scan_stop_hooks
 from goodfence.agent.prepush_refs import doctor_hooks_row
 from goodfence.baseline import BASELINE_REL, WAIVERS_REL
 from goodfence.config import load_config
@@ -37,6 +37,22 @@ def _bundled_skill_ok() -> tuple[bool, str]:
         return False, "bundled SKILL.md resource missing or empty"
     except Exception as exc:
         return False, f"bundled SKILL.md check failed: {exc}"
+
+
+def _stop_hooks_row(home: Path) -> tuple[str, str]:
+    """One combined, read-only row for the agent harnesses found under `home` (a WARN never changes the exit code)."""
+    hooks = scan_stop_hooks(home)
+    if not hooks:
+        return "OK", "stop-hooks: no supported agent harness detected"
+    gaps = [host if state == MISSING else f"{host} ({state})" for host, state in hooks.items()
+            if state not in (CONFIGURED, SYMLINKED)]
+    linked = [host for host, state in hooks.items() if state == SYMLINKED]
+    if not gaps and not linked:
+        return "OK", f"stop-hooks: configured for {', '.join(hooks)}"
+    hint = gaps[0].split(" ")[0] if len(gaps) == 1 else "<host>"
+    parts = [f"missing for {', '.join(gaps)} (run `goodfence hook stop-config --host {hint}`)"] if gaps else []
+    parts += [f"cannot verify (symlinked) for {', '.join(linked)}"] if linked else []
+    return "WARN", f"stop-hooks: {'; '.join(parts)}"
 
 
 def run_doctor(
@@ -70,6 +86,7 @@ def run_doctor(
     if stale:
         old = ", ".join(f"{name} {folder}" for name, folder in stale.items())
         rows.append(("WARN", f"skills: stale link ({old}; this is {__version__}); run `goodfence skills install`"))
+    rows.append(_stop_hooks_row(home))
 
     # 4. Optional repo checks (skipped in --install mode)
     if not install_only:

@@ -163,7 +163,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_stop = hook_sub.add_parser("stop", help="Agent Stop hook (20s budget)")
     config = hook_sub.add_parser("stop-config", help="Print host Stop hook configuration as JSON")
     for cmd in (p_stop, config):
-        cmd.add_argument("--host", choices=("claude-code", "codex"), required=cmd is config)
+        cmd.add_argument("--host", choices=("claude-code", "codex", "antigravity"), required=cmd is config)
     p_stop.add_argument("--repo", type=Path, default=None, help="Repository path (default: .)")
     p_stop.add_argument("--timeout", type=int, default=DEFAULT_STOP_TIMEOUT_S, help="Timeout budget in seconds")
     p_pp = hook_sub.add_parser("pre-push", help="Git pre-push hook (exits 0 silently on unattached worktrees)")

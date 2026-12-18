@@ -79,6 +79,7 @@ fn dispatch_hook(args: &[String]) -> FenceResult<i32> {
         .next()
         .ok_or_else(|| invalid("expected stop or stop-config"))?;
     let mut no_cache = cache_veto();
+    let mut root_explicit = false;
     let mut opts = stop::StopArgs {
         root: ".".into(),
         host: None,
@@ -99,7 +100,10 @@ fn dispatch_hook(args: &[String]) -> FenceResult<i32> {
             "--host" if opts.host.is_none() => {
                 opts.host = Some(stop::adapter::validate_config_host(value)?.into());
             }
-            "--root" if command == "stop" => opts.root = value.into(),
+            "--root" if command == "stop" => {
+                opts.root = value.into();
+                root_explicit = true;
+            }
             "--deadline-ms" if command == "stop" => {
                 opts.deadline_ms = value.parse().map_err(|_| invalid("invalid deadline"))?;
             }
@@ -107,7 +111,7 @@ fn dispatch_hook(args: &[String]) -> FenceResult<i32> {
         }
     }
     match command {
-        "stop" => stop::run_with_cache_policy(&opts, no_cache),
+        "stop" => stop::run_hook_stop_from_cli(&opts, root_explicit, no_cache),
         "stop-config" => {
             let host = opts
                 .host

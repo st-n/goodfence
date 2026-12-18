@@ -27,7 +27,17 @@ Run `goodfence impact --disable-local` to stop counting while keeping existing t
 
 The Stop hook runs `goodfence check` when a coding agent finishes a turn. If `HARD FAIL` findings remain, it asks the agent to fix them before stopping.
 
-Print the hook configuration for Claude Code or Codex. The command prints one line with the absolute path to your Python interpreter; below it is formatted for readability with `<python>` in place of that path:
+`goodfence hook stop-config --host <host>` prints the entry to add; it never edits your agent settings. Merge it into the host's settings file:
+
+| `--host` | Agent | Settings file | Shape |
+|---|---|---|---|
+| `claude-code` | Claude Code | `~/.claude/settings.json` | `hooks.Stop[].hooks[]` |
+| `codex` | Codex | `~/.codex/hooks.json` | `hooks.Stop[].hooks[]` |
+| `antigravity` | Antigravity CLI | `~/.gemini/config/hooks.json` | a named hook (`goodfence-stop`) with a flat `Stop` list |
+
+`goodfence doctor` (Python engine only) prints one combined `stop-hooks:` row for the agents it finds under your home directory: Claude Code (`~/.claude`), Codex (`~/.codex`) and Antigravity CLI (`~/.gemini/config`; `~/.gemini` alone is Gemini CLI, which has no Stop hook here). It reports what those user settings files say, not whether a hook runs. A host counts as configured when an enabled `Stop` handler runs `<goodfence> hook stop` for that host: the word before `hook stop` is a goodfence program or module (`goodfence`, `goodfence-native`, `python -m goodfence`), every `--host` names that host (`claude` or `claude-code` in `~/.claude`, `codex` in `~/.codex`), and Antigravity needs `--host antigravity`, because Antigravity lets the agent stop on any other output. A named Antigravity hook with `"enabled": false` does not count, and neither does a command that merely mentions goodfence (`echo goodfence-off`). The row is `OK` when every host found is configured; otherwise it is `WARN` with `missing for <hosts>` and the `stop-config` command to run, or `cannot verify (symlinked) for <hosts>` when a settings file is a symlink (for example from a dotfile manager such as `stow`), because doctor never reads through a symlinked file. It only reads these files (bounded) and a `WARN` does not change its exit code.
+
+Print the hook configuration for Claude Code. The command prints one line with the absolute path to your Python interpreter; below it is formatted for readability with `<python>` in place of that path:
 
 ```bash gf:run=trial
 goodfence hook stop-config --host claude-code \
@@ -79,12 +89,37 @@ goodfence hook stop-config --host codex \
 }
 ```
 
+For Antigravity CLI, pass `--host antigravity` and add the `goodfence-stop` entry to `~/.gemini/config/hooks.json`:
+
+```bash gf:run=trial
+goodfence hook stop-config --host antigravity \
+  | sed 's|"command": "[^ ]*|"command": "<python>|' \
+  | python3 -m json.tool
+```
+
+```text gf:out
+{
+    "goodfence-stop": {
+        "Stop": [
+            {
+                "type": "command",
+                "command": "<python> -I -m goodfence hook stop --host antigravity",
+                "timeout": 30
+            }
+        ]
+    }
+}
+```
+
+The native binary prints the same entries with its own path in place of `<python> -I -m goodfence`.
+
 ### Stop hook limits and behavior
 
 - **Time budget:** `20 s` default wall-clock budget for discovery, stdin read, checker execution and state update (`timeout: 30` in host config reserves `10 s` for process-group cleanup and halt delivery). <!-- gf:limit -->
 - **Loop caps:** blocks at most `3` times on the same findings digest and `6` times in total per turn before issuing a terminal halt requesting owner intervention. <!-- gf:limit -->
 - **Payload and state caps:** `1 MiB` maximum stdin payload and `1 MiB` maximum session state file, stored outside the repository and Git administration directories. <!-- gf:limit -->
 - **Host transport exit code:** direct `goodfence hook stop` exits `2` on denial or error. With `--host claude-code` or `--host codex`, a terminal halt writes `{"continue": false, "stopReason": "..."}` to stdout and exits `0` so the host stops the turn cleanly instead of treating the response as a hook crash.
+- **Antigravity transport (`--host antigravity`):** Antigravity reads strict JSON on stdout and treats a non-zero exit as "allow", so this transport always exits `0` with exactly one line of at most `4096` bytes (a long reason is cut at a character). <!-- gf:limit --> A correction block writes `{"decision":"continue","reason":"<findings>"}`. **It fails open on any host-side refusal:** a clean check, an unattached repository, a malformed payload (not strict UTF-8 JSON, a lone surrogate, or a non-boolean `continuationActive`) and a terminal halt (loop cap, checker or authority error) write `{}` and let the agent stop; a refusal logs its cause to stderr, and a closed or broken stderr never costs the record. Zone B CI (`goodfence check --ci`) stays the authority. `continuationActive` is passed on as `stop_hook_active`: `false` on the same `conversationId` is a new turn and re-arms the loop caps, `true` continues the current cycle, and an absent field resets nothing. One deadline covers the stdin read (at most `2 s` of it), discovery, the checker and the state update, so `--timeout` (`--deadline-ms` for the native binary) is the whole budget. Only a stop with `terminationReason` `NO_TOOL_CALL` (or none) is checked: `USER_CANCELED`, `ERROR` and `MAX_INVOCATIONS` are never blocked. Antigravity runs hooks from the directory of `hooks.json`, so the repository is `--repo` (`--root` for the native binary) when given, otherwise the payload's `cwd`, then `workspacePaths[0]` (absolute paths only), then the current directory. `conversationId` keys the loop caps. If the record cannot be written, it exits `2`.
 - **Team-mode authority check:** when the repository is attached in team mode, Stop verifies `.goodfence/` file presence, modes and bytes against `HEAD`, the Git index and the protected target before and after running the check.
 
 ## Git `pre-push` hook

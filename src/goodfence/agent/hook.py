@@ -4,13 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-import errno
 import hashlib
 import json
 import os
-import select
 import signal
-import stat
 import subprocess
 import sys
 import threading
@@ -21,6 +18,7 @@ from typing import Any
 from goodfence.agent.attach import MARKER_REL
 from goodfence.agent.launch import run_goodfence_subprocess, subprocess_deadline
 from goodfence.agent.safeio import (
+    read_stdin_bounded as _read_stdin,
     UnsafePathError,
     ensure_state_dir_identity,
     safe_read_repo_file,
@@ -36,6 +34,7 @@ from goodfence.git_io import (
 )
 from goodfence.policy_diff import POLICY_FILES, _anchored_non_ci_target, load_policy_from_tree, read_worktree_policy_file
 from goodfence.sarif import safe_display_text
+from goodfence.terminal import print_stderr
 
 MAX_IDENTICAL_BLOCKS_PER_SESSION = 3
 MAX_TOTAL_BLOCKS_PER_CYCLE = 6
@@ -45,31 +44,7 @@ STOP_STATE_REL = "goodfence-hook-state.json"
 _MAX_PAYLOAD = 1024**2
 _MAX_STATE = 1024**2
 _MAX_ERROR_DETAIL = 1024
-
-
-def _read_stdin(deadline: float) -> bytes:
-    if sys.stdin is None:
-        return b""
-    try:
-        mode = os.fstat(0).st_mode
-    except OSError as exc:
-        if exc.errno == errno.EBADF:
-            return b""
-        raise
-    if sys.stdin.isatty():
-        return b""
-    direct = stat.S_ISREG(mode) or stat.S_ISCHR(mode)
-    end = deadline if direct else min(deadline, time.monotonic() + 2)
-    raw = bytearray()
-    while len(raw) <= _MAX_PAYLOAD:
-        remaining = end - time.monotonic()
-        if remaining <= 0 or (not direct and not select.select([0], [], [], remaining)[0]):
-            raise TimeoutError("hook stdin deadline exceeded")
-        chunk = os.read(0, min(65536, _MAX_PAYLOAD + 1 - len(raw)))
-        if not chunk:
-            break
-        raw.extend(chunk)
-    return bytes(raw)
+_MAX_RECORD = 4096
 
 
 def _strict_json(raw):
@@ -88,10 +63,14 @@ def _strict_json(raw):
 def _parse_payload(raw: bytes | str) -> dict[str, Any]:
     if len(raw) > _MAX_PAYLOAD:
         raise ValueError("hook payload exceeds 1 MiB")
-    data = _strict_json(raw) if raw.strip() else {}
+    # Strict UTF-8 like the native engine: `json.loads` would otherwise auto-detect UTF-16/32 bytes.
+    text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+    data = _strict_json(text) if text.strip() else {}
     if not isinstance(data, dict) or ("stop_hook_active" in data and type(data["stop_hook_active"]) is not bool):
         raise ValueError("invalid hook payload")
+    json.dumps(data, ensure_ascii=False).encode("utf-8")  # A lone surrogate escape is not Unicode text.
     return data
+
 
 
 @git_revision_snapshot()
@@ -368,49 +347,100 @@ def run_hook_stop(**kwargs) -> int:
     return _supervise(**kwargs)[0]
 
 
+def _emit(data: str, *, complete: bool = False) -> int:
+    """Write one host record: 0, or 2 on any failed write. A halt is one write (a short write is 2); a `complete`
+    record keeps writing until every byte is out."""
+    try:
+        if sys.stdout is not sys.__stdout__:
+            if sys.stdout.write(data) != len(data):
+                return 2
+        else:  # Unbuffered, so a second EPIPE at Python shutdown cannot override exit 2 with 120.
+            rest = memoryview(data.encode("ascii"))
+            while rest and (n := os.write(sys.stdout.fileno(), rest)) and (complete or n == len(rest)):
+                rest = rest[n:]
+            if rest:
+                return 2
+        sys.stdout.flush()
+    except Exception:
+        return 2
+    return 0
+
+
 def stop_transport(host: str, **kwargs) -> int:
-    """Adapt Stop for Claude Code or Codex. A terminal halt is never a gate receipt."""
+    """Adapt Stop for Claude Code, Codex or Antigravity. A terminal halt is never a gate receipt."""
+    if host == "antigravity":
+        return _antigravity(**kwargs)
     if host not in ("claude", "claude-code", "codex"):
         raise ValueError("unsupported Stop host")
     code, cause = _supervise(**kwargs)
     if code == 2 and cause:
-        try:
-            data = json.dumps({"continue": False, "stopReason": f"Owner required: {cause}"}) + "\n"
-            # Avoid a second buffered EPIPE at Python shutdown overriding exit 2 with 120.
-            if sys.stdout is sys.__stdout__:
-                written = os.write(sys.stdout.fileno(), data.encode("ascii"))
-            else:
-                written = sys.stdout.write(data)
-            if written != len(data):
-                return 2
-            sys.stdout.flush()
-        except Exception:
-            return 2
-        return 0
+        return _emit(json.dumps({"continue": False, "stopReason": f"Owner required: {cause}"}) + "\n")
     return code
 
 
-def _supervise(*, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=None, raw_stdin=None):
+def _antigravity(**kwargs) -> int:
+    return _emit(_antigravity_record(**kwargs), complete=True)
+
+
+def _antigravity_record(*, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=None, raw_stdin=None) -> str:
+    """Antigravity reads strict protojson and fails open on a non-zero exit. Only a correction block continues the
+    agent (`{"decision":"continue"}`, at most 4096 bytes); a pass, a non-`NO_TOOL_CALL` termination or a halt
+    (logged) is `{}`. One deadline covers stdin and the gate: `_supervise` nests inside it and never extends it."""
+    timeout_s = min(DEFAULT_STOP_TIMEOUT_S, timeout_s)
+    with _hook_signal_handlers(), subprocess_deadline(timeout_s) as deadline:
+        try:
+            raw = json.dumps(payload, ensure_ascii=False) if payload is not None else raw_stdin
+            data = _parse_payload(raw if raw is not None else _read_stdin(deadline))
+            if type(data.get("continuationActive", False)) is not bool:
+                raise ValueError("invalid continuationActive")
+        except (OSError, ValueError, RecursionError) as exc:
+            cause = str(exc) if isinstance(exc, OSError) or "1 MiB" in str(exc) else ""
+            cause = safe_display_text(cause[:_MAX_ERROR_DETAIL] or "malformed hook JSON payload on stdin")
+            print_stderr(f"goodfence stop hook: malformed Antigravity Stop payload: {cause}")
+            return "{}\n"
+        if data.get("terminationReason", "NO_TOOL_CALL") != "NO_TOOL_CALL":
+            return "{}\n"
+        # Antigravity runs hooks from the directory of hooks.json: the workspace is cwd, then workspacePaths[0].
+        paths, session, block = data.get("workspacePaths"), data.get("conversationId"), []
+        probe = next((Path(p) for p in (data.get("cwd"), paths[0] if isinstance(paths, list) and paths else None)
+                      if isinstance(p, str) and os.path.isabs(p)), None)
+        inner = {"session_id": session} if isinstance(session, str) and session.strip() else {}
+        if "continuationActive" in data:  # Antigravity's `stop_hook_active`; absent stays absent (no new turn).
+            inner["stop_hook_active"] = data["continuationActive"]
+        code, cause = _supervise(repo=repo or probe, timeout_s=timeout_s, block=block, payload=inner)
+    if code != 2 or cause:
+        return "{}\n"
+    prefix, units = '{"decision":"continue","reason":"', []
+    room = _MAX_RECORD - len(prefix) - 3  # the closing quote, brace and newline
+    for unit in (json.dumps(ch)[1:-1] for ch in "\n".join(block)):  # cut at a character, as the native engine
+        if (room := room - len(unit)) < 0:
+            break
+        units.append(unit)
+    return f'{prefix}{"".join(units)}"}}\n'
+
+
+def _supervise(*, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=None, raw_stdin=None, block=None):
+    """Returns `(code, halt cause)`; a correction block's summary lines are appended to `block` when given."""
     halt = []
     try:
         timeout_s = min(DEFAULT_STOP_TIMEOUT_S, timeout_s)
         with _hook_signal_handlers(), subprocess_deadline(timeout_s) as deadline:
-            code = _stop((repo or Path.cwd()).absolute(), deadline, timeout_s, payload, raw_stdin, halt)
+            code = _stop((repo or Path.cwd()).absolute(), deadline, timeout_s, payload, raw_stdin, halt, block)
             if time.monotonic() >= deadline:
                 raise TimeoutError("Stop deadline exceeded")
             return code, next(iter(halt), None)
     except Exception as exc:
         cause = safe_display_text(str(exc)[:_MAX_ERROR_DETAIL] or type(exc).__name__)
-        print(f"goodfence stop hook: {cause}", file=sys.stderr)
+        print_stderr(f"goodfence stop hook: {cause}")
         return 2, cause
 
 
-def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None):
+def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None, block=None):
     def _err(msg):
         cause = safe_display_text(msg[:_MAX_ERROR_DETAIL + 64])
         if halt is not None:
             halt.append(cause)
-        print(f"goodfence stop hook: {cause}", file=sys.stderr)
+        print_stderr(f"goodfence stop hook: {cause}")
         return 2
 
     with git_revision_snapshot():
@@ -425,7 +455,7 @@ def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None):
         if not attached:
             return 0
         try:
-            raw = json.dumps(payload) if payload is not None else raw_stdin
+            raw = json.dumps(payload, ensure_ascii=False) if payload is not None else raw_stdin
             data = _parse_payload(raw if raw is not None else _read_stdin(deadline))
         except (ValueError, RecursionError):
             return _err("malformed hook JSON payload on stdin")
@@ -503,7 +533,7 @@ def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None):
 
     lines = [
         f"goodfence stop hook: {len(hard_fails)} HARD FAIL(s) detected "
-        f"(block {block_count}/{MAX_IDENTICAL_BLOCKS_PER_SESSION}):"
+        f"(block {block_count}/{MAX_IDENTICAL_BLOCKS_PER_SESSION}, total {total_blocks}/{MAX_TOTAL_BLOCKS_PER_CYCLE}):"
     ]
     for f in hard_fails[:17]:
         loc = f"{f.get('file', '?')}:{f.get('line', 1)}"
@@ -512,7 +542,9 @@ def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None):
         ))
     if len(hard_fails) > 17:
         lines.append(f"  ... ({len(hard_fails) - 17} more; run `goodfence check` for full output)")
-    print("\n".join(lines[:20]), file=sys.stderr)
+    print_stderr("\n".join(lines[:20]))
+    if block is not None:
+        block.extend(lines[:20])
     return 2
 
 

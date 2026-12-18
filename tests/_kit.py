@@ -172,3 +172,33 @@ def observe_resave_scan(monkeypatch, target_rel: str, snapshot):
     monkeypatch.setattr(git_io, "_read_source", _wrapped_read)
     monkeypatch.setattr(policy, "verify_worktree_reads", _wrapped_verify)
     return events
+
+
+def stop_team_repo(root: Path) -> Path:
+    """A committed team-mode repository with one Python file, for Stop hook tests."""
+    from goodfence.baseline import write_init_files
+    from goodfence.config import CONFIG_REL, format_config
+
+    git_init_and_commit(root, {CONFIG_REL: format_config(mode="team", target="main"), "code.py": "a=1"})
+    write_init_files(root, [], {}, {})
+    git_commit_all(root, "team authority")
+    return root
+
+
+def stop_verdict(rule: str | None = None) -> subprocess.CompletedProcess[str]:
+    """A `goodfence check --json` child result: clean, or one HARD FAIL `goodfence-<rule>` at code.py:1."""
+    rows = [{"severity": "HARD FAIL", "rule": "goodfence-" + rule, "line": 1, "file": "code.py",
+             "symbol": "x", "expected": "clean", "actual": "violation", "detail": ""}] if rule else []
+    result = {"ok": not rows, "mode": "team", "hard_fail": len(rows), "findings": rows}
+    return subprocess.CompletedProcess([], len(rows), json.dumps(result), "")
+
+
+def run_antigravity(capsys, **kwargs) -> tuple[int, dict, str]:
+    """Run the Antigravity Stop transport: (rc, the one parsed stdout record, stderr)."""
+    from goodfence.agent import hook
+
+    capsys.readouterr()
+    rc = hook.stop_transport("antigravity", **kwargs)
+    captured = capsys.readouterr()
+    assert captured.out.endswith("\n") and captured.out.count("\n") == 1
+    return rc, json.loads(captured.out), captured.err

@@ -10,7 +10,9 @@ import fcntl
 import hashlib
 import os
 import secrets
+import select
 import stat
+import sys
 import time
 from pathlib import Path
 
@@ -502,3 +504,30 @@ def open_home_directory(path: Path, *, create: bool = False):
         yield resolved, fd
     finally:
         os.close(fd)
+
+
+def read_stdin_bounded(deadline: float, *, limit: int = 1024**2, wait_s: float = 2) -> bytes:
+    """Host hook input: at most `limit + 1` bytes by `deadline`, and a pipe gets at most `wait_s` of it.
+    A missing, closed or terminal stdin is empty; a host that never closes the pipe is a TimeoutError."""
+    if sys.stdin is None:
+        return b""
+    try:
+        mode = os.fstat(0).st_mode
+    except OSError as exc:
+        if exc.errno == errno.EBADF:
+            return b""
+        raise
+    if sys.stdin.isatty():
+        return b""
+    direct = stat.S_ISREG(mode)
+    end = deadline if direct else min(deadline, time.monotonic() + wait_s)
+    raw = bytearray()
+    while len(raw) <= limit:
+        remaining = end - time.monotonic()
+        if remaining <= 0 or (not direct and not select.select([0], [], [], remaining)[0]):
+            raise TimeoutError("hook stdin deadline exceeded")
+        chunk = os.read(0, min(65536, limit + 1 - len(raw)))
+        if not chunk:
+            break
+        raw.extend(chunk)
+    return bytes(raw)

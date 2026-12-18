@@ -1,8 +1,9 @@
 #![forbid(unsafe_code)]
 
-//! Claude Code & Codex Stop host transport (`QA-M5-2` strict write guard, `QA-M6-3` host timeout coupling).
+//! Claude Code, Codex & Antigravity Stop host transport (`QA-M5-2` strict write guard, `QA-M6-3` host timeout coupling).
 
-use super::gate::{self, CheckerRunner, StopArgs, StopOutcome, safe_display_text, supervise_stop_with_state_base};
+use super::gate::{self, CheckerRunner, StopArgs, StopOutcome, parse_hook_payload, safe_display_text, supervise_stop_with_state_base};
+use crate::supervisor::parse_strict_json;
 use crate::supervisor::{DEFAULT_STOP_DEADLINE_MS, verified_current_exe, verify_exe_path};
 use crate::types::{ErrorKind, FenceError, FenceResult};
 use serde_json::{Value, json};
@@ -23,6 +24,7 @@ pub fn validate_transport_host(host: &str) -> FenceResult<&'static str> {
         "claude-code" => Ok("claude-code"),
         "claude" => Ok("claude"),
         "codex" => Ok("codex"),
+        "antigravity" => Ok("antigravity"),
         _ => Err(err(ErrorKind::UnsafeConfig, "goodfence-stop-host", format!("unsupported Stop host `{host}`"))),
     }
 }
@@ -31,6 +33,7 @@ pub fn validate_config_host(host: &str) -> FenceResult<&'static str> {
     match host {
         "claude-code" => Ok("claude-code"),
         "codex" => Ok("codex"),
+        "antigravity" => Ok("antigravity"),
         _ => Err(err(ErrorKind::UnsafeConfig, "goodfence-stop-host", format!("unsupported Stop host `{host}`"))),
     }
 }
@@ -96,10 +99,16 @@ pub fn format_halt_json(cause: &str) -> FenceResult<String> {
     Ok(payload)
 }
 
+fn root_given(args: &StopArgs) -> bool { !args.root.as_os_str().is_empty() }
+
 /// Write and flush the complete ASCII JSON halt record in one unbuffered write (`QA-M5-2`).
 /// Any partial write, `BrokenPipe`/EPIPE, closed fd, `/dev/full`, or flush error returns `Err` (caller MUST exit 2).
 pub fn write_halt_record<W: Write>(writer: &mut W, cause: &str) -> FenceResult<()> {
-    let payload = format_halt_json(cause)?;
+    write_record(writer, &format_halt_json(cause)?)
+}
+
+/// One unbuffered write of a complete record; a short write, EPIPE or flush error is a refusal.
+fn write_record<W: Write>(writer: &mut W, payload: &str) -> FenceResult<()> {
     let bytes = payload.as_bytes();
     let written = loop {
         match writer.write(bytes) {
@@ -136,10 +145,14 @@ pub fn write_halt_to_stdout(cause: &str) -> FenceResult<()> {
     write_halt_record(&mut stdout, cause)
 }
 
+/// Testable host transport. `antigravity` takes its own adapter; an empty `args.root` means no `--root`.
 pub fn stop_transport_with_io_and_state<W: Write>(
     host: &str, args: &StopArgs, runner: &dyn CheckerRunner, stdin_payload: Option<&[u8]>, state_base_override: Option<&Path>, out: &mut W,
 ) -> FenceResult<i32> {
-    validate_transport_host(host)?;
+    if validate_transport_host(host)? == "antigravity" {
+        let raw = stdin_payload.unwrap_or_default();
+        return Ok(antigravity_transport_with_io_and_state(args, root_given(args), runner, raw, state_base_override, out));
+    }
     let outcome = supervise_stop_with_state_base(args, runner, stdin_payload, state_base_override);
     Ok(deliver_with(outcome, true, |cause| write_halt_record(out, &cause).is_ok()))
 }
@@ -170,9 +183,125 @@ pub(super) fn deliver(outcome: StopOutcome, host: bool) -> i32 {
     })
 }
 
+/// Library entry point. For `antigravity` an empty `args.root` (Python's `repo=None`) takes the workspace from
+/// the payload's `cwd`, then `workspacePaths[0]`; any other root is explicit and wins.
 pub fn stop_transport(host: &str, args: &StopArgs) -> FenceResult<i32> {
-    validate_transport_host(host)?;
+    if validate_transport_host(host)? == "antigravity" {
+        return Ok(antigravity(args, root_given(args), false));
+    }
     Ok(deliver(gate::run_worker(args, false), true))
+}
+
+/// Antigravity allows the stop with `{}`; it only reads this strict protojson record on stdout.
+pub const ANTIGRAVITY_ALLOW: &str = "{}\n";
+const CONTINUE_PREFIX: &str = "{\"decision\":\"continue\",\"reason\":";
+const CONTINUE_SUFFIX: &str = "}\n";
+
+/// A parsed Antigravity `Stop` payload: allow at once, or gate the workspace with a translated payload.
+#[derive(Debug, PartialEq, Eq)]
+pub enum AntigravityStop {
+    Allow,
+    Gate { probe: Option<PathBuf>, payload: Vec<u8> },
+}
+
+/// Antigravity sends camelCase fields and runs the hook from the directory of `hooks.json`, so the workspace
+/// comes from `cwd`, then `workspacePaths[0]` (absolute only). Any `terminationReason` other than
+/// `NO_TOOL_CALL` (`USER_CANCELED`, `ERROR`, `MAX_INVOCATIONS`) is never blocked. `conversationId` keys the caps,
+/// and a boolean `continuationActive` is forwarded as `stop_hook_active` (absent stays absent; `false` starts a turn).
+pub fn parse_antigravity_payload(raw: &[u8]) -> FenceResult<AntigravityStop> {
+    parse_hook_payload(raw)?; // size, UTF-8, strict JSON object, duplicate keys
+    let map = match std::str::from_utf8(raw).map(str::trim) {
+        Ok("") => serde_json::Map::new(),
+        _ => match parse_strict_json(raw)? { Value::Object(map) => map, _ => serde_json::Map::new() },
+    };
+    let turn = match map.get("continuationActive") {
+        None => None,
+        Some(Value::Bool(active)) => Some(*active),
+        Some(_) => return Err(err(ErrorKind::IoRefusal, "goodfence-payload-json", "invalid continuationActive")),
+    };
+    if map.get("terminationReason").is_some_and(|r| r.as_str() != Some("NO_TOOL_CALL")) {
+        return Ok(AntigravityStop::Allow);
+    }
+    let first_workspace = map.get("workspacePaths").and_then(Value::as_array).and_then(|paths| paths.first());
+    let probe = [map.get("cwd"), first_workspace].into_iter().flatten().filter_map(Value::as_str)
+        .map(Path::new).find(|path| path.is_absolute()).map(Path::to_path_buf);
+    let mut doc = serde_json::Map::new();
+    if let Some(id) = map.get("conversationId").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+        doc.insert("session_id".into(), id.into());
+    }
+    if let Some(active) = turn {
+        doc.insert("stop_hook_active".into(), active.into());
+    }
+    let payload = serde_json::to_vec(&doc).map_err(|e| err(ErrorKind::IoRefusal, "goodfence-payload-json", e.to_string()))?;
+    Ok(AntigravityStop::Gate { probe, payload })
+}
+
+/// Map a gate outcome to Antigravity's record: only a correction block continues the agent. A terminal halt
+/// (cap, infrastructure or authority refusal) allows the stop and is logged to stderr by the caller.
+/// The record, newline included, is at most `MAX_HALT_BYTES` (`4096`); a longer reason is cut at a character.
+pub fn antigravity_record(outcome: &StopOutcome) -> String {
+    if outcome.exit_code != 2 || outcome.halt_cause.is_some() {
+        return ANTIGRAVITY_ALLOW.to_owned();
+    }
+    let budget = MAX_HALT_BYTES - CONTINUE_PREFIX.len() - CONTINUE_SUFFIX.len();
+    format!("{CONTINUE_PREFIX}{}{CONTINUE_SUFFIX}", encode_ascii_json_string_bounded(&outcome.stderr_summary, budget))
+}
+
+/// Every byte of an Antigravity record, then a flush: a short write continues, any error is a refusal.
+fn write_complete<W: Write>(writer: &mut W, payload: &str) -> FenceResult<()> {
+    writer.write_all(payload.as_bytes())
+        .and_then(|()| writer.flush())
+        .map_err(|e| err(ErrorKind::IoRefusal, "goodfence-record-write", format!("stdout write failed: {e}")))
+}
+
+/// One budget for the whole adapter: `read` gets the deadline (capped at `2 s` for stdin by the reader) and
+/// `gate` gets the very same instant, so a slow host pipe shortens the check instead of extending the hook.
+pub(super) fn antigravity_with(
+    args: &StopArgs, root_explicit: bool, read: impl FnOnce(Instant) -> FenceResult<Vec<u8>>,
+    gate: impl FnOnce(&StopArgs, Vec<u8>, Instant) -> StopOutcome,
+) -> String {
+    let deadline = gate::worker_deadline(args);
+    match read(deadline).and_then(|bytes| parse_antigravity_payload(&bytes)) {
+        Err(e) => {
+            diagnostic(format!("goodfence stop hook: malformed Antigravity Stop payload: {}", safe_display_text(&e.message)));
+            ANTIGRAVITY_ALLOW.to_owned()
+        }
+        Ok(AntigravityStop::Allow) => ANTIGRAVITY_ALLOW.to_owned(),
+        Ok(AntigravityStop::Gate { probe, payload }) => {
+            let mut gate_args = args.clone();
+            if !root_explicit {
+                gate_args.root = probe.unwrap_or_else(|| PathBuf::from("."));
+            }
+            let outcome = gate(&gate_args, payload, deadline);
+            diagnostic(outcome.stderr_summary.clone());
+            antigravity_record(&outcome)
+        }
+    }
+}
+
+/// Testable Antigravity transport: explicit stdin bytes, checker runner, state base and writer.
+pub fn antigravity_transport_with_io_and_state<W: Write>(
+    args: &StopArgs, root_explicit: bool, runner: &dyn CheckerRunner, stdin_payload: &[u8], state_base_override: Option<&Path>, out: &mut W,
+) -> i32 {
+    let record = antigravity_with(args, root_explicit, |_| Ok(stdin_payload.to_vec()), |gate_args, payload, deadline| {
+        gate::supervise_stop_by(gate_args, runner, Some(&payload), state_base_override, deadline)
+    });
+    if write_complete(out, &record).is_ok() { 0 } else { 2 }
+}
+
+/// Antigravity Stop: rc 0 with a strict protojson record, because Antigravity fails open on a non-zero exit.
+pub(super) fn antigravity(args: &StopArgs, root_explicit: bool, no_cache: bool) -> i32 {
+    let record = antigravity_with(args, root_explicit, gate::read_stdin_bounded, |gate_args, payload, deadline| {
+        gate::run_worker_with(gate_args, no_cache, Some(payload), deadline)
+    });
+    #[cfg(unix)]
+    if reject_null_or_closed_stdout().is_err() {
+        return 2;
+    }
+    let written = gate::bounded(Instant::now() + Duration::from_millis(300), move || {
+        write_complete(&mut std::io::stdout().lock(), &record).is_ok()
+    });
+    if written == Some(true) { 0 } else { 2 }
 }
 
 #[cfg(any(windows, test))]
@@ -235,9 +364,15 @@ pub fn stop_config_for_exe(host: &str, exe: &Path) -> FenceResult<String> {
     #[cfg(not(windows))]
     let quoted = shell_quote_exe(exe_str);
     let command = format!("{quoted} hook stop --host {canonical_host}");
-    let doc = json!({ "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": command, "timeout": MIN_HOST_STOP_TIMEOUT_S }] }] } });
+    let hook = json!({ "type": "command", "command": command, "timeout": MIN_HOST_STOP_TIMEOUT_S });
+    // Antigravity (`~/.gemini/config/hooks.json`) takes a named hook with a flat `Stop` handler list.
+    let doc = if canonical_host == "antigravity" {
+        json!({ "goodfence-stop": { "Stop": [hook] } })
+    } else {
+        json!({ "hooks": { "Stop": [{ "hooks": [hook] }] } })
+    };
     serde_json::to_string(&doc).map_err(|e| err(ErrorKind::IoRefusal, "goodfence-config-json", e.to_string()))
 }
 
-/// Emit `hook stop-config --host claude-code|codex` using the verified current native binary (`QA-M6-3`).
+/// Emit `hook stop-config --host claude-code|codex|antigravity` using the verified current native binary (`QA-M6-3`).
 pub fn stop_config(host: &str) -> FenceResult<String> { stop_config_for_exe(host, &verified_current_exe()?) }
