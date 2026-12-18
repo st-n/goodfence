@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import email
+import json
 import os
 import subprocess
 import sys
 import tarfile
 import zipfile
 from pathlib import Path
+
+import pytest
 
 from goodfence import cli as cr_cli
 from goodfence.agent.attach import run_attach_cli
@@ -274,3 +277,78 @@ def test_skill_link_drift_is_classified_without_following_or_touching_links(tmp_
     link_path(home, "gemini").mkdir()  # A real directory is the user's own copy: not a link, not reported.
     assert classify(link_path(home, "gemini"), home) is None and "gemini" not in scan_skill_links(home)
     assert classify(home / ".nothing" / "goodfence", home) is None
+
+
+def _hook_settings(home: Path, host: str, command: str | None) -> Path:
+    from goodfence.agent.drift import STOP_HOOK_FILES
+
+    path = home / STOP_HOOK_FILES[host][1]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handler = {"type": "command", "command": command, "timeout": 30}
+    if command is None:
+        doc = {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "goodfence x"}]}]}}
+    elif host == "antigravity":
+        doc = {"other": {"Stop": [{"type": "command", "command": "echo"}]}, "goodfence-stop": {"Stop": [handler]}}
+    else:
+        doc = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo"}]}, {"hooks": [handler]}]}}
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    return path
+
+
+def _stop_row(home: Path) -> tuple[str, str]:
+    rows, rc = run_doctor(repo=home / "none", install_only=True, home_dir=home)
+    assert rc == 0 and len(rows) <= 15  # A Stop-hook gap warns; it never fails doctor.
+    row, = [row for row in rows if row[1].startswith("stop-hooks:")]
+    return row
+
+
+def test_doctor_stop_hooks_configured_missing_and_undetected(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    assert _stop_row(home) == ("OK", "stop-hooks: no supported agent harness detected")
+    (home / ".claude").mkdir()
+    (home / ".gemini").mkdir()
+    assert _stop_row(home) == ("WARN", "stop-hooks: missing for claude-code, antigravity "
+                                       "(run `goodfence hook stop-config --host <host>`)")
+    _hook_settings(home, "claude-code", "/usr/bin/python3 -I -m goodfence hook stop --host claude-code")
+    _hook_settings(home, "antigravity", None)  # a goodfence command outside Stop does not count
+    assert _stop_row(home) == ("WARN", "stop-hooks: missing for antigravity "
+                                       "(run `goodfence hook stop-config --host antigravity`)")
+    _hook_settings(home, "antigravity", "/opt/goodfence hook stop --host antigravity")
+    (home / ".codex").mkdir()
+    _hook_settings(home, "codex", "/opt/goodfence/bin/goodfence-native hook stop --host codex")
+    assert _stop_row(home) == ("OK", "stop-hooks: configured for claude-code, codex, antigravity")
+    _hook_settings(home, "codex", "/usr/bin/other-stop-hook")
+    assert _stop_row(home)[1].startswith("stop-hooks: missing for codex (run `goodfence hook stop-config --host codex`)")
+
+
+@pytest.mark.parametrize("damage", ["corrupt", "duplicate-shape", "symlink", "fifo", "directory", "oversize", "array"])
+def test_doctor_stop_hooks_refuse_unsafe_settings_read_only(tmp_path: Path, damage: str) -> None:
+    home = tmp_path / "home"
+    path = _hook_settings(home, "codex", "goodfence hook stop --host codex")
+    expected = {"corrupt": "codex (invalid JSON)", "symlink": "codex (symlink refused)", "fifo": "codex (unreadable)",
+                "directory": "codex (unreadable)", "oversize": "codex (unreadable)", "array": "codex",
+                "duplicate-shape": "codex"}[damage]
+    if damage == "corrupt":
+        path.write_text('{"hooks": {"Stop": [', encoding="utf-8")
+    elif damage == "duplicate-shape":  # Antigravity's flat shape in Codex's file is not a Codex Stop hook
+        path.write_text(json.dumps({"goodfence-stop": {"Stop": [{"command": "goodfence hook stop"}]}}))
+    elif damage == "symlink":
+        real = tmp_path / "real.json"
+        path.rename(real)
+        path.symlink_to(real)
+    elif damage == "fifo":
+        path.unlink()
+        os.mkfifo(path)
+    elif damage == "directory":
+        path.unlink()
+        path.mkdir()
+    elif damage == "oversize":
+        path.write_text(" " * (1024**2 + 1) + "{}", encoding="utf-8")
+    else:
+        path.write_text('[{"hooks": {"Stop": []}}]', encoding="utf-8")
+    before = sorted((str(p), p.lstat().st_mode, p.lstat().st_mtime_ns) for p in home.rglob("*"))
+    level, message = _stop_row(home)  # a FIFO would hang a reader that opened it blocking
+    assert (level, message) == ("WARN", f"stop-hooks: missing for {expected} "
+                                        "(run `goodfence hook stop-config --host codex`)")
+    assert sorted((str(p), p.lstat().st_mode, p.lstat().st_mtime_ns) for p in home.rglob("*")) == before
