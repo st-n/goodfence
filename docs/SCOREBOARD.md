@@ -1,6 +1,6 @@
 # CI Scoreboard
 
-An opt-in, public board for repositories that want to show structural debt retired since they enrolled. **In this release candidate nothing is submitted:** both scoreboard workflows ship in `.github/workflows/`, but they stay disabled and inert until the backend settings they carry (`WIF_PROVIDER` and `INBOX_BUCKET`) are populated; until then they send nothing and say so, and no backend is deployed. This page describes the design the code implements so you can judge it before anything is switched on.
+An opt-in, public board for repositories that want to show structural debt retired since they enrolled. **In this release, nothing is submitted:** both scoreboard workflows ship in `.github/workflows/`, but they stay disabled and inert until the backend settings they carry (`WIF_PROVIDER` and `INBOX_BUCKET`) are populated; until then they send nothing and say so, and no backend is deployed. This page describes the design the code implements so you can judge it before anything is switched on.
 
 ## What a repository does
 

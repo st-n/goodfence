@@ -1,6 +1,6 @@
 # Benchmarks
 
-All current v0.13.0 measurements below are rendered directly from sealed result files; no measured number is typed by hand. Earlier releases are kept in the archive at the end because their engines, hosts and workloads differ and are not directly comparable to v0.13.0.
+All latest sealed benchmark measurements below (recorded on v0.13.0) are rendered directly from sealed result files; no measured number is typed by hand. Earlier releases are kept in the archive at the end because their engines, hosts and workloads differ and are not directly comparable to v0.13.0.
 
 ## Test machines
 
@@ -11,9 +11,11 @@ All current v0.13.0 measurements below are rendered directly from sealed result 
 | Windows host | `stadia-win` (`STADIA`) | Windows 11 Pro `22H2` (`22621.4317`, `x86_64`; registry `ProductName` reports `Windows 10 Pro`) | NTFS | Balanced plan, Windows Defender real-time protection and cloud reporting on, no exclusions |
 <!-- gf:hosts end -->
 
-## Current release (v0.13.0)
+## Latest sealed benchmark suite (v0.13.0)
 
-Both the Linux and Windows host runs passed all pre- and post-run checks with no void runs. Linux timings below measure the source-built native Rust binary (not included in this release; Linux and macOS ship the pure-Python wheel, for which no v0.13.0 timings are published). The baseline binary is an unreleased internal native build rather than a published release. Where v0.13.0 is slower than that internal baseline (local warm `check` on goodfence and the generated large repository), those numbers appear alongside the speedups; the Windows Mark-of-the-Web first launch (`--version`) has no baseline comparison and is reported on its own below.
+*Note: `v0.14.0+` began shipping the attested `linux-x64`, `linux-arm64`, and `macos-arm64` native archives alongside the Python wheel; no separate sealed benchmark suite has been published for `v0.14.x` yet, so the sealed `v0.13.0` suite remains the latest published baseline.*
+
+Both the Linux and Windows host runs passed all pre- and post-run checks with no void runs. In the `v0.13.0` suite below, Linux timings measured the source-built native Rust binary (prior to the `v0.14.0` Unix native archive shipments; no Python-wheel timings were published in `v0.13.0`). The baseline binary is an unreleased internal native build rather than a published release. Where v0.13.0 is slower than that internal baseline (local warm `check` on goodfence and the generated large repository), those numbers appear alongside the speedups; the Windows Mark-of-the-Web first launch (`--version`) has no baseline comparison and is reported on its own below.
 
 <!-- gf:receipt id=bench-speed -->
 Measured commit: `d105cb8f913458f2d146686adaf9d9ffecc8160a`. Status: Linux `VALID`, Windows `VALID`.
