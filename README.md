@@ -53,11 +53,11 @@ brew install st-n/tap/goodfence
 For verified installation directly from the GitHub Release before installing (requires `uv`, internet access, and GitHub CLI 2.102 or later signed in with `gh auth login`), download the release wheel, verify its online GitHub build provenance attestation, and install only if verification succeeds:
 
 ```bash gf:norun=needs-published-release
-gh release download v0.14.1 --repo st-n/goodfence --pattern 'goodfence-*.whl' --pattern SHA256SUMS.txt &&
-  gh attestation verify goodfence-0.14.1-py3-none-any.whl --repo st-n/goodfence \
+gh release download v0.14.2 --repo st-n/goodfence --pattern 'goodfence-*.whl' --pattern SHA256SUMS.txt &&
+  gh attestation verify goodfence-0.14.2-py3-none-any.whl --repo st-n/goodfence \
     --signer-workflow st-n/goodfence/.github/workflows/release.yml \
-    --source-ref refs/tags/v0.14.1 &&
-  uv tool install ./goodfence-0.14.1-py3-none-any.whl
+    --source-ref refs/tags/v0.14.2 &&
+  uv tool install ./goodfence-0.14.2-py3-none-any.whl
 ```
 
 Try it in a disposable clone with full history and no existing `.goodfence/` policy (replace `origin/main` if your default branch has another name). Nothing is committed or pushed:
@@ -73,15 +73,15 @@ goodfence check --target origin/main
 
 **Read this before you download.** `goodfence.exe` (x86_64) works in repositories that already have a committed `.goodfence/` team policy (initialize `.goodfence/` once with the Python engine on Linux, macOS, or WSL). It implements `check`, `facts --jsonl`, `rekey --preview`, `lease-check`, `hook` (`stop`, `stop-config`, `pre-push`), `upgrade` (prints install-specific upgrade advice), local `impact` admin flags (`--enable-local`, `--disable-local`, `--reset-local`), and Windows `skills install` (`SKILL.md` only). Unported commands (such as `init`, `attach`, `doctor`, `review`, `report`, `bug-report`, `impact` reporting, `accept`, `migrate`, `policy`, `waive`, `variant`, `cpp-import`, and `unity-import`) print one stable `goodfence-unsupported-native:` line and exit `2`. `goodfence.exe` also exits with code `2` on `mode = "local"`, `--format sarif`, C++ include rules (`[layers.cpp]`), HLSL or Godot shaders, and conflicting or complex merges that its built-in three-way merge declines. For some highly repetitive files, its built-in merge can also accept a merge whose result differs from Git; protected CI running the Python engine is authoritative. The first launch of a freshly downloaded copy can take several seconds while Windows Defender scans it.
 
-With GitHub CLI 2.102 or later signed in (`gh auth login`), download the Windows release set — including the attested archive (`goodfence-0.14.1-win-x64.zip`, which bundles the Authenticode-signed `goodfence.exe` and all three license notices), the standalone files, and `SHA256SUMS-win.txt`:
+With GitHub CLI 2.102 or later signed in (`gh auth login`), download the Windows release set — including the attested archive (`goodfence-0.14.2-win-x64.zip`, which bundles the Authenticode-signed `goodfence.exe` and all three license notices), the standalone files, and `SHA256SUMS-win.txt`:
 
 ```powershell gf:norun=needs-published-release
-gh release download v0.14.1 --repo st-n/goodfence --dir goodfence-0.14.1 `
+gh release download v0.14.2 --repo st-n/goodfence --dir goodfence-0.14.2 `
   --pattern goodfence.exe --pattern 'goodfence-*-win-x64.zip' --pattern SHA256SUMS-win.txt `
   --pattern LICENSE --pattern THIRD_PARTY_NOTICES.md --pattern COPYRIGHT-library.html
 ```
 
-[Verify the Authenticode signature, attestations, and checksums](SECURITY.md#windows) inside `goodfence-0.14.1\`, then run the verified binary from your repository root (for example `C:\path\to\goodfence-0.14.1\goodfence.exe` or after adding it to `PATH`):
+[Verify the Authenticode signature, attestations, and checksums](SECURITY.md#windows) inside `goodfence-0.14.2\`, then run the verified binary from your repository root (for example `C:\path\to\goodfence-0.14.2\goodfence.exe` or after adding it to `PATH`):
 
 ```powershell gf:winrun
 .\goodfence.exe check --ci --target origin/main
@@ -179,7 +179,7 @@ List a language under `[cycles] gate` to turn `warns` into `fails`. The first si
 
 ## Verify a release
 
-The optional verified install in the Quickstart checks online that our release workflow built the wheel from the `v0.14.1` tag. PyPI distributions carry the same wheel and source-archive bytes listed in `SHA256SUMS.txt`, together with PEP 740 attestations from the same Trusted Publisher workflow (you can compare a `pip download` against the attested `SHA256SUMS.txt`). To verify checksums locally (`SHA256SUMS.txt` covers the wheel, sdist and SBOM; `SHA256SUMS-native.txt` covers the `linux-x64`, `linux-arm64` and `macos-arm64` native archives), pass only the checksum file that lists the asset(s) you downloaded:
+The optional verified install in the Quickstart checks online that our release workflow built the wheel from the `v0.14.2` tag. PyPI distributions carry the same wheel and source-archive bytes listed in `SHA256SUMS.txt`, together with PEP 740 attestations from the same Trusted Publisher workflow (you can compare a `pip download` against the attested `SHA256SUMS.txt`). To verify checksums locally (`SHA256SUMS.txt` covers the wheel, sdist and SBOM; `SHA256SUMS-native.txt` covers the `linux-x64`, `linux-arm64` and `macos-arm64` native archives), pass only the checksum file that lists the asset(s) you downloaded:
 
 ```bash gf:norun=needs-published-release
 # Linux (Python wheel/sdist/SBOM, or replace with SHA256SUMS-native.txt for Unix native archives)

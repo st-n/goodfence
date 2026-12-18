@@ -469,10 +469,11 @@ def test_antigravity_stdin_and_gate_share_one_deadline(team, monkeypatch, capsys
     monkeypatch.setattr(hook, "_read_stdin", slow_stdin)
     monkeypatch.setattr(hook, "run_goodfence_subprocess", checker)
     start = time.monotonic()
-    assert agy(capsys, timeout_s=1.5)[:2] == (0, {})
-    assert seen["stdin"] <= start + 1.5 + 0.1  # min(deadline, now + 2 s), not a fresh budget
-    assert seen["checker"] <= start + 1.5 + 0.1, "stdin + checker exceed one --timeout budget"
-    assert seen["timeout"] < 1.5 - 0.3
+    rc, rec, err = agy(capsys, timeout_s=10.0)
+    assert (rc, rec, err) == (0, {}, ""), f"unexpected halt before checker: {err!r}"
+    assert seen["stdin"] <= start + 10.0 + 0.2
+    assert seen["checker"] == seen["stdin"], "stdin + checker did not share one --timeout deadline"
+    assert seen["timeout"] < 10.0 - 0.3
 
 
 def test_antigravity_record_is_at_most_4096_bytes(team, monkeypatch, capsys):

@@ -34,7 +34,7 @@ Git object, index and pack formats; Unicode normalization ([UAX #15](https://www
 ## Rust crates
 
 <!-- gf:notices begin -->
-<!-- gf:cargo-lock-sha256 cdee420dd6ee11557c0dac52acacf7761bd6634c1c5faba0c7f53041453fd243 -->
+<!-- gf:cargo-lock-sha256 3fe91ff4d23c26b8d01f59ade3b2b1852b02abdeee6488b270236e905756279c -->
 
 `rust/Cargo.lock` names 135 third-party packages, all from crates.io. "Archive" is the start of the SHA-256 that Cargo checks.
 

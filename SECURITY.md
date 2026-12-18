@@ -33,19 +33,19 @@ You need GitHub CLI 2.102 or later (`2.68` added `--source-ref`; `2.102` fixed c
 ```bash gf:norun=needs-published-release
 (
   set -euo pipefail
-  gh release download v0.14.1 --repo st-n/goodfence --dir goodfence-0.14.1
-  cd goodfence-0.14.1
-  for file in goodfence-0.14.1-py3-none-any.whl goodfence-0.14.1.tar.gz; do
+  gh release download v0.14.2 --repo st-n/goodfence --dir goodfence-0.14.2
+  cd goodfence-0.14.2
+  for file in goodfence-0.14.2-py3-none-any.whl goodfence-0.14.2.tar.gz; do
     for predicate in https://slsa.dev/provenance/v1 https://cyclonedx.org/bom; do
       gh attestation verify "$file" --repo st-n/goodfence \
         --signer-workflow st-n/goodfence/.github/workflows/release.yml \
-        --source-ref refs/tags/v0.14.1 --predicate-type "$predicate"
+        --source-ref refs/tags/v0.14.2 --predicate-type "$predicate"
     done
   done
-  for file in goodfence-0.14.1-linux-x64.tar.gz goodfence-0.14.1-linux-arm64.tar.gz goodfence-0.14.1-macos-arm64.tar.gz SHA256SUMS.txt SHA256SUMS-native.txt; do
+  for file in goodfence-0.14.2-linux-x64.tar.gz goodfence-0.14.2-linux-arm64.tar.gz goodfence-0.14.2-macos-arm64.tar.gz SHA256SUMS.txt SHA256SUMS-native.txt; do
     gh attestation verify "$file" --repo st-n/goodfence \
       --signer-workflow st-n/goodfence/.github/workflows/release.yml \
-      --source-ref refs/tags/v0.14.1 --predicate-type https://slsa.dev/provenance/v1
+      --source-ref refs/tags/v0.14.2 --predicate-type https://slsa.dev/provenance/v1
   done
 )
 ```
@@ -53,13 +53,13 @@ You need GitHub CLI 2.102 or later (`2.68` added `--source-ref`; `2.102` fixed c
 Then check the bytes (which also verifies the standalone CycloneDX `.cdx.json` file against the attested `SHA256SUMS.txt`). On Linux:
 
 ```bash gf:norun=needs-published-release
-(cd goodfence-0.14.1 && sha256sum -c --strict SHA256SUMS.txt && sha256sum -c --strict SHA256SUMS-native.txt)
+(cd goodfence-0.14.2 && sha256sum -c --strict SHA256SUMS.txt && sha256sum -c --strict SHA256SUMS-native.txt)
 ```
 
 On macOS:
 
 ```bash gf:norun=needs-published-release
-(cd goodfence-0.14.1 && shasum -a 256 -c SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS-native.txt)
+(cd goodfence-0.14.2 && shasum -a 256 -c SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS-native.txt)
 ```
 
 If you downloaded only one file, pass `--ignore-missing` with **only** the checksum manifest that lists it (`SHA256SUMS.txt` for the wheel/sdist/SBOM, or `SHA256SUMS-native.txt` for a Unix native archive — passing both fails because the other manifest verifies zero files). Every line must end in `OK`.
@@ -71,10 +71,10 @@ Run this in PowerShell, in the folder that holds the downloaded Windows release 
 ```powershell gf:norun=needs-published-release
 $ErrorActionPreference = 'Stop'
 $publisher = 'CN=Austin Speelman, O=Austin Speelman, L=Monroe, S=wa, C=US'
-foreach ($file in 'goodfence.exe', 'goodfence-0.14.1-win-x64.zip', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'COPYRIGHT-library.html') {
+foreach ($file in 'goodfence.exe', 'goodfence-0.14.2-win-x64.zip', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'COPYRIGHT-library.html') {
   gh attestation verify $file --repo st-n/goodfence `
     --signer-workflow st-n/goodfence/.github/workflows/release.yml `
-    --source-ref refs/tags/v0.14.1
+    --source-ref refs/tags/v0.14.2
   if ($LASTEXITCODE -ne 0) { throw "No valid attestation: $file" }
   $line = @(Get-Content .\SHA256SUMS-win.txt | Where-Object { $_ -match "^[0-9a-f]{64}  $([regex]::Escape($file))$" })
   if ($line.Count -ne 1) { throw "Not listed exactly once: $file" }
@@ -98,17 +98,17 @@ mkdir -p ~/.config/goodfence
 echo '66749216+st-n@users.noreply.github.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJz+89NH60KxnfC5F9xch0nb1+IPw6+ErTK4z6bD77OF' > ~/.config/goodfence/release-signers
 ```
 
-Then, in a clone of this repository (adjusting the wheel path if you downloaded it into `goodfence-0.14.1/`):
+Then, in a clone of this repository (adjusting the wheel path if you downloaded it into `goodfence-0.14.2/`):
 
 ```bash gf:norun=needs-published-release
 (
   set -euo pipefail
-  git fetch origin refs/tags/v0.14.1:refs/tags/v0.14.1
-  git -c gpg.ssh.allowedSignersFile="$HOME/.config/goodfence/release-signers" verify-tag refs/tags/v0.14.1
-  commit="$(git rev-parse 'refs/tags/v0.14.1^{commit}')"
-  gh attestation verify goodfence-0.14.1-py3-none-any.whl --repo st-n/goodfence \
+  git fetch origin refs/tags/v0.14.2:refs/tags/v0.14.2
+  git -c gpg.ssh.allowedSignersFile="$HOME/.config/goodfence/release-signers" verify-tag refs/tags/v0.14.2
+  commit="$(git rev-parse 'refs/tags/v0.14.2^{commit}')"
+  gh attestation verify goodfence-0.14.2-py3-none-any.whl --repo st-n/goodfence \
     --signer-workflow st-n/goodfence/.github/workflows/release.yml \
-    --source-ref refs/tags/v0.14.1 \
+    --source-ref refs/tags/v0.14.2 \
     --source-digest "$commit"
 )
 ```

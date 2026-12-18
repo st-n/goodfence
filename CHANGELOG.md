@@ -2,6 +2,15 @@
 
 All notable changes to `goodfence` are documented in this file.
 
+## [0.14.2] - 2026-12-18
+
+- **Native Antigravity Stop hook (`--host antigravity`, Python + Rust).** `goodfence hook stop --host antigravity` and `goodfence hook stop-config --host antigravity` now support Antigravity's `~/.gemini/config/hooks.json` flat `Stop` handler layout, camelCase payload (`terminationReason`, `workspacePaths`, `conversationId`), bounded stdin deadline (including non-tty character devices), and strict single-line protojson output (`{"decision":"continue","reason":...}` on block, `{}` with rc `0` on allow/cap/unattached so Antigravity does not fail open on non-zero exit). Both engines emit byte-identical records and enforce the 3-identical / 6-total session caps.
+- **`goodfence doctor` stop-hooks health row (Python CLI).** Added a read-only `stop-hooks` row checking installed Claude Code (`~/.claude/settings.json`), Codex (`~/.codex/hooks.json`), and Antigravity (`~/.gemini/config/hooks.json`) harnesses for enabled `goodfence hook stop` wiring with exact executable/module prefix validation (accepting `goodfence`, `goodfence-native`, `uvx goodfence`, and safe `python3 -I -m goodfence` invocations while rejecting substring false positives and `-c`/`-` flags).
+- **Security & release-verification floor (`gh >= 2.102`).** Bumped the GitHub CLI minimum version in `goodfence upgrade` (Python + Rust), `README.md`, `SECURITY.md`, and `docs/THREAT_MODEL.md` from `2.68` to `2.102` to exclude `GHSA-4mq3-hpgx-9cx8` (case-insensitive `--source-ref` matching in `gh 2.68..2.101`).
+- **Quickstart & security documentation.** Updated `README.md`, `SECURITY.md`, `docs/HOOKS.md`, and `docs/THREAT_MODEL.md` for PyPI (`uv tool install goodfence` / `pipx`), Homebrew (`brew install st-n/tap/goodfence`), the 14-file attested release pipeline, and per-host Stop-hook setup.
+- **Rust clippy 1.99 fix.** Removed needless `.as_bytes()` in the native `pre-push` file URL check.
+- **Version.** `0.14.2`.
+
 ## [0.14.1] - 2026-12-17
 
 - **Release workflow fix (first published `0.14.x` release).** Fixed Windows `sign-windows` verification in `.github/workflows/release.yml` to pin binary-mode `sha256sum -b` and accept canonical GNU `sha256sum` binary-mode lines (`<sha256> *<name>`) in `notices.sha256` alongside text-mode lines. The `v0.14.0` tag remains untouched and unpublished; `v0.14.1` ships the complete `0.14.0` feature set with zero code changes beyond the version bump.

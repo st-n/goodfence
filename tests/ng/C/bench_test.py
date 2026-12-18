@@ -22,7 +22,7 @@ def rejects(f):
 def smoke(root):
     tool = HERE.parents[2] / "rust/target/debug/goodfence"
     empty = sha256(b"").hexdigest()
-    expected = sha256(b"goodfence 0.14.1\n").hexdigest()
+    expected = sha256(b"goodfence 0.14.2\n").hexdigest()
     arm = dict(argv=[str(tool), "--version"], sha256=c.digest(tool),
                expected={"exit": 0, "stdout": expected, "stderr": empty})
     plan = dict(id="launch-only", scope="version", seed=20261214, cell="fast", cache="os",
