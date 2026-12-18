@@ -27,7 +27,17 @@ Run `goodfence impact --disable-local` to stop counting while keeping existing t
 
 The Stop hook runs `goodfence check` when a coding agent finishes a turn. If `HARD FAIL` findings remain, it asks the agent to fix them before stopping.
 
-Print the hook configuration for Claude Code or Codex. The command prints one line with the absolute path to your Python interpreter; below it is formatted for readability with `<python>` in place of that path:
+`goodfence hook stop-config --host <host>` prints the entry to add; it never edits your agent settings. Merge it into the host's settings file:
+
+| `--host` | Agent | Settings file | Shape |
+|---|---|---|---|
+| `claude-code` | Claude Code | `~/.claude/settings.json` | `hooks.Stop[].hooks[]` |
+| `codex` | Codex | `~/.codex/hooks.json` | `hooks.Stop[].hooks[]` |
+| `antigravity` | Antigravity CLI | `~/.gemini/config/hooks.json` | a named hook (`goodfence-stop`) with a flat `Stop` list |
+
+`goodfence doctor` reports one `stop-hooks:` row for every agent whose directory (`~/.claude`, `~/.codex`, `~/.gemini`) exists: `OK` when that file has a `Stop` handler whose command runs goodfence, otherwise `WARN` with the `stop-config` command to run. It only reads these files (bounded, never through a symlinked file) and a `WARN` does not change its exit code.
+
+Print the hook configuration for Claude Code. The command prints one line with the absolute path to your Python interpreter; below it is formatted for readability with `<python>` in place of that path:
 
 ```bash gf:run=trial
 goodfence hook stop-config --host claude-code \
@@ -79,12 +89,37 @@ goodfence hook stop-config --host codex \
 }
 ```
 
+For Antigravity CLI, pass `--host antigravity` and add the `goodfence-stop` entry to `~/.gemini/config/hooks.json`:
+
+```bash gf:run=trial
+goodfence hook stop-config --host antigravity \
+  | sed 's|"command": "[^ ]*|"command": "<python>|' \
+  | python3 -m json.tool
+```
+
+```text gf:out
+{
+    "goodfence-stop": {
+        "Stop": [
+            {
+                "type": "command",
+                "command": "<python> -I -m goodfence hook stop --host antigravity",
+                "timeout": 30
+            }
+        ]
+    }
+}
+```
+
+The native binary prints the same entries with its own path in place of `<python> -I -m goodfence`.
+
 ### Stop hook limits and behavior
 
 - **Time budget:** `20 s` default wall-clock budget for discovery, stdin read, checker execution and state update (`timeout: 30` in host config reserves `10 s` for process-group cleanup and halt delivery). <!-- gf:limit -->
 - **Loop caps:** blocks at most `3` times on the same findings digest and `6` times in total per turn before issuing a terminal halt requesting owner intervention. <!-- gf:limit -->
 - **Payload and state caps:** `1 MiB` maximum stdin payload and `1 MiB` maximum session state file, stored outside the repository and Git administration directories. <!-- gf:limit -->
 - **Host transport exit code:** direct `goodfence hook stop` exits `2` on denial or error. With `--host claude-code` or `--host codex`, a terminal halt writes `{"continue": false, "stopReason": "..."}` to stdout and exits `0` so the host stops the turn cleanly instead of treating the response as a hook crash.
+- **Antigravity transport (`--host antigravity`):** Antigravity reads strict JSON on stdout and treats a non-zero exit as "allow", so this transport always exits `0` with exactly one line. A correction block writes `{"decision":"continue","reason":"<findings>"}`. A clean check, an unattached repository, a malformed payload and a terminal halt (loop cap, checker or authority error) write `{}` and let the agent stop; a halt also logs its cause to stderr. Only a stop with `terminationReason` `NO_TOOL_CALL` (or none) is checked: `USER_CANCELED`, `ERROR` and `MAX_INVOCATIONS` are never blocked. Antigravity runs hooks from the directory of `hooks.json`, so the repository is `--repo` (`--root` for the native binary) when given, otherwise the payload's `cwd`, then `workspacePaths[0]` (absolute paths only), then the current directory. `conversationId` keys the loop caps. If the record cannot be written, it exits `2`.
 - **Team-mode authority check:** when the repository is attached in team mode, Stop verifies `.goodfence/` file presence, modes and bytes against `HEAD`, the Git index and the protected target before and after running the check.
 
 ## Git `pre-push` hook
