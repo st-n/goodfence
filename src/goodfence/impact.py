@@ -19,14 +19,22 @@ from goodfence.agent.launch import _deadline as _caller_deadline, subprocess_dea
 from goodfence.agent.safeio import (UnsafePathError, _flock, _locked_rmw_at, _open_state_dir, private_leaf,
                                     read_private_text, state_dir_path)
 from goodfence.config import CPP_LAYER_ONLY, SHADER_LANGS
+from goodfence.config_values import SCRIPT_LANGS
 from goodfence.git_io import (cat_file_batch_check, discover_git_toplevel, git_revision_snapshot, pin_revision_snapshot,
                               read_blobs_batch, resolve_commit, run_git_bytes, shallow_status)
 from goodfence.langs.registry import _ext_to_lang, resolve_langs
 
 RULES = ("goodfence-test-skip-added", "goodfence-layer-forbidden", "goodfence-layer-unresolved", "goodfence-cycle-new",
-         "goodfence-clone-new", "goodfence-clone-grown", "goodfence-suppression-grown", "goodfence-file-size-limit")
-LANGS = ("cpp", "csharp", "jsts", "kotlin", "python", "rust", "swift", "unknown") + SHADER_LANGS
+         "goodfence-clone-new", "goodfence-clone-grown", "goodfence-suppression-grown", "goodfence-file-size-limit",
+         "goodfence-gate-bypass-added", "goodfence-script-suppression-widened", "goodfence-parse-limit",
+         "goodfence-function-size-limit")
+LANGS = ("cpp", "csharp", "jsts", "kotlin", "python", "rust", "swift", "unknown") + SHADER_LANGS + SCRIPT_LANGS
 EVENTS = ("blocked", "fixed")
+ENABLE_COPY = (  # FABLE_CONSENT_LOCKED s3(a); byte-identical in rust/src/impact/cli.rs (a Rust test enforces it).
+    "Local impact counts are on: agent blocks and paired clears, stored only on this machine.",
+    "These counts are never uploaded. Turn off anytime: goodfence impact --disable-local",
+    "The public CI Scoreboard is separate and stays off unless you set it up in a repository.",
+)
 CLASSES = ("clones", "cycles", "suppressions", "size", "layers", "waivers")
 GIT_KEYS = ("clone_families", "cyclic_module_units", "packages_acyclic", "suppression_units", "warn_limit_tightenings",
             "hard_limit_tightenings", "forbidden_rows", "unresolved_rows", "waivers_closed", "closed_already_expired",
@@ -34,12 +42,13 @@ GIT_KEYS = ("clone_families", "cyclic_module_units", "packages_acyclic", "suppre
 _LABELS = {key: key.replace("_", " ").capitalize() for key in GIT_KEYS}
 _LABELS["clone_families"] = "Clone-family allowances retired"
 CARD_KEYS = ("clone_families", "packages_acyclic", "forbidden_rows", "waivers_closed")
-SUFFIX_LANG = {**_ext_to_lang(("cpp", "csharp", "jsts", "python", *SHADER_LANGS)),
+SUFFIX_LANG = {**_ext_to_lang(("cpp", "csharp", "jsts", "python", *SHADER_LANGS, *SCRIPT_LANGS)),
                **dict.fromkeys(CPP_LAYER_ONLY, "cpp"), ".asmdef": "csharp", ".asmref": "csharp", ".rs": "rust",
                ".kt": "kotlin", ".kts": "kotlin", ".swift": "swift"}
 MARKER, ENABLED, COUNTS = ".goodfence-no-local-metrics", "enabled", "counts.json"
 DEFAULT_COMMITS, MAX_COMMITS, TREE_CAP, BYTE_CAP, BLOB_CAP, DEADLINE_S = 256, 1024, 128, 16 << 20, 1 << 20, 10.0
-COUNTS_CAP, ROWS_CAP, COUNT_MAX = 256 * 1024, 12 * len(LANGS) * len(RULES) * len(EVENTS), 2**31 - 1
+ROWS_CAP, COUNT_MAX = 12 * len(LANGS) * len(RULES) * len(EVENTS), 2**31 - 1
+COUNTS_CAP = 258 * 1024  # All 3,744 rows at COUNT_MAX occupy 264,098 bytes.
 CARD_FAIL = "goodfence impact: anonymous export unavailable\n"
 VETOED = "local metrics are vetoed for this environment or repository"
 _KIND = {"100644": "blob", "100755": "blob", "120000": "link", "040000": "tree", "160000": "commit"}
@@ -126,10 +135,12 @@ def history(root: Path, since: datetime.date | None, limit: int) -> dict:
 
 def _window(top, oids, days, state, since, limit, tick) -> dict:
     """Charge distinct policy trees newest-first, stop before tree 129 or the byte cap, then parse each once."""
+    from goodfence.agent.prepush_refs import read_policy_tree_listings
     from goodfence.policy_diff import (POLICY_FILES, load_policy_from_tree, policy_listing_signature, waiver_expiry,
                                        waiver_rows_valid)
     tree = [s[1] if s and s[0] == "040000" else None for s in state] + [None]
     children, flags = min(limit, len(oids)), dict.fromkeys(("commit", "tree", "byte"), False)
+    raw_listings, cand_sigs, blob_info = read_policy_tree_listings(top, tree, oids, children, TREE_CAP, POLICY_FILES, BYTE_CAP, tick, _git, cat_file_batch_check, policy_listing_signature, ImpactError)
     rep, listings, sizes, retained = {}, {}, {}, 0
     for k in range(-1, children):  # k == -1 charges the tip; each child k charges its parent's tree.
         tick()
@@ -137,16 +148,14 @@ def _window(top, oids, days, state, since, limit, tick) -> dict:
             if len(rep) == TREE_CAP:
                 flags["tree"] = True
                 break
-            listing = _git(top, ["ls-tree", "-z", "--end-of-options", oids[k + 1], "--", *POLICY_FILES])
-            sig = policy_listing_signature(listing, len(oids[0]))
+            listing, sig = raw_listings[t], cand_sigs[t]
             unseen = sorted({e[1] for e in sig if e and e[0] == "blob"} - sizes.keys())
-            info, err = cat_file_batch_check(top, unseen)
-            if err or any(info[o][0] != "blob" or info[o][1] > BLOB_CAP for o in unseen):
-                raise ImpactError(err or "policy object is not a blob of at most 1 MiB")
-            if sum(sizes.values()) + sum(info[o][1] for o in unseen) > BYTE_CAP:
+            if any(blob_info[o][0] != "blob" or blob_info[o][1] > BLOB_CAP for o in unseen):
+                raise ImpactError("policy object is not a blob of at most 1 MiB")
+            if sum(sizes.values()) + sum(blob_info[o][1] for o in unseen) > BYTE_CAP:
                 flags["byte"] = True
                 break
-            sizes.update({o: info[o][1] for o in unseen})
+            sizes.update({o: blob_info[o][1] for o in unseen})
             rep[t], listings[t] = oids[k + 1], (listing, sig)
         retained = k + 1
     flags["commit"] = retained == children and len(oids) == limit + 1
@@ -396,7 +405,7 @@ def _admin(enable: bool, disable: bool, reset: bool) -> int:
                 raise ImpactError(VETOED)
             return "1\n"
         _locked_rmw_at(fd, path / ENABLED, "", grant, default_mode=0o600, max_bytes=2, private=True, lock_parent=True)
-        print(f"goodfence impact: local counts enabled for this OS user ({path})")
+        print(*ENABLE_COPY, sep="\n")
         return 0
     try:
         with _flock(fd, time.monotonic() + DEADLINE_S):

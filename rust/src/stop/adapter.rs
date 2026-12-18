@@ -7,7 +7,7 @@ use crate::supervisor::{DEFAULT_STOP_DEADLINE_MS, verified_current_exe, verify_e
 use crate::types::{ErrorKind, FenceError, FenceResult};
 use serde_json::{Value, json};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub const DEFAULT_STOP_TIMEOUT_S: u64 = DEFAULT_STOP_DEADLINE_MS / 1000;
@@ -136,12 +136,6 @@ pub fn write_halt_to_stdout(cause: &str) -> FenceResult<()> {
     write_halt_record(&mut stdout, cause)
 }
 
-pub fn stop_transport_with_io<W: Write>(
-    host: &str, args: &StopArgs, runner: &dyn CheckerRunner, stdin_payload: Option<&[u8]>, out: &mut W,
-) -> FenceResult<i32> {
-    stop_transport_with_io_and_state(host, args, runner, stdin_payload, None, out)
-}
-
 pub fn stop_transport_with_io_and_state<W: Write>(
     host: &str, args: &StopArgs, runner: &dyn CheckerRunner, stdin_payload: Option<&[u8]>, state_base_override: Option<&Path>, out: &mut W,
 ) -> FenceResult<i32> {
@@ -203,10 +197,35 @@ fn shell_quote_exe(exe: &str) -> String {
     }
 }
 
+/// N8: a Homebrew upgrade deletes the old `Cellar/goodfence/<version>` tree, so a Stop hook that names it breaks.
+/// Given the canonical `<prefix>/Cellar/goodfence/<version>/bin/<name>`, return `<prefix>/opt/goodfence/bin/<name>`
+/// only when that path is a verified executable that resolves to the very same file (same canonical path, device
+/// and inode). Anything else (another formula, a missing or newer `opt` link, a copy) keeps the Cellar path.
+#[cfg(unix)]
+fn stable_homebrew_path(canonical: &Path) -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    use std::path::Component::Normal;
+    let parts: Vec<_> = canonical.components().collect();
+    let [prefix @ .., Normal(cellar), Normal(formula), Normal(_version), Normal(bin), Normal(name)] = parts.as_slice() else { return None };
+    if *cellar != "Cellar" || *formula != "goodfence" || *bin != "bin" || prefix.is_empty() {
+        return None;
+    }
+    let mut stable: PathBuf = prefix.iter().collect();
+    stable.extend(["opt", "goodfence", "bin"]);
+    stable.push(name);
+    let resolved = verify_exe_path(&stable, false).ok()?;
+    let (a, b) = (std::fs::metadata(&stable).ok()?, std::fs::metadata(canonical).ok()?);
+    (resolved == canonical && (a.dev(), a.ino()) == (b.dev(), b.ino())).then_some(stable)
+}
+
+#[cfg(not(unix))]
+fn stable_homebrew_path(_canonical: &Path) -> Option<PathBuf> { None }
+
 /// Emit host Stop hook configuration for a specific verified executable (`QA-M6-3`: timeout >= 30 s).
 pub fn stop_config_for_exe(host: &str, exe: &Path) -> FenceResult<String> {
     let canonical_host = validate_config_host(host)?;
-    let verified = verify_exe_path(exe, false)?;
+    let canonical = verify_exe_path(exe, false)?;
+    let verified = stable_homebrew_path(&canonical).unwrap_or(canonical);
     let exe_str = verified.to_str().ok_or_else(|| err(ErrorKind::UnsafePathName, "goodfence-exe-utf8", "non-UTF-8 exe path"))?;
     if safe_display_text(exe_str) != exe_str {
         return Err(err(ErrorKind::UnsafePathName, "goodfence-exe-unsafe", "unsafe characters in executable path"));

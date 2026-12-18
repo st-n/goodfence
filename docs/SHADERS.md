@@ -2,6 +2,8 @@
 
 Select shader languages explicitly in `.goodfence/config.toml`. The default `auto` selects Rust, Python, C/C++, C#, JS/TS and mobile. Keep the legacy IDs you need when adding shaders. An explicit engine table requires at least one matching `[[layers.forbid]]` rule.
 
+> **Engine note:** The native binary (`goodfence.exe`) supports `wgsl`, and exits `2` on policies enabling `hlsl` or `gdshader`. Use the Python CLI for HLSL and Godot shader policies.
+
 | ID | Physical files | Dependency syntax |
 | --- | --- | --- |
 | `wgsl` | `.wgsl`, `.wesl` | WESL imports and qualified uses, naga_oil directives |
@@ -89,4 +91,4 @@ reason = "Shared functions must compile without effect-specific inputs."
 
 Each selected ID produces a `<lang>:workspace` graph. Dependency-only bridges can close cycles but receive no structural credit. Tests still count for size and dependencies. Production clone seeds are isolated by shader language. Suppression counts include WGSL `diagnostic(off, …)` and HLSL warning-disable codes. Cycle gates stay advisory unless explicitly enabled.
 
-Opt into [compression warnings](COMPRESSION.md) with `compression = "warn"` under `[size]`. The `dense` signal caught all 12 flattened voxel-engine shaders and none of their formatted originals. The 2,683-line temporal shader still exceeds the default physical limit of 2,500 lines.
+Opt into [compression warnings](COMPRESSION.md) with `compression = "warn"` under `[size]`. Physical line limits (default `2,500` lines) still apply independently. <!-- gf:limit -->

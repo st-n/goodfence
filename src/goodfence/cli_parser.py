@@ -104,6 +104,8 @@ def build_parser() -> argparse.ArgumentParser:
                        help="Seal pack, scan secrets, verify budget, print digest, send nothing")
 
     p_rev.add_argument("--include-context", action="store_true", help="Include unchanged context in the evidence pack")
+    p_rev.add_argument("--arbitrate", metavar="PROVIDER", default=None, help="Advisory Round 2: adjudicate the --with findings")
+    p_rev.add_argument("--allow-self-arbitration", action="store_true", help="Allow an adjudicator that is also a reviewer")
     sub.add_parser("allowlist-hash", help="Read fixture bytes from stdin and print review allowlist entries")
 
     p_mig = sub.add_parser("migrate",
@@ -165,9 +167,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_stop.add_argument("--repo", type=Path, default=None, help="Repository path (default: .)")
     p_stop.add_argument("--timeout", type=int, default=DEFAULT_STOP_TIMEOUT_S, help="Timeout budget in seconds")
     p_pp = hook_sub.add_parser("pre-push", help="Git pre-push hook (exits 0 silently on unattached worktrees)")
-    p_pp.add_argument("--repo", type=Path, default=None, help="Repository path (default: .)")
+    p_pp.add_argument("--head", action="store_true", help="Check HEAD instead of reading Git ref updates")
 
     sub.add_parser("impact", help="Report measured policy tightenings and opt-in local counts", add_help=False)
+    sub.add_parser("upgrade", help="Print install-specific upgrade steps (offline; downloads nothing)", add_help=False)
+    sub.add_parser("bug-report", help="Print a redacted goodfence-bug/1 bundle; sends nothing", add_help=False)
     p_skills = sub.add_parser("skills", help="Manage goodfence agent skills and routing snippets")
     skills_sub = p_skills.add_subparsers(dest="skills_cmd", required=True)
     p_sk_inst = skills_sub.add_parser("install", help="Install bundled skill into client skill roots & upsert snippet")

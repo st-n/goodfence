@@ -3,7 +3,13 @@
 //! Wave 2 Lane T integration & security tests (`T3`, `T5`, `QA-M3-1`, `QA-M5-2`, `QA-M6-3`).
 
 mod test_adapter_and_swarm;
+// The mixed-writer kill bar drives the Python engine (dir-FD `flock`) and shares a `!Send` Windows
+// `SafeDirHandle` across threads, so it is Unix-only.
+#[cfg(unix)]
+mod test_impact_mixed;
 mod test_stop_gate_and_authority;
+mod test_stable_exe;
+mod test_stop_pairing;
 mod test_supervisor;
 
 use crate::stop::CheckerRunner;

@@ -186,6 +186,7 @@ pub(crate) struct Batch<'a> {
 }
 
 pub(crate) struct Database {
+    merged: std::sync::RwLock<BTreeMap<Id, Vec<u8>>>,
     decoded: Arc<DecodeBudget>,
     objects: Dir,
     dir: Dir,
@@ -197,6 +198,14 @@ pub(crate) struct Database {
 }
 
 impl Database {
+    pub(super) fn store_blob(&self, data: Vec<u8>) -> Result<Id> {
+        check(data.len() <= MAX)?;
+        let id = gix_object::compute_hash(self.hash, Kind::Blob, &data).map_err(|_| invalid())?;
+        self.decoded.charge(data.len())?;
+        self.merged.write().map_err(|_| invalid())?.insert(id, data);
+        Ok(id)
+    }
+
     pub fn load(common: &Dir, hash: Hash) -> Result<Self> {
         Self::open(common, hash, false, Arc::default())
     }
@@ -206,6 +215,7 @@ impl Database {
         let dir = objects.open_child_dir("pack")?;
         let ids = generation(&dir)?;
         let mut db = Self {
+            merged: Default::default(),
             decoded,
             objects,
             dir,
@@ -359,11 +369,18 @@ impl Batch<'_> {
         self.db.decoded.charge(bytes)
     }
 
-    pub fn peel(&mut self, mut id: Id) -> Result<Id> {
+    pub fn peel(&mut self, id: Id) -> Result<Id> {
+        self.commit(id)?.ok_or_else(invalid)
+    }
+
+    pub fn commit(&mut self, mut id: Id) -> Result<Option<Id>> {
         for _ in 0..8 {
             let (kind, data) = self.resolve(id, None, &mut Vec::new(), &mut { MAX })?;
             if kind == Kind::Commit {
-                return Ok(id);
+                return Ok(Some(id));
+            }
+            if matches!(kind, Kind::Blob | Kind::Tree) {
+                return Ok(None);
             }
             check(kind == Kind::Tag)?;
             id = gix_object::TagRef::from_bytes(&data, self.db.hash)
@@ -430,6 +447,13 @@ impl Batch<'_> {
         seen: &mut Vec<Id>,
         budget: &mut usize,
     ) -> Result<(Kind, Vec<u8>)> {
+        if pinned.is_none()
+            && let Some(bytes) = self.db.merged.read().map_err(|_| invalid())?.get(&id)
+        {
+            *budget = budget.checked_sub(bytes.len()).ok_or_else(invalid)?;
+            self.charge_copy(bytes.len())?;
+            return Ok((Kind::Blob, bytes.clone()));
+        }
         check(seen.len() <= 50 && !seen.contains(&id))?;
         seen.push(id);
         let depth = seen.len();

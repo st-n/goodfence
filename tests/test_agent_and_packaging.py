@@ -197,3 +197,80 @@ def test_wheel_and_sdist_install_in_clean_venv_and_run_from_root(
         check=False,
     )
     assert res_res.returncode == 0, f"importlib.resources check failed from /: {res_res.stderr}"
+
+
+def test_next_steps_block_is_exact_stderr_only_and_every_command_parses(tmp_path: Path, capsys) -> None:
+    """The hint follows a successful attach and a real skills install, never JSON modes, dry runs or failures."""
+    from goodfence.agent.next_steps import next_steps_text, print_next_steps, printed_commands, with_next_steps
+    from goodfence.agent.skills import run_skills_install_cli
+
+    want = (
+        "goodfence next steps\n"
+        "  Stop hook:      goodfence hook stop-config --host <claude-code|codex>\n"
+        "  Pre-push gate:  see `goodfence attach --help` (--pre-push)\n"
+        "  Local counts:   goodfence impact --enable-local\n"
+        "                  optional, off by default, never uploaded; a person must run it in a terminal\n"
+    )
+    assert next_steps_text() == want
+    repo = tmp_path / "app"
+    git_init_and_commit(repo, {"pkg/a.py": "def f():\n    return 1\n"})
+    capsys.readouterr()
+    assert run_attach_cli(repo=repo, target="main", mode="local") == 0
+    out, err = capsys.readouterr()
+    assert err == want and want not in out and "attached" in out
+    assert with_next_steps(2) == 2 and capsys.readouterr().err == ""
+    print_next_steps(json_mode=True)
+    assert capsys.readouterr() == ("", "")
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    assert run_skills_install_cli(home_dir=home, dry_run=True) == 0 and capsys.readouterr().err == ""
+    assert run_skills_install_cli(home_dir=home) == 0
+    assert capsys.readouterr().err == want
+    parser = cr_cli.build_parser()
+    for argv in printed_commands():
+        assert argv[0] == "goodfence"
+        if argv[1:] == ["attach", "--help"]:
+            continue
+        if argv[1] == "impact":  # `impact` owns its flags: its own parser must accept them.
+            from goodfence import impact
+            assert impact._options(argv[2:])[0].enable_local
+            continue
+        parser.parse_args(argv[1:])  # The real CLI accepts every command the block prints.
+    text = read_bundled_skill_text()
+    assert all(" ".join(argv) in text for argv in printed_commands() if "--help" not in argv)
+    assert "`goodfence attach --help` (`--pre-push`)" in text and "never run it yourself" in text
+    assert len(text.splitlines()) <= 80
+
+
+def test_skill_link_drift_is_classified_without_following_or_touching_links(tmp_path: Path) -> None:
+    from goodfence import __version__
+    from goodfence.agent.drift import classify, link_path, managed_root, scan_skill_links
+
+    home = tmp_path / "home"
+    for client in ("claude", "codex", "gemini"):
+        (home / f".{client}" / "skills").mkdir(parents=True)
+    managed = managed_root(home)
+    for version in (__version__, "0.0.1"):
+        (managed / version).mkdir(parents=True)
+        (managed / version / "SKILL.md").write_text("x")
+    foreign = tmp_path / "mine"
+    foreign.mkdir()
+    link_path(home, "claude").symlink_to(managed / __version__)
+    link_path(home, "codex").symlink_to(managed / "0.0.1")
+    link_path(home, "gemini").symlink_to(foreign)
+    assert scan_skill_links(home) == {"claude": ("current", __version__), "codex": ("stale", "0.0.1"), "gemini": ("foreign", "")}
+    before = {c: link_path(home, c).readlink() for c in ("claude", "codex", "gemini")}
+    rows, rc = run_doctor(repo=tmp_path / "none", install_only=True, home_dir=home)
+    assert rc == 0 and ("OK", "skills: linked for claude, codex, gemini") in rows
+    assert any(level == "WARN" and "stale link (codex 0.0.1" in msg and "`goodfence skills install`" in msg for level, msg in rows)
+    assert {c: link_path(home, c).readlink() for c in before} == before  # Doctor never repairs, even a stale link.
+    dangling = home / "gone"
+    link_path(home, "gemini").unlink()
+    link_path(home, "gemini").symlink_to(dangling)
+    assert classify(link_path(home, "gemini"), home) == ("broken", "")
+    rows, rc = run_doctor(repo=tmp_path / "none", install_only=True, home_dir=home)
+    assert rc == 1 and ("FAIL", "skills: broken symlink(s): gemini") in rows
+    link_path(home, "gemini").unlink()
+    link_path(home, "gemini").mkdir()  # A real directory is the user's own copy: not a link, not reported.
+    assert classify(link_path(home, "gemini"), home) is None and "gemini" not in scan_skill_links(home)
+    assert classify(home / ".nothing" / "goodfence", home) is None

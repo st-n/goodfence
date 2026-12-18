@@ -11,9 +11,10 @@ import json
 import os
 import re
 import stat
-import tomllib
 from pathlib import Path
 from typing import Any
+
+from goodfence.agent.prepush_refs import audit_bom_gitattributes, load_toml
 
 from goodfence.agent.safeio import open_dir_nofollow, validate_git_admin_paths
 from goodfence.baseline import (
@@ -110,7 +111,7 @@ def _parse_waivers_raw(waivers_text: str | None) -> tuple[list[dict[str, Any]], 
     if waivers_text is None:
         return [], (), []
     try:
-        doc = tomllib.loads(waivers_text)
+        doc = load_toml(waivers_text)
     except Exception as exc:
         return [], (), [Finding("HARD FAIL", "goodfence-baseline-invalid", WAIVERS_REL,
             1, WAIVERS_REL, "valid TOML", str(exc), anchor=f"{WAIVERS_REL}\x00toml")]
@@ -267,7 +268,7 @@ def layer_baseline_lines(bundle: PolicyBundle) -> dict[LayerKey, int]:
     line, lines = 1, []
     for token in _BASELINE_TOKENS.finditer(bundle.baseline_text):
         line += token[0].count("\n")
-        if token.lastgroup == "header" and "layer_edge" in tomllib.loads(token[0]):
+        if token.lastgroup == "header" and "layer_edge" in load_toml(token[0]):
             lines.append(line)
     return {
         next(iter(parse_layer_edges([row]))): number
@@ -413,9 +414,9 @@ def load_policy_from_tree(
         if v_rc != 0:
             return None, f"invalid revision `{tree_or_rev}`: {v_err.strip()}"
         return None, err_b.decode("utf-8", errors="replace").strip() or f"git ls-tree failed for `{tree_or_rev}`"
-
-    wanted: list[tuple[str, str]] = []
-    extra_errors: list[Finding] = []
+    if bom_err := audit_bom_gitattributes(repo, tree_or_rev, run_git_bytes, read_blobs_batch):
+        return None, bom_err
+    wanted: list[tuple[str, str]] = []; extra_errors: list[Finding] = []
     for rec in out_b.split(b"\x00"):
         if not rec:
             continue
@@ -455,7 +456,6 @@ def load_policy_from_tree(
             return None, f"missing git blob `{oid}` for `{rel}`"
         blobs[rel] = (_decode_config(raw_blobs[oid], extra_errors) if rel == CONFIG_REL
                       else raw_blobs[oid].decode("utf-8", errors="replace"))
-
     return _authority_bundle(blobs, extra_errors), None
 
 

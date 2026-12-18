@@ -12,6 +12,7 @@ import stat
 import shutil
 import tempfile
 import subprocess
+import sys
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -98,6 +99,13 @@ def _check_posix_non_writable(path: Path, label: str) -> None:
     if st.st_mode & stat.S_IWOTH:
         raise CompanionIsolationError(f"refusing world-writable {label} ({oct(st.st_mode)}): {path}")
     if st.st_mode & stat.S_IWGRP:
+        # On macOS, Python.org and Apple framework binaries/dirs are root:admin or root:wheel 0775.
+        is_darwin_root_admin = False
+        if sys.platform == "darwin" and st.st_uid == 0 and st.st_gid in (0, 80) and grp is not None:
+            try:
+                is_darwin_root_admin = grp.getgrgid(st.st_gid).gr_name in ("wheel", "admin")
+            except KeyError:
+                is_darwin_root_admin = False
         # Allow standard Linux User Private Group (owner==euid, gid==egid, no other group members).
         is_upg = st.st_uid == euid and st.st_gid == egid
         if is_upg and grp is not None and pwd is not None:
@@ -107,7 +115,7 @@ def _check_posix_non_writable(path: Path, label: str) -> None:
                 is_upg = len(members) == 0
             except KeyError:
                 is_upg = False
-        if not is_upg:
+        if not (is_upg or is_darwin_root_admin):
             raise CompanionIsolationError(f"refusing group-writable {label} ({oct(st.st_mode)}): {path}")
 
 

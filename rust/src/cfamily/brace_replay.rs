@@ -3,13 +3,16 @@
 //! JS/TS `BraceReplay`, dialect-aware site extraction (`.ts` vs `.tsx` `QA-M1-3`), and TS expression/type helpers.
 
 use crate::cfamily::jsts_bindings::js_declarations;
-use crate::cfamily::jsts_types::{JsGroups, is_js_as_type_stop, js_type_position, js_value_end};
+use crate::cfamily::jsts_types::{JsGroups, js_type_position, js_value_end};
+use crate::cfamily::lang_rules::is_js_as_type_stop;
 use crate::cfamily::lex::{JsRole, Tok, TokKind};
 use crate::facts_types::{BodyFact, DirectiveFact, ImportFact, LangDialect, ParseErrorFact};
 use rustc_hash::FxHashMap;
-use crate::cfamily::lex_literals::hex_val;
 pub use crate::cfamily::lex_literals::js_identifier;
-pub use crate::cfamily::tokens::delim_ends;
+pub use crate::cfamily::tokens::{delim_ends, js_literal};
+pub(crate) use super::directives::{cfamily_active_signatures, scan_skips};
+pub(crate) use super::statements::canon_ident;
+pub(crate) use super::tokens::{contains_reproducer_ci, has_bare_cr, is_unicode_white_space};
 
 /// Mirrors `goodfence.langs._cfamily.BraceReplay`: collects per-file extraction results in frontend order.
 #[derive(Clone, Debug, Default)]
@@ -42,164 +45,6 @@ impl BraceReplay {
             self.directives.push((rel_path.to_string(), d.clone()));
         }
     }
-}
-
-pub fn js_literal(tok: Tok, src: &str) -> Option<String> {
-    if tok.kind != TokKind::Str {
-        return None;
-    }
-    let raw = tok.slice(src);
-    if raw.len() < 2 {
-        return None;
-    }
-    let b = raw.as_bytes();
-    let q = b[0];
-    if q != b[raw.len() - 1] || !matches!(q, b'"' | b'\'' | b'`') {
-        return None;
-    }
-    let inner = &raw[1..raw.len() - 1];
-    if q == b'`' && has_unescaped_template_hole(inner) {
-        return None;
-    }
-    let mut out = String::with_capacity(inner.len());
-    let ib = inner.as_bytes();
-    let mut i = 0;
-    while i < ib.len() {
-        if ib[i] == b'\\' {
-            let nxt = *ib.get(i + 1)?;
-            match nxt {
-                b'\n' => {
-                    i += 2;
-                    continue;
-                }
-                b'b' => {
-                    out.push('\x08');
-                    i += 2;
-                    continue;
-                }
-                b'f' => {
-                    out.push('\x0c');
-                    i += 2;
-                    continue;
-                }
-                b'n' => {
-                    out.push('\n');
-                    i += 2;
-                    continue;
-                }
-                b'r' => {
-                    out.push('\r');
-                    i += 2;
-                    continue;
-                }
-                b't' => {
-                    out.push('\t');
-                    i += 2;
-                    continue;
-                }
-                b'v' => {
-                    out.push('\x0b');
-                    i += 2;
-                    continue;
-                }
-                b'\r' => {
-                    i += 2 + usize::from(ib.get(i + 2) == Some(&b'\n'));
-                    continue;
-                }
-                b'0'..=b'7' => {
-                    let mut end = i + 2;
-                    let max = i + if nxt < b'4' { 4 } else { 3 };
-                    while end < max && matches!(ib.get(end), Some(b'0'..=b'7')) {
-                        end += 1;
-                    }
-                    if q == b'`' && &inner[i + 1..end] != "0" {
-                        return None;
-                    }
-                    out.push(u8::from_str_radix(&inner[i + 1..end], 8).ok()? as char);
-                    i = end;
-                    continue;
-                }
-                b'x' if i + 4 <= ib.len() && ib[i + 2].is_ascii_hexdigit() && ib[i + 3].is_ascii_hexdigit() => {
-                    let v = (hex_val(ib[i + 2]) << 4) | hex_val(ib[i + 3]);
-                    out.push(char::from_u32(v)?);
-                    i += 4;
-                    continue;
-                }
-                b'u' if i + 2 < ib.len() && ib[i + 2] == b'{' => {
-                    let mut j = i + 3;
-                    let mut v: u32 = 0;
-                    let mut cnt = 0;
-                    while j < ib.len() && ib[j].is_ascii_hexdigit() {
-                        v = v.checked_mul(16)?.checked_add(hex_val(ib[j]))?;
-                        cnt += 1;
-                        j += 1;
-                    }
-                    if cnt > 0 && j < ib.len() && ib[j] == b'}' {
-                        out.push(char::from_u32(v)?);
-                        i = j + 1;
-                        continue;
-                    }
-                    return None;
-                }
-                b'u' if i + 6 <= ib.len() && ib[i + 2..i + 6].iter().all(u8::is_ascii_hexdigit) => {
-                    let v = (hex_val(ib[i + 2]) << 12)
-                        | (hex_val(ib[i + 3]) << 8)
-                        | (hex_val(ib[i + 4]) << 4)
-                        | hex_val(ib[i + 5]);
-                    // Handle surrogate pair if followed by another \uXXXX
-                    if (0xD800..=0xDBFF).contains(&v)
-                        && i + 12 <= ib.len()
-                        && ib[i + 6] == b'\\'
-                        && ib[i + 7] == b'u'
-                        && ib[i + 8..i + 12].iter().all(u8::is_ascii_hexdigit)
-                    {
-                        let lo = (hex_val(ib[i + 8]) << 12)
-                            | (hex_val(ib[i + 9]) << 8)
-                            | (hex_val(ib[i + 10]) << 4)
-                            | hex_val(ib[i + 11]);
-                        if (0xDC00..=0xDFFF).contains(&lo) {
-                            let cp = 0x10000 + (((v - 0xD800) << 10) | (lo - 0xDC00));
-                            out.push(char::from_u32(cp)?);
-                            i += 12;
-                            continue;
-                        }
-                    }
-                    out.push(char::from_u32(v)?);
-                    i += 6;
-                    continue;
-                }
-                b'u' | b'x' => return None,
-                _ => {
-                    let ch = inner[i + 1..].chars().next()?;
-                    if !matches!(ch, '\u{2028}' | '\u{2029}') {
-                        out.push(ch);
-                    }
-                    i += 1 + ch.len_utf8();
-                    continue;
-                }
-            }
-        }
-        let ch = inner[i..].chars().next()?;
-        out.push(ch);
-        i += ch.len_utf8();
-    }
-    Some(out)
-}
-
-pub(super) fn has_unescaped_template_hole(s: &str) -> bool {
-    let b = s.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'\\' {
-            i += 2;
-            continue;
-        }
-        if b[i] == b'$' && i + 1 < b.len() && b[i + 1] == b'{' {
-            return true;
-        }
-        i += 1;
-    }
-    false
 }
 
 pub fn js_angle_ends(toks: &[Tok], ends: &[isize], src: &str) -> FxHashMap<usize, usize> {

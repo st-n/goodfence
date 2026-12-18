@@ -10,6 +10,8 @@ from typing import Any
 
 from goodfence.baseline import BASELINE_REL, WAIVERS_REL
 from goodfence.clones import evaluate_clones
+from goodfence.config_values import ConfigDiagnostic
+from goodfence.script_config import diff_scripts
 from goodfence.cycles import evaluate_cycles
 from goodfence.layer_config import LAYER_ALL_RULE_IDS, LAYER_RULE_STALE
 from goodfence.model import CloneFamily, CycleSummary, Finding, LayerKey, ScanSnapshot, _dedupe_findings
@@ -29,6 +31,8 @@ from goodfence.ratchet import (
     load_and_check_waivers,
     scan_diff_test_skips,
 )
+from goodfence.langs.registry import SCRIPT_SCANNERS
+from goodfence.script_ratchet import evaluate_scripts
 from goodfence.suppressions import evaluate_suppressions
 
 POLICY_STATE_RULES: frozenset[str] = frozenset({
@@ -65,7 +69,15 @@ def evaluate_case_a(
     today: datetime.date,
 ) -> list[Finding]:
     """Assemble Case A findings when policy loosening is combined with non-policy changes."""
-    findings = list(pP.errors) + mixed_findings_for(pdiff.loosened) + protected_mixed
+    reasons = list(pdiff.loosened)
+    # Expand the field-level remainder into the same individual permission
+    # changes reported by the native authority.
+    scripts = []
+    diff_scripts(pT_eff.config, pP.config, scripts, [])
+    if scripts:
+        generic = {"config.shell changed", "config.powershell changed", "config.allow_orphan_refs changed"}
+        reasons = [r for r in reasons if r not in generic] + scripts
+    findings = list(pP.errors) + mixed_findings_for(tuple(reasons)) + protected_mixed
     wav_has_err = any(f.file == WAIVERS_REL for f in pP.errors)
     active_waivers, wav_errs = load_and_check_waivers(
         pP.waivers_text,
@@ -111,6 +123,14 @@ class PolicyCheckOutcome:
     policy_digest: str
     meta: dict[str, Any]
     fatal_error: str | None = None
+
+    def __post_init__(self):
+        # These schema failures must also return the configuration-error status
+        # when the authority loader attaches a layer-integrity diagnostic.
+        for error in self.findings:
+            if error.file == CONFIG_REL and isinstance(error.actual, ConfigDiagnostic):
+                object.__setattr__(self, "fatal_error", error.actual)
+                break
 
 
 def evaluate_snapshot_against_policy(
@@ -199,6 +219,7 @@ def evaluate_snapshot_against_policy(
         raw_diff_skips() if raw_diff_skips is not None
         else scan_diff_test_skips(added_lines, head_sources=head_sources, base_sources=base_sources)
     )
+    raw_findings.extend(evaluate_scripts(snap, policy.config, added_lines, head_sources, base_sources, SCRIPT_SCANNERS))
     raw_findings.extend(evaluate_scan_warnings(snap))
     raw_findings.extend(policy_layer_findings(snap, policy, include_policy_state_findings, layer_rekeys))
 
@@ -273,6 +294,16 @@ def _self_check(snapshot, families, cycles, proposal, today):
 
 def _comparison_base(target, mapped, proposal):
     """A move alone cannot edit the cycle or suppression policy stored in the proposal."""
+    # Only compare permission increases in the generic remainder. The protected
+    # scan and evaluation retain the target's original script configuration.
+    loose = []
+    diff_scripts(mapped.config, proposal.config, loose, [])
+    if not loose and mapped.config != proposal.config:
+        proposed = proposal.config
+        mapped = replace(mapped, config=replace(
+            mapped.config, shell=proposed.shell, powershell=proposed.powershell,
+            allow_orphan_refs=proposed.allow_orphan_refs,
+        ))
     if not (mapped.baseline_doc and proposal.baseline_doc) or mapped.baseline_families != target.baseline_families:
         return mapped
     doc = dict(mapped.baseline_doc)

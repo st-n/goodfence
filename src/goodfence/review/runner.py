@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager, suppress
 from contextvars import copy_context
@@ -20,7 +20,7 @@ from goodfence import __version__
 from goodfence.agent.safeio import _write_temp_in_dir_fd, state_dir_path
 from goodfence.git_io import resolve_git_worktree_paths
 from goodfence.review.contract import (
-    SEVERITY_RANK, build_review_prompt, review_chapters, review_order_block, verify_report,
+    MAX_REPORT_BYTES, SEVERITY_RANK, build_review_prompt, review_chapters, review_order_block, verify_report,
 )
 from goodfence.review.egress_policy import ReviewEgressPolicy, load_policy, open_storage_dir
 from goodfence.review.pack import (
@@ -48,6 +48,7 @@ from goodfence.review.secrets import (
     scan_run,
 )
 from goodfence.sarif import safe_display_text
+from goodfence.terminal import print_flushed
 
 RECEIPT_SCHEMA = "goodfence-review-receipt/2"
 
@@ -58,7 +59,7 @@ def _check_storage_location(path: Path, roots: Sequence[Path]) -> None:
         raise UserConfigError(f"`{path}` must lie strictly outside git repository/admin paths")
 
 
-def _validate_out_dir(
+def validate_out_dir(
     out_dir: Path,
     forbidden_roots: Sequence[Path],
     *,
@@ -95,7 +96,7 @@ class _Interrupted(Exception):
         self.exit_code = 128 + signum
 
 
-class _RunSignals:
+class RunSignals:
     signum = 0
 
     def latch(self, signum: int, _frame: object) -> None:
@@ -112,7 +113,7 @@ class _RunSignals:
 
 @contextmanager
 def _review_signals():
-    state = _RunSignals()
+    state = RunSignals()
     previous = {}
     try:
         if threading.current_thread() is threading.main_thread():
@@ -127,7 +128,7 @@ def _review_signals():
             signal.signal(sig, handler)
 
 
-def _publish(dir_fd: int, files: Sequence[tuple[str, bytes]], signals: _RunSignals) -> None:
+def publish(dir_fd: int, files: Sequence[tuple[str, bytes]], signals: RunSignals) -> None:
     """Stage on the output filesystem, then link final names with the receipt last."""
     staged: dict[str, str] = {}
     linked: list[tuple[str, int]] = []
@@ -157,7 +158,7 @@ def _publish(dir_fd: int, files: Sequence[tuple[str, bytes]], signals: _RunSigna
                 os.unlink(temp, dir_fd=dir_fd)
 
 
-def _parse_provider_names(with_spec: str | None, *, dry_run: bool) -> list[str]:
+def parse_provider_names(with_spec: str | None, *, dry_run: bool) -> list[str]:
     if not with_spec or not with_spec.strip():
         if dry_run:
             return []
@@ -173,7 +174,7 @@ def _parse_provider_names(with_spec: str | None, *, dry_run: bool) -> list[str]:
     return names
 
 
-def _print_dry_run_summary(pack: EvidencePack) -> None:
+def print_dry_run_summary(pack: EvidencePack) -> None:
     req_n = sum(1 for e in pack.manifest["entries"] if e["required"])
     ctx_n = sum(1 for e in pack.manifest["entries"] if e["status"] == "context")
     bud = pack.manifest["budget"]
@@ -186,11 +187,6 @@ def _print_dry_run_summary(pack: EvidencePack) -> None:
         f"  patch:       {'included' if pack.manifest['patch'] else 'absent'}\n"
         f"  budget:      {bud['used_bytes']}/{bud['max_bytes']} bytes, {bud['used_files']}/{bud['max_files']} files"
     )
-
-
-def _print_pack_inventory(pack: EvidencePack) -> None:
-    for path, status, side, size in pack_inventory(pack):
-        print(f"  {path} {status} {side} {size} bytes")
 
 
 def _collect_configured_env_secrets(
@@ -214,7 +210,7 @@ def _collect_configured_env_secrets(
     return tuple(values)
 
 
-def _screen_env(data: bytes, secrets: Sequence[bytes]) -> None:
+def screen_env(data: bytes, secrets: Sequence[bytes]) -> None:
     # The location can itself be derived from user-controlled metadata.
     try:
         check_no_env_leak(data, secrets, min_len=8)
@@ -222,20 +218,20 @@ def _screen_env(data: bytes, secrets: Sequence[bytes]) -> None:
         raise SecretRefusal("configured secret value detected") from None
 
 
-def _prepare_outbound(
+def prepare_outbound(
     specs: Sequence[ProviderSpec], pack: EvidencePack, prompt: Cleared,
     secrets: Sequence[bytes], allowlist: frozenset[str],
 ) -> dict[str, bytes]:
     if compute_pack_digest(pack.files) != pack.digest:
         raise SecretRefusal("pack digest changed before dispatch")
     for member in pack.files.values():
-        _screen_env(member.data, secrets)
-    _screen_env(prompt.data, secrets)
+        screen_env(member.data, secrets)
+    screen_env(prompt.data, secrets)
     bodies: dict[str, bytes] = {}
     for spec in specs:
         if spec.kind == "openai-compat":
             body = prepare_http_body(spec, pack, prompt, allowlist)
-            _screen_env(body, secrets)
+            screen_env(body, secrets)
             bodies[spec.name] = body
     return bodies
 
@@ -262,7 +258,7 @@ def _evaluate_provider_result(
         else:
             try:
                 cleared_cand = clear(res.raw_report, f"{spec.name}.report.txt", allowlist=allowlist)
-                _screen_env(cleared_cand.data, all_secret_env_values)
+                screen_env(cleared_cand.data, all_secret_env_values)
             except SecretRefusal:
                 status = "report-refused"
             else:
@@ -303,18 +299,11 @@ def _evaluate_provider_result(
     return entry, cleared_rep, has_must
 
 
-def _review_roots(repo: Path) -> list[Path]:
-    roots, error = resolve_git_worktree_paths(repo)
-    if error is not None:
-        raise UserConfigError(error)
-    return roots
-
-
-def _dispatch(
+def dispatch(
     specs: Sequence[ProviderSpec], pack: EvidencePack, prompt: Cleared,
     settings: Mapping[str, ProviderSettings], bodies: Mapping[str, bytes], *,
-    signals: _RunSignals, scratch_root: Path, roots: Sequence[Path], timeout_s: float, allowlist: frozenset[str],
-    base_env: Mapping[str, str], python_exe: str | None,
+    signals: RunSignals, scratch_root: Path, roots: Sequence[Path], timeout_s: float, allowlist: frozenset[str],
+    base_env: Mapping[str, str], python_exe: str | None, max_report_bytes: int = MAX_REPORT_BYTES,
 ) -> list[ProviderRunResult]:
     if any(setting.gateway_missing for setting in settings.values()):
         return [
@@ -340,7 +329,7 @@ def _dispatch(
             return run_provider(
                 spec, pack, prompt, timeout_s=timeout_s, allowlist=allowlist, base_env=base_env,
                 python_exe=python_exe, scratch_root=scratch_root, cancelled=signals.cancelled,
-                settings=settings[spec.name], http_body=bodies.get(spec.name),
+                settings=settings[spec.name], http_body=bodies.get(spec.name), max_report_bytes=max_report_bytes,
             )
         except (OSError, SecretRefusal, FrameNonceCollisionError):
             raise
@@ -359,11 +348,11 @@ def _dispatch(
         return [future.result() for future in futures]
 
 
-def _receipt(
-    results: Sequence[ProviderRunResult], pack: EvidencePack, prompt: Cleared,
-    settings: Mapping[str, ProviderSettings], policy: ReviewEgressPolicy | None,
+def evaluate_round1(
+    results: Sequence[ProviderRunResult], pack: EvidencePack, settings: Mapping[str, ProviderSettings],
     allowlist: frozenset[str], configured_secrets: Sequence[bytes],
-) -> tuple[int, list[dict[str, Any]], list[tuple[str, bytes]]]:
+) -> tuple[int, list[dict[str, Any]], list[tuple[str, bytes]], tuple[bytes, ...]]:
+    """Round-1 verdict: `(exit_code, receipt entries, report files, secrets that later outputs must not contain)`."""
     env_secrets = tuple(dict.fromkeys((*configured_secrets, *(v for r in results for v in r.secret_env_values))))
     entries: list[dict[str, Any]] = []
     files: list[tuple[str, bytes]] = []
@@ -376,7 +365,15 @@ def _receipt(
         must_change |= has_must
         if report is not None:
             files.append((f"{result.spec.name}.report.txt", report.data))
-    exit_code = 3 if any(entry["status"] != "ok" for entry in entries) else int(must_change)
+    return (3 if any(entry["status"] != "ok" for entry in entries) else int(must_change)), entries, files, env_secrets
+
+
+def build_receipt(
+    exit_code: int, entries: Sequence[dict[str, Any]], files: Sequence[tuple[str, bytes]], env_secrets: Sequence[bytes],
+    pack: EvidencePack, prompt: Cleared, policy: ReviewEgressPolicy | None, allowlist: frozenset[str],
+    extra: Mapping[str, Any] | None = None,
+) -> list[tuple[str, bytes]]:
+    """Returns `files` plus the cleared receipt last; `extra` keys replace or extend the receipt fields."""
     receipt = {
         "schema": RECEIPT_SCHEMA,
         "tool_version": __version__,
@@ -389,12 +386,64 @@ def _receipt(
         "scanner": SCANNER_ID,
         "exit_code": exit_code,
         "providers": entries,
+        **(extra or {}),
     }
     receipt_bytes = (json.dumps(receipt, indent=2) + "\n").encode("utf-8")
     clear(receipt_bytes, "review-receipt.json", allowlist=allowlist)
-    _screen_env(receipt_bytes, env_secrets)
-    files.append(("review-receipt.json", receipt_bytes))
-    return exit_code, entries, files
+    screen_env(receipt_bytes, env_secrets)
+    return [*files, ("review-receipt.json", receipt_bytes)]
+
+
+def preflight(
+    repo: Path, *, with_providers: str | None, out_dir: Path | None, timeout_s: float, dry_run: bool,
+    providers_path: Path | None, allowlist_path: Path | None, policy_path: Path | None, src: Mapping[str, str],
+    extra: Sequence[str] = (), extra_files: Sequence[str] = (),
+) -> tuple[Any, ...]:
+    """Checks everything that must hold before a pack is built or a request is sent.
+
+    `extra` names (the adjudicator) join policy authorization and the secret preflight but are not Round-1 reviewers;
+    `extra_files` join the `--out` no-overwrite check.
+    """
+    if not math.isfinite(timeout_s) or timeout_s <= 0:
+        raise UserConfigError("--timeout must be a finite number > 0")
+    policy = load_policy(policy_path)
+    names = parse_provider_names(with_providers, dry_run=dry_run)
+    allowlist = load_allowlist(allowlist_path)
+    configs = load_providers_config(providers_path, allowlist=allowlist) if names else {}
+    chosen = []
+    for name in (*names, *extra):
+        if name not in configs:
+            raise UserConfigError(f"unknown provider `{name}` (not defined in providers.toml)")
+        chosen.append(configs[name])
+    secrets = _collect_configured_env_secrets(configs.values(), src, selected=(*names, *extra))
+    roots, error = resolve_git_worktree_paths(repo.resolve())
+    if error is not None:
+        raise UserConfigError(error)
+    settings = {s.name: prepare_provider(s, src, allowlist, policy=policy, forbidden_roots=roots) for s in chosen}
+    expected = ("review-receipt.json", *(f"{n}.report.txt" for n in names), *extra_files)
+    if out_dir is not None:
+        validate_out_dir(out_dir, roots, expected_files=() if dry_run else expected)
+    elif not dry_run:
+        validate_out_dir(state_dir_path("reviews"), roots)
+    scratch = state_dir_path("review-scratch")
+    if not dry_run:
+        _check_storage_location(scratch, roots)
+    return policy, allowlist, chosen[: len(names)], chosen[len(names) :], secrets, roots, settings, scratch
+
+
+def run_guarded(body: Callable[[RunSignals], int]) -> int:
+    """Runs `body` under the secret scan and signal latch; refusals exit 3, I/O and usage errors exit 2."""
+    with scan_run(), _review_signals() as signals:
+        try:
+            return body(signals)
+        except _Interrupted as exc:
+            return exc.exit_code
+        except (SecretRefusal, PackScopeRefusal, FrameNonceCollisionError) as exc:
+            print(f"REFUSED: {safe_display_text(str(exc))}", file=sys.stderr)
+            return 128 + signals.signum if signals.cancelled() else 3
+        except (OSError, PackGitError, ValueError, RuntimeError) as exc:
+            print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
+            return 128 + signals.signum if signals.cancelled() else 2
 
 
 def run_review_cli(
@@ -414,94 +463,60 @@ def run_review_cli(
 ) -> int:
     """Authorize, seal, dispatch and publish one review."""
     src = dict(os.environ if base_env is None else base_env)
-    with scan_run(), _review_signals() as signals:
-        try:
-            if not math.isfinite(timeout_s) or timeout_s <= 0:
-                raise UserConfigError("--timeout must be a finite number > 0")
-            policy = load_policy(policy_path)
-            names = _parse_provider_names(with_providers, dry_run=dry_run)
-            allowlist = load_allowlist(allowlist_path)
-            configs = load_providers_config(providers_path, allowlist=allowlist) if names else {}
-            specs = []
-            for name in names:
-                if name not in configs:
-                    raise UserConfigError(f"unknown provider `{name}` (not defined in providers.toml)")
-                specs.append(configs[name])
-            configured_secrets = _collect_configured_env_secrets(configs.values(), src, selected=names)
 
-            root = repo.resolve()
-            roots = _review_roots(root)
-            settings = {
-                spec.name: prepare_provider(spec, src, allowlist, policy=policy, forbidden_roots=roots)
-                for spec in specs
-            }
-            expected = ("review-receipt.json", *(f"{spec.name}.report.txt" for spec in specs))
-            if out_dir is not None:
-                _validate_out_dir(out_dir, roots, expected_files=() if dry_run else expected)
-            elif not dry_run:
-                _validate_out_dir(state_dir_path("reviews"), roots)
-            scratch = state_dir_path("review-scratch")
-            if not dry_run:
-                _check_storage_location(scratch, roots)
-
-            pack = build_evidence_pack(root, target_ref=target_ref, allowlist=allowlist, include_context=include_context)
-            signals.check()
-            if dry_run:
-                _print_pack_inventory(pack)
-            if pack.omitted:
-                reasons = ", ".join(sorted({item["reason"] for item in pack.omitted}))
-                print(
-                    f"REFUSED: {len(pack.omitted)} required pack body/bodies omitted ({reasons}) "
-                    f"(pack={pack.digest}); nothing sent", file=sys.stderr,
-                )
-                return 3
-            if not pack.has_required:
-                print(f"goodfence review: nothing to review (0 required entries, {len(pack.non_text)} non-text) pack={pack.digest}")
-                return 0
-
-            # Equals `build_review_prompt(pack.digest, chapters)`; the order block holds only host-minted IDs.
-            prompt_text = review_order_block(review_chapters(pack.manifest)) + build_review_prompt(pack.digest)
-            prompt = clear(prompt_text.encode("utf-8"), "prompt", allowlist=allowlist)
-            bodies = _prepare_outbound(specs, pack, prompt, configured_secrets, allowlist)
-            if dry_run:
-                if any(setting.gateway_missing for setting in settings.values()):
-                    print("REFUSED: required provider environment is missing or blank", file=sys.stderr)
-                    return 3
-                _print_dry_run_summary(pack)
-                return 0
-
-            output = out_dir if out_dir is not None else state_dir_path("reviews", pack.digest[:16])
-            if out_dir is None:
-                _validate_out_dir(output, roots, expected_files=expected)
-            results = _dispatch(
-                specs, pack, prompt, settings, bodies, signals=signals, scratch_root=scratch, roots=roots,
-                timeout_s=timeout_s, allowlist=allowlist, base_env=src, python_exe=python_exe,
+    def review(signals: RunSignals) -> int:
+        policy, allowlist, specs, _, secrets, roots, settings, scratch = preflight(
+            repo, with_providers=with_providers, out_dir=out_dir, timeout_s=timeout_s, dry_run=dry_run,
+            providers_path=providers_path, allowlist_path=allowlist_path, policy_path=policy_path, src=src,
+        )
+        expected = ("review-receipt.json", *(f"{spec.name}.report.txt" for spec in specs))
+        pack = build_evidence_pack(repo.resolve(), target_ref=target_ref, allowlist=allowlist, include_context=include_context)
+        signals.check()
+        for path, status, side, size in (pack_inventory(pack) if dry_run else ()):
+            print(f"  {path} {status} {side} {size} bytes")
+        if pack.omitted:
+            reasons = ", ".join(sorted({item["reason"] for item in pack.omitted}))
+            print(
+                f"REFUSED: {len(pack.omitted)} required pack body/bodies omitted ({reasons}) "
+                f"(pack={pack.digest}); nothing sent", file=sys.stderr,
             )
-            signals.check()
-            exit_code, entries, files = _receipt(results, pack, prompt, settings, policy, allowlist, configured_secrets)
-            signals.check()
-            dir_fd = _validate_out_dir(output, roots, expected_files=expected, create=True)
-            assert dir_fd is not None
-            try:
-                _publish(dir_fd, files, signals)
-            finally:
-                os.close(dir_fd)
+            return 3
+        if not pack.has_required:
+            print(f"goodfence review: nothing to review (0 required entries, {len(pack.non_text)} non-text) pack={pack.digest}")
+            return 0
 
-            summary = ", ".join(f"{p['name']}={p['status']}({len(p['findings'])})" for p in entries)
-            display_path = safe_display_text(str(output))
-            try:
-                print(f"goodfence review: exit={exit_code} pack={pack.digest[:16]} out={display_path} [{summary}]", flush=True)
-            except BrokenPipeError:
-                # Redirect the real stdout so shutdown can flush any buffered summary.
-                if sys.stdout is sys.__stdout__:
-                    with suppress(OSError), open(os.devnull, "wb") as sink:
-                        os.dup2(sink.fileno(), sys.stdout.fileno())
-            return exit_code
-        except _Interrupted as exc:
-            return exc.exit_code
-        except (SecretRefusal, PackScopeRefusal, FrameNonceCollisionError) as exc:
-            print(f"REFUSED: {safe_display_text(str(exc))}", file=sys.stderr)
-            return 128 + signals.signum if signals.cancelled() else 3
-        except (OSError, PackGitError, ValueError, RuntimeError) as exc:
-            print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
-            return 128 + signals.signum if signals.cancelled() else 2
+        # Equals `build_review_prompt(pack.digest, chapters)`; the order block holds only host-minted IDs.
+        prompt_text = review_order_block(review_chapters(pack.manifest)) + build_review_prompt(pack.digest)
+        prompt = clear(prompt_text.encode("utf-8"), "prompt", allowlist=allowlist)
+        bodies = prepare_outbound(specs, pack, prompt, secrets, allowlist)
+        if dry_run:
+            if any(setting.gateway_missing for setting in settings.values()):
+                print("REFUSED: required provider environment is missing or blank", file=sys.stderr)
+                return 3
+            print_dry_run_summary(pack)
+            return 0
+
+        output = out_dir if out_dir is not None else state_dir_path("reviews", pack.digest[:16])
+        if out_dir is None:
+            validate_out_dir(output, roots, expected_files=expected)
+        results = dispatch(
+            specs, pack, prompt, settings, bodies, signals=signals, scratch_root=scratch, roots=roots,
+            timeout_s=timeout_s, allowlist=allowlist, base_env=src, python_exe=python_exe,
+        )
+        signals.check()
+        exit_code, entries, files, env_secrets = evaluate_round1(results, pack, settings, allowlist, secrets)
+        files = build_receipt(exit_code, entries, files, env_secrets, pack, prompt, policy, allowlist)
+        signals.check()
+        dir_fd = validate_out_dir(output, roots, expected_files=expected, create=True)
+        assert dir_fd is not None
+        try:
+            publish(dir_fd, files, signals)
+        finally:
+            os.close(dir_fd)
+
+        summary = ", ".join(f"{p['name']}={p['status']}({len(p['findings'])})" for p in entries)
+        display_path = safe_display_text(str(output))
+        print_flushed(f"goodfence review: exit={exit_code} pack={pack.digest[:16]} out={display_path} [{summary}]")
+        return exit_code
+
+    return run_guarded(review)

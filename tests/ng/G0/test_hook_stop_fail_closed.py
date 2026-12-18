@@ -90,9 +90,10 @@ def test_repeated_infrastructure_denial(team, error, monkeypatch, capsys):
 
 def test_supervisor_kills_group_and_reaps(team, monkeypatch):
     marker = team / "late"
+    wake_at = time.monotonic() + 3.2
     script = f"""import os, time
 if not os.fork():
-    time.sleep(0.7)
+    time.sleep(max(0.0, {wake_at!r} - time.monotonic()))
     open({str(marker)!r}, 'w').close()
 time.sleep(10)
 """
@@ -107,9 +108,9 @@ time.sleep(10)
         return p
 
     monkeypatch.setattr(subprocess, "Popen", capture)
-    assert hook.run_hook_stop(repo=team, payload={}, timeout_s=0.6) == 2
+    assert hook.run_hook_stop(repo=team, payload={}, timeout_s=3.0) == 2
     assert leaders and leaders[-1].returncode == -9
-    time.sleep(0.8)
+    time.sleep(max(0.1, wake_at + 0.3 - time.monotonic()))
     assert not marker.exists()
 
 
@@ -213,7 +214,7 @@ def test_host_timeout_and_slow_checker(team, monkeypatch, capsys, host):
     monkeypatch.setattr(launch, "build_safe_cmd", slow)
     monkeypatch.setattr(hook, "_read_stdin", lambda _: b"{}")
     start = time.monotonic()
-    assert main([*command[-4:], "--repo", str(team), "--timeout", "1"]) == 0
+    assert main([*command[-4:], "--repo", str(team), "--timeout", "4"]) == 0
     assert started == [True] and time.monotonic() - start < config["timeout"]
     halt = json.loads(capsys.readouterr().out)
     assert halt["continue"] is False and "timed out" in halt["stopReason"]

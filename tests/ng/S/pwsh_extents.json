@@ -1,0 +1,134 @@
+{
+  "cases": [
+    {
+      "name": "line and block comments",
+      "src": "# line one\nWrite-Host 'hi' <# block\ncomment #> # tail\n",
+      "extents": [
+        [
+          0,
+          10
+        ],
+        [
+          22,
+          26
+        ],
+        [
+          27,
+          46
+        ],
+        [
+          47,
+          53
+        ]
+      ]
+    },
+    {
+      "name": "single quotes and doubled",
+      "src": "$a = 'hello ''world'''\n$b = ‘smart’\n",
+      "extents": [
+        [
+          5,
+          22
+        ],
+        [
+          28,
+          35
+        ]
+      ]
+    },
+    {
+      "name": "double quotes escapes and subexpr",
+      "src": "$a = \"hi `\"there`\" $(\"nested 'sq'\" <# c #>) end\"\n",
+      "extents": [
+        [
+          21,
+          34
+        ],
+        [
+          35,
+          42
+        ],
+        [
+          5,
+          48
+        ]
+      ]
+    },
+    {
+      "name": "single here-string and empty",
+      "src": "$h = @'\nline 1 'q' # not comment\n'@\n$e = @'\n'@\n",
+      "extents": [
+        [
+          5,
+          35
+        ],
+        [
+          41,
+          46
+        ]
+      ]
+    },
+    {
+      "name": "double here-string with nested here-string",
+      "src": "$x = @\"\n\"q\" it's $(@\"\ninner\n\"@) b\n\"@\n",
+      "extents": [
+        [
+          19,
+          30
+        ],
+        [
+          5,
+          36
+        ]
+      ]
+    },
+    {
+      "name": "curly double here-string",
+      "src": "$x = @“\n$(Write-Host \"ok\")\n”@\n",
+      "extents": [
+        [
+          21,
+          25
+        ],
+        [
+          5,
+          29
+        ]
+      ]
+    },
+    {
+      "name": "hash in word and stop-parsing and braced var",
+      "src": "Write-Host foo#bar\n/bin/echo --% a ' b\n${a'b#c(}=1\n# real comment\n",
+      "extents": [
+        [
+          51,
+          65
+        ]
+      ]
+    },
+    {
+      "name": "backtick before here-string terminator",
+      "src": "$x = @\"\nhello`\n\"@\n",
+      "extents": [
+        [
+          5,
+          17
+        ]
+      ]
+    },
+    {
+      "name": "crlf normalized here-string",
+      "src": "$x = @\"\r\nline1\r\n\"@\r\n# end\r\n",
+      "extents": [
+        [
+          5,
+          16
+        ],
+        [
+          17,
+          22
+        ]
+      ]
+    }
+  ]
+}

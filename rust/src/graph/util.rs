@@ -35,6 +35,7 @@ pub(crate) fn skip<'a>(
     if d.rule == "goodfence-bare-cr" {
         return ("goodfence-bare-cr", path, "bare carriage return");
     }
-    let (symbol, actual) = d.detail.split_once(['\0', '\t']).unwrap_or((&d.rule, &d.detail));
+    let (_, display) = crate::facts_types::snapshot::DirectiveFact::split(d);
+    let (symbol, actual) = display.split_once(['\0', '\t']).unwrap_or((&d.rule, &d.detail));
     ("goodfence-test-skip-added", symbol, actual)
 }

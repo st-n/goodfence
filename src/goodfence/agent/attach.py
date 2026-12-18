@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 
 from goodfence.agent.launch import build_safe_python_env, run_bounded
+from goodfence.agent.next_steps import with_next_steps
+from goodfence.agent.prepush_refs import hook_environment_warning, managed_python, python_template
 from goodfence.agent.safeio import (
     GitAdminPaths,
     UnsafePathError,
@@ -83,7 +85,7 @@ def _hook_interpreter() -> tuple[str | None, str]:
         return None, "Python interpreter is ephemeral or its pathname is unsafe"
     try:
         proc = run_bounded(
-            [exe, "-E", "-P", "-c", "import goodfence"], cwd="/", env=build_safe_python_env(),
+            [exe, "-B", "-E", "-P", "-c", "import goodfence"], cwd="/", env=build_safe_python_env(),
             stdout_limit=8192, timeout_s=10,
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -104,14 +106,21 @@ def _install_pre_push_hook(repo: Path, admin: GitAdminPaths) -> str:
     hooks, err = git_hooks_path(repo)
     if hooks is None:
         raise OSError(err or "cannot determine core.hooksPath")
-    if not is_default_hooks_path(hooks, admin.common_git_dir or admin.worktree_git_dir):
+    if not is_default_hooks_path(hooks, admin.common_git_dir or admin.worktree_git_dir, repo):
         return f"skipped pre-push hook (custom core.hooksPath={hooks})"
     exe, reason = _hook_interpreter()
     if exe is None:
         return f"skipped pre-push hook ({reason}; install persistently and re-run goodfence attach)"
-    py = shlex.quote(exe)
-    body = (f"#!/bin/sh\n[ -x {py} ] || {{ echo 'goodfence: Python interpreter missing; "
-            f"re-run goodfence attach' >&2; exit 2; }}\nexec {py} -E -P -m goodfence hook pre-push\n")
+    # Probe the actual pinned CLI with harmless operands and empty stdin.
+    # v0.12 rejects them before dispatch. Never forward a real URL to it.
+    try:
+        probe = run_bounded(
+            [exe, "-B", "-E", "-P", "-m", "goodfence", "hook", "pre-push", "--root", "probe"],
+            cwd="/", env=build_safe_python_env(), stdout_limit=8192, timeout_s=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return "skipped pre-push hook (interpreter probe failed)"
+    body = python_template(exe, forward=probe.returncode == 0)
     rel = "hooks/pre-push"
     try:
         existing = safe_read_repo_file(admin.worktree_git_dir, rel, root_identity=admin.identity)
@@ -125,9 +134,9 @@ def _install_pre_push_hook(repo: Path, admin: GitAdminPaths) -> str:
     except UnsafePathError:
         pass
     else:
-        if existing == PRE_PUSH_HOOK_CONTENT.encode("utf-8"):
+        if existing == PRE_PUSH_HOOK_CONTENT.encode() or managed_python(existing):
             path, changed = safe_rmw_repo_file(
-                admin.worktree_git_dir, rel, lambda text: body if text == PRE_PUSH_HOOK_CONTENT else text,
+                admin.worktree_git_dir, rel, lambda text: body if text.encode() == existing else text,
                 default_mode=0o755, root_identity=admin.identity, repo=repo,
             )
             if changed:
@@ -146,6 +155,7 @@ def _finish_attach(
         if pre_push:
             hook_msg = (_install_pre_push_hook(toplevel, admin) if admin is not None else
                         "skipped pre-push hook (submodule/separate-git-dir layout)")
+            hook_msg += hook_environment_warning()
         if admin is not None:
             _write_worktree_marker(admin, mode=mode, target=target)
         return 0, f"\n  hook: {safe_display_text(hook_msg)}" if hook_msg else ""
@@ -159,7 +169,7 @@ def run_attach_cli(
     *, repo: Path, target: str | None = None, mode: str = "local", pre_push: bool = False,
 ) -> int:
     try:
-        return _attach(repo, target, mode, pre_push)
+        return with_next_steps(_attach(repo, target, mode, pre_push))
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
         return 2

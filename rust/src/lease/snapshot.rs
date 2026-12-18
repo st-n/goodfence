@@ -45,7 +45,7 @@ fn binding(args: &Args, policy: &[u8], view: &View) -> Result<blake3::Hash> {
             frame(&mut h, &item.mode.to_be_bytes());
             frame(&mut h, item.oid.as_bytes());
             if kind == "work" && item.mode != 0o160000 {
-                frame(&mut h, view.raw.get(path).ok_or_else(mismatch)?);
+                frame(&mut h, &view.raw.get(path).ok_or_else(mismatch)?.digest);
             }
         }
     }

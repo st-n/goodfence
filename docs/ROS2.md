@@ -1,12 +1,12 @@
 # Adopt Goodfence in a ROS 2 workspace
 
-Use the Git root above `src/` as the policy root. The examples assume ament CMake packages with exported include directories, Python policy code and a `robot_msgs` interface package. Replace the example paths with checked paths from your workspace.
+Use the Git root above `src/` as the policy root. The examples assume ament CMake packages with exported include directories, Python policy code and a `robot_msgs` interface package. Replace the example paths with checked paths from your workspace. C++ include rules (`[layers.cpp]`) and `cpp-import` require the Python CLI; `goodfence.exe` exits `2` on policies containing `[layers.cpp]`.
 
 ## Export and inspect commands
 
 In a trusted build environment with the workspace dependencies available, generate per-package compilation databases.
 
-```sh
+```sh gf:norun=needs-build-tools
 colcon build --cmake-args -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 goodfence cpp-import --colcon build
 ```
@@ -15,7 +15,7 @@ The importer looks one package deep at `build/*/compile_commands.json`. It only 
 
 For databases produced in a different checkout, bind its absolute source prefix to the local repository root. Keep the same mapping in verification.
 
-```sh
+```sh gf:norun=needs-build-tools
 goodfence cpp-import --colcon build --map-prefix /builder/robot_ws=.
 ```
 
@@ -66,7 +66,7 @@ Run `goodfence report --json` and inspect `goodfence report --layer-baseline`. R
 
 Regenerate databases for the integrated revision in a trusted build job. Use a clean checkout with the reviewed config committed at HEAD. For a mapped workspace, run both commands in order.
 
-```sh
+```sh gf:norun=needs-build-tools
 set -e
 goodfence cpp-import --colcon build --map-prefix /builder/robot_ws=. --verify
 goodfence check --ci --target origin/main

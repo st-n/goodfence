@@ -17,7 +17,6 @@ import random
 import re
 import selectors
 import signal
-import ssl
 import stat
 import subprocess
 import sys
@@ -389,11 +388,10 @@ def frame_nonce_for_pack(pack_digest: str) -> str:
     return hashlib.sha256((pack_digest + "frame").encode("utf-8")).hexdigest()[:32]
 
 
-def render_http_user_message(pack: EvidencePack) -> str:
-    """Renders nonce-framed pack blobs for `openai-compat` user message; refuses if any blob contains nonce."""
-    nonce = frame_nonce_for_pack(pack.digest)
+def render_pack_blocks(pack: EvidencePack, nonce: str) -> list[str]:
+    """Frames every pack blob under `nonce`; refuses if any blob contains it."""
     nonce_b = nonce.encode("ascii")
-    blocks = [f"Review sealed pack {pack.digest}. Respond strictly with `REVIEW goodfence-review/1 pack={pack.digest}`.\n"]
+    blocks = []
     for rel in sorted(pack.files):
         cleared = pack.files[rel]
         if not isinstance(cleared, Cleared):
@@ -411,7 +409,13 @@ def render_http_user_message(pack: EvidencePack) -> str:
         if body and not body.endswith("\n"):
             body += "\n"
         blocks.append(f"<<<DATA {fid} {side} {cleared.sha256} {nonce}\n{body}>>>END {nonce}\n")
-    return "\n".join(blocks)
+    return blocks
+
+
+def render_http_user_message(pack: EvidencePack) -> str:
+    """Renders nonce-framed pack blobs for `openai-compat` user message; refuses if any blob contains nonce."""
+    intro = f"Review sealed pack {pack.digest}. Respond strictly with `REVIEW goodfence-review/1 pack={pack.digest}`.\n"
+    return "\n".join([intro, *render_pack_blocks(pack, frame_nonce_for_pack(pack.digest))])
 
 
 def _kill_group(pid: int) -> None:
@@ -709,9 +713,9 @@ def run_provider(
     timeout_s: float = 120.0, allowlist: frozenset[str] = frozenset(),
     base_env: Mapping[str, str] | None = None, python_exe: str | None = None,
     scratch_root: Path | None = None, cancelled: Callable[[], bool] = lambda: False,
-    http_body: bytes | None = None,
+    http_body: bytes | None = None, max_report_bytes: int = MAX_REPORT_BYTES,
 ) -> ProviderRunResult:
-    """Execute one provider against a verified sealed pack and cleared prompt."""
+    """Execute one provider against a verified sealed pack and cleared prompt; reports stop at `max_report_bytes + 1`."""
     if not isinstance(cleared_prompt, Cleared) or not all(isinstance(v, Cleared) for v in pack.files.values()):
         raise TypeError("providers require a Cleared prompt and pack files")
     if compute_pack_digest(pack.files) != pack.digest:
@@ -744,7 +748,7 @@ def run_provider(
                 out_file = work / f"{spec.client}_report.md"
             cmd = build_cli_argv(spec, pack_dir=cwd, out_path=out_file, codex_base_url=env.get("OPENAI_BASE_URL"))
             stdin = cleared_prompt.data
-            cap = MAX_REPORT_BYTES + 1
+            cap = max_report_bytes + 1
         else:
             cwd = work
             cmd = build_safe_cmd((), python_exe=python_exe, module="goodfence.review.http_child")
@@ -768,5 +772,5 @@ def run_provider(
             return ProviderRunResult(spec, status if status != "ok" else "error", None, env_secrets)
         if not is_cli:
             return _http_result(spec, stdout, env_secrets)
-        report = stdout if out_file is None else _read_regular_capped(out_file, MAX_REPORT_BYTES + 1)
+        report = stdout if out_file is None else _read_regular_capped(out_file, max_report_bytes + 1)
         return ProviderRunResult(spec, "ok" if report is not None else "error", report, env_secrets)

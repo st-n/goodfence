@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-import tomllib
 from pathlib import Path
 from typing import Any
 
+from goodfence.agent.prepush_refs import load_toml
 from goodfence.agent.safeio import safe_write_repo_file
 from goodfence.config import DEFAULT_FAIL_LINES, DEFAULT_WARN_LINES, toml_str
 from goodfence.layer_config import format_layer_edges, parse_layer_edges
@@ -27,7 +27,7 @@ def _is_non_neg_int(val: Any) -> bool:
 def parse_baseline_toml(txt: str) -> tuple[dict[str, Any] | None, list[CloneFamily] | None, str | None]:
     """Parses and strictly validates `.goodfence/baseline.toml` (`goodfence/1` or `goodfence/2`)."""
     try:
-        doc = tomllib.loads(txt)
+        doc = load_toml(txt)
     except Exception as exc:
         return None, None, f"malformed {BASELINE_REL}: {exc}"
     if not isinstance(doc, dict):
@@ -139,7 +139,7 @@ def migrate_baseline_text(
 def variants_detector(txt: str | None) -> Any:
     """The unit `variants.toml` commits to: its `detector` tag, else `goodfence/1` once it has a row, else none."""
     try:
-        doc = tomllib.loads(txt or "")
+        doc = load_toml(txt or "")
     except Exception:
         return None
     return doc.get("detector", LEGACY_DETECTOR if doc.get("variant") else None)
@@ -154,7 +154,7 @@ def detector_of(baseline_doc: dict[str, Any] | None, variants_text: str | None =
 def parse_variants_toml(txt: str, *, detector: str | None = None) -> tuple[list[dict[str, Any]] | None, str | None]:
     """Parses and validates `.goodfence/variants.toml`; `detector` is the tag of the baseline it must agree with."""
     try:
-        doc = tomllib.loads(txt)
+        doc = load_toml(txt)
     except Exception as exc:
         return None, f"malformed {VARIANTS_REL}: {exc}"
     schema = doc.get("schema")

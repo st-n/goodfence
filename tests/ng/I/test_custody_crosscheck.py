@@ -79,3 +79,13 @@ if __name__ == "__main__":
     test_forbid_unsafe_and_zero_command_in_custody()
     check_release_binary(RUST_DIR / "target" / "release" / "goodfence")
     print("ALL LANE I CROSS-CHECKS PASSED")
+
+
+def test_tripwire_still_blocks_uname_after_platform_priming(tripwire):
+    """platform.platform() is primed before arming; the allow-list itself must not have grown."""
+    import platform
+    import pytest
+    import subprocess
+    assert platform.platform()
+    with pytest.raises(tripwire.error, match="goodfence-tripwire: subprocess.Popen: executable"):
+        subprocess.run(["uname", "-p"], capture_output=True)

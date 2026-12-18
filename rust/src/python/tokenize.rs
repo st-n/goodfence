@@ -34,6 +34,51 @@ pub(super) struct Token<'a> {
     pub start: usize,
 }
 
+impl Token<'_> {
+    pub fn is_identifier(&self) -> bool {
+        self.kind == Name
+            && !matches!(
+                self.raw,
+                "None"
+                    | "True"
+                    | "False"
+                    | "async"
+                    | "await"
+                    | "class"
+                    | "def"
+                    | "for"
+                    | "in"
+                    | "if"
+                    | "else"
+                    | "elif"
+                    | "or"
+                    | "and"
+                    | "not"
+                    | "is"
+                    | "try"
+                    | "except"
+                    | "finally"
+                    | "as"
+                    | "with"
+                    | "while"
+                    | "from"
+                    | "import"
+                    | "return"
+                    | "yield"
+                    | "pass"
+                    | "del"
+                    | "assert"
+                    | "raise"
+                    | "lambda"
+                    | "break"
+                    | "continue"
+                    | "global"
+                    | "nonlocal"
+            )
+            && super::xid::identifier(self.raw)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Lex<'a> {
     rest: &'a str,
@@ -147,7 +192,6 @@ impl<'a> Lex<'a> {
     fn code(&mut self, level: usize) -> Option<bool> {
         let field = level > 0;
         let mut nesting = vec![];
-        let mut underflow = 0;
         let mut indents = vec![(0, 0)];
         let mut bol = !field;
         let mut logical = false;
@@ -234,13 +278,7 @@ impl<'a> Lex<'a> {
                     }
                     continue;
                 }
-                b'}' if field && nesting.is_empty() && underflow > 0 => {
-                    if level > underflow {
-                        self.take(Op, 1)
-                    }
-                    return None;
-                }
-                b'}' | b':' if field && nesting.is_empty() && underflow == 0 => return Some(false),
+                b'}' | b':' if field && nesting.is_empty() => return Some(false),
                 _ => (),
             }
             logical = true;
@@ -287,10 +325,7 @@ impl<'a> Lex<'a> {
                     }
                     b')' | b']' | b'}' => {
                         if field && nesting.is_empty() {
-                            underflow += 1;
-                            if underflow > level {
-                                return None;
-                            }
+                            return None;
                         }
                         self.invalid |=
                             nesting.pop() != Some(if b[0] == b')' { b'(' } else { b[0] - 2 });
@@ -305,9 +340,6 @@ impl<'a> Lex<'a> {
                 .find(|op| s.starts_with(**op))
                 .map_or(1, |op| op.len());
                 self.take(Op, len);
-                if field && underflow == 1 && b[0] == b'}' && nesting.is_empty() {
-                    return Some(true);
-                }
             }
         }
         if field || !nesting.is_empty() {

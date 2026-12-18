@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import errno
 import fcntl
 import hashlib
@@ -25,6 +26,15 @@ from goodfence.agent.hook import run_hook_stop
 from goodfence.agent.safeio import state_dir_path
 from tests._kit import cli_main, git_commit_all, git_init_and_commit, git_run
 
+LOCKED_ENABLE_COPY = (  # FABLE_CONSENT_LOCKED s3(a), verbatim.
+    "Local impact counts are on: agent blocks and paired clears, stored only on this machine.\n"
+    "These counts are never uploaded. Turn off anytime: goodfence impact --disable-local\n"
+    "The public CI Scoreboard is separate and stays off unless you set it up in a repository.\n"
+)
+NETWORK_MODULES = frozenset({
+    "socket", "ssl", "select", "selectors", "asyncio", "urllib", "http", "httplib", "requests", "httpx", "aiohttp", "smtplib",
+    "ftplib", "telnetlib", "xmlrpc", "webbrowser", "ctypes", "cffi", "multiprocessing", "concurrent",
+})
 CLEAN, NOISY = "def f():\n    return 1\n", "def f():\n    return 1  # noqa: E501\n"
 SUPP = "goodfence-suppression-grown"
 FINDING = SimpleNamespace(rule=SUPP, file="pkg/a.py", severity="HARD FAIL")
@@ -63,7 +73,7 @@ def enable(monkeypatch, cwd: Path) -> None:
         (cwd := cwd / "cwd").mkdir(exist_ok=True)
     monkeypatch.setattr(terminal, "_require_interactive_tty", lambda verb: True)
     monkeypatch.chdir(cwd)
-    assert run("--enable-local") == (0, f"goodfence impact: local counts enabled for this OS user ({state()})\n", "")
+    assert run("--enable-local") == (0, LOCKED_ENABLE_COPY, "")
 
 
 def check(repo: Path, *args: str, capsys) -> tuple[int, str]:
@@ -240,7 +250,7 @@ def test_late_veto_under_the_lock_blocks_reports_and_consent(tmp_path, monkeypat
     seed_counts(impact.dump_counts({(now(), "rust", SUPP, "blocked"): 2}))
     real, locked = impact._flock, []
     def late_veto(fd, deadline):
-        locked.append(os.path.samefile(f"/proc/self/fd/{fd}", state()))
+        locked.append(os.path.samestat(os.fstat(fd), os.stat(state())))
         (repo / impact.MARKER).write_text("")  # The veto lands after the unlocked probe, before the lock is held.
         return real(fd, deadline)
     monkeypatch.setattr(impact, "_flock", late_veto)
@@ -261,13 +271,14 @@ def test_bump_never_leaks_its_state_directory_fd(tmp_path, monkeypatch, body, mo
     repo = _bump(tmp_path, monkeypatch)
     (state() / impact.ENABLED).write_text(body)
     os.chmod(state() / impact.ENABLED, mode)
-    before = sorted(os.listdir("/proc/self/fd"))
+    fd_dir = "/proc/self/fd" if os.path.isdir("/proc/self/fd") else "/dev/fd"
+    before = sorted(os.listdir(fd_dir))
     for _ in range(3):
         try:
             impact._bump(repo, "python", SUPP, "blocked")
         except OSError:
             pass
-    assert sorted(os.listdir("/proc/self/fd")) == before and counts() is None
+    assert sorted(os.listdir(fd_dir)) == before and counts() is None
 
 
 def _bump(tmp_path: Path, monkeypatch) -> Path:
@@ -534,3 +545,14 @@ def test_equal_projections_give_identical_bytes_without_canaries(tmp_path, monke
         assert run("--reset-local")[0] == 0
     assert results[0] == results[1]
     assert not any(c in blob for c in ("ALPHA7", "OMEGA9", "pkg", "W-") for blob in map(str, results[0]))
+
+
+def test_enable_copy_is_the_locked_text_and_impact_has_no_network_code_path():
+    assert "\n".join(impact.ENABLE_COPY) + "\n" == LOCKED_ENABLE_COPY
+    tree = ast.parse(Path(impact.__file__).read_text("utf-8"))
+    imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    imported |= {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and not n.level}
+    assert not imported & NETWORK_MODULES, imported & NETWORK_MODULES
+    dynamic = {"__import__", "import_module", "eval", "exec", "urlopen", "create_connection", "getaddrinfo", "gethostbyname"}
+    names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+    assert not names & dynamic, names & dynamic

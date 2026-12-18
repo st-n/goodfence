@@ -101,7 +101,11 @@ _DEVICES = {"con", "prn", "aux", "nul", "conin$", "conout$", "clock$",
             *(f"{dev}{n}" for dev in ("com", "lpt") for n in range(10))}
 
 _SOURCE_SUFFIXES = tuple((".py .rs .c .cc .cpp .cxx .h .hh .hpp .cs .swift .kt .kts .js .jsx .ts .tsx .mjs .cjs .mts .cts "
-                          ".wgsl .wesl .hlsl .hlsli .ush .usf .fxh .cginc .compute .gdshader .gdshaderinc").split())
+                          ".wgsl .wesl .hlsl .hlsli .ush .usf .fxh .cginc .compute .gdshader .gdshaderinc "
+                          ".sh .bash .ps1 .psm1 .psd1").split())
+
+def source_path(path):
+    return path.lower().endswith((*_SOURCE_SUFFIXES, ".uproject", ".uplugin")) or path.rpartition("/")[2] == "Cargo.toml"
 
 def monitored_path(raw):
     path = os.fsdecode(raw).casefold()
@@ -358,3 +362,14 @@ def structural_entries(comparison: Comparison) -> list[Change]:
     changes = list(comparison.tracked)
     seen = {new for _, _, new in changes}
     return changes + [("A", path, path) for path in sorted(comparison.untracked - seen)]
+
+def hex_target(repo, ref, run):
+    """Resolve object prefixes independently of Git's preference for named refs."""
+    rc, raw, _ = run(repo, ["rev-parse", "--disambiguate=" + ref.lower()])
+    ids = set(raw.splitlines())
+    if rc or len(ids) > 1:
+        return []
+    names = {f"refs/{ns}/{ref}" for ns in ("heads", "tags", "remotes")}
+    rc, raw, _ = run(repo, ["for-each-ref", "--format=%(refname)", *sorted(names)])
+    named = names.intersection(raw.splitlines())
+    return [] if rc or len(named) > 1 else sorted(ids | named)

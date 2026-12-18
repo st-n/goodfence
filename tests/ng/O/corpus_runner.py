@@ -217,15 +217,15 @@ def native_stream(binary: Path, root: Path, *args: str) -> str:
 def assert_native_facts(root: Path, args: Sequence[str], native: str) -> str:
     rc, host, err = run_blackbox_cli(root, args)
     assert rc == 0, err
-    # Native targets 3.14.4 f-string syntax and tokenization. Also check the host verdict.
-    expected = host
-    if sys.version_info[:3] != (3, 14, 4):
+    # Native targets CPython 3.14 (Unicode 16.0.0); any 3.14.x oracle works and only the header's patch label is ignored.
+    header, expected = json.loads(host.partition("\n")[0]), host
+    if sys.version_info[:2] != (3, 14):
         rc, expected, err = run_blackbox_cli(root, args, python_exe="python3.14")
         assert rc == 0, err
-        header = json.loads(host.partition("\n")[0])
-        assert header["python_version"] == ".".join(map(str, sys.version_info[:3]))
-        assert json.loads(expected.partition("\n")[0]) == {**header, "python_version": "3.14.4"}
-    report = compare_fact_streams(expected, native)
+        assert {**json.loads(expected.partition("\n")[0]), "python_version": header["python_version"]} == header
+    oracle, target = (json.loads(t.partition("\n")[0])["python_version"] for t in (expected, native))
+    assert header["python_version"] == ".".join(map(str, sys.version_info[:3])) and oracle.startswith("3.14.") and target == "3.14.4", (oracle, target)
+    report = compare_fact_streams(expected, native, ignore_python_version=True)
     assert report.lhs_file_count > 0 and report.equal, (report.summary(), report.mismatches[:3])
     return host
 

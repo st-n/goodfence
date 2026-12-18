@@ -240,7 +240,10 @@ fn qa_m5_2_live_os_probes_closed_stdout_real_epipe_and_dev_full_all_exit_two() {
         let status = finish_probe(&mut guard);
         assert_eq!(status.code(), Some(0), "clean control twin must exit 0");
         let out_str = String::from_utf8(out).expect("UTF-8 stdout");
-        let halt_line = out_str.lines().rfind(|l| l.starts_with('{')).expect("halt JSON line");
+        // Under `RUST_TEST_THREADS=1` libtest prints `test <name> ... ` without a newline before the child's own
+        // output, so the record is not at the start of a line. Take the JSON object from its first brace to the end of it.
+        let from_brace = &out_str[out_str.find('{').expect("halt JSON object")..];
+        let halt_line = from_brace.lines().next().expect("halt JSON line");
         let v: Value = serde_json::from_str(halt_line).expect("clean halt JSON");
         assert_eq!(v["continue"], Value::Bool(false));
         assert_eq!(v["stopReason"], Value::String("Owner required: live probe cause".to_owned()));

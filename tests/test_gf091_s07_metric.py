@@ -94,8 +94,8 @@ def test_current_ratchet_projection():
     src = (ROOT / "src/goodfence/ratchet.py").read_text(encoding="utf-8")
     joined = colon_joins(src)
     assert ast.dump(ast.parse(joined)) == ast.dump(ast.parse(src))
-    assert not compare(python(src), python(src + 8 * B), lang="python", limit=810)
-    assert "proj" in compare(python(src), python(joined + 56 * B), lang="python", limit=810)
+    assert not compare(python(src), python(src + 8 * B), lang="python", limit=860)
+    assert "proj" in compare(python(src), python(joined + 56 * B), lang="python", limit=860)
 
 
 def test_ratchet_projection(pinned):

@@ -33,16 +33,23 @@ EXPECTED_PINS = {
     "actions/attest": "1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2",
     "azure/login": "a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0",
     "azure/artifact-signing-action": "c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0",
+    "pypa/gh-action-pypi-publish": "7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3",
+    "google-github-actions/auth": "7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0",
 }
-TOP_PERMISSIONS = {"ci.yml": {"contents": "read"}, "release.yml": {}}
+SCOREBOARD = {"scoreboard.yml": "submit", "scoreboard-delete.yml": "submit-delete"}  # file -> the one job that holds id-token
+TOP_PERMISSIONS = {"ci.yml": {"contents": "read"}, "release.yml": {}, "scoreboard.yml": {}, "scoreboard-delete.yml": {}}
+NATIVE_BUILDS = ("build-native-linux-x64", "build-native-linux-arm64", "build-native-macos-arm64", "build-native-win-x64")
 RELEASE_PERMISSIONS = {"verify-tag": {"contents": "read"}, "ci": {"contents": "read"}, "build": {"contents": "read"},
-                       "build-native-win": {"contents": "read"},
+                       **{job: {"contents": "read"} for job in NATIVE_BUILDS},
                        "sign-windows": {"contents": "read", "id-token": "write"},
+                       "package-win-zip": {"contents": "read"},
                        "attest": {"contents": "read", "id-token": "write", "attestations": "write"},
-                       "publish": {"contents": "write"}}
+                       "publish-release": {"contents": "write"},
+                       "publish-pypi": {"id-token": "write", "contents": "read"}}
 WRITE_GRANTS = {("release.yml", "sign-windows", "id-token"),
                 ("release.yml", "attest", "id-token"), ("release.yml", "attest", "attestations"),
-                ("release.yml", "publish", "contents")}
+                ("release.yml", "publish-release", "contents"), ("release.yml", "publish-pypi", "id-token"),
+                *(( name, job, "id-token") for name, job in SCOREBOARD.items())}
 TAG_PUSH = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
 BUILD_GUARD = ("${{ !cancelled() && (github.event_name == 'workflow_dispatch' || "
                "needs.verify-tag.result == 'success') }}")
@@ -50,12 +57,21 @@ RELEASE_GUARDS = {
     "verify-tag": ("github.event_name == 'push' && github.ref_type == 'tag'", None),
     "ci": ("github.event_name == 'push' && github.ref_type == 'tag'", "verify-tag"),
     "build": (BUILD_GUARD, "verify-tag"),
-    "build-native-win": (BUILD_GUARD, "verify-tag"),
-    "sign-windows": (TAG_PUSH, "[build-native-win, ci]"),
-    "attest": (TAG_PUSH, "[build, ci, sign-windows]"),
-    "publish": (TAG_PUSH, "attest"),
+    **{job: (BUILD_GUARD, "verify-tag") for job in NATIVE_BUILDS},
+    "sign-windows": (TAG_PUSH, "[build-native-win-x64, ci]"),
+    "package-win-zip": (TAG_PUSH, "sign-windows"),
+    "attest": (TAG_PUSH, "[build, ci, build-native-linux-x64, build-native-linux-arm64, build-native-macos-arm64, package-win-zip]"),
+    "publish-release": (TAG_PUSH, "attest"),
+    "publish-pypi": (TAG_PUSH, "[publish-release]"),
 }
-RELEASE_ENV_JOBS = {"sign-windows", "attest"}
+# D3: only the Windows signing job runs in the `release` environment; PyPI publishing has its own `pypi` environment.
+RELEASE_ENV_JOBS = {"sign-windows"}
+PYPI_ENVIRONMENT = {"name": "pypi", "url": "https://pypi.org/p/goodfence"}
+# These jobs handle signed or attested bytes and credentials: none may check out or run repository code. package-win-zip
+# holds no credential and packs with an inline stdlib `python3 -I -S -c`, so only the repository itself is off limits there.
+NO_REPO_CODE_JOBS = {("release.yml", job) for job in ("sign-windows", "attest", "publish-release", "publish-pypi")}
+NO_CHECKOUT_JOBS = {("release.yml", "package-win-zip")}
+NO_CHECKOUT = re.compile(r"actions/checkout|\bgit\b|scripts/|packaging/")
 NO_REPO_CODE = re.compile(r"actions/checkout|\b(?:uv|uvx|python3?|pip|git)\b|scripts/|packaging/")
 CONSTRAINED_BUILD = "--no-create-gitignore --build-constraints .github/release/build-constraints.txt --require-hashes"
 
@@ -149,11 +165,15 @@ def lint(texts: dict[str, str]) -> list[str]:
                 errors.append(f"{name}:{job_id}: reusable workflow must be {LOCAL_CALL}")
             for step in job.get("steps") or []:
                 errors.extend(f"{name}:{job_id}: {e}" for e in _lint_step(step))
-                if (name, job_id) in {("release.yml", "sign-windows"), ("release.yml", "attest"), ("release.yml", "publish")} and NO_REPO_CODE.search(
-                        f"{step.get('uses', '')}\n{step.get('run', '')}"):
+                text = f"{step.get('uses', '')}\n{step.get('run', '')}"
+                if ((name, job_id) in NO_REPO_CODE_JOBS and NO_REPO_CODE.search(text)
+                        or (name, job_id) in NO_CHECKOUT_JOBS and NO_CHECKOUT.search(text)):
                     errors.append(f"{name}:{job_id}: must not check out or run repository code")
     if "release.yml" in docs:
         errors.extend(_lint_release(docs["release.yml"]))
+    for name, id_token_job in SCOREBOARD.items():
+        if name in docs:
+            errors.extend(_lint_scoreboard(name, docs[name], id_token_job))
     if "ci.yml" in docs:
         errors.extend(_lint_ci(docs["ci.yml"]))
     return errors
@@ -191,8 +211,25 @@ def _lint_release(doc: dict) -> list[str]:
             errors.append(f"release.yml:{job_id}: permissions must be {RELEASE_PERMISSIONS.get(job_id)}")
         if (job.get("if"), job.get("needs")) != RELEASE_GUARDS.get(job_id):
             errors.append(f"release.yml:{job_id}: if/needs guard changed")
-        if ("environment" in job) != (job_id in RELEASE_ENV_JOBS) or job.get("environment", "release") != "release":
-            errors.append(f"release.yml:{job_id}: only sign-windows and attest run in environment release")
+        if ("environment" in job) != (job_id in RELEASE_ENV_JOBS | {"publish-pypi"}) or job.get("environment") != (
+                PYPI_ENVIRONMENT if job_id == "publish-pypi" else "release" if job_id in RELEASE_ENV_JOBS else None):
+            errors.append(f"release.yml:{job_id}: only sign-windows runs in environment release and only publish-pypi in environment pypi")
+    return errors
+
+
+def _lint_scoreboard(name: str, doc: dict, id_token_job: str) -> list[str]:
+    """A reusable workflow that is called with an OIDC token: one permission per job, and the token job never checks out."""
+    errors = []
+    if doc.get("on") != {"workflow_call": None}:
+        errors.append(f"{name}: triggers must be exactly workflow_call without inputs")
+    for job_id, job in doc["jobs"].items():
+        perms = _permissions(job.get("permissions")) or {}
+        if len(perms) != 1 or ("id-token" in perms) != (job_id == id_token_job):
+            errors.append(f"{name}:{job_id}: exactly one permission, and id-token only in {id_token_job}")
+        if job.get("continue-on-error") != "true":
+            errors.append(f"{name}:{job_id}: continue-on-error must be true (a scoreboard failure never fails the caller)")
+        if job_id == id_token_job and any("actions/checkout" in str(step.get("uses", "")) for step in job.get("steps") or []):
+            errors.append(f"{name}:{job_id}: the id-token job must not check out")
     return errors
 
 
@@ -217,7 +254,7 @@ def _step(name: str, job: str, title: str) -> dict:
 
 def test_real_workflows_pass_the_supply_chain_lint():
     texts = _texts()
-    assert set(texts) == {"ci.yml", "release.yml"}
+    assert set(texts) == {"ci.yml", "release.yml", "scoreboard.yml", "scoreboard-delete.yml"}
     assert lint(texts) == []
     uses = [u for t in texts.values() for u in re.findall(r"^\s*(?:- )?uses: (.+)$", t, re.M)]
     assert uses.count(LOCAL_CALL) == 1 and {u.partition("@")[0] for u in uses if u != LOCAL_CALL} == set(EXPECTED_PINS)
@@ -226,7 +263,11 @@ def test_real_workflows_pass_the_supply_chain_lint():
     attest = [s.get("with", {}) for s in release["jobs"]["attest"]["steps"] if "actions/attest@" in s.get("uses", "")]
     assert len(attest) == 2 and "sbom-path" not in attest[0] and attest[1]["sbom-path"] == "${{ steps.files.outputs.sbom }}"
     assert all("goodfence-*-py3-none-any.whl" in a["subject-path"] and ".tar.gz" in a["subject-path"] for a in attest)
-    assert "native-win-signed/goodfence.exe" in attest[0]["subject-path"]
+    assert attest[0]["subject-path"].split() == [
+        "release-dist/goodfence-*-py3-none-any.whl", "release-dist/goodfence-*.tar.gz", "release-dist/SHA256SUMS.txt",
+        "release-native/goodfence-*.tar.gz", "release-native/SHA256SUMS-native.txt",
+        "native-win-final/goodfence.exe", "native-win-final/LICENSE", "native-win-final/THIRD_PARTY_NOTICES.md",
+        "native-win-final/COPYRIGHT-library.html", "native-win-final/goodfence-*-win-x64.zip", "native-win-final/SHA256SUMS-win.txt"]
     sign_steps = [s.get("with", {}) for s in release["jobs"]["sign-windows"]["steps"]
                   if "azure/artifact-signing-action@" in s.get("uses", "")]
     assert len(sign_steps) == 1
@@ -244,15 +285,17 @@ def test_release_build_is_reproducible_and_publish_is_draft_only():
         assert needle in build, needle
     uploads = {s["with"]["name"]: s["with"] for s in release["jobs"]["build"]["steps"] if "upload-artifact" in s.get("uses", "")}
     assert set(uploads) == {"release-dist", "release-notes"} and all(u["retention-days"] == "7" for u in uploads.values())
-    publish = release["jobs"]["publish"]["steps"][-1]
+    publish = release["jobs"]["publish-release"]["steps"][-1]
     assert publish["env"] == {"GH_TOKEN": "${{ github.token }}", "TAG": "${{ github.ref_name }}"}
     assert 'gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft' in publish["run"]
-    assert "sha256sum -c --strict SHA256SUMS.txt" in publish["run"]
+    for checked in ("release-dist && sha256sum -c --strict SHA256SUMS.txt", "release-native && sha256sum -c --strict SHA256SUMS-native.txt",
+                    "native-win-final && sha256sum -c --strict SHA256SUMS-win.txt", "Expected exactly 14 release files"):
+        assert checked in publish["run"], checked
 
 
 def test_workflow_dispatch_is_a_build_only_dry_run():
     jobs = parse_workflow(_texts()["release.yml"])["jobs"]
-    dry_run_jobs = {"build", "build-native-win"}
+    dry_run_jobs = {"build", *NATIVE_BUILDS}
     assert all(job["if"].startswith("github.event_name == 'push' && ") for k, job in jobs.items() if k not in dry_run_jobs)
     for k in dry_run_jobs:
         assert "github.event_name == 'workflow_dispatch'" in jobs[k]["if"] and "id-token" not in jobs[k]["permissions"]
@@ -275,6 +318,7 @@ def _mutate(name: str, old: str, new: str) -> dict[str, str]:
 
 
 CHECKOUT = "actions/checkout@" + EXPECTED_PINS["actions/checkout"]
+ATTEST_NEEDS = RELEASE_GUARDS["attest"][1]
 BUILD_PERMS = "    timeout-minutes: 20\n    permissions:\n      contents: read\n"
 NEGATIVE_CONTROLS = {
     "sha-to-tag": ("release.yml", CHECKOUT, "actions/checkout@v4", "not SHA-pinned"),
@@ -293,24 +337,54 @@ NEGATIVE_CONTROLS = {
     "contents-write-on-sign-windows": ("release.yml", "      contents: read\n      id-token: write\n    steps:\n      - name: Download unsigned",
                                        "      contents: write\n      id-token: write\n    steps:\n      - name: Download unsigned",
                                        "sign-windows: permission contents: write"),
-    "dispatch-reaches-attest": ("release.yml", f"    needs: [build, ci, sign-windows]\n    if: {TAG_PUSH}",
-                                "    needs: [build, ci, sign-windows]\n    if: startsWith(github.ref, 'refs/tags/v')", "attest: if/needs"),
-    "dispatch-reaches-sign-windows": ("release.yml", f"    needs: [build-native-win, ci]\n    if: {TAG_PUSH}",
-                                      "    needs: [build-native-win, ci]\n    if: startsWith(github.ref, 'refs/tags/v')", "sign-windows: if/needs"),
+    "dispatch-reaches-attest": ("release.yml", f"    needs: {ATTEST_NEEDS}\n    if: {TAG_PUSH}",
+                                f"    needs: {ATTEST_NEEDS}\n    if: startsWith(github.ref, 'refs/tags/v')", "attest: if/needs"),
+    "dispatch-reaches-sign-windows": ("release.yml", f"    needs: [build-native-win-x64, ci]\n    if: {TAG_PUSH}",
+                                      "    needs: [build-native-win-x64, ci]\n    if: startsWith(github.ref, 'refs/tags/v')", "sign-windows: if/needs"),
     "checkout-in-sign-windows": ("release.yml", "      id-token: write\n    steps:\n      - name: Download unsigned",
                                  "      id-token: write\n    steps:\n      - name: Checkout\n        uses: " + CHECKOUT
                                  + "\n        with:\n          persist-credentials: false\n      - name: Download unsigned",
                                  "sign-windows: must not check out"),
     "id-token-on-build-native-win": ("release.yml", "    timeout-minutes: 30\n    permissions:\n      contents: read\n",
                                      "    timeout-minutes: 30\n    permissions:\n      contents: read\n      id-token: write\n",
-                                     "build-native-win: permission id-token: write"),
+                                     "build-native-win-x64: permission id-token: write"),
     "pull-request-target": ("ci.yml", "  pull_request:\n", "  pull_request_target:\n", "forbidden or malformed trigger"),
     "unhashed-ci-build": ("ci.yml", f"build {CONSTRAINED_BUILD}", "build --out-dir x", "hashed build constraints"),
     "unlocked-sync": ("ci.yml", "uv sync --locked", "uv sync", "locked environment step"),
     "no-uv-checksums": ("ci.yml", '          require-checksums: "true"\n', "", "require-checksums"),
-    "environment-on-publish": ("release.yml", "    timeout-minutes: 10\n    permissions:\n      contents: write\n",
-                               "    timeout-minutes: 10\n    environment: release\n    permissions:\n      contents: write\n",
-                               "only sign-windows and attest run in environment"),
+    "environment-on-publish-release": ("release.yml", "    timeout-minutes: 10\n    permissions:\n      contents: write\n",
+                                       "    timeout-minutes: 10\n    environment: release\n    permissions:\n      contents: write\n",
+                                       "publish-release: only sign-windows runs in environment release"),
+    "environment-release-on-attest": ("release.yml", "    timeout-minutes: 10\n    permissions:\n      contents: read\n      id-token: write\n      attestations: write\n",
+                                      "    timeout-minutes: 10\n    environment: release\n    permissions:\n      contents: read\n      id-token: write\n      attestations: write\n",
+                                      "attest: only sign-windows runs in environment release"),
+    "publish-pypi-in-release-environment": ("release.yml", "    environment:\n      name: pypi\n", "    environment:\n      name: release\n",
+                                            "publish-pypi: only sign-windows runs in environment release"),
+    "publish-pypi-without-environment": ("release.yml", "    environment:\n      name: pypi\n      url: https://pypi.org/p/goodfence\n", "",
+                                         "publish-pypi: only sign-windows runs in environment release"),
+    "contents-write-on-publish-pypi": ("release.yml", "      id-token: write\n      contents: read\n    env:\n      GH_TOKEN",
+                                       "      id-token: write\n      contents: write\n    env:\n      GH_TOKEN", "publish-pypi: permission contents: write"),
+    "id-token-on-publish-release": ("release.yml", "    timeout-minutes: 10\n    permissions:\n      contents: write\n",
+                                    "    timeout-minutes: 10\n    permissions:\n      contents: write\n      id-token: write\n",
+                                    "publish-release: permission id-token: write"),
+    "id-token-on-package-win-zip": ("release.yml", "    timeout-minutes: 10\n    permissions:\n      contents: read\n    steps:\n      - name: Download signed native Windows",
+                                    "    timeout-minutes: 10\n    permissions:\n      contents: read\n      id-token: write\n    steps:\n      - name: Download signed native Windows",
+                                    "package-win-zip: permission id-token: write"),
+    "checkout-in-publish-pypi": ("release.yml", "    steps:\n      - name: Fail closed unless the GitHub release is published",
+                                 "    steps:\n      - name: Checkout\n        uses: " + CHECKOUT + "\n        with:\n          persist-credentials: false\n"
+                                 "      - name: Fail closed unless the GitHub release is published", "publish-pypi: must not check out"),
+    "pypi-action-to-tag": ("release.yml", "pypa/gh-action-pypi-publish@" + EXPECTED_PINS["pypa/gh-action-pypi-publish"],
+                           "pypa/gh-action-pypi-publish@release/v1", "not SHA-pinned"),
+    "google-auth-to-tag": ("scoreboard.yml", "google-github-actions/auth@" + EXPECTED_PINS["google-github-actions/auth"],
+                           "google-github-actions/auth@v3", "not SHA-pinned"),
+    "id-token-on-scoreboard-measure": ("scoreboard.yml", "    permissions:\n      contents: read\n    outputs:",
+                                       "    permissions:\n      contents: read\n      id-token: write\n    outputs:", "measure: exactly one permission"),
+    "checkout-in-scoreboard-submit": ("scoreboard.yml", "    steps:\n      - name: Download the receipt",
+                                      "    steps:\n      - name: Checkout\n        uses: " + CHECKOUT + "\n        with:\n          persist-credentials: false\n"
+                                      "      - name: Download the receipt", "submit: the id-token job must not check out"),
+    "scoreboard-failure-fails-the-caller": ("scoreboard-delete.yml", "    continue-on-error: true\n    permissions:\n      id-token: write",
+                                            "    permissions:\n      id-token: write", "submit-delete: continue-on-error must be true"),
+    "write-all-in-scoreboard": ("scoreboard.yml", "\npermissions: {}\n", "\npermissions: write-all\n", "top-level permissions"),
     "duplicate-permissions-key": ("release.yml", BUILD_PERMS, BUILD_PERMS + "    permissions: write-all\n", "duplicate key"),
     "write-all-in-ci": ("ci.yml", "permissions:\n  contents: read\n", "permissions: write-all\n", "top-level permissions"),
 }
@@ -347,10 +421,14 @@ def _release_dir(tmp_path: Path, wheel: Path, sdist: Path) -> Path:
 def test_attest_artifact_set_check_runs_and_rejects_tampering(tmp_path, built_dist):
     script = _step("release.yml", "attest", "Verify exact release artifact set and checksums")["run"]
     out = _release_dir(tmp_path, *built_dist)
-    env = _bash_env(tmp_path, GITHUB_OUTPUT=str(tmp_path / "output"))
+    version = built_dist[1].name[len("goodfence-"):-len(".tar.gz")]
+    env = _bash_env(tmp_path, GITHUB_OUTPUT=str(tmp_path / "output"), GITHUB_ENV=str(tmp_path / "env"), GITHUB_REF_NAME=f"v{version}")
     ok = subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True, text=True)
     assert ok.returncode == 0, ok.stderr
     assert (tmp_path / "output").read_text() == f"sbom=release-dist/goodfence-{built_dist[1].name[10:-7]}.cdx.json\n"
+    assert (tmp_path / "env").read_text() == f"VERSION={version}\n"
+    wrong_tag = subprocess.run(["bash", "-c", script], cwd=tmp_path, env={**env, "GITHUB_REF_NAME": "v9.9.9"}, capture_output=True, text=True)
+    assert wrong_tag.returncode == 1 and "!= tag v9.9.9" in wrong_tag.stdout
     (out / ".extra").touch()
     assert subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True).returncode == 1
     (out / ".extra").unlink()
@@ -363,22 +441,82 @@ def test_attest_artifact_set_check_runs_and_rejects_tampering(tmp_path, built_di
     assert subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True).returncode == 1
 
 
-def test_attest_signed_windows_check_runs_and_rejects_tampering(tmp_path):
-    script = _step("release.yml", "attest", "Verify signed Windows binary and checksum")["run"]
-    win = tmp_path / "native-win-signed"
+def _win_final(tmp_path: Path, version: str = "0.12.0") -> Path:
+    win = tmp_path / "native-win-final"
     win.mkdir()
-    exe = win / "goodfence.exe"
-    exe.write_bytes(b"MZ-signed-test-payload")
-    digest = hashlib.sha256(exe.read_bytes()).hexdigest()
-    (win / "SHA256SUMS-win.txt").write_text(f"{digest}  goodfence.exe\n", encoding="utf-8")
-    env = _bash_env(tmp_path)
-    ok = subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True, text=True)
-    assert ok.returncode == 0, ok.stderr
+    for name in ("COPYRIGHT-library.html", "LICENSE", "THIRD_PARTY_NOTICES.md", "goodfence.exe", f"goodfence-{version}-win-x64.zip"):
+        (win / name).write_bytes(f"signed-test-payload:{name}\n".encode())
+    sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(win.iterdir())]
+    (win / "SHA256SUMS-win.txt").write_text("".join(sums), encoding="utf-8")
+    return win
+
+
+def test_attest_final_windows_set_check_runs_and_rejects_tampering(tmp_path):
+    script = _step("release.yml", "attest", "Verify the final Windows release set and checksums")["run"]
+    win = _win_final(tmp_path)
+    env = _bash_env(tmp_path, VERSION="0.12.0")
+
+    def run(**extra: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["bash", "-c", script], cwd=tmp_path, env={**env, **extra}, capture_output=True, text=True)
+
+    assert run().returncode == 0
+    assert run(VERSION="0.12.1").returncode == 1  # the zip name carries the version
     (win / ".extra").touch()
-    assert subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True).returncode == 1
+    assert run().returncode == 1
     (win / ".extra").unlink()
-    exe.write_bytes(b"MZ-tampered-payload")
-    assert subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True).returncode != 0
+    (win / "LICENSE").unlink()
+    assert run().returncode == 1
+    (win / "LICENSE").symlink_to("THIRD_PARTY_NOTICES.md")
+    assert run().returncode == 1
+    (win / "LICENSE").unlink()
+    (win / "LICENSE").write_bytes(b"")
+    assert run().returncode == 1  # empty
+    (win / "LICENSE").write_bytes(b"signed-test-payload:LICENSE\n")
+    assert run().returncode == 0
+    (win / "goodfence.exe").write_bytes(b"MZ-tampered-payload")
+    assert run().returncode != 0  # the checksum list no longer matches
+    sums = win / "SHA256SUMS-win.txt"
+    (win / "goodfence.exe").write_bytes(b"signed-test-payload:goodfence.exe\n")
+    sums.write_text("".join(sums.read_text().splitlines(keepends=True)[:4]))
+    assert run().returncode == 1  # a listed file is missing from the list
+
+
+def test_attest_native_archive_check_collects_exactly_three_checked_archives(tmp_path):
+    script = _step("release.yml", "attest", "Verify native archives and collect them with SHA256SUMS-native.txt")["run"]
+    for plat in ("linux-x64", "linux-arm64", "macos-arm64"):
+        directory = tmp_path / f"native-{plat}"
+        directory.mkdir()
+        archive = directory / f"goodfence-0.12.0-{plat}.tar.gz"
+        archive.write_bytes(f"archive:{plat}\n".encode())
+        (directory / f"{archive.name}.sha256").write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n")
+    env = _bash_env(tmp_path, VERSION="0.12.0")
+
+    def run() -> subprocess.CompletedProcess[str]:
+        shutil.rmtree(tmp_path / "release-native", ignore_errors=True)
+        return subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True, text=True)
+
+    assert run().returncode == 0
+    assert len((tmp_path / "release-native" / "SHA256SUMS-native.txt").read_text().splitlines()) == 3
+    assert sorted(p.name for p in (tmp_path / "release-native").iterdir()) == sorted(
+        [f"goodfence-0.12.0-{plat}.tar.gz" for plat in ("linux-x64", "linux-arm64", "macos-arm64")] + ["SHA256SUMS-native.txt"])
+    extra = tmp_path / "native-linux-arm64" / "stray"
+    extra.touch()
+    assert run().returncode == 1
+    extra.unlink()
+    (tmp_path / "native-macos-arm64" / "goodfence-0.12.0-macos-arm64.tar.gz").write_bytes(b"tampered\n")
+    assert run().returncode != 0
+    (tmp_path / "native-macos-arm64" / "goodfence-0.12.0-macos-arm64.tar.gz").write_bytes(b"archive:macos-arm64\n")
+    (tmp_path / "native-linux-x64" / "goodfence-0.12.0-linux-x64.tar.gz.sha256").write_text(f"{'0' * 64}  other.tar.gz\n")
+    assert run().returncode == 1  # the checksum file must name only its own archive
+
+
+def test_notices_list_exactly_the_locked_crates():
+    import tomllib
+    raw = (ROOT / "rust" / "Cargo.lock").read_bytes()
+    text = (ROOT / "docs" / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    locked = sorted((p["name"], p["version"]) for p in tomllib.loads(raw.decode())["package"] if "source" in p)
+    assert sorted(re.findall(r"^\| ([\w-]+) \| (\d[\w.+-]*) \|", text, re.M)) == locked
+    assert f"gf:cargo-lock-sha256 {hashlib.sha256(raw).hexdigest()}" in text
 
 
 def test_release_notes_extraction_selects_only_the_tagged_section(tmp_path):
@@ -521,7 +659,7 @@ def _run_release_attest_check(tmp_path: Path, files: tuple[str, ...]) -> subproc
     (out / f"{sdist[:-len('.tar.gz')]}.cdx.json").write_text("{}\n", encoding="utf-8")
     sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(out.iterdir())]
     (out / "SHA256SUMS.txt").write_text("".join(sums), encoding="utf-8")
-    env = _bash_env(tmp_path, GITHUB_OUTPUT=str(tmp_path / "output"))
+    env = _bash_env(tmp_path, GITHUB_OUTPUT=str(tmp_path / "output"), GITHUB_ENV=str(tmp_path / "env"), GITHUB_REF_NAME="v0.12.0")
     return subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True, text=True)
 
 

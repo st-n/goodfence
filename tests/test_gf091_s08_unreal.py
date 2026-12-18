@@ -11,6 +11,7 @@ from goodfence.config import CONFIG_REL, CppSearch, GoodfenceConfig, parse_confi
 from goodfence.langs.registry import scan_repository
 from goodfence.layer_config import compact_json
 from goodfence.layers import LayerInputReadError, LayerSnapshot
+from tests._kit import git_init_and_commit, git_stage_blob
 
 ROLES = {
     "S": ("Runtime", "RuntimeNoCommandlet", "RuntimeAndProgram"),
@@ -167,12 +168,16 @@ def test_incomplete_layouts(tmp_path, extra):
     root = project(tmp_path)
     write(root, "Plugins/A/A.uplugin", "{}")
     write(root, "Source/Game/e\u0301.h")
-    write(root, extra, "{}")
     if extra in {"Source/Game/game.Build.cs", "Source/game/extra.h", "Source/Game/FILE.cpp",
                  "source/Wrong/w.cpp", "Source/Game/é.h"}:
+        git_init_and_commit(root, {}, "base")
+        if extra == "Source/Game/é.h":
+            git_stage_blob(root, "Source/Game/e\u0301.h", b"")
+        git_stage_blob(root, extra, b"{}")
         with pytest.raises(LayerInputReadError, match="Git path collision"):
             snapshot(root)
         return
+    write(root, extra, "{}")
     p = ue.propose_unreal(snapshot(root))
     assert p.status_code == 1 and p.manual and "Partial" in p.render_toml()
 

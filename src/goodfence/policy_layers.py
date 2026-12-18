@@ -268,3 +268,53 @@ def unity_transition(
         f"[OWNER REVIEW REQUIRED] Unity role loss {old!r} -> {new!r} source={source} destination={dest}"
         for old, new, source, dest in rows
     ]
+
+
+DEFAULT_WARN_LINES = 1200
+DEFAULT_HARD_FAIL_LINES = 2500
+
+
+def evaluate_file_sizes(
+    file_line_counts: dict[str, int],
+    *,
+    warn_lines: int = DEFAULT_WARN_LINES,
+    hard_fail_lines: int = DEFAULT_HARD_FAIL_LINES,
+) -> list[Finding]:
+    """Checks source files against soft warning and hard-fail line-count backstops."""
+    findings: list[Finding] = []
+    for rel, lines in sorted(file_line_counts.items()):
+        if lines > hard_fail_lines:
+            findings.append(Finding(
+                "HARD FAIL", "goodfence-file-size-limit", rel, 1, rel, f"<= {hard_fail_lines} lines",
+                f"{lines} lines", "split along real stage seams instead of growing monoliths", anchor=f"{rel}\x00fail",
+            ))
+        elif lines > warn_lines:
+            findings.append(Finding(
+                "WARN", "goodfence-file-size-warn", rel, 1, rel, f"<= {warn_lines} lines",
+                f"{lines} lines", "approaching hard-fail file-size limit", anchor=f"{rel}\x00warn",
+            ))
+    return findings
+PY_PREFIX_KW = frozenset("return raise yield await assert if elif else for in while with and or not lambda del as".split())
+def read_py_callee(toks, start: int, limit: int, closes: dict[int, int], canon):
+    frames, cur, hi = [], start, limit
+    while cur < hi and toks[cur].raw == "(":
+        if (cp := closes.get(cur)) is None or cp >= hi: return None
+        frames.append((cp, hi)); cur, hi = cur + 1, cp
+    if cur >= hi or toks[cur].kind != "IDENT": return None
+    names, pos = [canon(toks[cur].raw)], cur + 1
+    if names[0] == "super" and pos < hi and toks[pos].raw == "(" and (cp := closes.get(pos)) is not None and cp < hi: pos = cp + 1
+    while True:
+        while pos + 1 < hi and toks[pos].raw == "." and toks[pos + 1].kind == "IDENT": names.append(canon(toks[pos + 1].raw)); pos += 2
+        if not frames: return tuple(names), pos
+        if pos != (f := frames.pop())[0]: return None
+        pos, hi = f[0] + 1, f[1]
+def has_allow_module_level_true(args, canon) -> bool:
+    start, d = 0, 0
+    for k in range(len(args) + 1):
+        if k < len(args):
+            d += (args[k].raw in ("(", "[", "{")) - (d > 0 and args[k].raw in (")", "]", "}"))
+            if d or args[k].raw != ",": continue
+        p = args[start:k]
+        if len(p) == 3 and p[0].kind == "IDENT" and canon(p[0].raw) == "allow_module_level" and p[1].raw == "=" and p[2].kind == "IDENT" and canon(p[2].raw) == "True": return True
+        start = k + 1
+    return False

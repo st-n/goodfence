@@ -19,7 +19,21 @@ pub(crate) struct Config {
     pub case_fold: bool,
     worktree_config: bool,
     worktree: Option<PathBuf>,
-    remotes: BTreeSet<String>,
+    pub(crate) remotes: BTreeSet<String>,
+    pub(crate) fetch_urls: BTreeMap<String, Vec<String>>,
+    pub(crate) push_urls: BTreeMap<String, Vec<String>>,
+    pub(crate) instead_of: Vec<(String, Vec<String>)>,
+    pub(crate) push_instead_of: Vec<(String, Vec<String>)>,
+    pub(crate) branches: BTreeMap<String, String>,
+    bare: bool,
+}
+
+fn push_url_rewrite(rules: &mut Vec<(String, Vec<String>)>, base: String, prefix: String) {
+    if let Some((_, prefixes)) = rules.iter_mut().find(|(b, _)| b == &base) {
+        prefixes.push(prefix);
+    } else {
+        rules.push((base, vec![prefix]));
+    }
 }
 
 fn boolean(s: &str) -> Result<bool> {
@@ -53,6 +67,35 @@ impl Config {
                     utf(&val)?.to_ascii_lowercase()
                 };
                 match k.as_str() {
+                    "remote.url" | "remote.pushurl" | "branch.remote" => {
+                        if let Some(sub) = s.header().subsection_name() {
+                            let name = utf(sub)?.to_owned();
+                            let value = utf(&val)?.to_owned();
+                            if k == "branch.remote" {
+                                self.branches.insert(name, value);
+                            } else if k == "remote.url" {
+                                self.fetch_urls.entry(name).or_default().push(value);
+                            } else {
+                                self.push_urls.entry(name).or_default().push(value);
+                            }
+                        }
+                    }
+                    "url.insteadof" | "url.pushinsteadof" => {
+                        if let Some(sub) = s.header().subsection_name() {
+                            if val.is_empty() && s.body().value_implicit(&key) == Some(None) {
+                                return Err(config_error());
+                            }
+                            let base = utf(sub)?.to_owned();
+                            let prefix = utf(&val)?.to_owned();
+                            let target = if k == "url.insteadof" {
+                                &mut self.instead_of
+                            } else {
+                                &mut self.push_instead_of
+                            };
+                            push_url_rewrite(target, base, prefix);
+                        }
+                    }
+                    "core.bare" => self.bare = boolean(&v)?,
                     "core.autocrlf" => self.autocrlf = v == "input" || boolean(&v)?,
                     "core.filemode" => self.filemode = boolean(&v)?,
                     "core.ignorecase" => self.case_fold = boolean(&v)?,
@@ -69,8 +112,7 @@ impl Config {
                         }
                     }
                     "extensions.worktreeconfig" => self.worktree_config = boolean(&v)?,
-                    "core.bare"
-                    | "core.splitindex"
+                    "core.splitindex"
                     | "index.sparse"
                     | "core.sparsecheckout"
                     | "core.sparsecheckoutcone"
@@ -85,7 +127,6 @@ impl Config {
                     | "merge.driver"
                     | "merge.default"
                     | "core.eol"
-                    | "core.bare"
                     | "core.worktree"
                     | "core.splitindex"
                     | "core.repositoryformatversion"
@@ -118,6 +159,12 @@ fn configuration(common: &Dir, git: &Dir, sub: bool) -> Result<(Config, [u8; 32]
         worktree_config: false,
         worktree: None,
         remotes: BTreeSet::new(),
+        fetch_urls: BTreeMap::new(),
+        push_urls: BTreeMap::new(),
+        instead_of: Vec::new(),
+        push_instead_of: Vec::new(),
+        branches: BTreeMap::new(),
+        bare: false,
     };
     let mut digest = blake3::Hasher::new();
     let config = read(common, "config", None, 65536)?.0;
@@ -157,6 +204,15 @@ pub(crate) fn local(path: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
+fn anchor_components_match(expected: &[&str], actual: &[&str], macos: bool) -> bool {
+    expected == actual
+        || (macos
+            && matches!(expected.first().copied(), Some("var" | "tmp" | "etc"))
+            && actual.first().copied() == Some("private")
+            && actual[1..] == expected[..])
+}
+
 /// Bind the supplied directory before consuming any bytes beneath it.
 /// POSIX ancestors may have search permission without directory listing access.
 pub(crate) fn anchor(path: &Path) -> Result<Dir> {
@@ -168,11 +224,15 @@ pub(crate) fn anchor(path: &Path) -> Result<Dir> {
     {
         let dir = Dir::open_root(&absolute)?;
         let key = dir.canonical_root_key()?;
-        let expected = absolute.components().filter_map(|c| match c {
-            Component::Normal(name) => name.to_str(),
-            _ => None,
-        });
-        check(expected.eq(key.components.iter().map(String::as_str)))?;
+        let expected: Vec<&str> = absolute
+            .components()
+            .filter_map(|c| match c {
+                Component::Normal(name) => name.to_str(),
+                _ => None,
+            })
+            .collect();
+        let actual: Vec<&str> = key.components.iter().map(String::as_str).collect();
+        check(anchor_components_match(&expected, &actual, cfg!(target_os = "macos")))?;
         Ok(dir)
     }
     #[cfg(not(unix))]
@@ -292,14 +352,16 @@ fn remote_name<'a>(name: &'a str, remotes: &'a BTreeSet<String>) -> Option<&'a s
     configured_remote(spec, remotes).or_else(|| spec.split_once('/').map(|(r, _)| r))
 }
 
-fn reference(common: &Dir, git: &Dir, cfg: &Config, spec: &str) -> Result<Option<Revision>> {
+fn reference(
+    common: &Dir,
+    git: &Dir,
+    cfg: &Config,
+    spec: &str,
+    cache: Option<&Packed>,
+) -> Result<Option<Revision>> {
     let hash = cfg.hash;
     let mut sig = blake3::Hasher::new();
     frame(&mut sig, spec.as_bytes());
-    if spec.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Ok(Some(Revision { oid: oid(spec.as_bytes(), hash)?, canonical: None, signature: [0; 32] }));
-    }
-    let mut packed = None;
     let candidates = if matches!(spec, ORIGIN_HEAD | "origin/HEAD") {
         [ORIGIN_HEAD, "refs/remotes/origin/main", "refs/remotes/origin/master"].map(str::to_owned).to_vec()
     } else if spec == "HEAD" || spec.starts_with("refs/") {
@@ -311,9 +373,11 @@ fn reference(common: &Dir, git: &Dir, cfg: &Config, spec: &str) -> Result<Option
     } else {
         ["heads", "tags", "remotes/origin"].map(|p| format!("refs/{p}/{spec}")).to_vec()
     };
+    let allow_origin_head_fallback = matches!(spec, ORIGIN_HEAD | "origin/HEAD");
     let mut found = None;
     for mut name in candidates {
         let remote = name.starts_with("refs/remotes/");
+        let is_origin_head = name == ORIGIN_HEAD;
         // Prefer qualified remotes. Preserve ambiguity checks for local branches and tags.
         if remote && found.is_some() { break; }
         for depth in 0..8 {
@@ -329,6 +393,7 @@ fn reference(common: &Dir, git: &Dir, cfg: &Config, spec: &str) -> Result<Option
             let dir = if name == "HEAD" { git } else { common };
             frame(&mut sig, name.as_bytes());
             let raw = optional_pinned(dir, &name, 8192, &mut sig)?;
+            let packed;
             let value = if let Some(data) = &raw {
                 let line = utf(data)?.trim_end_matches(['\r', '\n']);
                 if let Some(target) = line.strip_prefix("ref: ") {
@@ -336,7 +401,10 @@ fn reference(common: &Dir, git: &Dir, cfg: &Config, spec: &str) -> Result<Option
                     if let Some(remote) = remote_name(&name, &cfg.remotes)
                         && !target.starts_with(&format!("refs/remotes/{remote}/"))
                     {
-                        break;
+                        if allow_origin_head_fallback && is_origin_head {
+                            break;
+                        }
+                        return Err(invalid());
                     }
                     check(depth < 7 && target.starts_with("refs/"))?;
                     name = target.to_owned();
@@ -344,16 +412,15 @@ fn reference(common: &Dir, git: &Dir, cfg: &Config, spec: &str) -> Result<Option
                 }
                 line
             } else {
-                if packed.is_none() {
-                    packed = Some(optional_pinned(common, "packed-refs", 16 << 20, &mut sig)?.unwrap_or_default());
-                }
-                let mut hits = utf(packed.as_deref().ok_or_else(invalid)?)?
-                    .lines()
-                    .filter_map(|s| s.split_once(' '))
-                    .filter(|(_, n)| *n == name);
-                let Some((v, _)) = hits.next() else { break };
-                check(hits.next().is_none())?;
-                v
+                let table = if let Some(table) = cache.filter(|_| name.starts_with("refs/heads/") || remote) {
+                    table
+                } else {
+                    packed = Packed::load(common, &name)?;
+                    &packed
+                };
+                frame(&mut sig, &table.signature);
+                let Some(value) = table.names.get(&name) else { break };
+                value
             };
             let rev = Revision {
                 oid: oid(value.as_bytes(), hash)?,
@@ -387,11 +454,44 @@ impl Admin {
         local(path)?;
         let path = std::path::absolute(path).map_err(|_| config_error())?;
         let root = anchor(&path)?;
+        #[cfg(target_os = "macos")]
+        let path = root.path().to_path_buf();
         let Binding { git, common, forbidden, admin, base } = bind(&root, &path)?;
         let (cfg, config_digest) = configuration(&common, &git, false)?;
+        check(!cfg.bare)?;
         let info_attrs = optional(&common, "info/attributes", 1 << 20)?.unwrap_or_default();
         let excludes = optional(&common, "info/exclude", 1 << 20)?.unwrap_or_default();
         Ok(Self { root, common, git, path, admin, base, forbidden, cfg, config_digest, info_attrs, excludes })
+    }
+
+    pub(crate) fn branch(&self, name: &str, cache: &Packed) -> Result<Option<Revision>> {
+        reference(&self.common, &self.git, &self.cfg, name, Some(cache))
+    }
+
+    pub(crate) fn matches_environment(&self) -> bool {
+        let Ok(objects) = self.common.open_child_dir("objects") else {
+            return false;
+        };
+        [
+            ("GIT_DIR", &self.git),
+            ("GIT_WORK_TREE", &self.root),
+            ("GIT_COMMON_DIR", &self.common),
+            ("GIT_OBJECT_DIRECTORY", &objects),
+        ]
+        .into_iter()
+        .all(|(name, expected)| {
+            std::env::var_os(name).is_none_or(|value| {
+                let Ok(path) = std::fs::canonicalize(value) else {
+                    return false;
+                };
+                let Ok(actual) = anchor(&path).and_then(|d| d.dir_identity()) else {
+                    return false;
+                };
+                expected
+                    .dir_identity()
+                    .is_ok_and(|id| id.volume_id == actual.volume_id && id.file_id == actual.file_id)
+            })
+        })
     }
 
     pub fn sensitive(&self) -> Result<Vec<PathBuf>> {
@@ -419,7 +519,29 @@ impl Admin {
     }
 
     pub(crate) fn try_resolve(&self, spec: &str) -> Result<Option<Revision>> {
-        reference(&self.common, &self.git, &self.cfg, spec)
+        let named = reference(&self.common, &self.git, &self.cfg, spec, None)?;
+        let hash = self.cfg.hash;
+        if !(4..=hash.len_in_hex()).contains(&spec.len()) || !spec.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Ok(named);
+        }
+        let db = pack::Database::load(&self.common, hash)?;
+        let by_id = if spec.len() == hash.len_in_hex() {
+            let id = oid(spec.as_bytes(), hash)?;
+            db.batch().object_witness(id).map(|_| id)
+        } else {
+            self.prefix(&spec.to_ascii_lowercase())?
+        };
+        let mut result = named;
+        if let Some(rev) = &mut result {
+            rev.oid = db.peel(rev.oid)?;
+        }
+        if let Some(id) = by_id {
+            let commit = db.peel(id)?;
+            check(result.as_ref().is_none_or(|r| r.oid == commit))?;
+            result.get_or_insert(Revision { oid: commit, canonical: None, signature: [0; 32] });
+        }
+        db.recheck(&self.common)?;
+        Ok(result)
     }
 
     pub(super) fn submodule(&self, path: &str, staged: &Leaf) -> Result<Leaf> {
@@ -438,11 +560,200 @@ impl Admin {
         };
         check(entry(&admin, "commondir")?.is_none())?;
         let (cfg, _) = configuration(&admin, &admin, true)?;
+        check(!cfg.bare)?;
         if let Some(back) = &cfg.worktree {
             check(joined(&location, back)? == self.path.join(path))?;
         } else {
             check(marker.kind == EntryKind::Dir)?;
         }
-        Leaf::new(LINK, reference(&admin, &admin, &cfg, "HEAD")?.ok_or_else(invalid)?.oid)
+        Leaf::new(
+            LINK,
+            reference(&admin, &admin, &cfg, "HEAD", None)?.ok_or_else(invalid)?.oid,
+        )
+    }
+}
+
+impl Admin {
+    // Match against *all* objects before peeling, including blobs and
+    // unreachable objects. Duplicate copies of a packed ID count only once.
+    fn prefix(&self, text: &str) -> Result<Option<Id>> {
+        let hash = self.cfg.hash;
+        let objects = self.common.open_child_dir("objects")?;
+        let mut matches = BTreeSet::new();
+        if entry(&objects, &text[..2])?.is_some() {
+            let fan = objects.open_child_dir(&text[..2])?;
+            for item in fan.read_dir_entries()? {
+                let name = &item.raw_name;
+                if name.len() + 2 == hash.len_in_hex() && name.starts_with(&text.as_bytes()[2..])
+                    && name.iter().all(u8::is_ascii_hexdigit)
+                {
+                    matches.insert(oid(format!("{}{}", &text[..2], utf(name)?).as_bytes(), hash)?);
+                    check(matches.len() == 1)?;
+                }
+            }
+        }
+        let pack = objects.open_child_dir("pack")?;
+        let padded = format!("{text:0<width$}", width = hash.len_in_hex());
+        let prefix = gix_hash::Prefix::new(&oid(padded.as_bytes(), hash)?, text.len()).map_err(|_| invalid())?;
+        for file in pack.read_dir_entries()? {
+            if !file.raw_name.ends_with(b".idx") {
+                continue;
+            }
+            let name = utf(&file.raw_name)?;
+            let raw = read(&pack, name, Some(&file.identity), MAX as u64)?.0;
+            checked(&raw, hash)?;
+            let index = gix_pack::index::File::from_data(raw, name.into(), hash).map_err(|_| invalid())?;
+            if let Some(position) = index.lookup_prefix(prefix, None) {
+                matches.insert(index.oid_at_index(position.map_err(|_| invalid())?).to_owned());
+                check(matches.len() == 1)?;
+            }
+        }
+        Ok(matches.pop_first())
+    }
+
+    /// A read-only object view needs neither a worktree nor an index.
+    /// Keep ordinary status and lease discovery restricted to worktrees.
+    pub(crate) fn objects(path: &Path) -> Result<Self> {
+        let path = std::path::absolute(path).map_err(|_| config_error())?;
+        let root = anchor(&path)?;
+        #[cfg(target_os = "macos")]
+        let path = root.path().to_path_buf();
+        let (admin, sub) = match entry(&root, ".git")? {
+            None => {
+                let is_bare = entry(&root, "HEAD")?.is_some_and(|e| e.kind == EntryKind::File)
+                    && entry(&root, "objects")?.is_some_and(|e| e.kind == EntryKind::Dir);
+                if is_bare {
+                    (path.clone(), false)
+                } else {
+                    for anc in path.ancestors().skip(1) {
+                        let anc_dir = anchor(anc)?;
+                        if entry(&anc_dir, ".git")?.is_some() {
+                            return Self::objects(anc);
+                        }
+                    }
+                    return Err(config_error());
+                }
+            }
+            Some(marker) if marker.kind == EntryKind::File => {
+                let target = pointer(&root, ".git", "gitdir: ", &path)?;
+                if entry(&anchor(&target)?, "commondir")?.is_some() {
+                    return Self::open(&path);
+                }
+                (target, true)
+            }
+            Some(_) => return Self::open(&path),
+        };
+        let git = anchor(&admin)?;
+        let common = anchor(&admin)?;
+        check(entry(&git, "commondir")?.is_none())?;
+        let (cfg, config_digest) = configuration(&common, &git, sub)?;
+        check(cfg.bare != sub)?;
+        if let Some(back) = &cfg.worktree {
+            check(joined(&admin, back)? == path)?;
+        }
+        let forbidden = vec![root.canonical_root_key()?, git.canonical_root_key()?];
+        let info_attrs = optional(&common, "info/attributes", 1 << 20)?.unwrap_or_default();
+        Ok(Self {
+            root,
+            git,
+            common,
+            path,
+            base: admin.clone(),
+            admin,
+            forbidden,
+            cfg,
+            config_digest,
+            info_attrs,
+            excludes: vec![],
+        })
+    }
+}
+
+// Cache parent edges and materialise the target closure at most once per push.
+pub(crate) struct Ancestry<'a> {
+    batch: pack::Batch<'a>,
+    target: Id,
+    parents: BTreeMap<Id, Vec<Id>>,
+    left: BTreeSet<Id>,
+}
+
+impl<'a> Ancestry<'a> {
+    pub fn new(db: &'a pack::Database, target: Id) -> Self {
+        Self {
+            batch: db.batch(),
+            target,
+            parents: BTreeMap::new(),
+            left: BTreeSet::new(),
+        }
+    }
+
+    fn extend(&mut self, id: Id, pending: &mut Vec<Id>) -> Result<()> {
+        if let std::collections::btree_map::Entry::Vacant(slot) = self.parents.entry(id) {
+            let bytes = self.batch.get(id, Kind::Commit)?;
+            let commit = gix_object::CommitRef::from_bytes(&bytes, id.kind()).map_err(|_| invalid())?;
+            slot.insert(commit.parents().collect());
+            check(self.parents.len() <= 2_000_000)?;
+        }
+        pending.extend(&self.parents[&id]);
+        Ok(())
+    }
+
+    pub fn bases(&mut self, head: Id) -> Result<Vec<Id>> {
+        if self.left.contains(&head) {
+            return Ok(vec![head]);
+        }
+        let mut right = BTreeSet::new();
+        let mut pending = vec![head];
+        while right.len() < 4096 {
+            let Some(id) = pending.pop() else { break };
+            if id == self.target {
+                return Ok(vec![id]);
+            }
+            if right.insert(id) {
+                self.extend(id, &mut pending)?;
+            }
+        }
+        if self.left.is_empty() {
+            let mut work = vec![self.target];
+            while let Some(id) = work.pop() {
+                if self.left.insert(id) {
+                    self.extend(id, &mut work)?;
+                }
+            }
+        }
+        if self.left.contains(&head) {
+            return Ok(vec![head]);
+        }
+        while let Some(id) = pending.pop() {
+            if id == self.target {
+                return Ok(vec![id]);
+            }
+            if right.insert(id) {
+                self.extend(id, &mut pending)?;
+            }
+        }
+        // Every parent of a common ancestor is itself common.
+        let mut bases: BTreeSet<_> = self.left.intersection(&right).copied().collect();
+        for id in self.left.intersection(&right) {
+            for parent in &self.parents[id] {
+                bases.remove(parent);
+            }
+        }
+        Ok(bases.into_iter().collect())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod anchor_tests {
+    use super::anchor_components_match;
+
+    #[test]
+    fn macos_system_symlink_matching_is_strict() {
+        assert!(anchor_components_match(&["var", "folders", "x"], &["private", "var", "folders", "x"], true));
+        assert!(anchor_components_match(&["tmp", "repo"], &["private", "tmp", "repo"], true));
+        assert!(anchor_components_match(&["etc", "ssl"], &["private", "etc", "ssl"], true));
+        assert!(!anchor_components_match(&["var", "folders", "x"], &["private", "var", "folders", "x"], false));
+        assert!(!anchor_components_match(&["Users", "a", "link"], &["private", "Users", "a", "link"], true));
+        assert!(!anchor_components_match(&["var", "link"], &["private", "var", "elsewhere"], true));
     }
 }

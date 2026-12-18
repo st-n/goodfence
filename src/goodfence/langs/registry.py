@@ -14,7 +14,9 @@ from goodfence import config as _cfg
 from goodfence.source_io import LayerInputReadError
 from goodfence.blob_facts import RawBlob, RawBlobs, decode_legacy_source
 from goodfence.config import GoodfenceConfig
-from goodfence.config_values import AUTO_LANGS, SHADER_LANGS
+from goodfence.config_values import AUTO_LANGS, SHADER_LANGS, SCRIPT_LANGS
+from goodfence.langs import shell, pwsh
+from goodfence.script_ratchet import EXTENSIONS, ScriptSnapshot, scan_scripts
 from goodfence.langs._engine_scan import MemoryInputs, SHADER_EXTS, scan_engine, unity_ignored
 from goodfence.layer_match import EngineContext
 from goodfence.git_io import walk_repo_files, walk_tree_files
@@ -48,6 +50,7 @@ class _LayerScannerFn(Protocol):
     ) -> ScannerResult: ...
 
 
+SCRIPT_SCANNERS = {"shell": shell, "powershell": pwsh}
 LANG_REGISTRY: dict[str, tuple[frozenset[str], ScannerFn]] = {
     "rust": (RUST_EXTS, scan_rust),
     "python": (PYTHON_EXTS, scan_python),
@@ -56,6 +59,8 @@ LANG_REGISTRY: dict[str, tuple[frozenset[str], ScannerFn]] = {
     "jsts": (JSTS_EXTS, scan_jsts),
     "mobile": (MOBILE_EXTS, scan_mobile),
     **{lang: (exts, partial(scan_engine, lang)) for lang, exts in SHADER_EXTS.items()},
+    "shell": (EXTENSIONS["shell"], partial(scan_scripts, "shell", shell.scan)),
+    "powershell": (EXTENSIONS["powershell"] | {".psd1"}, partial(scan_scripts, "powershell", pwsh.scan)),
 }
 
 ALL_LANGS: tuple[str, ...] = tuple(LANG_REGISTRY.keys())
@@ -194,12 +199,12 @@ def scan_files(
         for err in manifest_index.input_errors:
             layer_sink.record_error(err)
 
-    snap = ScanSnapshot()
+    snap = ScriptSnapshot() if set(active_langs).intersection(SCRIPT_LANGS) else ScanSnapshot()
     cargo_manifests: dict[str, str] = {}
     for rel, src in sorted(all_files.items()):
         ext = posixpath.splitext(rel)[1].lower()
-        lang = ext_to_lang.get(ext)
-        if lang is None or (lang == "cpp" and layer_langs and "cpp" in layer_langs and rel not in eligible):
+        lang = _path_language(rel, ext_to_lang)
+        if not lang or (lang == "cpp" and layer_langs and "cpp" in layer_langs and rel not in eligible):
             continue
         if lang == "rust" and ext == ".toml":
             if posixpath.basename(rel) == "Cargo.toml":
@@ -228,7 +233,12 @@ def scan_files(
             lfiles = {}
         if lang == "rust" and cargo_manifests:
             lfiles = {**lfiles, **cargo_manifests}
-        if lang == "cpp" and sink is not None and cfg.cpp is not None:
+        if lang in SCRIPT_LANGS:
+            available = _source.eligible_paths if _source is not None else (
+                all_repo_paths if all_repo_paths is not None else all_files)
+            result = scan_scripts(lang, SCRIPT_SCANNERS[lang].scan, lfiles, config=getattr(cfg, lang),
+                                  paths=available, raw_blobs=raw_blobs, layer_sink=sink, snap=snap)
+        elif lang == "cpp" and sink is not None and cfg.cpp is not None:
             result = scan_cpp(lfiles, raw_blobs=raw_blobs, layer_facts=cpp_extracted)
         else:
             engine = lang in SHADER_LANGS or (lang == "csharp" and sink is not None)
@@ -358,7 +368,7 @@ def _scan_layer_snapshot(
     for path, raw in source.source_bytes(source_langs):
         lang = source_langs[path]
         ignored = lang == "csharp" and cfg.engine.csharp.unity and unity_ignored(path)
-        if lang in SHADER_LANGS or rules_by_lang[lang] and lang != "cpp" and not ignored:
+        if lang in SHADER_LANGS or rules_by_lang[lang] and lang not in ("cpp", *SCRIPT_LANGS) and not ignored:
             try:
                 files[path] = decode_layer_source(raw, lang, path, raw_blobs=raw_blobs)
                 continue

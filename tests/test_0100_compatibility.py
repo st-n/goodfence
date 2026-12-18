@@ -53,8 +53,8 @@ def test_impact_attribution_and_count_limits():
     counts = {(f"2026-{month:02}", lang, rule, event): impact.COUNT_MAX
               for month, lang, rule, event in product(range(1, 13), impact.LANGS, impact.RULES, impact.EVENTS)}
     text = impact.dump_counts(counts)
-    assert len(counts) == impact.ROWS_CAP == 2112
-    assert len(text) == 144794 < impact.COUNTS_CAP == 256 * 1024
+    assert len(counts) == impact.ROWS_CAP == 3_744
+    assert len(text) == 264_098 < impact.COUNTS_CAP == 258 * 1024
     assert impact.parse_counts(text) == counts
     counts["2027-01", "wgsl", FORBIDDEN, "blocked"] = 1
     with pytest.raises(ValueError, match="invalid local counts"):
