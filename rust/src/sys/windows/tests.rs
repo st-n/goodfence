@@ -115,6 +115,7 @@ use std::{cell::Cell, sync::mpsc, time::Duration};
 thread_local! {
     pub(super) static ATTEMPTS: Cell<usize> = const { Cell::new(0) };
     pub(super) static BEFORE_CLOSE: Cell<Option<Box<dyn FnOnce()>>> = const { Cell::new(None) };
+    pub(super) static BEFORE_RETRY: Cell<Option<Box<dyn FnOnce()>>> = const { Cell::new(None) };
     pub(super) static WAITING: Cell<Option<mpsc::Sender<()>>> = const { Cell::new(None) };
 }
 
@@ -182,6 +183,48 @@ fn external_reader_preserves_all_retries_and_unpublished_cleanup() {
     drop(reader);
     atomic_write_private(&dir, "prior", b"new").unwrap();
     assert_eq!(std::fs::read(target).unwrap(), b"new");
+    drop(dir);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn stalled_private_winner_times_out_its_peer_without_touching_the_target() {
+    let path = std::env::temp_dir().join(crate::sys::temp::next_temp_name());
+    std::fs::create_dir(&path).unwrap();
+    let dir = SafeDirHandle::open_root(&path).unwrap();
+    let peer = SafeDirHandle::open_root(&path).unwrap();
+    BEFORE_CLOSE.set(Some(Box::new(move || {
+        ATTEMPTS.set(0);
+        let err = atomic_write_private(&peer, "HELD", b"discard").unwrap_err();
+        assert_eq!(err.code, "goodfence-rename-wait");
+        assert_eq!(ATTEMPTS.get(), 0);
+    })));
+    atomic_write_private(&dir, "held", b"winner").unwrap();
+    assert_eq!(std::fs::read(path.join("held")).unwrap(), b"winner");
+    assert_eq!(std::fs::read_dir(&path).unwrap().count(), 1);
+    atomic_write_private(&dir, "held", b"recovered").unwrap();
+    drop(dir);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn a_denied_attempt_releases_its_turn_before_backoff() {
+    let path = std::env::temp_dir().join(crate::sys::temp::next_temp_name());
+    std::fs::create_dir(&path).unwrap();
+    let dir = SafeDirHandle::open_root(&path).unwrap();
+    let peer = SafeDirHandle::open_root(&path).unwrap();
+    let target = path.join("busy");
+    atomic_write_private(&dir, "busy", b"old").unwrap();
+    let reader = File::options().read(true).share_mode(FILE_SHARE_READ).open(&target).unwrap();
+    BEFORE_RETRY.set(Some(Box::new(move || {
+        drop(reader);
+        atomic_write_private(&peer, "busy", b"between attempts").unwrap();
+    })));
+    ATTEMPTS.set(0);
+    atomic_write_private(&dir, "busy", b"retried").unwrap();
+    assert!(ATTEMPTS.get() >= 3);
+    assert_eq!(std::fs::read(target).unwrap(), b"retried");
+    assert_eq!(std::fs::read_dir(&path).unwrap().count(), 1);
     drop(dir);
     std::fs::remove_dir_all(path).unwrap();
 }

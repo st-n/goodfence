@@ -332,6 +332,8 @@ impl Rename {
             if matches!(st, STATUS_ACCESS_DENIED | STATUS_SHARING_VIOLATION | STATUS_OBJECT_NAME_NOT_FOUND)
                 && let Some(delay) = admission::backoff(attempt, &mut left) {
                 last = Some(st as u32);
+                #[cfg(test)]
+                if let Some(pause) = tests::BEFORE_RETRY.take() { pause(); }
                 std::thread::sleep(delay);
                 attempt += 1;
             } else {
