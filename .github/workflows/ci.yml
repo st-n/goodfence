@@ -330,6 +330,8 @@ jobs:
           log="$RUNNER_TEMP/native-failpoints.txt"
           cargo test --manifest-path rust/Cargo.toml --features failpoints --locked --no-fail-fast -- --test-threads=1 --format pretty | tee "$log"
           grep -F 'windows_state_ancestors_checked_before_creation_and_on_reuse ... ok' "$log"
+          grep -F 'windows_stop_config_quotes_plain_paths_and_rejects_shell_characters ... ok' "$log"
+          grep -F 'pack_first_and_one_dirty_extraction ... ok' "$log"
           if grep -Eq '[1-9][0-9]* ignored;' "$log"; then exit 1; fi
       - name: Exercise the Windows CLI against committed team policy
         if: "!cancelled() && steps.normal.outcome != 'skipped'"
@@ -339,30 +341,36 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           cargo build --locked --manifest-path rust/Cargo.toml --bin goodfence
           $exe = Join-Path $env:CARGO_TARGET_DIR 'debug\goodfence.exe'
-          $fixture = Join-Path $env:LOCALAPPDATA ("goodfence-fixture-" + [guid]::NewGuid())
+          $fixture = Join-Path $env:LOCALAPPDATA ([IO.Path]::GetRandomFileName())
           New-Item -ItemType Directory -Path $fixture | Out-Null
-          $env:GOODFENCE_STATE_DIR = Join-Path $fixture 'gf-state'
-          $repo = Join-Path $fixture 'team sample'
-          git init -b main $repo
-          Set-Location $repo
-          New-Item -ItemType Directory .goodfence | Out-Null
-          $policy = "schema=1`nmode='team'`ntarget='main'`n"
-          $baseline = "schema=1`ndetector='goodfence/2'`n[suppressions]`n"
-          [IO.File]::WriteAllText("$repo/.goodfence/config.toml", $policy)
-          [IO.File]::WriteAllText("$repo/.goodfence/baseline.toml", $baseline)
-          [IO.File]::WriteAllText("$repo/test_demo.py", "def test_demo():`n    assert True`n")
-          git add .
-          git -c user.name=CI -c user.email=ci@example.invalid commit -m fixture
-          & $exe check --target main
-          '{}' | & $exe hook stop
-          [IO.File]::AppendAllText("$repo/test_demo.py", "import pytest`npytest.skip('demo')`n")
-          $PSNativeCommandUseErrorActionPreference = $false
-          $output = & $exe check --target main --json
-          if ($LASTEXITCODE -ne 1 -or 'goodfence-test-skip-added' -notin ($output | ConvertFrom-Json).findings.rule) {
-            throw 'Expected the added test skip to block the check'
+          $start = Get-Location
+          try {
+            $env:GOODFENCE_STATE_DIR = Join-Path $fixture 'gf-state'
+            $repo = Join-Path $fixture 'team sample'
+            git init -b main $repo
+            Set-Location $repo
+            New-Item -ItemType Directory .goodfence | Out-Null
+            $policy = "schema=1`nmode='team'`ntarget='main'`n"
+            $baseline = "schema=1`ndetector='goodfence/2'`n[suppressions]`n"
+            [IO.File]::WriteAllText("$repo/.goodfence/config.toml", $policy)
+            [IO.File]::WriteAllText("$repo/.goodfence/baseline.toml", $baseline)
+            [IO.File]::WriteAllText("$repo/test_demo.py", "def test_demo():`n    assert True`n")
+            git add .
+            git -c user.name=CI -c user.email=ci@example.invalid commit -m fixture
+            & $exe check --target main
+            '{}' | & $exe hook stop
+            [IO.File]::AppendAllText("$repo/test_demo.py", "import pytest`npytest.skip('demo')`n")
+            $PSNativeCommandUseErrorActionPreference = $false
+            $output = & $exe check --target main --json
+            if ($LASTEXITCODE -ne 1 -or 'goodfence-test-skip-added' -notin ($output | ConvertFrom-Json).findings.rule) {
+              throw 'Expected the added test skip to block the check'
+            }
+            $denial = '{}' | & $exe hook stop 2>&1
+            if ($LASTEXITCODE -ne 2 -or ($denial -join ' ') -notmatch 'goodfence-test-skip-added') { throw 'Expected Stop to deny the edit' }
+          } finally {
+            Set-Location $start
+            Remove-Item -LiteralPath $fixture -Recurse -Force
           }
-          '{}' | & $exe hook stop
-          if ($LASTEXITCODE -ne 2) { throw 'Expected Stop to deny the edit' }
           exit 0
 
   native-differential:
