@@ -109,3 +109,58 @@ fn readers_can_open_a_published_file_before_the_writer_closes() {
     }
     let _ = std::fs::remove_dir_all(path);
 }
+
+// Dedicated worker threads keep the rendezvous local to this test.
+use std::{cell::Cell, sync::mpsc};
+thread_local! {
+    pub(super) static ATTEMPTS: Cell<usize> = const { Cell::new(0) };
+    pub(super) static BEFORE_CLOSE: Cell<Option<Box<dyn FnOnce()>>> = const { Cell::new(None) };
+    pub(super) static WAITING: Cell<Option<mpsc::Sender<()>>> = const { Cell::new(None) };
+}
+
+#[test]
+fn same_destination_waits_for_writer_close() {
+    const LIMIT: Duration = Duration::from_secs(15);
+    let path = std::env::temp_dir().join(crate::sys::temp::next_temp_name());
+    std::fs::create_dir(&path).unwrap();
+    let root = path.as_path();
+    let (published, ready) = mpsc::channel();
+    let (release, hold) = mpsc::channel();
+    let (waiting, queued) = mpsc::channel();
+    let (waited, result, attempts) = std::thread::scope(|scope| {
+        let first = scope.spawn(move || {
+            let dir = SafeDirHandle::open_root(root).unwrap();
+            BEFORE_CLOSE.set(Some(Box::new(move || {
+                published.send(()).unwrap();
+                hold.recv_timeout(LIMIT).expect("winner never released");
+            })));
+            atomic_write_private(&dir, "target", b"first").unwrap();
+        });
+        ready.recv_timeout(LIMIT).expect("winner never published");
+        let next = scope.spawn(move || {
+            let dir = SafeDirHandle::open_root(root).unwrap();
+            WAITING.set(Some(waiting));
+            let result = atomic_write_private(&dir, "target", b"next");
+            (result, ATTEMPTS.get())
+        });
+        // If the contender exits without waiting, its sender disconnects.
+        let waited = queued.recv_timeout(LIMIT);
+        let dir = SafeDirHandle::open_root(root).unwrap();
+        atomic_write_private(&dir, "other", b"independent").unwrap();
+        assert_eq!(std::fs::read(root.join("target")).unwrap(), b"first");
+        release.send(()).unwrap();
+        first.join().unwrap();
+        let (result, attempts) = next.join().unwrap();
+        (waited, result, attempts)
+    });
+    let target = std::fs::read(root.join("target")).unwrap();
+    let other = std::fs::read(root.join("other")).unwrap();
+    let files = std::fs::read_dir(root).unwrap().count();
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(files, 2, "a temporary file survived");
+    assert_eq!(other, b"independent");
+    assert!(waited.is_ok(), "no wait, {attempts} attempts, {result:?}");
+    result.unwrap();
+    assert_eq!(attempts, 1, "local contention spent a rename retry");
+    assert_eq!(target, b"next");
+}

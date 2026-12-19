@@ -307,6 +307,8 @@ impl Rename {
             // A sharing violation may have delayed us long enough for a
             // user edit. Revalidate on each attempt, including the first.
             check()?;
+            #[cfg(test)]
+            tests::ATTEMPTS.set(tests::ATTEMPTS.get() + 1);
             // The synchronous file and target directory remain open on every
             // retry. FileNameLength counts bytes, excluding any terminator.
             // Class 10 has the same layout. Our sole flag (1) occupies
@@ -345,6 +347,8 @@ fn atomic_write(dir: &SafeDirHandle, name: &str, data: &[u8], sddl: Option<&'sta
             target.publish(&file, check)
         });
     if result.is_err() { let _ = dispose(h); }
+    #[cfg(test)]
+    if result.is_ok() && let Some(pause) = tests::BEFORE_CLOSE.take() { pause(); }
     result
 }
 fn sid_text(sid: PSID) -> FenceResult<String> {
