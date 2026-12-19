@@ -2,6 +2,7 @@
 
 //! Native zero-spawn Git discovery, attachment inspection, and 4-file Team Policy Authority (Wave 2 Lane T).
 
+use super::display::display_name;
 use crate::custody;
 use crate::git::admin::{Admin, ORIGIN_HEAD};
 use crate::git::index::Index;
@@ -273,16 +274,38 @@ fn read_live_policy_files(root: &Dir) -> FenceResult<BTreeMap<String, LivePolicy
     Ok(out)
 }
 
-fn origin_target(admin: &Admin, db: &mut Batch<'_>) -> FenceResult<Option<(String, ObjectId)>> {
+fn origin_target(admin: &Admin, db: &mut Batch<'_>) -> FenceResult<Option<(String, ObjectId, bool)>> {
     let Some(rev) = admin.try_resolve(ORIGIN_HEAD)? else { return Ok(None) };
     let name = rev.canonical.ok_or_else(|| corrupt("missing remote ref name"))?;
-    Ok(Some((name, db.peel(rev.oid)?)))
+    Ok(Some((name, db.peel(rev.oid)?, rev.via_origin_head)))
 }
 
 struct AnchoredRemote {
     ref_name: String,
+    via_origin_head: bool,
     oid: ObjectId,
     policy: BTreeMap<String, PolicyEntry>,
+}
+
+fn policy_mixed(repo: &Path, head: ObjectId, target: &str, tip: ObjectId, via_origin_head: bool) -> FenceError {
+    let name = display_name(&repo.file_name().unwrap_or(repo.as_os_str()).to_string_lossy());
+    let mut label = display_name(target.strip_prefix("refs/remotes/").unwrap_or(target));
+    let hint = if via_origin_head {
+        label = format!("origin/HEAD -> {label}");
+        "Pull or rebase, or run 'git remote set-head origin -a' if the default branch moved."
+    } else {
+        "Check the target and pull or rebase to sync policy."
+    };
+    bad_policy("goodfence-policy-mixed", format!(
+        "goodfence-policy-mixed: repository policy is out of sync in {name} (HEAD {} .goodfence/ differs from {label} {}). {hint}",
+        &head.to_string()[..12], &tip.to_string()[..12],
+    ))
+}
+
+impl AnchoredRemote {
+    fn mismatch(&self, repo: &Path, head: ObjectId) -> FenceError {
+        policy_mixed(repo, head, &self.ref_name, self.oid, self.via_origin_head)
+    }
 }
 
 fn anchored_remote_team(
@@ -291,7 +314,7 @@ fn anchored_remote_team(
     hash: HashKind,
     head_commit: Option<ObjectId>,
 ) -> FenceResult<Option<AnchoredRemote>> {
-    let Some((remote_ref, remote_oid)) = origin_target(admin, db)? else { return Ok(None); };
+    let Some((remote_ref, remote_oid, via_origin_head)) = origin_target(admin, db)? else { return Ok(None); };
     let remote_policy = read_commit_policy_tree(db, remote_oid)?;
     let remote_cfg = match remote_policy.get(CONFIG_REL) {
         Some(e) => Some(parse_config_meta(&db.get(parse_oid(e.oid.as_bytes(), hash)?, ObjKind::Blob)?)?),
@@ -309,17 +332,20 @@ fn anchored_remote_team(
         let commit = db.peel(rev.oid)?;
         if Some(commit) != head_commit {
             let pol = read_commit_policy_tree(db, commit)?;
-            return Ok(Some(AnchoredRemote { ref_name: full_ref, oid: commit, policy: pol }));
+            return Ok(Some(AnchoredRemote {
+                via_origin_head: rev.via_origin_head || (via_origin_head && full_ref == remote_ref),
+                ref_name: full_ref, oid: commit, policy: pol,
+            }));
         }
     }
-    Ok(Some(AnchoredRemote { ref_name: remote_ref, oid: remote_oid, policy: remote_policy }))
+    Ok(Some(AnchoredRemote { via_origin_head, ref_name: remote_ref, oid: remote_oid, policy: remote_policy }))
 }
 
 fn resolve_target_commit(admin: &Admin, db: &mut Batch<'_>, preferred: Option<&str>) -> FenceResult<Option<ObjectId>> {
     if let Some(t) = preferred {
         return admin.try_resolve(t)?.map(|rev| db.peel(rev.oid)).transpose();
     }
-    if let Some((_, oid)) = origin_target(admin, db)? {
+    if let Some((_, oid, _)) = origin_target(admin, db)? {
         return Ok(Some(oid));
     }
     for cand in ["main", "master"] {
@@ -374,10 +400,9 @@ pub(super) fn inspect_and_snapshot(probe: &Path, report: impl FnOnce(&[String]))
     let marker_team_target = marker.as_ref().filter(|m| m.mode == AuthorityMode::Team).and_then(|m| m.target.clone());
     let head_is_team = head_cfg.as_ref().is_some_and(|c| c.mode == Some(AuthorityMode::Team));
     let live_is_team = live_cfg.as_ref().is_some_and(|c| c.mode == Some(AuthorityMode::Team));
-    let remote_is_team = anchored_remote.is_some();
 
-    if remote_is_team && !head_is_team {
-        return Err(bad_policy("goodfence-policy-mixed", "goodfence-policy-mixed: team policy differs from protected remote target"));
+    if let Some(rem) = &anchored_remote && !head_is_team {
+        return Err(rem.mismatch(&toplevel, head_oid));
     }
     if marker_team_target.is_some() && !head_is_team {
         return Err(bad_policy("goodfence-policy-drift", "cannot bind team attachment to protected team policy"));
@@ -409,28 +434,29 @@ pub(super) fn inspect_and_snapshot(probe: &Path, report: impl FnOnce(&[String]))
     if marker_team_target.as_deref().is_some_and(is_head_target_spec) {
         return Err(bad_policy("goodfence-policy-target", "team attachment target cannot be HEAD"));
     }
-    let mut resolve_team_spec = |spec: &str| -> FenceResult<(Option<String>, ObjectId)> {
+    let mut resolve_team_spec = |spec: &str| -> FenceResult<(Option<String>, ObjectId, bool)> {
         let Some(rev) = admin.try_resolve(spec)? else {
             return Err(bad_policy("goodfence-policy-target", format!("cannot resolve protected team target `{spec}`")));
         };
-        Ok((rev.canonical, db.peel(rev.oid)?))
+        Ok((rev.canonical, db.peel(rev.oid)?, rev.via_origin_head))
     };
     let target_oid = if let Some(ct) = cfg_target {
-        let (ct_ref, ct_oid) = resolve_team_spec(ct)?;
+        let (ct_ref, ct_oid, via_origin_head) = resolve_team_spec(ct)?;
         if let Some(mt) = marker_team_target.as_deref() {
-            let (mt_ref, mt_oid) = resolve_team_spec(mt)?;
+            let (mt_ref, mt_oid, _) = resolve_team_spec(mt)?;
             let matched = (mt_ref.is_some() && mt_ref == ct_ref) || (mt == ct && mt_oid == ct_oid);
             if !matched {
                 return Err(bad_policy("goodfence-policy-drift", "cannot bind team attachment to protected team policy"));
             }
         }
         if head_policy != read_commit_policy_tree(&mut db, ct_oid)? {
-            return Err(bad_policy("goodfence-policy-mixed", "goodfence-policy-mixed: team policy differs from protected target"));
+            let label = if matches!(ct, ORIGIN_HEAD | "origin/HEAD") { ct_ref.as_deref().unwrap_or(ct) } else { ct };
+            return Err(policy_mixed(&toplevel, head_oid, label, ct_oid, via_origin_head));
         }
         if let Some(ref rem) = anchored_remote
             && head_policy != rem.policy
         {
-            return Err(bad_policy("goodfence-policy-mixed", "goodfence-policy-mixed: team policy differs from protected remote target"));
+            return Err(rem.mismatch(&toplevel, head_oid));
         }
         ct_oid
     } else {
@@ -438,13 +464,13 @@ pub(super) fn inspect_and_snapshot(probe: &Path, report: impl FnOnce(&[String]))
             return Err(bad_policy("goodfence-policy-target", "cannot resolve protected team target: configure target or origin/HEAD"));
         };
         if let Some(mt) = marker_team_target.as_deref() {
-            let (mt_ref, _) = resolve_team_spec(mt)?;
+            let (mt_ref, _, _) = resolve_team_spec(mt)?;
             if mt_ref.as_deref() != Some(rem.ref_name.as_str()) {
                 return Err(bad_policy("goodfence-policy-drift", "cannot bind team attachment to protected team policy"));
             }
         }
         if head_policy != rem.policy {
-            return Err(bad_policy("goodfence-policy-mixed", "goodfence-policy-mixed: team policy differs from protected target"));
+            return Err(rem.mismatch(&toplevel, head_oid));
         }
         rem.oid
     };
@@ -491,6 +517,18 @@ pub fn verify_unchanged(toplevel: &Path, expected: &AuthoritySnapshot) -> FenceR
         RepoInspection::Attached(att) if &att.snapshot == expected => Ok(()),
         _ => Err(err(ErrorKind::ConcurrentChurn, "goodfence-policy-churn", "team authority changed during check")),
     }
+}
+
+#[test]
+fn mixed_policy_bounds_and_escapes_hostile_names() {
+    let hostile = format!("bad\n\r\x1b[31m\u{202e}\u{6dd}{}", "😀".repeat(5000));
+    let oid = |digit: &str| ObjectId::from_hex(digit.repeat(40).as_bytes()).unwrap();
+    let error = policy_mixed(Path::new(&hostile), oid("a"), &hostile, oid("b"), true);
+    assert_eq!(error.code, "goodfence-policy-mixed");
+    assert_eq!(error.message.matches(r"bad\n\r\x1b[31m\u202e\u06dd").count(), 2);
+    assert!(error.message.chars().count() <= 1024 && error.message.contains("... bbbbbbbbbbbb"));
+    assert!(error.message.contains("git remote set-head origin -a"));
+    assert!(!error.message.contains(['\n', '\r', '\x1b', '\u{202e}']));
 }
 
 #[cfg(all(test, unix))]

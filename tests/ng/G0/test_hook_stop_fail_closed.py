@@ -373,3 +373,26 @@ def test_antigravity_python_native_differential_parity(tmp_path, shared_native_c
     assert both(again) == (0, b"{}\n")  # 4th identical block: terminal halt allows the stop
     rc, out = both(turn)  # Turn 2 on the same conversation re-arms the gate
     assert rc == 0 and "(block 1/3, total 1/6)" in json.loads(out)["reason"]
+
+
+@pytest.mark.parametrize("target", ["origin/main", "origin/release/old", "origin/HEAD", None])
+def test_policy_mixed_owner_record_is_identical(tmp_path, shared_native_cli, target):
+    repo = tmp_path / "sample"
+    cfg = 'schema = 1\nmode = "team"\n'
+    git_init_and_commit(repo, {CONFIG_REL: cfg})
+    write_init_files(repo, [], {}, {})
+    tip = git_commit_all(repo, "old policy")
+    git_run(repo, "update-ref", "refs/remotes/origin/release/old", tip)
+    git_run(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release/old")
+    (repo / CONFIG_REL).write_text(cfg + (f'target = "{target}"\n' if target else "# changed\n"))
+    head = git_commit_all(repo, "new policy")
+    git_run(repo, "update-ref", "refs/remotes/origin/main", head)
+    args = ["hook", "stop", "--host", "codex"]
+    py = subprocess.run([sys.executable, "-I", "-m", "goodfence", *args], cwd=repo, input=b"{}", capture_output=True, check=True)
+    rs = subprocess.run([shared_native_cli, *args], cwd=repo, input=b"{}", capture_output=True, check=True)
+    assert (py.stdout, py.stderr) == (rs.stdout, rs.stderr)
+    label = "origin/release/old" if target == "origin/release/old" else "origin/HEAD -> origin/release/old"
+    msg = json.loads(py.stdout)["stopReason"]
+    assert msg.startswith("Owner required: goodfence-policy-mixed: repository policy is out of sync in sample ")
+    assert f"HEAD {head[:12]} .goodfence/ differs from {label} {tip[:12]}" in msg
+    assert ("git remote set-head origin -a" in msg) == (target != "origin/release/old")

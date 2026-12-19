@@ -9,12 +9,12 @@ from pathlib import Path
 
 from goodfence import __version__
 from goodfence.agent.drift import CONFIGURED, MISSING, SYMLINKED, scan_skill_links, scan_stop_hooks
-from goodfence.agent.prepush_refs import doctor_hooks_row
+from goodfence.agent.prepush_refs import doctor_hooks_row, origin_head_warning
 from goodfence.baseline import BASELINE_REL, WAIVERS_REL
 from goodfence.config import load_config
 from goodfence.git_io import (
     discover_git_toplevel, git_hooks_path, is_default_hooks_path, resolve_git_common_dir,
-    resolve_merge_base, shallow_status,
+    resolve_commit, resolve_merge_base, run_git, shallow_status,
 )
 from goodfence.sarif import safe_display_text
 from goodfence.ratchet import load_and_check_waivers
@@ -106,6 +106,9 @@ def run_doctor(
                     rows.append(("WARN", f"goodfence: unattached ({BASELINE_REL} absent; run `goodfence attach`)"))
                 else:
                     rows.append(("OK", f"goodfence: attached (mode={cfg.mode}, target={cfg.target or 'origin/HEAD'})"))
+
+                if cfg.target and (warning := origin_head_warning(toplevel, cfg.target, run_git, resolve_commit)):
+                    rows.append(("WARN", warning))
 
                 shallow, shallow_err = shallow_status(toplevel)
                 if shallow:

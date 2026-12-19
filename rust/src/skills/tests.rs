@@ -29,14 +29,14 @@ fn embedded_skill_and_next_steps_match_the_python_sources() {
     assert_eq!(SKILL_MD, manifest("../src/goodfence/_data/skills/goodfence/SKILL.md"));
     let py = manifest("../src/goodfence/agent/next_steps.py");
     for needle in [
-        "goodfence hook stop-config --host <claude-code|codex>", "see `goodfence attach --help` (--pre-push)",
+        "goodfence hook stop-config --host <claude-code|codex|antigravity>", "see `goodfence attach --help` (--pre-push)",
         "goodfence impact --enable-local", "optional, off by default, never uploaded; a person must run it in a terminal",
     ] {
         assert!(py.contains(needle) && NEXT_STEPS.contains(needle), "{needle}");
     }
     assert_eq!(
         NEXT_STEPS,
-        "goodfence next steps\n  Stop hook:      goodfence hook stop-config --host <claude-code|codex>\n\
+        "goodfence next steps\n  Stop hook:      goodfence hook stop-config --host <claude-code|codex|antigravity>\n\
          \x20 Pre-push gate:  see `goodfence attach --help` (--pre-push)\n  Local counts:   goodfence impact --enable-local\n\
          \x20                 optional, off by default, never uploaded; a person must run it in a terminal\n"
     );
@@ -103,6 +103,21 @@ fn a_pristine_earlier_release_is_updated_in_place() {
     // Without the hash in the shipped list the same bytes are treated as the user's own.
     std::fs::write(dir.join("SKILL.md"), old).unwrap();
     assert!(matches!(install_one(&dir, SKILL_MD, &[], false).unwrap(), Outcome::Preserved(_)));
+}
+
+#[test]
+fn pristine_v0142_upgrades_with_the_real_shipped_list() {
+    let home = Home::new(&["codex"]);
+    let old = SKILL_MD.replace(
+        "claude-code`, `goodfence hook stop-config --host codex`, or `goodfence hook stop-config --host antigravity`",
+        "claude-code` or `goodfence hook stop-config --host codex`",
+    );
+    assert_eq!(sha256_hex(old.as_bytes()), "cb8865e38a1e4f09fb397762c7155f56bf75010e34e9b63a7a7a4e58bec9339d");
+    install(&home.0, &old, false).unwrap();
+    assert!(home.run(false)[0].starts_with("codex: updated "));
+    let dir = home.skill("codex");
+    assert_eq!(std::fs::read(dir.join("SKILL.md")).unwrap(), SKILL_MD.as_bytes());
+    assert_eq!(std::fs::read_to_string(dir.join(MARKER_NAME)).unwrap(), marker_text(&sha256_hex(SKILL_MD.as_bytes())));
 }
 
 #[test]

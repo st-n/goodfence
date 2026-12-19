@@ -17,6 +17,8 @@ from typing import Any
 
 from goodfence.agent.attach import MARKER_REL
 from goodfence.agent.launch import run_goodfence_subprocess, subprocess_deadline
+from goodfence.agent.next_steps import policy_mixed
+from goodfence.agent.prepush_refs import stop_target_label
 from goodfence.agent.safeio import (
     read_stdin_bounded as _read_stdin,
     UnsafePathError,
@@ -70,7 +72,6 @@ def _parse_payload(raw: bytes | str) -> dict[str, Any]:
         raise ValueError("invalid hook payload")
     json.dumps(data, ensure_ascii=False).encode("utf-8")  # A lone surrogate escape is not Unicode text.
     return data
-
 
 
 @git_revision_snapshot()
@@ -297,7 +298,8 @@ def _team_authority(repo, team_target=None):
 
     committed = records("ls-tree", "-z", head)
     if committed != records("ls-tree", "-z", tip):
-        raise ValueError("goodfence-policy-mixed: team policy differs from protected target")
+        ref, via_head = stop_target_label(repo, target, team_target or policy.config.target, run_git)
+        raise ValueError(policy_mixed(repo, head, ref, tip, via_head))
     expected = {}
     for row in committed:
         meta, path = row.split("\t")
@@ -374,7 +376,7 @@ def stop_transport(host: str, **kwargs) -> int:
         raise ValueError("unsupported Stop host")
     code, cause = _supervise(**kwargs)
     if code == 2 and cause:
-        return _emit(json.dumps({"continue": False, "stopReason": f"Owner required: {cause}"}) + "\n")
+        return _emit(json.dumps({"continue": False, "stopReason": f"Owner required: {cause}"}, separators=(",", ":")) + "\n")
     return code
 
 

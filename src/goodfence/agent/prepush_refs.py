@@ -662,3 +662,38 @@ def doctor_hooks_row(toplevel: Path, hooks: Path, is_default: bool) -> tuple[str
     if not is_default:
         return "WARN", f"hooks: custom core.hooksPath={hooks} has no pre-push"
     return "WARN", "hooks: no pre-push hook (opt-in via `goodfence attach --pre-push`)"
+
+
+def stop_target_label(repo: Path, target: str, configured: str | None, run) -> tuple[str, bool]:
+    """Annotate the selected comparison only when it came through the symbolic remote HEAD."""
+    origin = "refs/remotes/origin/HEAD"
+    alias = target in (origin, "origin/HEAD")
+    if not alias and (configured in (target, target.removeprefix("refs/remotes/")) or not target.startswith("refs/remotes/origin/")):
+        return target, False
+    rc, ref, _ = run(repo, ["symbolic-ref", "-q", origin])
+    ref = ref.rstrip("\n")
+    if not rc and ref.startswith("refs/remotes/origin/") and (target == ref or alias):
+        return ref, True
+    return target, False
+
+
+def origin_head_warning(repo: Path, target: str, run, resolve) -> str | None:
+    # Probe the exact ref first. Normal target resolution falls back to main/master.
+    origin = "refs/remotes/origin/HEAD"
+    rc, ref, _ = run(repo, ["symbolic-ref", "-q", origin])
+    if rc and run(repo, ["show-ref", "--verify", "--quiet", origin])[0]:
+        return None
+    remote = origin if rc else ref.rstrip("\n")
+    actual, configured = resolve(repo, remote)[0], resolve(repo, target)[0]
+    if not actual or not configured:
+        return None
+    try:
+        names = target_specs(repo, target, run)
+    except ValueError:
+        names = []
+    if actual == configured and (not names or remote in names):
+        return None
+    label = remote.removeprefix("refs/remotes/")
+    return (f"git: origin/HEAD ({label[:96]} {actual[:12]}) differs from configured target "
+            f"({target[:96]} {configured[:12]}). This may be intentional or origin/HEAD may be stale. "
+            "If the default branch moved, run 'git remote set-head origin -a'.")
