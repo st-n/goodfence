@@ -380,3 +380,29 @@ fn final_path_retries_with_space_for_terminator() {
     });
     assert_eq!(result, Some(path));
 }
+
+#[test]
+fn final_path_handles_changing_sizes_utf16_and_errors() {
+    let path = format!(r"\\?\C:\{}", "🌲".repeat(1200));
+    let units: Vec<_> = path.encode_utf16().collect();
+    let mut sizes = Vec::new();
+    let value = bounded_final_path(|buf| {
+        sizes.push(buf.len());
+        if sizes.len() == 1 { return buf.len(); }
+        if buf.len() <= units.len() { return units.len() + 1; }
+        buf[..units.len()].copy_from_slice(&units);
+        units.len()
+    });
+    assert_eq!(value, Some(path));
+    assert_eq!(sizes, [512, 1024, units.len() + 1]);
+    assert_eq!(bounded_final_path(|_| 0), None);
+    assert_eq!(bounded_final_path(|b| { b[0] = 0xd800; 1 }), None);
+    assert_eq!(bounded_final_path(|_| 32_769), None);
+    assert_eq!(bounded_final_path(|b| b.len()), None);
+    let limit = bounded_final_path(|b| {
+        if b.len() < 32_768 { return 32_768; }
+        b.fill(65);
+        32_767
+    });
+    assert_eq!(limit.unwrap().len(), 32_767);
+}

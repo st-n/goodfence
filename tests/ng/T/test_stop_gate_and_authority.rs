@@ -664,3 +664,66 @@ fn windows_state_ancestors_checked_before_creation_and_on_reuse() {
     assert!(SessionStore::open_with_base(&admin, Some(&base)).is_err());
     assert!(store.reset_session("test", Instant::now() + Duration::from_secs(5)).is_err());
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_junction_swap_cannot_redirect_custody_or_skill_publication() {
+    use crate::sys::{SafeDirHandle, atomic_write_private};
+    use crate::types::EntryKind;
+    use std::fs;
+
+    let tmp = TempDirGuard::new("junction");
+    let root = SafeDirHandle::open_root(&tmp.path).unwrap();
+    let held = root.ensure_child_dir("state").unwrap();
+    let outside = tmp.path.join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("sentinel"), b"keep").unwrap();
+    atomic_write_private(&held, "sentinel", b"held").unwrap();
+    fs::rename(tmp.path.join("state"), tmp.path.join("bound")).unwrap();
+    let link = |name| {
+        let out = super::run_tool("cmd.exe", &["/d", "/c", "mklink", "/j", name, "outside"], &tmp.path);
+        assert_eq!(out.exit_code, Some(0), "{out:?}");
+    };
+    link("state");
+    let meta = root.stat_child("state").unwrap();
+    assert_eq!((meta.kind, meta.reparse_tag), (EntryKind::ReparseMountPoint, 0xA000_0003));
+    let listed = root.read_dir_entries().unwrap().into_iter().find(|e| e.raw_name == b"state").unwrap();
+    assert_eq!((listed.kind, listed.reparse_tag), (meta.kind, meta.reparse_tag));
+    assert!(root.open_child_dir("state").is_err());
+    assert!(root.ensure_child_dir("state").is_err());
+    // Negative control for the fixture itself. The stale path now reaches outside.
+    assert_eq!(fs::read(tmp.path.join("state/sentinel")).unwrap(), b"keep");
+    held.unlink_child("sentinel").unwrap();
+    atomic_write_private(&held, "published", b"bound").unwrap();
+    held.create_private_child("child").unwrap();
+    let _lock = held.try_private_lock().unwrap();
+    assert_eq!(fs::read(tmp.path.join("bound/published")).unwrap(), b"bound");
+    assert!(tmp.path.join("bound/child").is_dir());
+    assert!(tmp.path.join("bound/.lock").is_file());
+
+    fs::create_dir(tmp.path.join(".codex")).unwrap();
+    link(r".codex\skills");
+    let result = crate::skills::install(&tmp.path, "never write through a junction", false);
+    assert!(result.is_err() || result.unwrap().iter().all(|line| line.starts_with("[skip]")));
+    assert_eq!(fs::read(outside.join("sentinel")).unwrap(), b"keep");
+    assert_eq!(fs::read_dir(outside).unwrap().count(), 1);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_mkdir_checks_the_bound_parent_acl_after_rename() {
+    use crate::sys::SafeDirHandle;
+    use std::fs;
+    let tmp = TempDirGuard::new("parent_acl");
+    let root = SafeDirHandle::open_root(&tmp.path).unwrap();
+    let held = root.ensure_child_dir("parent").unwrap();
+    let parent = tmp.path.join("parent");
+    fs::rename(&parent, tmp.path.join("moved")).unwrap();
+    root.ensure_child_dir("parent").unwrap();
+    let out = super::run_tool("icacls.exe", &["moved", "/grant", "*S-1-5-11:(WD)"], &tmp.path);
+    assert_eq!(out.exit_code, Some(0), "{out:?}");
+    let error = held.create_private_child("refused").err().unwrap();
+    assert_eq!(error.code, "goodfence-private-acl");
+    assert!(!tmp.path.join("moved/refused").exists());
+    assert!(!parent.join("refused").exists());
+}

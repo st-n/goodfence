@@ -383,3 +383,19 @@ fn relative_opens_reject_windows_streams_without_banning_unix_colons() {
     assert!(validate_os_component("x:y", true).is_err());
     assert_eq!(validate_single_component("x:y").is_err(), cfg!(windows));
 }
+
+#[test]
+fn windows_relative_names_are_checked_before_the_os_call() {
+    for name in [
+        "x:y", "x::$DATA", "x：ads", "CON.toml", "NUL", "aux .txt", "LPT¹.rs",
+        "a.", "a ", "FOO~1", "foO~123.bin", r"\\host\share", r"\\?\UNC\host\share",
+    ] {
+        let error = validate_os_component(name, true).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::UnsafePathName, "{name}");
+        #[cfg(windows)]
+        assert!(validate_single_component(name).is_err(), "{name}");
+    }
+    for name in [".git", ".goodfence", "café", "backup~", "COM10.txt"] {
+        validate_os_component(name, true).unwrap();
+    }
+}

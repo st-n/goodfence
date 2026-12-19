@@ -79,6 +79,25 @@ fn parse_win_dir_info_buffer_validates_records_and_reparse_tags() {
     assert_eq!(parsed[2].kind, EntryKind::Symlink);
     assert_eq!(parsed[2].reparse_tag, 0xA000_000C);
 
+    // The cloud family reserves only bits 12..15. Unknown providers
+    // (including adjacent tags) must never turn into ordinary files.
+    for attrs in [0x400, 0x410] {
+        for variant in 0..16 {
+            let tag = 0x9000_001A | (variant << 12);
+            let rec = encode_rec(0, attrs, tag, 1, "cloud", 0);
+            let entry = parse_win_dir_info_buffer(&rec, 1).unwrap().pop().unwrap();
+            assert_eq!((entry.kind, entry.reparse_tag), (EntryKind::ReparseCloud, tag));
+        }
+        for tag in [0, 0x9000_001B, 0x9001_001A, 0x8000_001A, 0xDEAD_BEEF] {
+            let rec = encode_rec(0, attrs, tag, 1, "unknown", 0);
+            let entry = parse_win_dir_info_buffer(&rec, 1).unwrap().pop().unwrap();
+            assert_eq!((entry.kind, entry.reparse_tag), (EntryKind::ReparseOther, tag));
+        }
+    }
+    let rec = encode_rec(0, 0x10, 0x9000_001A, 1, "plain", 0);
+    let entry = parse_win_dir_info_buffer(&rec, 1).unwrap().pop().unwrap();
+    assert_eq!((entry.kind, entry.reparse_tag), (EntryKind::Dir, 0));
+
     // Truncated record rejected.
     assert_eq!(parse_win_dir_info_buffer(&buf[..40], 99).unwrap_err().kind, ErrorKind::IoRefusal);
     // Odd FileNameLength rejected.
@@ -325,13 +344,26 @@ fn missing_private_temp_never_reports_success() {
         if std::thread::current().id() == writer {
             let pending = std::fs::read_dir(&parent).unwrap().map(Result::unwrap)
                 .find(|e| e.file_name().to_string_lossy().starts_with(".gf-tmp-")).unwrap();
-            std::fs::remove_file(pending.path()).unwrap();
+            let removed = std::fs::remove_file(pending.path());
+            #[cfg(unix)]
+            removed.unwrap();
+            #[cfg(windows)]
+            assert_eq!(removed.unwrap_err().raw_os_error(), Some(32)); // ERROR_SHARING_VIOLATION
         }
     }));
     let result = atomic_write_private(&dir, "state", b"lost");
     crate::failpoints::clear("atomic_write_before_rename");
-    assert_eq!(result.unwrap_err().kind, ErrorKind::IoRefusal);
-    assert_eq!(std::fs::read(tmp.path.join("state")).unwrap(), b"old");
+    #[cfg(unix)]
+    {
+        assert_eq!(result.unwrap_err().kind, ErrorKind::IoRefusal);
+        assert_eq!(std::fs::read(tmp.path.join("state")).unwrap(), b"old");
+    }
+    #[cfg(windows)]
+    {
+        // The source is still exclusively open when the barrier fires.
+        result.unwrap();
+        assert_eq!(std::fs::read(tmp.path.join("state")).unwrap(), b"lost");
+    }
     atomic_write_private(&dir, "state", b"new").unwrap();
     assert_eq!(std::fs::read(tmp.path.join("state")).unwrap(), b"new");
 }
@@ -417,4 +449,138 @@ fn git_accepts_canonical_drive_paths_only() {
     for path in [r"\\host\share", r"\\?\UNC\host\share", r"\\.\pipe\test", r"\\?\GLOBALROOT\test", "/??/C:/"] {
         assert!(local(Path::new(path)).is_err());
     }
+}
+
+#[test]
+fn held_directory_controls_publication_deletion_and_private_children_after_swap() {
+    use std::fs;
+    let tmp = TempDirGuard::new("held");
+    let root = SafeDirHandle::open_root(&tmp.path).unwrap();
+    let held = root.ensure_child_dir("state").unwrap();
+    let old = tmp.path.join("state");
+    let moved = tmp.path.join("moved");
+    atomic_write_private(&held, "remove", b"held").unwrap();
+    fs::rename(&old, &moved).unwrap();
+    fs::create_dir(&old).unwrap();
+    fs::write(old.join("remove"), b"keep").unwrap();
+
+    let leaf = "café.json";
+    atomic_write_private(&held, leaf, b"one").unwrap();
+    atomic_write_private(&held, leaf, b"two").unwrap();
+    held.unlink_child("remove").unwrap();
+    held.create_private_child("child").unwrap();
+    let lock = held.try_private_lock().expect("lock on held parent");
+    assert!(held.try_private_lock().is_none());
+    assert!(moved.join(".lock").is_file() && moved.join("child").is_dir());
+    assert_eq!(fs::read(moved.join(leaf)).unwrap(), b"two");
+    assert!(!moved.join("remove").exists());
+    assert_eq!(fs::read(old.join("remove")).unwrap(), b"keep");
+    assert_eq!(fs::read_dir(&old).unwrap().count(), 1);
+    drop(lock);
+    assert!(held.try_private_lock().is_some());
+
+    // A directory destination must fail without leaving a staged sibling.
+    assert!(atomic_write_private(&held, "child", b"cannot replace a directory").is_err());
+    assert!(held.read_dir_entries().unwrap().iter().all(|e| !e.raw_name.starts_with(b".gf-tmp-")));
+}
+
+#[test]
+fn private_lock_has_one_winner_across_sixteen_independent_opens() {
+    let tmp = TempDirGuard::new("lock_contenders");
+    let barrier = Barrier::new(16);
+    let winners = std::thread::scope(|scope| {
+        let attempts: Vec<_> = (0..16).map(|_| scope.spawn(|| {
+            let dir = SafeDirHandle::open_root(&tmp.path).unwrap();
+            barrier.wait();
+            let held = dir.try_private_lock();
+            barrier.wait();
+            held.is_some()
+        })).collect();
+        attempts.into_iter().map(|t| usize::from(t.join().unwrap())).sum::<usize>()
+    });
+    assert_eq!(winners, 1);
+    assert!(SafeDirHandle::open_root(&tmp.path).unwrap().try_private_lock().is_some());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_lock_refuses_deletion_until_the_last_holder_closes() {
+    use std::fs;
+    let tmp = TempDirGuard::new("winlock");
+    let dir = SafeDirHandle::open_root(&tmp.path).unwrap();
+    let lock = dir.try_state_lock().unwrap().unwrap();
+    let path = tmp.path.join(".lock");
+    assert!(path.is_file());
+    assert!(dir.unlink_child(".lock").is_err());
+    assert!(fs::remove_file(&path).is_err());
+    assert!(fs::rename(&path, tmp.path.join("old")).is_err());
+    assert!(fs::File::create_new(&path).is_err());
+    assert!(dir.try_state_lock().unwrap().is_none());
+    drop(lock);
+    dir.unlink_child(".lock").unwrap();
+    assert!(!path.exists());
+    assert!(dir.try_state_lock().unwrap().is_some());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_nt_component_refusals_leave_no_files_or_streams() {
+    let tmp = TempDirGuard::new("win_component");
+    let dir = SafeDirHandle::open_root(&tmp.path).unwrap();
+    for name in ["x:y", "CON.toml", "leaf.", "leaf ", "FOO~1", r"\\host\share", &"🌲".repeat(128)] {
+        assert_eq!(atomic_write_private(&dir, name, b"x").unwrap_err().kind, ErrorKind::UnsafePathName);
+        assert!(dir.unlink_child(name).is_err());
+        assert!(dir.open_lock_file(name).is_err());
+        assert!(dir.open_child_dir(name).is_err());
+    }
+    assert!(dir.read_dir_entries().unwrap().is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_extended_local_directory_key_and_writes_beyond_1024_units() {
+    use std::os::windows::ffi::OsStrExt;
+    let tmp = TempDirGuard::new("extended");
+    let mut dir = SafeDirHandle::open_root(&tmp.path.canonicalize().unwrap()).unwrap();
+    for i in 0..12 {
+        dir = dir.ensure_child_dir(&format!("{i}-{}", "é".repeat(96))).unwrap();
+    }
+    assert!(dir.path().as_os_str().encode_wide().count() > 1024);
+    let key = dir.canonical_root_key().unwrap();
+    assert_eq!(key.components.last().unwrap(), &format!("11-{}", "é".repeat(96)));
+    let reopened = SafeDirHandle::open_root(dir.path()).unwrap();
+    assert_eq!(reopened.canonical_root_key().unwrap(), key);
+    atomic_write_private(&dir, "private", b"data").unwrap();
+    let (file, _) = reopened.open_child_file("private", None).unwrap();
+    crate::sys::verify_private_file_handle(&file).unwrap();
+    assert_eq!(file.read_all_bounded(4).unwrap().0, b"data");
+    drop(file);
+    reopened.unlink_child("private").unwrap();
+    assert!(dir.read_dir_entries().unwrap().is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_stat_matches_enumeration_for_file_and_directory_links() {
+    use std::os::windows::fs::{symlink_dir, symlink_file};
+    let tmp = TempDirGuard::new("links");
+    let root = SafeDirHandle::open_root(&tmp.path).unwrap();
+    let target = tmp.path.join("target");
+    std::fs::create_dir(&target).unwrap();
+    std::fs::write(target.join("data"), b"original").unwrap();
+    symlink_file(target.join("data"), tmp.path.join("file-link")).unwrap();
+    symlink_dir(&target, tmp.path.join("dir-link")).unwrap();
+
+    let listed = root.read_dir_entries().unwrap();
+    for name in ["file-link", "dir-link"] {
+        let direct = root.stat_child(name).unwrap();
+        let entry = listed.iter().find(|e| e.raw_name == name.as_bytes()).unwrap();
+        assert_eq!((direct.kind, direct.reparse_tag), (EntryKind::Symlink, 0xA000_000C));
+        assert_eq!((entry.kind, entry.reparse_tag), (direct.kind, direct.reparse_tag));
+        assert!(root.open_child_file(name, None).is_err());
+        assert!(root.open_child_dir(name).is_err());
+        assert!(root.open_lock_file(name).is_err());
+        assert!(root.unlink_child(name).is_err());
+    }
+    assert_eq!(std::fs::read(target.join("data")).unwrap(), b"original");
 }
