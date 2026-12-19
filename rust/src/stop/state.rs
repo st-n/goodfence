@@ -169,7 +169,7 @@ impl SessionStore {
         }
         let state_name = Self::session_file_name(session_id);
         #[cfg(windows)]
-        let lock_file = self.dir.open_lock_file(&format!("{}.lock", sha256_hex(session_id.as_bytes())))?;
+        let lock_file = self.dir.open_session_lock(&format!("{}.lock", sha256_hex(session_id.as_bytes())))?;
         #[cfg(unix)]
         let lock_file = {
             let lock_path = self.dir_path.join(&state_name).with_extension("lock");

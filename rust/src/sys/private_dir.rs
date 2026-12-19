@@ -130,31 +130,51 @@ fn bind_dir(path: &Path, descend: impl Fn(&SafeDirHandle, &str) -> FenceResult<S
     Ok(dir)
 }
 
+/// Advisory exclusive lock over one private state directory, released on drop. Unix locks the directory
+/// descriptor (shared with Python). Windows and cache writers hold a private `.lock` file.
+pub(crate) enum StateLock<'a> {
+    #[cfg(unix)]
+    Directory(&'a SafeDirHandle),
+    File { _file: std::fs::File, _dir: &'a SafeDirHandle },
+}
+
+#[cfg(unix)]
+impl Drop for StateLock<'_> {
+    fn drop(&mut self) {
+        if let Self::Directory(dir) = self { dir.funlock(); }
+    }
+}
+
 impl SafeDirHandle {
     #[cfg(unix)]
-    fn private_lock_file(&self) -> Option<std::fs::File> {
+    fn private_lock_file(&self) -> FenceResult<std::fs::File> {
         use std::os::fd::FromRawFd;
-        let open = || self.open_child_file(".lock", None).ok();
-        let (file, _) = open().or_else(|| {
-            let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-            let fd = unsafe { libc::openat(self.fd, c".lock".as_ptr(), flags, 0o600) };
-            if fd >= 0 { unsafe { libc::close(fd); } }
-            open()
-        })?;
-        verify_private_file_handle(&file).ok()?;
+        // Open or create relative to the held directory, without following
+        // links or blocking on a FIFO. Verify this same descriptor before use.
+        let flags = libc::O_RDONLY | libc::O_CREAT | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
+        let fd = unsafe { libc::openat(self.fd, c".lock".as_ptr(), flags, 0o600) };
+        if fd < 0 {
+            return Err(FenceError::new(ErrorKind::IoRefusal, "goodfence-state-lock-open", io::Error::last_os_error().to_string()));
+        }
+        let file = SafeFileHandle { fd };
+        verify_private_file_handle(&file)?;
         // Transfer sole ownership to File. ManuallyDrop prevents double close.
         let file = std::mem::ManuallyDrop::new(file);
-        Some(unsafe { std::fs::File::from_raw_fd(file.fd) })
+        Ok(unsafe { std::fs::File::from_raw_fd(file.fd) })
     }
 
-    /// Lock the verified handle, never a second path lookup.
-    pub(crate) fn try_private_lock(&self) -> Option<std::fs::File> {
+    /// Lock the verified handle. Only a competing lock can return Ok(None).
+    pub(crate) fn try_private_lock(&self) -> FenceResult<Option<StateLock<'_>>> {
+        use std::fs::TryLockError;
         #[cfg(unix)]
         let lock = self.private_lock_file()?;
         #[cfg(windows)]
-        let lock = self.open_lock_file(".lock").ok()?;
-        lock.try_lock().ok()?;
-        Some(lock)
+        let lock = self.open_lock_file(".lock")?;
+        match lock.try_lock() {
+            Ok(()) => Ok(Some(StateLock::File { _file: lock, _dir: self })),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(e)) => Err(FenceError::new(ErrorKind::IoRefusal, "goodfence-state-lock", e.to_string())),
+        }
     }
 }
 

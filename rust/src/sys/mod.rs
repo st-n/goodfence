@@ -27,29 +27,15 @@ pub(crate) use windows::{
 #[cfg(windows)]
 pub(crate) use windows::verify_private_file_handle as verify_private_leaf;
 
-/// Advisory exclusive lock over one private state directory, released on drop. Unix locks the directory
-/// descriptor (shared with Python); Windows holds the private `.lock` file.
-pub(crate) struct StateLock<'a> {
-    #[cfg(unix)]
-    dir: &'a SafeDirHandle,
-    #[cfg(windows)]
-    _file: std::fs::File,
-    #[cfg(windows)]
-    _dir: std::marker::PhantomData<&'a SafeDirHandle>,
-}
-
-#[cfg(unix)]
-impl Drop for StateLock<'_> {
-    fn drop(&mut self) { self.dir.funlock(); }
-}
+pub(crate) use private_dir::StateLock;
 
 impl SafeDirHandle {
     /// Take the lock without waiting. `Ok(None)` means another holder has it.
     pub(crate) fn try_state_lock(&self) -> crate::types::FenceResult<Option<StateLock<'_>>> {
         #[cfg(unix)]
-        return Ok(self.try_flock()?.then_some(StateLock { dir: self }));
+        return Ok(if self.try_flock()? { Some(StateLock::Directory(self)) } else { None });
         #[cfg(windows)]
-        return Ok(self.try_private_lock().map(|_file| StateLock { _file, _dir: std::marker::PhantomData }));
+        return self.try_private_lock();
     }
 
     /// Poll until `deadline` (20 ms steps, as `safeio._flock` does).

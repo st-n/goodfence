@@ -360,7 +360,7 @@ fn missing_private_temp_never_reports_success() {
     }
     #[cfg(windows)]
     {
-        // The source is still exclusively open when the barrier fires.
+        // The writer shares reads but denies deletion through publication.
         result.unwrap();
         assert_eq!(std::fs::read(tmp.path.join("state")).unwrap(), b"lost");
     }
@@ -469,18 +469,19 @@ fn held_directory_controls_publication_deletion_and_private_children_after_swap(
     atomic_write_private(&held, leaf, b"two").unwrap();
     held.unlink_child("remove").unwrap();
     held.create_private_child("child").unwrap();
-    let lock = held.try_private_lock().expect("lock on held parent");
-    assert!(held.try_private_lock().is_none());
+    let lock = held.try_private_lock().unwrap().expect("lock on held parent");
+    assert!(held.try_private_lock().unwrap().is_none());
     assert!(moved.join(".lock").is_file() && moved.join("child").is_dir());
     assert_eq!(fs::read(moved.join(leaf)).unwrap(), b"two");
     assert!(!moved.join("remove").exists());
     assert_eq!(fs::read(old.join("remove")).unwrap(), b"keep");
     assert_eq!(fs::read_dir(&old).unwrap().count(), 1);
     drop(lock);
-    assert!(held.try_private_lock().is_some());
+    assert!(held.try_private_lock().unwrap().is_some());
 
     // A directory destination must fail without leaving a staged sibling.
-    assert!(atomic_write_private(&held, "child", b"cannot replace a directory").is_err());
+    let error = atomic_write_private(&held, "child", b"cannot replace a directory").unwrap_err();
+    assert_eq!(error.code, if cfg!(windows) { "goodfence-rename" } else { "goodfence-atomic-rename" });
     assert!(held.read_dir_entries().unwrap().iter().all(|e| !e.raw_name.starts_with(b".gf-tmp-")));
 }
 
@@ -494,12 +495,26 @@ fn private_lock_has_one_winner_across_sixteen_independent_opens() {
             barrier.wait();
             let held = dir.try_private_lock();
             barrier.wait();
-            held.is_some()
+            held.unwrap().is_some()
         })).collect();
         attempts.into_iter().map(|t| usize::from(t.join().unwrap())).sum::<usize>()
     });
     assert_eq!(winners, 1);
-    assert!(SafeDirHandle::open_root(&tmp.path).unwrap().try_private_lock().is_some());
+    assert!(SafeDirHandle::open_root(&tmp.path).unwrap().try_private_lock().unwrap().is_some());
+}
+
+#[test]
+fn a_nonfile_lock_is_an_error_even_at_an_expired_deadline() {
+    let tmp = TempDirGuard::new("bad_lock");
+    let dir = SafeDirHandle::open_root(&tmp.path).unwrap();
+    std::fs::create_dir(tmp.path.join(".lock")).unwrap();
+    let failure = dir.try_private_lock().err().expect("invalid lock must fail");
+    assert_ne!(failure.code, "goodfence-state-lock-timeout");
+    #[cfg(windows)]
+    {
+        let error = dir.state_lock_until(std::time::Instant::now()).err().expect("invalid lock");
+        assert_eq!(error.code, failure.code);
+    }
 }
 
 #[cfg(windows)]

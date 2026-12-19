@@ -36,10 +36,12 @@ fn nt_create_rel(parent: HANDLE, name: &str, op: RelativeOpen) -> FenceResult<HA
     let (access, options, share, disposition, sddl) = match op {
         RelativeOpen::Existing { access, options } => (access, options, SHARE_ALL, FILE_OPEN, None),
         RelativeOpen::Directory => (DIR_ACCESS, FILE_DIRECTORY_FILE, SHARE_ALL, FILE_OPEN_IF, Some(PRIVATE_DIR)),
+        // LockFileEx accepts either generic read or write. Read alone also
+        // permits locking a legacy session file without mutating its data.
         RelativeOpen::Lock => (FILE_GENERIC_READ, FILE_NON_DIRECTORY_FILE,
             FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN_IF, Some(PRIVATE_FILE)),
         RelativeOpen::Temporary => (FILE_GENERIC_WRITE | DELETE, FILE_NON_DIRECTORY_FILE | FILE_WRITE_THROUGH,
-            0, FILE_CREATE, Some(PRIVATE_FILE)),
+            FILE_SHARE_READ, FILE_CREATE, Some(PRIVATE_FILE)),
     };
     let mut u16s: Vec<u16> = name.encode_utf16().collect();
     let bytes = u16::try_from(u16s.len().saturating_mul(2))
@@ -66,7 +68,7 @@ fn nt_create_rel(parent: HANDLE, name: &str, op: RelativeOpen) -> FenceResult<HA
     if st < 0 || h.is_null() { return Err(fe(ErrorKind::IoRefusal, "goodfence-ntopen", format!("0x{:08x}", st as u32))); }
     Ok(h)
 }
-fn query_info(h: HANDLE) -> FenceResult<(FileIdentity, u32, bool)> {
+fn query_info(h: HANDLE) -> FenceResult<(FileIdentity, u32, FILE_STANDARD_INFO)> {
     let (mut b, mut s, mut f): (FILE_BASIC_INFO, FILE_STANDARD_INFO, FILE_ID_INFO) = unsafe { (zeroed(), zeroed(), zeroed()) };
     let ok = unsafe {
         GetFileInformationByHandleEx(h, FileBasicInfo, (&mut b as *mut FILE_BASIC_INFO).cast(), size_of::<FILE_BASIC_INFO>() as u32) != 0
@@ -74,12 +76,12 @@ fn query_info(h: HANDLE) -> FenceResult<(FileIdentity, u32, bool)> {
             && GetFileInformationByHandleEx(h, FileIdInfo, (&mut f as *mut FILE_ID_INFO).cast(), size_of::<FILE_ID_INFO>() as u32) != 0
     };
     if !ok { return Err(we("goodfence-fileinfo")); }
-    let mode = if s.Directory { 0o040_000 } else if b.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 { 0o120_000 } else { 0o100_644 };
+    let (_, _, mode) = metadata::win_entry(b.FileAttributes, 0);
     Ok((FileIdentity {
         volume_id: u128::from(f.VolumeSerialNumber), file_id: u128::from_le_bytes(f.FileId.Identifier),
         change_time_ns: metadata::win_filetime_to_unix_ns(b.ChangeTime), mtime_ns: metadata::win_filetime_to_unix_ns(b.LastWriteTime),
         size: u64::try_from(s.EndOfFile).unwrap_or(0), mode,
-    }, b.FileAttributes, s.Directory))
+    }, b.FileAttributes, s))
 }
 fn final_path(h: HANDLE, flags: u32) -> Option<String> {
     metadata::bounded_final_path(|buf| unsafe {
@@ -93,9 +95,9 @@ impl SafeDirHandle {
         let h = unsafe { CreateFileW(wide(path.as_os_str()).as_ptr(), DIR_ACCESS, SHARE_ALL, null(), OPEN_EXISTING, flags, null_mut()) };
         if h == INVALID_HANDLE_VALUE || h.is_null() { return Err(we("goodfence-open-root")); }
         let mut dh = Self { handle: h, path: path.to_path_buf(), volume_id: 0 };
-        let (id, attrs, is_dir) = query_info(dh.handle)?;
+        let (id, attrs, info) = query_info(dh.handle)?;
         if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 { return Err(fe(ErrorKind::CustodyEscape, "goodfence-reparse-root", "root is reparse")); }
-        if !is_dir { return Err(fe(ErrorKind::IoRefusal, "goodfence-not-dir", "not a dir")); }
+        if !info.Directory { return Err(fe(ErrorKind::IoRefusal, "goodfence-not-dir", "not a dir")); }
         dh.volume_id = id.volume_id;
         Ok(dh)
     }
@@ -107,13 +109,26 @@ impl SafeDirHandle {
         dispose(file.handle)
     }
     pub(crate) fn open_lock_file(&self, name: &str) -> FenceResult<File> {
+        let (file, acl) = self.lock_with_acl(name)?;
+        acl.verify_private(true)?;
+        Ok(file)
+    }
+    pub(crate) fn open_session_lock(&self, name: &str) -> FenceResult<File> {
+        verify_private_state_dir(self)?;
+        let (file, acl) = self.lock_with_acl(name)?;
+        acl.verify_session_lock()?;
+        Ok(file)
+    }
+    fn lock_with_acl(&self, name: &str) -> FenceResult<(File, WinAclInfo)> {
         let handle = nt_create_rel(self.handle, name, RelativeOpen::Lock)?;
         // Transfer ownership before any fallible validation. Keep this exact
         // handle (without FILE_SHARE_DELETE) from FILE_OPEN_IF through unlock.
         let file = unsafe { File::from_raw_handle(handle) };
-        reject_reparse_file(handle)?;
-        inspect(handle, WRITE_MASK)?.verify_private(true)?;
-        Ok(file)
+        let info = reject_reparse_file(handle)?;
+        if info.NumberOfLinks != 1 || info.DeletePending {
+            return Err(fe(ErrorKind::UnsafeAcl, "goodfence-state-lock-acl", "expected a single-link lock file"));
+        }
+        Ok((file, inspect(handle, WRITE_MASK)?))
     }
     pub(crate) fn dir_identity(&self) -> FenceResult<FileIdentity> { Ok(query_info(self.handle)?.0) }
     pub(crate) fn stat_child(&self, name: &str) -> FenceResult<DirEntryMeta> {
@@ -149,8 +164,8 @@ impl SafeDirHandle {
     }
     pub fn open_child_file(&self, name: &str, expected: Option<&FileIdentity>) -> FenceResult<(SafeFileHandle, FileIdentity)> {
         let fh = SafeFileHandle { handle: nt_open_rel(self.handle, name, FILE_GENERIC_READ | SYNCHRONIZE, FILE_NON_DIRECTORY_FILE)? };
-        let (id, a, d) = query_info(fh.handle)?;
-        if a & FILE_ATTRIBUTE_REPARSE_POINT != 0 || d { return Err(fe(ErrorKind::CustodyEscape, "goodfence-file-reparse", "reparse/dir")); }
+        let (id, a, info) = query_info(fh.handle)?;
+        if a & FILE_ATTRIBUTE_REPARSE_POINT != 0 || info.Directory { return Err(fe(ErrorKind::CustodyEscape, "goodfence-file-reparse", "reparse/dir")); }
         metadata::check_expected_identity(&id, expected)?;
         Ok((fh, id))
     }
@@ -206,12 +221,19 @@ impl SafeFileHandle {
     }
     pub fn identity(&self) -> FenceResult<FileIdentity> { Ok(query_info(self.handle)?.0) }
 }
-fn reject_reparse_file(h: HANDLE) -> FenceResult<()> {
-    let (_, attrs, dir) = query_info(h)?;
-    if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 || dir {
+fn reject_reparse_file(h: HANDLE) -> FenceResult<FILE_STANDARD_INFO> {
+    let (_, attrs, info) = query_info(h)?;
+    if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 || info.Directory {
         return Err(fe(ErrorKind::CustodyEscape, "goodfence-file-reparse", "reparse/dir"));
     }
-    Ok(())
+    Ok(info)
+}
+
+fn with_legacy_info(status: NTSTATUS, retry: impl FnOnce() -> NTSTATUS) -> NTSTATUS {
+    match status {
+        STATUS_INVALID_INFO_CLASS | STATUS_INVALID_PARAMETER | STATUS_NOT_SUPPORTED => retry(),
+        _ => status,
+    }
 }
 
 fn dispose(h: HANDLE) -> FenceResult<()> {
@@ -219,6 +241,12 @@ fn dispose(h: HANDLE) -> FenceResult<()> {
     let mut iosb = IO_STATUS_BLOCK::default();
     let st = unsafe { NtSetInformationFile(h, &mut iosb, (&raw const info).cast(),
         size_of_val(&info) as u32, FileDispositionInformationEx) };
+    let st = with_legacy_info(st, || {
+        let legacy = FILE_DISPOSITION_INFORMATION { DeleteFile: true };
+        // Class 13 expects a single BOOLEAN instead of the Ex flags.
+        unsafe { NtSetInformationFile(h, &mut iosb, (&raw const legacy).cast(),
+            size_of_val(&legacy) as u32, FileDispositionInformation) }
+    });
     if st < 0 { return Err(fe(ErrorKind::IoRefusal, "goodfence-unlink", format!("0x{:08x}", st as u32))); }
     Ok(())
 }
@@ -252,8 +280,11 @@ impl Rename {
         loop {
             // The synchronous file and target directory remain open on every
             // retry. FileNameLength counts bytes, excluding any terminator.
-            let st = unsafe { NtSetInformationFile(file.as_raw_handle(), &mut iosb,
-                std::ptr::from_ref(self).cast(), size as u32, FileRenameInformationEx) };
+            // Class 10 has the same layout. Our sole flag (1) occupies
+            // its ReplaceIfExists byte and leaves the padding zero.
+            let mut rename = |class| unsafe { NtSetInformationFile(file.as_raw_handle(), &mut iosb,
+                std::ptr::from_ref(self).cast(), size as u32, class) };
+            let st = with_legacy_info(rename(FileRenameInformationEx), || rename(FileRenameInformation));
             if st >= 0 { return Ok(()); }
             if attempt == 23 || !matches!(st, STATUS_ACCESS_DENIED | STATUS_SHARING_VIOLATION | STATUS_OBJECT_NAME_NOT_FOUND) {
                 return Err(fe(ErrorKind::IoRefusal, "goodfence-rename", format!("0x{:08x}", st as u32)));
@@ -276,7 +307,7 @@ pub fn atomic_write_private(dir: &SafeDirHandle, name: &str, data: &[u8]) -> Fen
             crate::failpoints::hit("atomic_write_before_rename");
             target.publish(&file)
         });
-    if result.is_err() { dispose(h)?; }
+    if result.is_err() { let _ = dispose(h); }
     result
 }
 fn sid_text(sid: PSID) -> FenceResult<String> {
@@ -317,11 +348,8 @@ pub(crate) fn inspect_win_acl_handle(dir: &SafeDirHandle) -> FenceResult<WinAclI
 pub(crate) fn verify_private_state_dir(dir: &SafeDirHandle) -> FenceResult<()> { inspect(dir.handle, WRITE_MASK)?.verify_private(false) }
 pub(crate) fn verify_private_file_handle(file: &SafeFileHandle) -> FenceResult<()> { inspect(file.handle, WRITE_MASK)?.verify_private(true) }
 pub(crate) fn verify_lease_file_handle(file: &SafeFileHandle) -> FenceResult<()> {
-    let mut s = FILE_STANDARD_INFO::default();
-    if unsafe { GetFileInformationByHandleEx(file.handle, FileStandardInfo, (&raw mut s).cast(), size_of_val(&s) as u32) } == 0 {
-        return Err(we("goodfence-fileinfo"));
-    }
-    if s.Directory || s.NumberOfLinks != 1 || s.DeletePending || file.identity()?.mode != 0o100_644 {
+    let (id, _, s) = query_info(file.handle)?;
+    if s.Directory || s.NumberOfLinks != 1 || s.DeletePending || id.mode != 0o100_644 {
         return Err(fe(ErrorKind::UnsafeAcl, "goodfence-lease-acl", "expected a single-link regular lease"));
     }
     inspect(file.handle, WRITE_MASK)?.evaluate("lease", true, true)?;
@@ -345,7 +373,7 @@ pub(crate) fn inspect_win_acl_path(path: &Path) -> FenceResult<WinAclInfo> {
     let file = File::options().access_mode(READ_CONTROL | FILE_READ_ATTRIBUTES)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).open(path)
         .map_err(|e| fe(ErrorKind::UnsafeAcl, "goodfence-acl-open", e.to_string()))?;
-    let (_, attrs, dir) = query_info(file.as_raw_handle())?;
+    let (_, attrs, info) = query_info(file.as_raw_handle())?;
     if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 { return Err(fe(ErrorKind::CustodyEscape, "goodfence-acl-reparse", "reparse")); }
-    inspect(file.as_raw_handle(), if dir { DIR_MASK } else { WRITE_MASK })
+    inspect(file.as_raw_handle(), if info.Directory { DIR_MASK } else { WRITE_MASK })
 }

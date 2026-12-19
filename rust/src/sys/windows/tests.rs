@@ -80,3 +80,32 @@ fn authenticated_users_can_add_subdirectories_only_on_state_parents() {
     handle.unwrap();
     assert_eq!(leaf.unwrap_err().kind, ErrorKind::UnsafeAcl);
 }
+
+#[test]
+fn only_unsupported_ex_classes_retry_with_legacy_information() {
+    for status in [STATUS_INVALID_INFO_CLASS, STATUS_INVALID_PARAMETER, STATUS_NOT_SUPPORTED] {
+        assert_eq!(with_legacy_info(status, || STATUS_ACCESS_DENIED), STATUS_ACCESS_DENIED);
+    }
+    for status in [STATUS_SUCCESS, STATUS_SHARING_VIOLATION, STATUS_ACCESS_DENIED] {
+        assert_eq!(with_legacy_info(status, || panic!("unexpected fallback")), status);
+    }
+}
+
+#[test]
+fn readers_can_open_a_published_file_before_the_writer_closes() {
+    let path = std::env::temp_dir().join(crate::sys::temp::next_temp_name());
+    std::fs::create_dir(&path).unwrap();
+    {
+        let dir = SafeDirHandle::open_root(&path).unwrap();
+        let h = nt_create_rel(dir.handle, "temp", RelativeOpen::Temporary).unwrap();
+        // Take sole ownership of the fresh temporary just as the writer does.
+        let mut writer = unsafe { File::from_raw_handle(h) };
+        writer.write_all(b"complete").unwrap();
+        writer.sync_all().unwrap();
+        Rename::new(&dir, "published").unwrap().publish(&writer).unwrap();
+        let (reader, _) = dir.open_child_file("published", None).unwrap();
+        assert_eq!(reader.read_all_bounded(8).unwrap().0, b"complete");
+        drop(writer);
+    }
+    let _ = std::fs::remove_dir_all(path);
+}

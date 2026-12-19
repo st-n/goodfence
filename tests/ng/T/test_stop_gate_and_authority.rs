@@ -667,6 +667,29 @@ fn windows_state_ancestors_checked_before_creation_and_on_reuse() {
 
 #[cfg(windows)]
 #[test]
+fn windows_stop_reuses_inherited_read_only_session_locks() {
+    use std::time::{Duration, Instant};
+    let tmp = TempDirGuard::new("legacy_session_lock");
+    let admin = crate::git::admin::Admin::open(&init_team_repo(&tmp.path)).unwrap();
+    let store = SessionStore::open_with_base(&admin, Some(&tmp.path.join("state"))).unwrap();
+    let parent = store.dir_path();
+    let grant = super::run_tool("icacls.exe", &[".", "/grant", "*S-1-5-11:(OI)(CI)(R)"], parent);
+    assert_eq!(grant.exit_code, Some(0), "{grant:?}");
+    let name = SessionStore::session_file_name("legacy").replace(".json", ".lock");
+    // Match the old OpenOptions creation path. Its inherited AU read grant
+    // still disqualifies it as a private data file.
+    std::fs::File::create_new(parent.join(&name)).unwrap();
+    let dir = crate::sys::open_private_dir(parent).unwrap();
+    assert_eq!(dir.open_lock_file(&name).unwrap_err().kind, crate::types::ErrorKind::UnsafeAcl);
+    store.reset_session("legacy", Instant::now() + Duration::from_secs(5)).unwrap();
+    let held = dir.open_session_lock(&name).unwrap();
+    held.try_lock().unwrap();
+    let blocked = store.reset_session("legacy", Instant::now()).unwrap_err();
+    assert_eq!(blocked.code, "goodfence-state-lock-timeout");
+}
+
+#[cfg(windows)]
+#[test]
 fn windows_junction_swap_cannot_redirect_custody_or_skill_publication() {
     use crate::sys::{SafeDirHandle, atomic_write_private};
     use crate::types::EntryKind;
@@ -696,7 +719,7 @@ fn windows_junction_swap_cannot_redirect_custody_or_skill_publication() {
     held.unlink_child("sentinel").unwrap();
     atomic_write_private(&held, "published", b"bound").unwrap();
     held.create_private_child("child").unwrap();
-    let _lock = held.try_private_lock().unwrap();
+    let _lock = held.try_private_lock().unwrap().unwrap();
     assert_eq!(fs::read(tmp.path.join("bound/published")).unwrap(), b"bound");
     assert!(tmp.path.join("bound/child").is_dir());
     assert!(tmp.path.join("bound/.lock").is_file());

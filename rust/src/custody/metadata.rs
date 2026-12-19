@@ -254,6 +254,7 @@ pub(crate) mod windows_acl {
         pub owner_ok: bool,
         foreign_write: ForeignWrite,
         private: bool,
+        explicit_foreign: bool,
         deny: bool,
     }
 
@@ -263,6 +264,7 @@ pub(crate) mod windows_acl {
                 owner_ok: owner == user || trusted(owner),
                 foreign_write: if present { ForeignWrite::None } else { ForeignWrite::Other },
                 private: present,
+                explicit_foreign: false,
                 deny: false,
             }
         }
@@ -282,6 +284,7 @@ pub(crate) mod windows_acl {
             };
             if sid == owner || sid == user || sid == "S-1-3-4" || trusted(sid) { return; }
             self.private = false;
+            self.explicit_foreign |= flags & 0x10 == 0; // INHERITED_ACE
             if access & mask == 0 { return; }
             let write = if sid == "S-1-5-11" { ForeignWrite::AuthenticatedUsers } else { ForeignWrite::Other };
             self.foreign_write = self.foreign_write.max(write);
@@ -301,18 +304,24 @@ pub(crate) mod windows_acl {
                 self.foreign_write == ForeignWrite::Other, leaf, strict)
         }
 
-        pub fn verify(self, file: bool) -> FenceResult<()> {
-            if self.owner_ok && self.foreign_write == ForeignWrite::None && (!file || self.private) {
+        pub fn verify(self, require_private_grants: bool) -> FenceResult<()> {
+            if self.owner_ok && self.foreign_write == ForeignWrite::None && (!require_private_grants || self.private) {
                 return Ok(());
             }
             Err(err(ErrorKind::UnsafeAcl, "goodfence-private-acl", "private state ACL required"))
         }
 
-        pub fn verify_private(self, file: bool) -> FenceResult<()> {
+        // Older Stop versions created empty locks with the parent's
+        // inherited ACL. Permit inherited read grants only on those locks.
+        pub fn verify_session_lock(self) -> FenceResult<()> {
+            self.verify_private(self.explicit_foreign)
+        }
+
+        pub fn verify_private(self, require_private_grants: bool) -> FenceResult<()> {
             if self.deny {
                 return Err(err(ErrorKind::UnsafeAcl, "goodfence-private-acl", "deny ACE in private state ACL"));
             }
-            self.verify(file)
+            self.verify(require_private_grants)
         }
     }
 }
