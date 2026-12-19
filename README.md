@@ -85,13 +85,13 @@ gh release download v0.14.2 --repo st-n/goodfence --dir goodfence-0.14.2 `
   --pattern LICENSE --pattern THIRD_PARTY_NOTICES.md --pattern COPYRIGHT-library.html
 ```
 
-[Verify the signature, attestations and checksums](SECURITY.md#windows) in `goodfence-0.14.2`. Add that verified directory to `PATH`. From the root of a full clone with `origin/main`, run the following check. Windows Defender can take a few seconds on first launch.
+[Verify the signature, attestations and checksums](SECURITY.md#windows) in `goodfence-0.14.2`. In PowerShell, open that verified directory and run `$env:Path = "$($PWD.Path);$env:Path"` to add it for this session. Switch to the root of a full clone with `origin/main` in the same terminal. Confirm `(Get-Command goodfence.exe).Source` points to the verified file. Windows Defender can take a few seconds on first launch.
 
 ```powershell gf:winrun
 goodfence.exe check --ci --target origin/main
 ```
 
-For agent hooks, [choose the shell your host actually launches](docs/HOOKS.md#windows-setup).
+For agent hooks, follow the [Windows setup for your build](docs/HOOKS.md#windows-setup). The v0.14.2 download predates the `--shell` option.
 
 ### Adopt it as a team
 

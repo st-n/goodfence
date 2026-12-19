@@ -201,7 +201,9 @@ allow_orphan_refs = ["refs/heads/gh-pages"]
 
 Start with the [Windows download and verification steps](../README.md#windows). Create the team policy once with the Python CLI. Native `init` and `attach` are unavailable in this release. See the [comparison above](#python-and-goodfenceexe-differences) for the supported commands. Other commands print `goodfence-unsupported-native:` and exit `2`.
 
-**Source builds with shell selection.** The released v0.14.2 binary does not accept `--shell`. For a build that supports it, choose the shell the host uses to start the hook. For example, `goodfence.exe hook stop-config --host codex --shell pwsh` prints the PowerShell 7 configuration.
+**Released v0.14.2.** Use a private local directory with a simple ASCII path. Avoid spaces and `& ( ) @` in the path. With a host that runs commands through `cmd`, use `goodfence.exe hook stop-config --host codex` without `--shell`. If the path is rejected, move the verified files to a suitable directory, confirm the executable path, and regenerate the entry. Test a Stop event before relying on it.
+
+**Source builds with shell selection.** For a build that supports `--shell`, choose the shell the host uses to start the hook. For example, `goodfence.exe hook stop-config --host codex --shell pwsh` prints the PowerShell 7 configuration.
 
 | Host launcher | Value for `--shell` |
 |---|---|
