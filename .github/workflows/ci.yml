@@ -273,6 +273,85 @@ jobs:
             PYTHONPATH="$REPO_ROOT/src" python3 -P -m goodfence check --ci --root "$REPO_ROOT" --target "$PUSH_TARGET"
           fi
 
+  windows-native:
+    name: Native Rust / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-latest]
+    env:
+      RUST_VERSION: "1.99.1"
+      RUST_COMMIT: "58cf8f9c35b355199727627d07ae34a4e2846d67"
+    steps:
+      - name: Preserve shipped LF bytes on checkout
+        shell: bash
+        run: git config --global core.autocrlf false
+      - name: Checkout repository (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install and verify the release toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain="$RUST_VERSION-x86_64-pc-windows-msvc"
+          rustup toolchain install "$toolchain" --profile minimal --no-self-update
+          rustc "+$toolchain" -vV | tee "$RUNNER_TEMP/rustc-vV.txt"
+          grep -Fx "release: $RUST_VERSION" "$RUNNER_TEMP/rustc-vV.txt"
+          grep -Fx "commit-hash: $RUST_COMMIT" "$RUNNER_TEMP/rustc-vV.txt"
+          echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+      # The hosted checkout inherits write access that the native executable check rejects.
+      - name: Build Windows binaries under the runner profile
+        shell: pwsh
+        run: |
+          $target = Join-Path $env:LOCALAPPDATA 'goodfence-ci-target'
+          "CARGO_TARGET_DIR=$target" >> $env:GITHUB_ENV
+      - name: Run native tests and require the Windows fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/native-tests.txt"
+          cargo test --manifest-path rust/Cargo.toml --locked --no-fail-fast -- --format pretty | tee "$log"
+          cargo test --manifest-path rust/Cargo.toml --features failpoints --locked --no-fail-fast -- --format pretty | tee "$RUNNER_TEMP/native-failpoints.txt"
+          grep -F 'windows_state_ancestors_checked_before_creation_and_on_reuse ... ok' "$log"
+          grep -F 'windows_stop_config_quotes_plain_paths_and_rejects_shell_characters ... ok' "$log"
+          if grep -Eq '[1-9][0-9]* ignored;' "$log" "$RUNNER_TEMP/native-failpoints.txt"; then exit 1; fi
+      - name: Exercise the Windows CLI against committed team policy
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo build --locked --manifest-path rust/Cargo.toml --bin goodfence
+          $exe = Join-Path $env:CARGO_TARGET_DIR 'debug\goodfence.exe'
+          $env:GOODFENCE_STATE_DIR = Join-Path $env:RUNNER_TEMP 'gf-state'
+          $repo = Join-Path $env:RUNNER_TEMP 'team sample'
+          git init -b main $repo
+          Set-Location $repo
+          New-Item -ItemType Directory .goodfence | Out-Null
+          $policy = "schema=1`nmode='team'`ntarget='main'`n"
+          $baseline = "schema=1`ndetector='goodfence/2'`n[suppressions]`n"
+          [IO.File]::WriteAllText("$repo/.goodfence/config.toml", $policy)
+          [IO.File]::WriteAllText("$repo/.goodfence/baseline.toml", $baseline)
+          [IO.File]::WriteAllText("$repo/test_demo.py", "def test_demo():`n    assert True`n")
+          git add .
+          git -c user.name=CI -c user.email=ci@example.invalid commit -m fixture
+          & $exe check --target main
+          '{}' | & $exe hook stop
+          [IO.File]::AppendAllText("$repo/test_demo.py", "import pytest`npytest.skip('demo')`n")
+          $PSNativeCommandUseErrorActionPreference = $false
+          $output = & $exe check --target main --json
+          if ($LASTEXITCODE -ne 1 -or 'goodfence-test-skip-added' -notin ($output | ConvertFrom-Json).findings.rule) {
+            throw 'Expected the added test skip to block the check'
+          }
+          '{}' | & $exe hook stop
+          if ($LASTEXITCODE -ne 2) { throw 'Expected Stop to deny the edit' }
+          exit 0
+
   native-differential:
     name: Native differential parity
     runs-on: ubuntu-26.04
