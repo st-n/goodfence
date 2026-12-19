@@ -9,7 +9,7 @@ struct Home(PathBuf);
 
 impl Home {
     fn new(clients: &[&str]) -> Self {
-        let dir = std::env::temp_dir().join(format!("gf-skills-{}-{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+        let dir = std::env::temp_dir().canonicalize().unwrap().join(format!("gf-skills-{}-{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
         for c in clients { std::fs::create_dir_all(dir.join(format!(".{c}"))).unwrap(); }
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
@@ -56,7 +56,7 @@ fn installs_copies_with_a_version_marker_and_is_idempotent() {
     assert!(!home.skill("gemini").exists(), "clients without a config directory are skipped");
     for c in ["claude", "codex"] {
         let dir = home.skill(c);
-        assert!(is_plain(&dir, true) && is_plain(&dir.join("SKILL.md"), false), "a real copy, not a link");
+        assert!(dir.symlink_metadata().unwrap().is_dir() && dir.join(SKILL_NAME).symlink_metadata().unwrap().is_file(), "a real copy, not a link");
         assert_eq!(std::fs::read_to_string(dir.join("SKILL.md")).unwrap(), SKILL_MD);
         assert_eq!(std::fs::read_to_string(dir.join(MARKER_NAME)).unwrap(), marker_text(&sha256_hex(SKILL_MD.as_bytes())));
     }
@@ -93,16 +93,17 @@ fn a_pristine_earlier_release_is_updated_in_place() {
     let (dir, old) = (home.skill("claude"), "older shipped skill\n");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("SKILL.md"), old).unwrap();
+    let client = sys::open_profile_dir(&home.0.join(".claude")).unwrap();
     let shipped = [sha256_hex(old.as_bytes())];
     let shipped: Vec<&str> = shipped.iter().map(String::as_str).collect();
-    assert!(matches!(install_one(&dir, SKILL_MD, &shipped, true).unwrap(), Outcome::Updated));
+    assert!(matches!(install_one(&client, SKILL_MD, &shipped, true).unwrap(), Outcome::Updated));
     assert_eq!(std::fs::read_to_string(dir.join("SKILL.md")).unwrap(), old, "dry run writes nothing");
-    assert!(matches!(install_one(&dir, SKILL_MD, &shipped, false).unwrap(), Outcome::Updated));
+    assert!(matches!(install_one(&client, SKILL_MD, &shipped, false).unwrap(), Outcome::Updated));
     assert_eq!(std::fs::read_to_string(dir.join("SKILL.md")).unwrap(), SKILL_MD);
-    assert!(matches!(install_one(&dir, SKILL_MD, &shipped, false).unwrap(), Outcome::Unchanged));
+    assert!(matches!(install_one(&client, SKILL_MD, &shipped, false).unwrap(), Outcome::Unchanged));
     // Without the hash in the shipped list the same bytes are treated as the user's own.
     std::fs::write(dir.join("SKILL.md"), old).unwrap();
-    assert!(matches!(install_one(&dir, SKILL_MD, &[], false).unwrap(), Outcome::Preserved(_)));
+    assert!(matches!(install_one(&client, SKILL_MD, &[], false).unwrap(), Outcome::Preserved(_)));
 }
 
 #[test]
@@ -148,7 +149,7 @@ fn a_symlinked_or_foreign_skills_parent_is_preserved_never_written_through() {
     }
     assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "nothing was written through the link");
     assert_eq!(std::fs::read_to_string(home.0.join(".codex/skills")).unwrap(), "a file where the directory goes");
-    assert!(is_plain(&home.skill("gemini").join("SKILL.md"), false));
+    assert!(home.skill("gemini").join(SKILL_NAME).symlink_metadata().unwrap().is_file());
 }
 
 #[test]
@@ -157,4 +158,159 @@ fn only_install_and_dry_run_are_native() {
         let args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
         assert_eq!(run(&args), None, "{args:?}");
     }
+}
+
+#[test]
+fn marker_repairs_are_visible_in_dry_run_without_rewriting_the_skill() {
+    let home = Home::new(&["claude"]);
+    home.run(false);
+    let dir = home.skill("claude");
+    let marker = dir.join(MARKER_NAME);
+    let held = SafeDirHandle::open_root(&dir).unwrap();
+    let skill = held.stat_child(SKILL_NAME).unwrap();
+    for old in [None, Some("stale")] {
+        match old {
+            None => std::fs::remove_file(&marker).unwrap(),
+            Some(text) => std::fs::write(&marker, text).unwrap(),
+        }
+        assert!(home.run(true)[0].starts_with("[dry-run] claude: updated "));
+        assert_eq!(std::fs::read_to_string(&marker).ok().as_deref(), old);
+        assert!(home.run(false)[0].starts_with("claude: updated "));
+        assert_eq!(std::fs::read_to_string(&marker).unwrap(), marker_text(&sha256_hex(SKILL_MD.as_bytes())));
+        assert_eq!(held.stat_child(SKILL_NAME).unwrap(), skill);
+        assert!(home.run(true)[0].starts_with("[dry-run] claude: unchanged "));
+    }
+}
+
+#[test]
+fn oversized_skill_or_marker_preserves_both_files_and_serves_the_next_client() {
+    let home = Home::new(&["claude", "codex", "gemini"]);
+    for (client, name) in [("claude", SKILL_NAME), ("codex", MARKER_NAME)] {
+        let dir = home.skill(client);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::File::create_new(dir.join(name)).unwrap().set_len(MAX_SKILL_BYTES + 1).unwrap();
+    }
+    for dry in [true, false] {
+        let lines = home.run(dry);
+        assert!(lines[..2].iter().all(|l| l.starts_with("[skip]") && l.contains("user-edited")), "{lines:?}");
+        assert!(lines[2].contains("gemini: installed "));
+        assert!(!home.skill("claude").join(MARKER_NAME).exists());
+        assert!(!home.skill("codex").join(SKILL_NAME).exists());
+        assert_eq!(home.skill("codex").join(MARKER_NAME).metadata().unwrap().len(), MAX_SKILL_BYTES + 1);
+    }
+}
+
+#[test]
+fn windows_spelling_check_requires_one_match_for_the_opened_file() {
+    let home = Home::new(&["codex"]);
+    home.run(false);
+    let dir = SafeDirHandle::open_root(&home.skill("codex")).unwrap();
+    let snapshot = Snapshot::read(&dir, SKILL_NAME).unwrap();
+    let exact = dir.stat_child(SKILL_NAME).unwrap();
+    let mut other = exact.clone();
+    other.raw_name = b"skill.MD".to_vec();
+    assert!(snapshot.unambiguous(std::slice::from_ref(&other)));
+    assert!(!snapshot.unambiguous(&[other.clone(), exact]));
+    other.identity.file_id ^= 1;
+    assert!(!snapshot.unambiguous(&[other]));
+    assert!(!snapshot.unambiguous(&[]));
+}
+
+#[cfg(unix)]
+#[test]
+fn missing_destination_does_not_bypass_profile_ancestor_validation() {
+    let home = Home::new(&[]);
+    let target = home.0.join("target");
+    std::fs::create_dir_all(target.join("profile/.claude")).unwrap();
+    let link = home.0.join("link");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    for dry in [true, false] {
+        assert!(install(&link.join("profile"), SKILL_MD, dry).is_err());
+        assert!(!target.join("profile/.claude/skills").exists());
+    }
+}
+
+#[cfg(feature = "failpoints")]
+#[test]
+fn both_publications_stay_with_a_moved_skill_directory() {
+    let _guard = crate::failpoints::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let home = Home::new(&["codex"]);
+    let dir = home.skill("codex");
+    let moved = home.0.join("moved");
+    let original = dir.clone();
+    let bound = moved.clone();
+    let writer = std::thread::current().id();
+    crate::failpoints::install("skills_before_publish", Box::new(move |_| {
+        if std::thread::current().id() == writer {
+            std::fs::rename(&original, &bound).unwrap();
+            std::fs::create_dir(&original).unwrap();
+        }
+    }));
+    let result = install(&home.0, SKILL_MD, false);
+    crate::failpoints::clear("skills_before_publish");
+    result.unwrap();
+    assert_eq!(std::fs::read_dir(dir).unwrap().count(), 0);
+    assert_eq!(std::fs::read_to_string(moved.join(SKILL_NAME)).unwrap(), SKILL_MD);
+    assert!(moved.join(MARKER_NAME).is_file());
+}
+
+#[cfg(feature = "failpoints")]
+#[test]
+fn concurrent_edit_before_skill_rename_preserves_the_edit_and_restores_the_marker() {
+    let _guard = crate::failpoints::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let home = Home::new(&["codex"]);
+    let dir = home.skill("codex");
+    std::fs::create_dir_all(&dir).unwrap();
+    for old in [None, Some("old marker")] {
+        if let Some(data) = old { std::fs::write(dir.join(MARKER_NAME), data).unwrap(); }
+        let skill = dir.join(SKILL_NAME);
+        let writer = std::thread::current().id();
+        let seq = AtomicU32::new(0);
+        crate::failpoints::install("atomic_write_before_rename", Box::new(move |_| {
+            if std::thread::current().id() == writer && seq.fetch_add(1, Ordering::Relaxed) == 1 {
+                std::fs::write(&skill, "edited").unwrap();
+            }
+        }));
+        let result = install(&home.0, SKILL_MD, false);
+        crate::failpoints::clear("atomic_write_before_rename");
+        assert_eq!(result.unwrap_err().kind, ErrorKind::ConcurrentChurn);
+        assert_eq!(std::fs::read_to_string(dir.join(SKILL_NAME)).unwrap(), "edited");
+        assert_eq!(std::fs::read_to_string(dir.join(MARKER_NAME)).ok().as_deref(), old);
+        std::fs::remove_file(dir.join(SKILL_NAME)).unwrap();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), usize::from(old.is_some()));
+    }
+}
+
+#[test]
+fn rollback_keeps_a_pair_completed_by_another_writer() {
+    let home = Home::new(&["codex"]);
+    let dir = home.skill("codex");
+    std::fs::create_dir_all(&dir).unwrap();
+    let held = SafeDirHandle::open_root(&dir).unwrap();
+    let old = Snapshot::read(&held, MARKER_NAME).unwrap();
+    home.run(false);
+    let expected = marker_text(&sha256_hex(SKILL_MD.as_bytes()));
+    restore_marker(&held, &old, SKILL_MD.as_bytes(), expected.as_bytes()).unwrap();
+    assert_eq!(std::fs::read_to_string(dir.join(MARKER_NAME)).unwrap(), expected);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_sharing_violation_rechecks_the_destination_before_retrying() {
+    use std::cell::Cell;
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+    let home = Home::new(&["codex"]);
+    home.run(false);
+    let dir = home.skill("codex");
+    let held = SafeDirHandle::open_root(&dir).unwrap();
+    let file = dir.join(SKILL_NAME);
+    let _deny_delete = std::fs::File::options().read(true).share_mode(FILE_SHARE_READ).open(&file).unwrap();
+    let checked = Cell::new(false);
+    let result = sys::atomic_write_profile(&held, SKILL_NAME, b"replacement", || {
+        if checked.replace(true) { Err(churn()) } else { Ok(()) }
+    });
+    assert_eq!(result.unwrap_err().kind, ErrorKind::ConcurrentChurn);
+    assert_eq!(std::fs::read_to_string(file).unwrap(), SKILL_MD);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
 }

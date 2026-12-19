@@ -5,7 +5,6 @@ use super::state::{self, COUNTS, ENABLED, VETOED, refuse};
 use crate::git;
 use crate::sys;
 use crate::types::FenceResult;
-use std::io::IsTerminal;
 use std::time::{Duration, Instant};
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -43,7 +42,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
 }
 
 fn grant() -> FenceResult<i32> {
-    if !std::io::stdin().is_terminal() {
+    if !sys::stdin_is_interactive_tty() {
         eprintln!("ERROR: `goodfence impact --enable-local` requires an interactive TTY (refusing non-TTY self-approval).");
         return Ok(2);
     }

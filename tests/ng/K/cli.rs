@@ -435,6 +435,37 @@ fn pack_first_and_one_dirty_extraction() {
     for i in 0..96 {
         r.write(&format!("f{i}.py"), &format!("x = {i}\n"));
     }
+    // On Windows NTFS under parallel test load, thread preemption between WriteFile and
+    // CloseHandle can leave ChangeTime a few ms after LastWriteTime on a freshly created
+    // fixture file. `git::index::Index::unchanged` intentionally fails closed when
+    // `change_time_ns > mtime_ns`, so settle any preempted fixture file before committing.
+    #[cfg(windows)]
+    {
+        let settle = |rel: &str| {
+            let full = r.root.join(rel);
+            let parent = full.parent().unwrap();
+            let name = full.file_name().unwrap().to_str().unwrap();
+            let dir = sys::SafeDirHandle::open_root(parent).unwrap();
+            for _ in 0..8 {
+                let (_, id) = dir.open_child_file(name, None).unwrap();
+                if id.change_time_ns <= id.mtime_ns {
+                    return;
+                }
+                let bytes = fs::read(&full).unwrap();
+                fs::write(&full, bytes).unwrap();
+            }
+            let (_, id) = dir.open_child_file(name, None).unwrap();
+            assert!(
+                id.change_time_ns <= id.mtime_ns,
+                "fixture {rel} did not settle NTFS ChangeTime <= LastWriteTime: {id:?}"
+            );
+        };
+        settle("old/__init__.py");
+        settle("old/mod.py");
+        for i in 0..96 {
+            settle(&format!("f{i}.py"));
+        }
+    }
     r.commit();
     let trace = "fact_extract=trace,fact_blob_read=trace,fact_disk_read=trace";
     let counts = |cmd: &[&str]| {

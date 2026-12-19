@@ -95,7 +95,10 @@ where
                 return Err(err(ErrorKind::UnsafePathName, "goodfence-walk-collision", format!("walk collision: {prev:?} vs {name:?}")));
             }
             match entry.kind {
-                EntryKind::ReparseOther | EntryKind::Special => {
+                EntryKind::ReparseCloud => {
+                    return Err(err(ErrorKind::CustodyEscape, "goodfence-walk-cloud", format!("refusing cloud placeholder: {rel_path}")));
+                }
+                EntryKind::ReparseMountPoint | EntryKind::ReparseOther | EntryKind::Special => {
                     return Err(err(ErrorKind::CustodyEscape, "goodfence-walk-reparse-or-special", format!("refusing junction/reparse/special: {rel_path}")));
                 }
                 EntryKind::Symlink => {

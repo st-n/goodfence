@@ -80,6 +80,8 @@ fn dispatch_hook(args: &[String]) -> FenceResult<i32> {
         .ok_or_else(|| invalid("expected stop or stop-config"))?;
     let mut no_cache = cache_veto();
     let mut root_explicit = false;
+    #[cfg(windows)]
+    let mut shell = None;
     let mut opts = stop::StopArgs {
         root: ".".into(),
         host: None,
@@ -97,6 +99,8 @@ fn dispatch_hook(args: &[String]) -> FenceResult<i32> {
             return Err(invalid(format!("missing value for {flag}")));
         }
         match flag {
+            #[cfg(windows)]
+            "--shell" if command == "stop-config" && shell.is_none() => shell = Some(value),
             "--host" if opts.host.is_none() => {
                 opts.host = Some(stop::adapter::validate_config_host(value)?.into());
             }
@@ -117,6 +121,11 @@ fn dispatch_hook(args: &[String]) -> FenceResult<i32> {
                 .host
                 .as_deref()
                 .ok_or_else(|| invalid("missing --host"))?;
+            #[cfg(windows)]
+            if let Some(shell) = shell {
+                println!("{}", stop::adapter::windows_stop_config(host, shell)?);
+                return Ok(0);
+            }
             println!("{}", stop::stop_config(host)?);
             Ok(0)
         }

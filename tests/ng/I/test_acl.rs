@@ -326,3 +326,20 @@ fn repository_rejects_another_users_directory_even_with_matching_group_id() {
     let error = crate::custody::acl::check_posix_bits(dir, &stat, Some(dir)).unwrap_err();
     assert_eq!(error.code, "goodfence-acl-owner");
 }
+
+#[test]
+fn legacy_session_acl_relief_only_covers_inherited_read_grants() {
+    use crate::custody::metadata::windows_acl::{WRITE_MASK, WinAclInfo};
+    let (user, other) = ("S-1-5-21-1234", "S-1-5-21-5678");
+    let grant = |owner, flags, rights| {
+        let mut acl = WinAclInfo::new(owner, user, true);
+        acl.observe(0, flags, WRITE_MASK, Some((rights, other)), owner, user);
+        acl
+    };
+    let inherited = grant(user, 0x10, 0x120089);
+    inherited.verify_session_lock().unwrap();
+    assert!(inherited.verify_private(true).is_err());
+    for acl in [grant(user, 0, 1), grant(user, 0x10, 2), grant(other, 0x10, 1), WinAclInfo::new(user, user, false)] {
+        assert!(acl.verify_session_lock().is_err());
+    }
+}
