@@ -5,16 +5,21 @@ use std::io;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 #[cfg(windows)]
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::{
+    io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    process::CommandExt,
+};
 use std::process::{Child, Command, ExitStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 #[cfg(windows)]
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
-    TerminateJobObject,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    SetInformationJobObject, TerminateJobObject,
 };
+#[cfg(windows)]
+use windows_sys::Win32::System::Threading::{CREATE_SUSPENDED, ResumeThread};
 
 fn io_err(code: &'static str, msg: impl Into<String>) -> FenceError {
     FenceError::new(ErrorKind::IoRefusal, code, msg)
@@ -142,29 +147,106 @@ fn create_job() -> FenceResult<OwnedHandle> {
         )
     };
     if ok == 0 {
-        return Err(io_err("goodfence-job-limit", "SetInformationJobObject failed"));
+        return Err(io_err(
+            "goodfence-job-limit",
+            "SetInformationJobObject failed",
+        ));
     }
     Ok(job)
+}
+
+/// Stable std::process::Child exposes the process handle but not the
+/// primary thread handle. Require exactly one thread in the suspended child
+/// and check ownership again after opening it, before allowing any resume.
+#[cfg(windows)]
+fn suspended_thread(pid: u32) -> FenceResult<OwnedHandle> {
+    use windows_sys::Win32::{
+        Foundation::{ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE},
+        System::{Diagnostics::ToolHelp::*, Threading::*},
+    };
+    let failed = || {
+        io_err(
+            "goodfence-job-thread",
+            "cannot identify suspended child thread",
+        )
+    };
+    let raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
+    if raw == INVALID_HANDLE_VALUE {
+        return Err(failed());
+    }
+    // Snapshot and thread handles are exclusively owned, including on error.
+    let snapshot = unsafe { OwnedHandle::from_raw_handle(raw) };
+    let mut entry = THREADENTRY32 {
+        dwSize: size_of::<THREADENTRY32>() as u32,
+        ..Default::default()
+    };
+    let mut next = unsafe { Thread32First(snapshot.as_raw_handle(), &mut entry) };
+    let mut tid = None;
+    while next != 0 {
+        if entry.th32OwnerProcessID == pid && tid.replace(entry.th32ThreadID).is_some() {
+            return Err(failed());
+        }
+        next = unsafe { Thread32Next(snapshot.as_raw_handle(), &mut entry) };
+    }
+    if unsafe { GetLastError() } != ERROR_NO_MORE_FILES {
+        return Err(failed());
+    }
+    let rights = THREAD_QUERY_LIMITED_INFORMATION | THREAD_SUSPEND_RESUME;
+    let raw = unsafe { OpenThread(rights, 0, tid.ok_or_else(failed)?) };
+    if raw.is_null() {
+        return Err(failed());
+    }
+    let thread = unsafe { OwnedHandle::from_raw_handle(raw) };
+    if unsafe { GetProcessIdOfThread(thread.as_raw_handle()) } != pid {
+        return Err(failed());
+    }
+    Ok(thread)
+}
+
+#[cfg(windows)]
+fn assign_suspended(job: &OwnedHandle, child: &Child) -> FenceResult<OwnedHandle> {
+    if unsafe { AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) } == 0 {
+        return Err(io_err(
+            "goodfence-job-assign",
+            "AssignProcessToJobObject failed",
+        ));
+    }
+    suspended_thread(child.id())
 }
 
 /// Spawn in a new process group or job. The second latch check, under the
 /// registration lock, covers a deadline that fired while spawn was in flight.
 pub fn spawn_isolated(cmd: &mut Command) -> FenceResult<ChildGuard> {
-    let blocked = || io_err("goodfence-spawn-blocked", "Stop deadline prevents new children");
+    let blocked = || {
+        io_err(
+            "goodfence-spawn-blocked",
+            "Stop deadline prevents new children",
+        )
+    };
     if BLOCKED.load(Ordering::SeqCst) {
         return Err(blocked());
     }
     #[cfg(unix)]
     cmd.process_group(0);
     #[cfg(windows)]
-    let job = create_job()?;
-    let mut child = cmd.spawn().map_err(|e| io_err("goodfence-spawn", e.to_string()))?;
+    let job = {
+        let job = create_job()?;
+        cmd.creation_flags(CREATE_SUSPENDED);
+        job
+    };
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| io_err("goodfence-spawn", e.to_string()))?;
     #[cfg(windows)]
-    if unsafe { AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) } == 0 {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(io_err("goodfence-job-assign", "AssignProcessToJobObject failed"));
-    }
+    let thread = match assign_suspended(&job, &child) {
+        Ok(thread) => thread,
+        Err(error) => {
+            // Assignment can fail before the job owns the process.
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+    };
     let tree = Tree {
         pid: child.id(),
         #[cfg(windows)]
@@ -179,8 +261,19 @@ pub fn spawn_isolated(cmd: &mut Command) -> FenceResult<ChildGuard> {
         return Err(blocked());
     }
     active.push(tree);
-    Ok(ChildGuard {
+    let guard = ChildGuard {
         child,
         registered: true,
-    })
+    };
+    drop(active);
+    // Register before releasing the primary thread. An intervening deadline
+    // can now terminate the whole job. Guard drop also reaps on resume failure.
+    #[cfg(windows)]
+    if unsafe { ResumeThread(thread.as_raw_handle()) } != 1 {
+        return Err(io_err(
+            "goodfence-job-resume",
+            "unexpected primary thread suspend count",
+        ));
+    }
+    Ok(guard)
 }

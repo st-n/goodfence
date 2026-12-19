@@ -67,6 +67,21 @@ impl SafeDirHandle {
 }
 pub mod proc;
 
+/// Owner actions require a console. In particular, MSYS pty pipes and
+/// redirected input are not evidence of an interactive Windows console.
+pub fn stdin_is_interactive_tty() -> bool {
+    #[cfg(unix)]
+    unsafe { libc::isatty(libc::STDIN_FILENO) == 1 }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::{Foundation::INVALID_HANDLE_VALUE, System::Console::*};
+        // GetStdHandle returns a borrowed handle owned by the process.
+        let input = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
+        let mut mode = 0;
+        !input.is_null() && input != INVALID_HANDLE_VALUE && unsafe { GetConsoleMode(input, &mut mode) != 0 }
+    }
+}
+
 // SAFETY: these own kernel handles, never pointers to Rust data. Shared
 // callers use positional reads and parent-relative opens. Closing requires
 // exclusive ownership. Directory enumeration still has a single walker.
