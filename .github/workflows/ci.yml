@@ -305,6 +305,12 @@ jobs:
           grep -Fx "release: $RUST_VERSION" "$RUNNER_TEMP/rustc-vV.txt"
           grep -Fx "commit-hash: $RUST_COMMIT" "$RUNNER_TEMP/rustc-vV.txt"
           echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+      # The hosted checkout inherits write access that the native executable check rejects.
+      - name: Build Windows binaries under the runner profile
+        shell: pwsh
+        run: |
+          $target = Join-Path $env:LOCALAPPDATA 'goodfence-ci-target'
+          "CARGO_TARGET_DIR=$target" >> $env:GITHUB_ENV
       - name: Run native tests and require the Windows fixtures
         shell: bash
         run: |
@@ -321,7 +327,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           cargo build --locked --manifest-path rust/Cargo.toml --bin goodfence
-          $exe = (Resolve-Path rust/target/debug/goodfence.exe).Path
+          $exe = Join-Path $env:CARGO_TARGET_DIR 'debug\goodfence.exe'
           $env:GOODFENCE_STATE_DIR = Join-Path $env:RUNNER_TEMP 'gf-state'
           $repo = Join-Path $env:RUNNER_TEMP 'team sample'
           git init -b main $repo
