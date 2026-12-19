@@ -74,7 +74,7 @@ fn parse_win_dir_info_buffer_validates_records_and_reparse_tags() {
     assert_eq!(parsed[0].kind, EntryKind::File);
     assert_eq!(parsed[0].identity.file_id, 0xABCD_1234);
     assert_eq!(parsed[0].identity.change_time_ns, 567_800 - 11_644_473_600_000_000_000);
-    assert_eq!(parsed[1].kind, EntryKind::ReparseOther);
+    assert_eq!(parsed[1].kind, EntryKind::ReparseMountPoint);
     assert_eq!(parsed[1].reparse_tag, 0xA000_0003);
     assert_eq!(parsed[2].kind, EntryKind::Symlink);
     assert_eq!(parsed[2].reparse_tag, 0xA000_000C);

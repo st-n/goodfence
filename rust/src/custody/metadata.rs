@@ -135,6 +135,26 @@ pub fn assert_confined(target: &CanonicalRootKey, forbidden: &[CanonicalRootKey]
     Ok(())
 }
 
+/// Both FileAttributeTagInfo and FileIdExtdDirectoryInformation expose these
+/// tags. Never infer a normal file from a missing or unknown reparse tag.
+pub(crate) fn win_entry(attrs: u32, tag: u32) -> (EntryKind, u32, u32) {
+    if attrs & WIN_ATTR_REPARSE_POINT == 0 {
+        return if attrs & WIN_ATTR_DIRECTORY == 0 {
+            (EntryKind::File, 0, 0o100_644)
+        } else {
+            (EntryKind::Dir, 0, 0o040_000)
+        };
+    }
+    let kind = match tag {
+        WIN_REPARSE_TAG_SYMLINK => EntryKind::Symlink,
+        0xA000_0003 => EntryKind::ReparseMountPoint,
+        // IO_REPARSE_TAG_CLOUD through IO_REPARSE_TAG_CLOUD_F.
+        t if t & !0xF000 == 0x9000_001A => EntryKind::ReparseCloud,
+        _ => EntryKind::ReparseOther,
+    };
+    (kind, tag, 0o120_000)
+}
+
 /// Pure-safe validator & decoder for Windows `NtQueryDirectoryFile(FileIdExtdDirectoryInformation)` buffers.
 pub fn parse_win_dir_info_buffer(buf: &[u8], volume_id: u128) -> FenceResult<Vec<DirEntryMeta>> {
     let (mut out, mut off) = (Vec::new(), 0usize);
@@ -162,19 +182,11 @@ pub fn parse_win_dir_info_buffer(buf: &[u8], volume_id: u128) -> FenceResult<Vec
             .collect();
         let name = String::from_utf16(&u16s).map_err(|_| err(ErrorKind::UnsafePathName, "goodfence-utf16", "invalid UTF-16 entry name"))?;
         if name != "." && name != ".." {
-            let is_reparse = (attrs & WIN_ATTR_REPARSE_POINT) != 0;
-            let kind = if is_reparse {
-                if reparse_tag == WIN_REPARSE_TAG_SYMLINK { EntryKind::Symlink } else { EntryKind::ReparseOther }
-            } else if (attrs & WIN_ATTR_DIRECTORY) != 0 {
-                EntryKind::Dir
-            } else {
-                EntryKind::File
-            };
-            let mode = match kind { EntryKind::Dir => 0o040_000, EntryKind::Symlink => 0o120_000, _ => 0o100_644 };
+            let (kind, reparse_tag, mode) = win_entry(attrs, reparse_tag);
             out.push(DirEntryMeta {
                 raw_name: name.into_bytes(),
                 kind,
-                reparse_tag: if is_reparse { reparse_tag } else { 0 },
+                reparse_tag,
                 identity: FileIdentity {
                     volume_id,
                     file_id: u128::from_le_bytes(file_id_bytes),
@@ -341,4 +353,30 @@ pub fn evaluate_windows_acl(
         return Ok(Some(guidance));
     }
     Ok(None)
+}
+
+/// GetFinalPathNameByHandleW returns a count including the NUL on overflow
+/// and excluding it on success. Bound retries even if an ancestor keeps moving.
+#[cfg(any(windows, test))]
+pub(crate) fn bounded_final_path(mut query: impl FnMut(&mut [u16]) -> usize) -> Option<String> {
+    const LIMIT: usize = 32_768;
+    let mut buf = vec![0; 512];
+    loop {
+        let n = query(&mut buf);
+        if n == 0 || n > LIMIT { return None; }
+        if n < buf.len() { return String::from_utf16(&buf[..n]).ok(); }
+        if buf.len() == LIMIT { return None; }
+        buf.resize(n.max(buf.len() * 2).min(LIMIT), 0);
+    }
+}
+
+#[test]
+fn final_path_retries_with_space_for_terminator() {
+    let path = "x".repeat(1025);
+    let result = bounded_final_path(|buf| {
+        if buf.len() <= path.len() { return path.len() + 1; }
+        buf[..path.len()].fill(u16::from(b'x'));
+        path.len()
+    });
+    assert_eq!(result, Some(path));
 }

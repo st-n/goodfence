@@ -7,9 +7,9 @@
 //! friends are not edited natively.
 
 use crate::stop::safe_display_text;
-use crate::types::{ErrorKind, FenceError, FenceResult};
+use crate::sys::{self, SafeDirHandle};
+use crate::types::{EntryKind, ErrorKind, FenceError, FenceResult};
 use sha2::{Digest, Sha256};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Byte-identical to `src/goodfence/_data/skills/goodfence/SKILL.md` (a unit test enforces it); a copy because the
@@ -50,31 +50,40 @@ fn is_plain(path: &Path, dir: bool) -> bool {
     path.symlink_metadata().is_ok_and(|m| !m.file_type().is_symlink() && if dir { m.is_dir() } else { m.is_file() })
 }
 
-/// Write `bytes` to `dir/name` through a fresh sibling and a rename; an existing target is replaced whole.
-fn publish(dir: &Path, name: &str, bytes: &[u8]) -> FenceResult<()> {
-    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
-    let io = |e: std::io::Error| refuse(format!("cannot write {}: {e}", dir.join(name).display()));
-    let _ = std::fs::remove_file(&tmp);
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(io)?;
-    let written = file.write_all(bytes).and_then(|()| file.sync_all());
-    drop(file);
-    written.and_then(|()| std::fs::rename(&tmp, dir.join(name))).map_err(|e| { let _ = std::fs::remove_file(&tmp); io(e) })
-}
-
 enum Outcome { Installed, Updated, Unchanged, Preserved(&'static str) }
 
 fn install_one(dir: &Path, text: &str, shipped: &[&str], dry_run: bool) -> FenceResult<Outcome> {
-    let (current, skill) = (sha256_hex(text.as_bytes()), dir.join("SKILL.md"));
+    let unrelated = Outcome::Preserved("unrelated entry preserved");
     match dir.symlink_metadata() {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if dry_run { return Ok(Outcome::Installed); }
+        }
         Ok(_) if is_plain(dir, true) => {}
-        _ => return Ok(Outcome::Preserved("unrelated entry preserved")),
+        _ => return Ok(unrelated),
     }
-    let existing = match skill.symlink_metadata() {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Ok(_) if is_plain(&skill, false) => Some(std::fs::read(&skill).map_err(|e| refuse(format!("cannot read {}: {e}", skill.display())))?),
-        _ => return Ok(Outcome::Preserved("unrelated entry preserved")),
+    let client = dir.parent().and_then(Path::parent).ok_or_else(|| refuse("missing client directory"))?;
+    #[cfg(windows)]
+    let client = sys::open_profile_dir(client)?;
+    #[cfg(unix)]
+    let client = SafeDirHandle::open_root(client)?;
+    let descend = if dry_run { SafeDirHandle::open_child_dir } else { SafeDirHandle::ensure_child_dir };
+    let dest = descend(&descend(&client, "skills")?, "goodfence")?;
+    // Bind inspection and both publications to this same directory. Preserve
+    // links, cloud placeholders and other non-file entries without reading them.
+    let entries = dest.read_dir_entries()?;
+    let entry = |name: &str| entries.iter().find(|e| e.raw_name == name.as_bytes()
+        || (cfg!(windows) && e.raw_name.eq_ignore_ascii_case(name.as_bytes())));
+    let skill = entry("SKILL.md");
+    let marker = entry(MARKER_NAME);
+    if [skill, marker].into_iter().flatten().any(|e| e.kind != EntryKind::File) {
+        return Ok(unrelated);
+    }
+    let read = |name: &str, meta: &crate::types::DirEntryMeta| {
+        let (file, _) = dest.open_child_file(name, Some(&meta.identity))?;
+        file.read_all_bounded(meta.identity.size).map(|(bytes, _)| bytes)
     };
+    let current = sha256_hex(text.as_bytes());
+    let existing = skill.map(|e| read("SKILL.md", e)).transpose()?;
     let outcome = match existing.as_deref().map(sha256_hex) {
         None => Outcome::Installed,
         Some(h) if h == current => Outcome::Unchanged,
@@ -82,11 +91,12 @@ fn install_one(dir: &Path, text: &str, shipped: &[&str], dry_run: bool) -> Fence
         Some(_) => return Ok(Outcome::Preserved("user-edited SKILL.md preserved")),
     };
     if !dry_run {
-        std::fs::create_dir_all(dir).map_err(|e| refuse(format!("cannot create {}: {e}", dir.display())))?;
-        if !matches!(outcome, Outcome::Unchanged) { publish(dir, "SKILL.md", text.as_bytes())?; }
-        let marker = marker_text(&current);
-        if std::fs::read_to_string(dir.join(MARKER_NAME)).ok().as_deref() != Some(marker.as_str()) {
-            publish(dir, MARKER_NAME, marker.as_bytes())?;
+        if !matches!(outcome, Outcome::Unchanged) {
+            sys::atomic_write_private(&dest, "SKILL.md", text.as_bytes())?;
+        }
+        let expected = marker_text(&current);
+        if marker.map(|e| read(MARKER_NAME, e)).transpose()?.as_deref() != Some(expected.as_bytes()) {
+            sys::atomic_write_private(&dest, MARKER_NAME, expected.as_bytes())?;
         }
     }
     Ok(outcome)

@@ -1,9 +1,9 @@
 #![allow(unsafe_code)]
-//! Sole module permitted `unsafe` (`<= 250` LOC/target OS handle/ACL primitives — owned by Lane I).
+//! Sole module permitted `unsafe`. Budgets for OS primitives: Windows <= 450 LOC, Unix <= 250 LOC.
 mod private_dir;
-pub use private_dir::{create_private_dir, open_private_dir};
 #[cfg(windows)]
-pub(crate) use private_dir::verify_state_parent;
+pub(crate) use private_dir::open_profile_dir;
+pub use private_dir::{create_private_dir, open_private_dir};
 #[cfg(unix)]
 pub(crate) use private_dir::{verify_lease_file_handle, verify_lease_parent};
 mod temp;

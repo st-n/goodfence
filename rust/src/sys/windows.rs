@@ -1,5 +1,5 @@
 use crate::custody::{metadata, paths};
-use crate::types::{CanonicalRootKey, DirEntryMeta, EntryKind, ErrorKind, FenceError, FenceResult, FileIdentity};
+use crate::types::{CanonicalRootKey, DirEntryMeta, ErrorKind, FenceError, FenceResult, FileIdentity};
 use std::{fs::File, io::Write, os::windows::{fs::OpenOptionsExt, io::{AsRawHandle, FromRawHandle}}};
 use std::{ffi::OsStr, mem::{offset_of, size_of, zeroed}, os::windows::ffi::OsStrExt, path::{Path, PathBuf}, ptr::{null, null_mut}, time::Duration};
 use windows_sys::Wdk::{Foundation::OBJECT_ATTRIBUTES, Storage::FileSystem::*};
@@ -17,14 +17,52 @@ impl Drop for SafeFileHandle { fn drop(&mut self) { unsafe { CloseHandle(self.ha
 fn fe(k: ErrorKind, c: &'static str, m: impl Into<String>) -> FenceError { FenceError::new(k, c, m) }
 fn we(c: &'static str) -> FenceError { fe(ErrorKind::IoRefusal, c, format!("err={}", unsafe { GetLastError() })) }
 fn wide(s: &OsStr) -> Vec<u16> { s.encode_wide().chain(Some(0)).collect() }
-fn nt_open_rel(parent: HANDLE, name: &str, access: u32, opts: u32) -> FenceResult<HANDLE> {
+const PRIVATE_FILE: &str = "D:P(A;;FA;;;OW)";
+const PRIVATE_DIR: &str = "D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+
+enum RelativeOpen {
+    Existing { access: u32, options: u32 },
+    Directory,
+    Lock,
+    Temporary,
+}
+
+fn nt_open_rel(parent: HANDLE, name: &str, access: u32, options: u32) -> FenceResult<HANDLE> {
+    nt_create_rel(parent, name, RelativeOpen::Existing { access, options })
+}
+
+fn nt_create_rel(parent: HANDLE, name: &str, op: RelativeOpen) -> FenceResult<HANDLE> {
+    paths::validate_single_component(name)?;
+    let (access, options, share, disposition, sddl) = match op {
+        RelativeOpen::Existing { access, options } => (access, options, SHARE_ALL, FILE_OPEN, None),
+        RelativeOpen::Directory => (DIR_ACCESS, FILE_DIRECTORY_FILE, SHARE_ALL, FILE_OPEN_IF, Some(PRIVATE_DIR)),
+        RelativeOpen::Lock => (FILE_GENERIC_READ, FILE_NON_DIRECTORY_FILE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN_IF, Some(PRIVATE_FILE)),
+        RelativeOpen::Temporary => (FILE_GENERIC_WRITE | DELETE, FILE_NON_DIRECTORY_FILE | FILE_WRITE_THROUGH,
+            0, FILE_CREATE, Some(PRIVATE_FILE)),
+    };
     let mut u16s: Vec<u16> = name.encode_utf16().collect();
     let bytes = u16::try_from(u16s.len().saturating_mul(2))
         .map_err(|_| fe(ErrorKind::UnsafePathName, "goodfence-name-len", "name too long"))?;
     let ustr = UNICODE_STRING { Length: bytes, MaximumLength: bytes, Buffer: u16s.as_mut_ptr() };
-    let oa = OBJECT_ATTRIBUTES { Length: size_of::<OBJECT_ATTRIBUTES>() as u32, RootDirectory: parent, ObjectName: &ustr, Attributes: OBJ_CASE_INSENSITIVE, ..Default::default() };
+    let mut sd = null_mut();
+    if let Some(sddl) = sddl {
+        let text = wide(OsStr::new(sddl));
+        if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(text.as_ptr(), 1, &mut sd, null_mut()) } == 0 {
+            return Err(fe(ErrorKind::UnsafeAcl, "goodfence-sddl", "private DACL failed"));
+        }
+    }
+    let oa = OBJECT_ATTRIBUTES {
+        Length: size_of::<OBJECT_ATTRIBUTES>() as u32, RootDirectory: parent, ObjectName: &ustr,
+        Attributes: OBJ_CASE_INSENSITIVE, SecurityDescriptor: sd.cast(), ..Default::default()
+    };
     let (mut h, mut iosb) = (null_mut(), IO_STATUS_BLOCK::default());
-    let st = unsafe { NtOpenFile(&mut h, access, &oa, &mut iosb, SHARE_ALL, opts | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT) };
+    // The parent is borrowed. The counted name and optional DACL live through
+    // this synchronous call. Never follow or request recall of the final entry.
+    let flags = options | FILE_OPEN_REPARSE_POINT | FILE_OPEN_NO_RECALL | FILE_SYNCHRONOUS_IO_NONALERT;
+    let st = unsafe { NtCreateFile(&mut h, access | SYNCHRONIZE, &oa, &mut iosb, null(),
+        FILE_ATTRIBUTE_NORMAL, share, disposition, flags, null(), 0) };
+    if !sd.is_null() { unsafe { LocalFree(sd.cast()); } }
     if st < 0 || h.is_null() { return Err(fe(ErrorKind::IoRefusal, "goodfence-ntopen", format!("0x{:08x}", st as u32))); }
     Ok(h)
 }
@@ -44,9 +82,9 @@ fn query_info(h: HANDLE) -> FenceResult<(FileIdentity, u32, bool)> {
     }, b.FileAttributes, s.Directory))
 }
 fn final_path(h: HANDLE, flags: u32) -> Option<String> {
-    let mut buf = vec![0u16; 1024];
-    let n = unsafe { GetFinalPathNameByHandleW(h, buf.as_mut_ptr(), buf.len() as u32, flags) } as usize;
-    (n > 0 && n < buf.len()).then(|| String::from_utf16(&buf[..n]).ok()).flatten()
+    metadata::bounded_final_path(|buf| unsafe {
+        GetFinalPathNameByHandleW(h, buf.as_mut_ptr(), buf.len() as u32, flags) as usize
+    })
 }
 impl SafeDirHandle {
     pub fn open_root(path: &Path) -> FenceResult<Self> {
@@ -62,23 +100,47 @@ impl SafeDirHandle {
         Ok(dh)
     }
     pub(crate) fn path(&self) -> &Path { &self.path }
-    /// Remove one entry of this directory (no descriptor-relative unlink exists here; the name is a single component).
     pub(crate) fn unlink_child(&self, name: &str) -> FenceResult<()> {
-        paths::validate_single_component(name)?;
-        std::fs::remove_file(self.path.join(name))
-            .map_err(|e| FenceError::new(ErrorKind::IoRefusal, "goodfence-unlink", e.to_string()))
+        let file = SafeFileHandle { handle: nt_open_rel(self.handle, name,
+            DELETE | FILE_READ_ATTRIBUTES, FILE_NON_DIRECTORY_FILE)? };
+        reject_reparse_file(file.handle)?;
+        dispose(file.handle)
+    }
+    pub(crate) fn open_lock_file(&self, name: &str) -> FenceResult<File> {
+        let handle = nt_create_rel(self.handle, name, RelativeOpen::Lock)?;
+        // Transfer ownership before any fallible validation. Keep this exact
+        // handle (without FILE_SHARE_DELETE) from FILE_OPEN_IF through unlock.
+        let file = unsafe { File::from_raw_handle(handle) };
+        reject_reparse_file(handle)?;
+        inspect(handle, WRITE_MASK)?.verify_private(true)?;
+        Ok(file)
     }
     pub(crate) fn dir_identity(&self) -> FenceResult<FileIdentity> { Ok(query_info(self.handle)?.0) }
     pub(crate) fn stat_child(&self, name: &str) -> FenceResult<DirEntryMeta> {
-        paths::validate_single_component(name)?;
         let g = SafeFileHandle { handle: nt_open_rel(self.handle, name, FILE_READ_ATTRIBUTES | SYNCHRONIZE, 0)? };
-        let (identity, a, d) = query_info(g.handle)?;
-        let kind = if a & FILE_ATTRIBUTE_REPARSE_POINT != 0 { EntryKind::ReparseOther } else if d { EntryKind::Dir } else { EntryKind::File };
-        Ok(DirEntryMeta { raw_name: name.as_bytes().to_vec(), kind, reparse_tag: 0, identity })
+        let (mut identity, attrs, _) = query_info(g.handle)?;
+        let mut tag = FILE_ATTRIBUTE_TAG_INFO::default();
+        if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            if unsafe { GetFileInformationByHandleEx(g.handle, FileAttributeTagInfo,
+                (&raw mut tag).cast(), size_of_val(&tag) as u32) } == 0 {
+                return Err(we("goodfence-reparse-tag"));
+            }
+            if tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+                return Err(fe(ErrorKind::ConcurrentChurn, "goodfence-reparse-churn", "reparse point changed"));
+            }
+        }
+        let (kind, reparse_tag, mode) = metadata::win_entry(attrs, tag.ReparseTag);
+        identity.mode = mode;
+        Ok(DirEntryMeta { raw_name: name.as_bytes().to_vec(), kind, reparse_tag, identity })
     }
     pub fn open_child_dir(&self, name: &str) -> FenceResult<Self> {
-        paths::validate_single_component(name)?;
-        let dh = Self { handle: nt_open_rel(self.handle, name, DIR_ACCESS, FILE_DIRECTORY_FILE)?, path: self.path.join(name), volume_id: self.volume_id };
+        self.checked_child_dir(name, nt_open_rel(self.handle, name, DIR_ACCESS, FILE_DIRECTORY_FILE)?)
+    }
+    pub(crate) fn ensure_child_dir(&self, name: &str) -> FenceResult<Self> {
+        self.checked_child_dir(name, nt_create_rel(self.handle, name, RelativeOpen::Directory)?)
+    }
+    fn checked_child_dir(&self, name: &str, handle: HANDLE) -> FenceResult<Self> {
+        let dh = Self { handle, path: self.path.join(name), volume_id: self.volume_id };
         let mut info = FILE_BASIC_INFO::default();
         if unsafe { GetFileInformationByHandleEx(dh.handle, FileBasicInfo, (&mut info as *mut FILE_BASIC_INFO).cast(), size_of::<FILE_BASIC_INFO>() as u32) } == 0 { return Err(we("goodfence-fileinfo")); }
         if info.FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != FILE_ATTRIBUTE_DIRECTORY {
@@ -86,7 +148,6 @@ impl SafeDirHandle {
         Ok(dh)
     }
     pub fn open_child_file(&self, name: &str, expected: Option<&FileIdentity>) -> FenceResult<(SafeFileHandle, FileIdentity)> {
-        paths::validate_single_component(name)?;
         let fh = SafeFileHandle { handle: nt_open_rel(self.handle, name, FILE_GENERIC_READ | SYNCHRONIZE, FILE_NON_DIRECTORY_FILE)? };
         let (id, a, d) = query_info(fh.handle)?;
         if a & FILE_ATTRIBUTE_REPARSE_POINT != 0 || d { return Err(fe(ErrorKind::CustodyEscape, "goodfence-file-reparse", "reparse/dir")); }
@@ -112,7 +173,6 @@ impl SafeDirHandle {
         Ok(out)
     }
     pub(crate) fn readlink_child(&self, name: &str) -> FenceResult<PathBuf> {
-        paths::validate_single_component(name)?;
         let g = SafeFileHandle { handle: nt_open_rel(self.handle, name, FILE_READ_ATTRIBUTES | SYNCHRONIZE, 0)? };
         let (mut buf, mut n) = ([0u8; 16384], 0);
         let ok = unsafe { DeviceIoControl(g.handle, 0x0009_00A8, null(), 0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut n, null_mut()) };
@@ -146,43 +206,78 @@ impl SafeFileHandle {
     }
     pub fn identity(&self) -> FenceResult<FileIdentity> { Ok(query_info(self.handle)?.0) }
 }
+fn reject_reparse_file(h: HANDLE) -> FenceResult<()> {
+    let (_, attrs, dir) = query_info(h)?;
+    if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 || dir {
+        return Err(fe(ErrorKind::CustodyEscape, "goodfence-file-reparse", "reparse/dir"));
+    }
+    Ok(())
+}
+
+fn dispose(h: HANDLE) -> FenceResult<()> {
+    let info = FILE_DISPOSITION_INFORMATION_EX { Flags: FILE_DISPOSITION_DELETE };
+    let mut iosb = IO_STATUS_BLOCK::default();
+    let st = unsafe { NtSetInformationFile(h, &mut iosb, (&raw const info).cast(),
+        size_of_val(&info) as u32, FileDispositionInformationEx) };
+    if st < 0 { return Err(fe(ErrorKind::IoRefusal, "goodfence-unlink", format!("0x{:08x}", st as u32))); }
+    Ok(())
+}
+
+// FILE_RENAME_INFORMATION ends in a variable-length WCHAR array. A fixed
+// NTFS component bound keeps the buffer aligned without raw pointer arithmetic.
+#[repr(C)]
+struct Rename {
+    flags: u32,
+    root: HANDLE,
+    bytes: u32,
+    name: [u16; 255],
+}
+const _: () = assert!(offset_of!(Rename, name) == offset_of!(FILE_RENAME_INFORMATION, FileName));
+
+impl Rename {
+    fn new(dir: &SafeDirHandle, name: &str) -> FenceResult<Self> {
+        paths::validate_single_component(name)?;
+        let mut info = Self { flags: FILE_RENAME_REPLACE_IF_EXISTS, root: dir.handle, bytes: 0, name: [0; 255] };
+        for (i, unit) in name.encode_utf16().enumerate() {
+            *info.name.get_mut(i).ok_or_else(|| fe(ErrorKind::UnsafePathName, "goodfence-name-len", "name too long"))? = unit;
+            info.bytes += 2;
+        }
+        Ok(info)
+    }
+
+    fn publish(&self, file: &File) -> FenceResult<()> {
+        let size = (offset_of!(Rename, name) + self.bytes as usize).max(size_of::<FILE_RENAME_INFORMATION>());
+        let mut iosb = IO_STATUS_BLOCK::default();
+        let mut attempt = 0;
+        loop {
+            // The synchronous file and target directory remain open on every
+            // retry. FileNameLength counts bytes, excluding any terminator.
+            let st = unsafe { NtSetInformationFile(file.as_raw_handle(), &mut iosb,
+                std::ptr::from_ref(self).cast(), size as u32, FileRenameInformationEx) };
+            if st >= 0 { return Ok(()); }
+            if attempt == 23 || !matches!(st, STATUS_ACCESS_DENIED | STATUS_SHARING_VIOLATION | STATUS_OBJECT_NAME_NOT_FOUND) {
+                return Err(fe(ErrorKind::IoRefusal, "goodfence-rename", format!("0x{:08x}", st as u32)));
+            }
+            std::thread::sleep(Duration::from_millis(2 << attempt.min(4)));
+            attempt += 1;
+        }
+    }
+}
+
 pub fn atomic_write_private(dir: &SafeDirHandle, name: &str, data: &[u8]) -> FenceResult<()> {
-    paths::validate_single_component(name)?;
-    let (mut sd, mut sd_len, sddl): (PSECURITY_DESCRIPTOR, u32, _) = (null_mut(), 0, wide(OsStr::new("D:P(A;;FA;;;OW)")));
-    if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), 1, &mut sd, &mut sd_len) } == 0 {
-        return Err(fe(ErrorKind::UnsafeAcl, "goodfence-sddl", "private DACL failed"));
-    }
-    let sa = SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd, bInheritHandle: 0 };
-    let (tmp_w, dst_w) = (wide(dir.path.join(super::temp::next_temp_name()).as_os_str()), wide(dir.path.join(name).as_os_str()));
-    let flags = FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT;
-    let h = unsafe { CreateFileW(tmp_w.as_ptr(), FILE_GENERIC_WRITE, 0, &sa, CREATE_NEW, flags, null_mut()) };
-    unsafe { LocalFree(sd.cast()); }
-    if h == INVALID_HANDLE_VALUE || h.is_null() { return Err(we("goodfence-tmp-create")); }
-    // CREATE_NEW returned an owned, synchronous handle. Close it before replacing.
+    let target = Rename::new(dir, name)?;
+    let h = nt_create_rel(dir.handle, &super::temp::next_temp_name(), RelativeOpen::Temporary)?;
+    // FILE_CREATE gave us a unique synchronous write-through handle with DELETE.
+    // Flush the writable file before publication. Never reopen the temporary.
     let mut file = unsafe { File::from_raw_handle(h) };
-    let result = file.write_all(data).and_then(|()| file.sync_all());
-    drop(file);
-    if let Err(e) = result {
-        unsafe { DeleteFileW(tmp_w.as_ptr()); }
-        return Err(fe(ErrorKind::IoRefusal, "goodfence-tmp-write", e.to_string()));
-    }
-    crate::failpoints::hit("atomic_write_before_rename");
-    const MAX_ATTEMPTS: u32 = 24;
-    let mut attempt = 1;
-    loop {
-        if unsafe { MoveFileExW(tmp_w.as_ptr(), dst_w.as_ptr(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) } != 0 {
-            let _ = unsafe { FlushFileBuffers(dir.handle) };
-            return Ok(());
-        }
-        let e = unsafe { GetLastError() };
-        let transient = matches!(e, ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION | ERROR_FILE_NOT_FOUND);
-        if !transient || attempt == MAX_ATTEMPTS || unsafe { GetFileAttributesW(tmp_w.as_ptr()) } == INVALID_FILE_ATTRIBUTES {
-            unsafe { DeleteFileW(tmp_w.as_ptr()); }
-            return Err(fe(ErrorKind::IoRefusal, "goodfence-movefile", format!("err={e}")));
-        }
-        std::thread::sleep(Duration::from_millis(2 << (attempt - 1).min(4)));
-        attempt += 1;
-    }
+    let result = file.write_all(data).and_then(|()| file.sync_all())
+        .map_err(|e| fe(ErrorKind::IoRefusal, "goodfence-tmp-write", e.to_string()))
+        .and_then(|()| {
+            crate::failpoints::hit("atomic_write_before_rename");
+            target.publish(&file)
+        });
+    if result.is_err() { dispose(h)?; }
+    result
 }
 fn sid_text(sid: PSID) -> FenceResult<String> {
     let mut text = null_mut();

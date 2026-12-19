@@ -146,8 +146,16 @@ fn is_control_or_bidi(c: char) -> bool {
 
 /// Minimal single-component boundary check for OS `*at`/parent-relative operations.
 pub(crate) fn validate_single_component(comp: &str) -> FenceResult<()> {
+    validate_os_component(comp, cfg!(windows))
+}
+
+fn validate_os_component(comp: &str, windows: bool) -> FenceResult<()> {
     if comp.is_empty() || comp == "." || comp == ".." || comp.contains(['/', '\\', '\0']) {
         return Err(err(ErrorKind::UnsafePathName, "goodfence-unsafe-component", format!("invalid single component: {comp:?}")));
+    }
+    if windows {
+        // OS operations also open .git itself, unlike monitored tree paths.
+        validate_windows_component(comp, &fold_key(comp))?;
     }
     Ok(())
 }
@@ -192,16 +200,24 @@ pub fn validate_repo_path_component(comp: &str) -> FenceResult<()> {
 }
 
 fn validate_and_fold_component(comp: &str) -> FenceResult<String> {
-    validate_single_component(comp)?;
+    validate_os_component(comp, false)?;
+    let key = fold_key(comp);
+    validate_windows_component(comp, &key)?;
+    if key == ".git" {
+        return Err(err(ErrorKind::UnsafePathName, "goodfence-nonportable-component", format!("nonportable normalized component: {comp:?}")));
+    }
+    Ok(key)
+}
+
+fn validate_windows_component(comp: &str, key: &str) -> FenceResult<()> {
     if comp.chars().any(is_control_or_bidi) {
         return Err(err(ErrorKind::UnsafePathName, "goodfence-control-char", format!("control/bidi char in {comp:?}")));
     }
     if comp.ends_with([' ', '.']) || comp.contains(':') {
         return Err(err(ErrorKind::UnsafePathName, "goodfence-nonportable-component", format!("nonportable component: {comp:?}")));
     }
-    let key = fold_key(comp);
     if key.is_empty()
-        || matches!(key.as_str(), "." | ".." | ".git")
+        || matches!(key, "." | "..")
         || key.ends_with([' ', '.'])
         || key.contains([':', '/', '\\'])
     {
@@ -217,7 +233,7 @@ fn validate_and_fold_component(comp: &str) -> FenceResult<String> {
     {
         return Err(err(ErrorKind::UnsafePathName, "goodfence-short-name-alias", format!("8.3 short-name alias rejected: {comp:?}")));
     }
-    Ok(key)
+    Ok(())
 }
 
 /// In a complete directory enumeration every name has a single parent.
@@ -360,4 +376,10 @@ pub fn matches_security_glob(raw_path: &str, globs: &[String]) -> bool {
 /// Exact-case POSIX matcher for ordinary source globs (`D5`).
 pub fn matches_posix_glob(raw_path: &str, globs: &[String]) -> bool {
     globs.iter().any(|g| match_glob_dp(raw_path, g))
+}
+
+#[test]
+fn relative_opens_reject_windows_streams_without_banning_unix_colons() {
+    assert!(validate_os_component("x:y", true).is_err());
+    assert_eq!(validate_single_component("x:y").is_err(), cfg!(windows));
 }

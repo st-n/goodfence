@@ -72,12 +72,11 @@ fn authenticated_users_can_add_subdirectories_only_on_state_parents() {
         assert_ne!(created, 0);
     }
     let dir = SafeDirHandle::open_root(&path).unwrap();
-    let parent = crate::sys::verify_state_parent(&path);
     let handle = inspect_win_acl_handle(&dir).and_then(|info| info.verify(false));
     let leaf = verify_private_state_dir(&dir);
+    inspect_win_acl_path(&path).unwrap().verify(false).unwrap();
     drop(dir);
     std::fs::remove_dir(path).unwrap();
-    parent.unwrap();
     handle.unwrap();
     assert_eq!(leaf.unwrap_err().kind, ErrorKind::UnsafeAcl);
 }
