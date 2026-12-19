@@ -185,6 +185,46 @@ def stop_team_repo(root: Path) -> Path:
     return root
 
 
+def stop_mixed_repo(repo: Path, case: str, target: str | None) -> tuple[str, str, str]:
+    """Make three distinguishable policy revisions, returning HEAD, the first tip and the second tip."""
+    from goodfence.agent.attach import MARKER_REL
+    from goodfence.baseline import write_init_files
+    from goodfence.config import CONFIG_REL
+
+    cfg = 'schema = 1\nmode = "team"\n'
+    first = git_init_and_commit(repo, {CONFIG_REL: cfg})
+    if case != "master-only":  # A remote team config alone establishes attachment.
+        write_init_files(repo, [], {}, {})
+        first = git_commit_all(repo, "first policy")
+    git_run(repo, "switch", "-c", "topic")
+    (repo / CONFIG_REL).write_text(cfg + "# second\n")
+    second = git_commit_all(repo, "second policy")
+    mode = "local" if case in ("local", "local-marker", "master-only", "direct") else "team"
+    config = f'schema = 1\nmode = "{mode}"\n'
+    (repo / CONFIG_REL).write_text(config + (f'target = "{target}"\n' if target else "# changed\n"))
+    head = git_commit_all(repo, "new policy")
+
+    origin = "refs/remotes/origin/"
+    if case == "master-only":
+        git_run(repo, "update-ref", origin + "master", first)
+        return head, first, second
+    git_run(repo, "update-ref", origin + "main", head if case == "stale" else second)
+    if case in ("direct", "direct==HEAD"):
+        git_run(repo, "update-ref", origin + "HEAD", "HEAD" if case == "direct==HEAD" else first)
+    elif case == "stale":
+        git_run(repo, "update-ref", origin + "release/old", first)
+        git_run(repo, "symbolic-ref", origin + "HEAD", origin + "release/old")
+    else:
+        git_run(repo, "symbolic-ref", origin + "HEAD", origin + "main")
+    if case == "remote-only":
+        git_run(repo, "branch", "-d", "main")
+    if case in ("explicit-first", "same-tip"):
+        git_run(repo, "update-ref", origin + "release", first if case == "explicit-first" else second)
+    if case in ("marker", "local-marker"):
+        (repo / ".git" / MARKER_REL).write_text(json.dumps({"mode": "team", "target": "origin/main"}))
+    return head, first, second
+
+
 def stop_verdict(rule: str | None = None) -> subprocess.CompletedProcess[str]:
     """A `goodfence check --json` child result: clean, or one HARD FAIL `goodfence-<rule>` at code.py:1."""
     rows = [{"severity": "HARD FAIL", "rule": "goodfence-" + rule, "line": 1, "file": "code.py",

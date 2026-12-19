@@ -503,24 +503,22 @@ def _origin_target(repo: Path) -> str | None:
     return fallback if resolve_commit(repo, fallback)[0] else None
 
 
+def _remote_team_target(repo: Path, remote: str | None) -> str | None:
+    if not remote or not (policy := _team_policy_at(repo, remote)):
+        return None
+    if target := policy.config.target:
+        rc, ref, _ = run_git(repo, ["rev-parse", "--symbolic-full-name", "--verify", "--end-of-options", target])
+        ref = ref.strip()
+        if rc == 0 and ref.startswith("refs/remotes/"):
+            commit, _ = resolve_commit(repo, ref)
+            if commit and commit != resolve_commit(repo, "HEAD")[0]:
+                return ref
+    return remote
+
+
 def _anchored_non_ci_target(repo: Path) -> str | None:
-    attached = _attached_team_target(repo)
-    if attached:
-        return attached
-    remote = _origin_target(repo)
-    if remote:
-        origin_policy = _team_policy_at(repo, remote)
-        if origin_policy:
-            target = origin_policy.config.target
-            if target:
-                rc, ref, _ = run_git(repo,
-                    ["rev-parse", "--symbolic-full-name", "--verify", "--end-of-options", target])
-                ref = ref.strip()
-                if rc == 0 and ref.startswith("refs/remotes/"):
-                    commit, _ = resolve_commit(repo, ref)
-                    if commit and commit != resolve_commit(repo, "HEAD")[0]:
-                        return ref
-            return remote
+    if target := _attached_team_target(repo) or _remote_team_target(repo, _origin_target(repo)):
+        return target
     head_policy = _team_policy_at(repo, "HEAD")
     if head_policy and head_policy.config.target and resolve_commit(repo, head_policy.config.target)[0]:
         return head_policy.config.target

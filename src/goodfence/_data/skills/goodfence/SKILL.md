@@ -43,7 +43,7 @@ Use the installed `goodfence` CLI (`goodfence doctor` to verify health) before j
 
 ## 4. After `goodfence attach` (next steps)
 `goodfence attach` and `goodfence skills install` print this to stderr; some agents discard stderr, so it is repeated here:
-- Stop hook: `goodfence hook stop-config --host claude-code` or `goodfence hook stop-config --host codex` prints the host configuration to add.
+- Stop hook: `goodfence hook stop-config --host claude-code`, `goodfence hook stop-config --host codex`, or `goodfence hook stop-config --host antigravity` prints the host configuration to add.
 - Pre-push gate: see `goodfence attach --help` (`--pre-push`).
 - Local counts: `goodfence impact --enable-local` is optional, off by default and never uploaded. A person must run it in a terminal; never run it yourself. It has no network code path.
 - The public CI Scoreboard is a separate opt-in: it needs a committed `.goodfence/scoreboard.toml` **and** a manual `workflow_dispatch`, and neither setting turns on the other. Local counts never feed it, and enabling or disabling local counts never changes it. Never create the scoreboard file, dispatch the workflow or run `scoreboard-delete` yourself; those are owner acts.

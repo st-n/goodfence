@@ -662,3 +662,38 @@ def doctor_hooks_row(toplevel: Path, hooks: Path, is_default: bool) -> tuple[str
     if not is_default:
         return "WARN", f"hooks: custom core.hooksPath={hooks} has no pre-push"
     return "WARN", "hooks: no pre-push hook (opt-in via `goodfence attach --pre-push`)"
+
+
+def stop_target_label(repo: Path, target: str, configured: str | None, run) -> tuple[str, bool]:
+    """Keep an explicit target's spelling. Only a symbolic default merits the set-head hint."""
+    origin = "refs/remotes/origin/HEAD"
+    if configured and configured not in (origin, "origin/HEAD"):
+        return configured, False
+    if target in (origin, "origin/HEAD") and (names := target_specs(repo, target, run)):
+        target = names[0]
+    rc, ref, _ = run(repo, ["symbolic-ref", "-q", origin])
+    return target, not rc and target.startswith("refs/remotes/origin/") and target == ref.rstrip("\n")
+
+
+def origin_head_warning(repo: Path, target: str | None, run, resolve, display) -> str | None:
+    """Probe the exact remote HEAD without the normal main/master fallback."""
+    origin = "refs/remotes/origin/HEAD"
+    rc, ref, _ = run(repo, ["symbolic-ref", "-q", origin])
+    if rc not in (0, 1) or (not rc and not ref.startswith("refs/remotes/origin/")):
+        return None
+    branch = ref.rstrip("\n").removeprefix("refs/remotes/") if not rc else None
+    status, oid, _ = run(repo, ["rev-parse", "--verify", "-q", "--end-of-options", origin + "^{commit}"])
+    if status == 1 and branch and run(repo, ["show-ref", "--verify", "--quiet", origin])[0] == 1:
+        return f"git: origin/HEAD is dangling ({display(branch)} is missing). Run `git remote set-head origin -a`."
+    if status or not target:
+        return None
+    name = target.removeprefix("refs/remotes/")
+    if name in (branch, "origin/HEAD"):
+        return None
+    configured = resolve(repo, target)[0]
+    different_branch = branch and name.startswith("origin/")
+    if not configured or (oid.strip() == configured and not different_branch):
+        return None
+    return (f"git: origin/HEAD ({display(branch or 'origin/HEAD')} {oid[:12]}) differs from configured target "
+            f"({display(target)} {configured[:12]}). This may be intentional or origin/HEAD may be stale. "
+            "If the default branch moved, run `git remote set-head origin -a`.")

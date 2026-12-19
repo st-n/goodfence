@@ -336,6 +336,7 @@ fn bind(root: &Dir, path: &Path) -> Result<Binding> {
 pub(crate) struct Revision {
     pub oid: Id,
     pub canonical: Option<String>,
+    pub via_origin_head: bool,
     signature: [u8; 32],
 }
 
@@ -424,6 +425,7 @@ fn reference(
             };
             let rev = Revision {
                 oid: oid(value.as_bytes(), hash)?,
+                via_origin_head: is_origin_head && depth > 0,
                 canonical: Some(name),
                 signature: *sig.finalize().as_bytes(),
             };
@@ -538,7 +540,7 @@ impl Admin {
         if let Some(id) = by_id {
             let commit = db.peel(id)?;
             check(result.as_ref().is_none_or(|r| r.oid == commit))?;
-            result.get_or_insert(Revision { oid: commit, canonical: None, signature: [0; 32] });
+            result.get_or_insert(Revision { oid: commit, canonical: None, via_origin_head: false, signature: [0; 32] });
         }
         db.recheck(&self.common)?;
         Ok(result)

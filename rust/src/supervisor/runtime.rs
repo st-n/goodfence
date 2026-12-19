@@ -481,3 +481,9 @@ pub fn validate_checker_output(raw: &ChildRawOutput, expected_mode: &str) -> Fen
         report_digest: hex_lower(&Sha256::digest(&raw.stdout)),
     })
 }
+
+#[cfg(test)]
+pub(crate) fn test_python() -> std::process::Command {
+    let default = if cfg!(windows) { "python" } else { "python3" };
+    process::command(std::env::var_os("GOODFENCE_TEST_PYTHON").unwrap_or_else(|| default.into()))
+}
