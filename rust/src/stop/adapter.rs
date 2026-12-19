@@ -305,19 +305,30 @@ pub(super) fn antigravity(args: &StopArgs, root_explicit: bool, no_cache: bool) 
 }
 
 #[cfg(any(windows, test))]
-pub(super) fn windows_exe(exe: &str) -> FenceResult<String> {
-    // canonicalize emits a verbatim path. Only a verified drive path has a
-    // conventional spelling that the host can execute without the '?' prefix.
+pub(super) fn windows_exe(exe: &str, shell: &str) -> FenceResult<String> {
+    // canonicalize emits a verbatim path. Only remove the prefix for a
+    // conventional absolute drive path, never for UNC, devices or streams.
     let path = exe.strip_prefix(r"\\?\").unwrap_or(exe);
     if !matches!(path.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
-        || !path.bytes().all(|b| b.is_ascii_alphanumeric() || b" \\/:.-_()".contains(&b))
+        || path[3..].split(['\\', '/']).any(|part| part.is_empty() || part.ends_with(['.', ' ']))
+        || !path[3..].chars().all(|c| {
+            c.is_alphanumeric() || unicode_normalization::char::is_combining_mark(c)
+                || " \\/.-_()'+@&#~[]".contains(c)
+        })
+        || safe_display_text(path) != path
     {
         return Err(err(ErrorKind::UnsafePathName, "goodfence-exe-unsafe", "unsafe Windows hook executable path"));
     }
-    Ok(format!("\"{path}\""))
+    // The host's launcher determines the grammar. Never infer it from the
+    // terminal used to print the config. Expansion characters stay forbidden.
+    match shell {
+        "cmd" => Ok(format!("\"{path}\"")),
+        "powershell" | "pwsh" => Ok(format!("& '{}'", path.replace('\'', "''"))),
+        "git-bash" | "sh" => Ok(shell_quote_exe(&path.replace('\\', "/"))),
+        _ => Err(err(ErrorKind::UnsafeConfig, "goodfence-hook-shell", "expected cmd, powershell, pwsh or git-bash")),
+    }
 }
 
-#[cfg(not(windows))]
 fn shell_quote_exe(exe: &str) -> String {
     if !exe.is_empty() && exe.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'.' | b'-' | b'_' | b'@' | b':' | b'+' | b'=')) {
         exe.to_owned()
@@ -352,6 +363,18 @@ fn stable_homebrew_path(_canonical: &Path) -> Option<PathBuf> { None }
 
 /// Emit host Stop hook configuration for a specific verified executable (`QA-M6-3`: timeout >= 30 s).
 pub fn stop_config_for_exe(host: &str, exe: &Path) -> FenceResult<String> {
+    #[cfg(windows)]
+    return render_config(host, exe, |path| windows_exe(path, "cmd"));
+    #[cfg(not(windows))]
+    return render_config(host, exe, |path| Ok(shell_quote_exe(path)));
+}
+
+#[cfg(windows)]
+pub(crate) fn windows_stop_config(host: &str, shell: &str) -> FenceResult<String> {
+    render_config(host, &verified_current_exe()?, |path| windows_exe(path, shell))
+}
+
+fn render_config(host: &str, exe: &Path, quote: impl FnOnce(&str) -> FenceResult<String>) -> FenceResult<String> {
     let canonical_host = validate_config_host(host)?;
     let canonical = verify_exe_path(exe, false)?;
     let verified = stable_homebrew_path(&canonical).unwrap_or(canonical);
@@ -359,10 +382,7 @@ pub fn stop_config_for_exe(host: &str, exe: &Path) -> FenceResult<String> {
     if safe_display_text(exe_str) != exe_str {
         return Err(err(ErrorKind::UnsafePathName, "goodfence-exe-unsafe", "unsafe characters in executable path"));
     }
-    #[cfg(windows)]
-    let quoted = windows_exe(exe_str)?;
-    #[cfg(not(windows))]
-    let quoted = shell_quote_exe(exe_str);
+    let quoted = quote(exe_str)?;
     let command = format!("{quoted} hook stop --host {canonical_host}");
     let hook = json!({ "type": "command", "command": command, "timeout": MIN_HOST_STOP_TIMEOUT_S });
     // Antigravity (`~/.gemini/config/hooks.json`) takes a named hook with a flat `Stop` handler list.
