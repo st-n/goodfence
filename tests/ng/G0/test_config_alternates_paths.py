@@ -105,6 +105,63 @@ def test_effective_transforms_in_tree_index_worktree_and_lease(tmp_path, attr):
         assert "filter" in check_lease(session).issues[0].detail
 
 
+_POLICY = [f".goodfence/{name}.toml" for name in ("config", "baseline", "variants", "waivers")]
+
+
+@pytest.mark.parametrize("eol,autocrlf,omit", [
+    (b"\n", "true", None), (b"\r\n", "true", None),
+    (b"\n", "false", None), (b"\r\n", "false", None),
+    *((b"\n", "true", path) for path in _POLICY),
+])
+def test_documented_team_checkout(tmp_path, shared_native_cli, eol, autocrlf, omit):
+    import os
+    from pathlib import Path
+    import re
+    import subprocess
+    import sys
+    from goodfence.cli import main
+    from tests._kit import git_run
+
+    docs = (Path(__file__).resolve().parents[3] / "docs/HOOKS.md").read_text(encoding="utf-8")
+    recipe, = re.findall(r"^```gitattributes\n(.*?)^```$", docs, re.M | re.S)
+    lines = recipe.splitlines(keepends=True)
+    assert sorted(lines) == sorted(f"/{path} -text\n" for path in _POLICY)
+    if omit:
+        lines.remove(f"/{omit} -text\n")
+
+    seed, repo = tmp_path / "seed", tmp_path / "fresh"
+    sample = "import pytest\n\ndef test_demo():\n    assert True\n"
+    git_init_and_commit(seed, {"test_demo.py": sample})
+    git_run(seed, "update-ref", "refs/remotes/origin/main", "HEAD")
+    assert main(["attach", str(seed), "--mode", "team", "--target", "origin/main"]) == 0
+    # Write exact historical blobs without letting the seed's Git settings normalize them.
+    policy = {p: (seed / p).read_bytes().replace(b"\n", eol) for p in _POLICY}
+    git_commit_tree_files(seed, {**policy, ".gitattributes": "".join(lines), "test_demo.py": sample}, init=False)
+    git_run(tmp_path, "clone", "--config", f"core.autocrlf={autocrlf}", str(seed), str(repo))
+    assert not git_run(repo, "status", "--porcelain").stdout
+    for path, blob in policy.items():
+        assert (repo / path).read_bytes() == (blob.replace(b"\n", b"\r\n") if path == omit else blob)
+
+    def stop(code, reason=""):
+        for engine, cmd in (("python", [sys.executable, "-I", "-m", "goodfence"]), ("rust", [shared_native_cli])):
+            env = {**os.environ, "GOODFENCE_STATE_DIR": str(tmp_path / engine)}
+            result = subprocess.run([*cmd, "hook", "stop"], cwd=repo, env=env, input="{}", text=True, capture_output=True)
+            assert result.returncode == code and reason in result.stderr, result
+
+    if omit:
+        stop(2, f"team policy content changed at {omit}")
+        return
+    stop(0)
+    test = repo / "test_demo.py"
+    clean = test.read_bytes()
+    test.write_bytes(clean.replace(b"assert True", b"pytest.skip('demo')"))
+    stop(2, "[goodfence-test-skip-added] test_demo.py:4 ")
+    test.write_bytes(clean)
+    baseline = repo / ".goodfence/baseline.toml"
+    baseline.write_bytes(baseline.read_bytes() + b" ")
+    stop(2, "team policy content changed at .goodfence/baseline.toml")
+
+
 def test_invalid_commondir_cannot_fall_back_to_unchecked_admin(tmp_path, monkeypatch):
     git_init_and_commit(tmp_path, {"a.py": ""})
     (tmp_path / ".git/commondir").symlink_to("missing")

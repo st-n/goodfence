@@ -134,6 +134,23 @@ The native binary prints the same entries with its own path in place of `<python
 - **Antigravity transport (`--host antigravity`):** Antigravity reads strict JSON on stdout and treats a non-zero exit as "allow", so this transport always exits `0` with exactly one line of at most `4096` bytes (a long reason is cut at a character). <!-- gf:limit --> A correction block writes `{"decision":"continue","reason":"<findings>"}`. **It fails open on any host-side refusal:** a clean check, an unattached repository, a malformed payload (not strict UTF-8 JSON, a lone surrogate, or a non-boolean `continuationActive`) and a terminal halt (loop cap, checker or authority error) write `{}` and let the agent stop; a refusal logs its cause to stderr, and a closed or broken stderr never costs the record. Zone B CI (`goodfence check --ci`) stays the authority. `continuationActive` is passed on as `stop_hook_active`: `false` on the same `conversationId` is a new turn and re-arms the loop caps, `true` continues the current cycle, and an absent field resets nothing. One deadline covers the stdin read (at most `2 s` of it), discovery, the checker and the state update, so `--timeout` (`--deadline-ms` for the native binary) is the whole budget. Only a stop with `terminationReason` `NO_TOOL_CALL` (or none) is checked: `USER_CANCELED`, `ERROR` and `MAX_INVOCATIONS` are never blocked. Antigravity runs hooks from the directory of `hooks.json`, so the repository is `--repo` (`--root` for the native binary) when given, otherwise the payload's `cwd`, then `workspacePaths[0]` (absolute paths only), then the current directory. `conversationId` keys the loop caps. If the record cannot be written, it exits `2`.
 - **Team-mode authority check:** when the repository is attached in team mode, Stop verifies `.goodfence/` file presence, modes and bytes against `HEAD`, the Git index and the protected target before and after running the check.
 
+### Preserve team policy on checkout
+
+With `core.autocrlf=true`, Git can check out LF policy files as CRLF and still report a clean working tree. Stop compares the actual bytes and can refuse the checkout with `team policy content changed`.
+
+Ask the repository owner to add these lines to the root `.gitattributes` before staging team policy. Keep existing rules for other paths. Commit the attributes before or with the initial policy.
+
+```gitattributes
+/.goodfence/config.toml -text
+/.goodfence/baseline.toml -text
+/.goodfence/variants.toml -text
+/.goodfence/waivers.toml -text
+```
+
+These rules preserve committed LF or CRLF bytes and leave `scoreboard.toml` alone. Check for conflicting rules later in the file, in `.goodfence/.gitattributes` or in `.git/info/attributes`.
+
+For an existing team, review the attributes change on its own. Leave policy files and history intact. Pulling the rules may leave previously converted files in place. Save local work and verify a fresh clone after merge. From its root, check that `git status --porcelain` prints nothing and `goodfence hook stop` with `{}` on stdin exits `0`.
+
 ### When repository policy is out of sync
 
 Policy can fall out of sync even on a turn with no edits. For Claude Code and Codex, the JSON `stopReason` on stdout starts with `Owner required: goodfence-policy-mixed:`. Direct Stop and Antigravity report `goodfence stop hook: goodfence-policy-mixed:` on stderr.

@@ -95,6 +95,8 @@ For agent hooks, follow the [Windows setup for your build](docs/HOOKS.md#windows
 
 ### Adopt it as a team
 
+Before staging team policy, [preserve its line endings on checkout](docs/HOOKS.md#preserve-team-policy-on-checkout), especially if anyone uses `core.autocrlf=true`.
+
 Use a **fresh, full clone** with no existing policy. Keep the disposable local trial separate. If your team already committed `.goodfence/`, use that policy and go straight to [agent setup](#recommended-setup-for-coding-agents).
 
 ```bash gf:run=team
