@@ -4,7 +4,9 @@ Hooks give local feedback before code reaches CI. You can use an agent Stop hook
 
 ## Agent skill (`goodfence skills install`)
 
-The Python wheel bundles a versioned `SKILL.md` that teaches coding agents how to run `goodfence` and never weaken `.goodfence/`. Installing the wheel does not modify your home directory on its own; run `goodfence skills install` once per workstation to symlink the skill and add a short routing snippet for any detected Claude Code (`~/.claude`), Codex (`~/.codex`) or Gemini/Antigravity (`~/.gemini`) setup:
+The Python wheel bundles a versioned `SKILL.md`. Install the skill once per machine to teach agents how to run goodfence and preserve `.goodfence/` policy. Installing the wheel alone leaves agent settings unchanged.
+
+Preview the skill links and routing hints for Claude Code, Codex and Gemini or Antigravity CLI. Antigravity App and IDE use separate skill directories.
 
 ```bash gf:run=trial
 goodfence skills install --dry-run
@@ -35,7 +37,17 @@ The Stop hook runs `goodfence check` when a coding agent finishes a turn. If `HA
 | `codex` | Codex | `~/.codex/hooks.json` | `hooks.Stop[].hooks[]` |
 | `antigravity` | Antigravity CLI | `~/.gemini/config/hooks.json` | a named hook (`goodfence-stop`) with a flat `Stop` list |
 
-`goodfence doctor` (Python engine only) prints one combined `stop-hooks:` row for the agents it finds under your home directory: Claude Code (`~/.claude`), Codex (`~/.codex`) and Antigravity CLI (`~/.gemini/config`; `~/.gemini` alone is Gemini CLI, which has no Stop hook here). It reports what those user settings files say, not whether a hook runs. A host counts as configured when an enabled `Stop` handler runs `<goodfence> hook stop` for that host: the word before `hook stop` is a goodfence program or module (`goodfence`, `goodfence-native`, `python -m goodfence`), every `--host` names that host (`claude` or `claude-code` in `~/.claude`, `codex` in `~/.codex`), and Antigravity needs `--host antigravity`, because Antigravity lets the agent stop on any other output. A named Antigravity hook with `"enabled": false` does not count, and neither does a command that merely mentions goodfence (`echo goodfence-off`). The row is `OK` when every host found is configured; otherwise it is `WARN` with `missing for <hosts>` and the `stop-config` command to run, or `cannot verify (symlinked) for <hosts>` when a settings file is a symlink (for example from a dotfile manager such as `stow`), because doctor never reads through a symlinked file. It only reads these files (bounded) and a `WARN` does not change its exit code.
+Run `goodfence doctor` with the Python CLI. The `stop-hooks:` row checks the user settings above. Trigger a real Stop event to confirm that the host runs the command.
+
+| Result | What to do |
+|---|---|
+| `OK` | Every detected host has an enabled handler. Check the configured executable and test the hook. |
+| `WARN` with a missing host | Generate that host’s entry below and merge it into the existing settings. |
+| `WARN` for symlinked settings | Inspect the linked file yourself. Doctor skips symlinks. |
+
+Doctor reads a bounded amount of each file. These warnings leave its exit code unchanged. A bare `~/.gemini` directory identifies Gemini CLI, which has no Stop hook here. Antigravity CLI uses `~/.gemini/config`.
+
+A valid entry runs `goodfence`, `goodfence-native` or the Python module followed by `hook stop`. Every `--host` must match the settings file. Claude accepts `claude` or `claude-code`. Antigravity requires `--host antigravity` for its output format. Disabled entries and commands that only mention goodfence do not count.
 
 Print the hook configuration for Claude Code. The command prints one line with the absolute path to your Python interpreter; below it is formatted for readability with `<python>` in place of that path:
 
@@ -187,7 +199,18 @@ allow_orphan_refs = ["refs/heads/gh-pages"]
 
 ## Windows setup
 
-`goodfence.exe` has no `init` or `attach` command and exits `2` on `mode = "local"`, `--format sarif`, `[layers.cpp]`, `hlsl`, or `gdshader`. Create and commit `.goodfence/` once with the Python CLI on Linux, macOS or WSL, then run `goodfence.exe` hooks or checks in any checkout of that repository on Windows; keep protected Python-engine CI authoritative for merges.
+Start with the [Windows download and verification steps](../README.md#windows). Create the team policy once with the Python CLI. Native `init` and `attach` are unavailable in this release. See the [comparison above](#python-and-goodfenceexe-differences) for the supported commands. Other commands print `goodfence-unsupported-native:` and exit `2`.
+
+**Source builds with shell selection.** The released v0.14.2 binary does not accept `--shell`. For a build that supports it, choose the shell the host uses to start the hook. For example, `goodfence.exe hook stop-config --host codex --shell pwsh` prints the PowerShell 7 configuration.
+
+| Host launcher | Value for `--shell` |
+|---|---|
+| PowerShell 7 | `pwsh` |
+| Windows PowerShell | `powershell` |
+| Git Bash | `git-bash` |
+| `cmd /d /s /c "<cmd>"` | `cmd` (default) |
+
+If the host uses `cmd /c` without `/s` and the installation path contains `&`, `(`, `)` or `@`, configure the host to use PowerShell 7 or Git Bash and generate the matching entry.
 
 ## Removing a hook and security limits
 
