@@ -149,6 +149,13 @@ pub(crate) fn validate_single_component(comp: &str) -> FenceResult<()> {
     validate_os_component(comp, cfg!(windows))
 }
 
+/// Cross-platform OS ancestor component validation (permits Windows 8.3 short-name
+/// ancestors such as `RUNNER~1`, while still rejecting ADS, Win32 devices, control/bidi,
+/// trailing dots/spaces, separators, and `.`/`..`).
+pub(crate) fn validate_os_path_component(comp: &str) -> FenceResult<()> {
+    validate_os_component(comp, true)
+}
+
 fn validate_os_component(comp: &str, windows: bool) -> FenceResult<()> {
     if comp.is_empty() || comp == "." || comp == ".." || comp.contains(['/', '\\', '\0']) {
         return Err(err(ErrorKind::UnsafePathName, "goodfence-unsafe-component", format!("invalid single component: {comp:?}")));
@@ -168,10 +175,27 @@ pub fn reject_hostile_os_path(path: &Path) -> FenceResult<()> {
         return Err(err(ErrorKind::UnsafePathName, "goodfence-empty-or-nul-path", "empty or NUL path"));
     }
     let normalized = raw.replace('/', r"\");
-    if normalized.starts_with(r"\??\") || normalized.starts_with(r"\\") && !local_verbatim_path(&raw) {
+    if normalized.starts_with(r"\??\")
+        || (normalized.starts_with(r"\\") && !local_verbatim_path(&raw))
+        || has_hostile_drive_component(&normalized)
+    {
         return Err(err(ErrorKind::ForbiddenAlias, "goodfence-hostile-device-or-unc", format!("refusing Win32 device/pipe/UNC target: {raw}")));
     }
     Ok(())
+}
+
+// Mirror `local_verbatim_path` for non-verbatim drive-prefixed paths (`C:\...`)
+// so ADS (`:`), Win32 device stems (`CON`), trailing dot/space, and control/bidi
+// characters are rejected symmetrically before any OS open.
+fn has_hostile_drive_component(normalized: &str) -> bool {
+    let bytes = normalized.as_bytes();
+    if bytes.len() < 3 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' || bytes[2] != b'\\' {
+        return false;
+    }
+    normalized[3..]
+        .split('\\')
+        .filter(|part| !part.is_empty() && *part != "." && *part != "..")
+        .any(|part| validate_windows_component(part, &fold_key(part)).is_err())
 }
 
 // Only literal backslashes delimit a verbatim namespace. Accept just local

@@ -681,8 +681,12 @@ fn session_retry_is_limited_to_pre_write_enumeration() {
 
 #[test]
 fn antigravity_payload_contract_termination_workspace_and_session() {
+    #[cfg(windows)]
+    let (ws_a, ws_b, ws_c, repo_abs) = (r"C:\ws\a", r"C:\ws\b", r"C:\ws\c", r"C:\repo");
+    #[cfg(not(windows))]
+    let (ws_a, ws_b, ws_c, repo_abs) = ("/ws/a", "/ws/b", "/ws/c", "/repo");
     for reason in ["USER_CANCELED", "ERROR", "MAX_INVOCATIONS"] {
-        let raw = format!(r#"{{"conversationId":"c","cwd":"/repo","terminationReason":"{reason}"}}"#);
+        let raw = serde_json::json!({"conversationId": "c", "cwd": repo_abs, "terminationReason": reason}).to_string();
         assert_eq!(parse_antigravity_payload(raw.as_bytes()).unwrap(), AntigravityStop::Allow, "{reason}");
     }
     for raw in [&br#"{"terminationReason":null}"#[..], br#"{"terminationReason":7}"#] {
@@ -692,14 +696,23 @@ fn antigravity_payload_contract_termination_workspace_and_session() {
         AntigravityStop::Gate { probe, payload } => (probe, String::from_utf8(payload).unwrap()),
         AntigravityStop::Allow => panic!("expected a gate"),
     };
-    let full = br#"{"conversationId":"conv-1","cwd":"/ws/a","workspacePaths":["/ws/b"],"terminationReason":"NO_TOOL_CALL","continuationActive":false,"fullyIdle":true}"#;
+    let full = serde_json::json!({
+        "conversationId": "conv-1",
+        "cwd": ws_a,
+        "workspacePaths": [ws_b],
+        "terminationReason": "NO_TOOL_CALL",
+        "continuationActive": false,
+        "fullyIdle": true,
+    }).to_string();
     let new_turn = r#"{"session_id":"conv-1","stop_hook_active":false}"#.to_owned();
-    assert_eq!(gate(full), (Some(PathBuf::from("/ws/a")), new_turn));
+    assert_eq!(gate(full.as_bytes()), (Some(PathBuf::from(ws_a)), new_turn));
     // `continuationActive` is forwarded as `stop_hook_active`; absent stays absent (no new turn, as for Claude/Codex).
     assert_eq!(gate(br#"{"continuationActive":true}"#).1, r#"{"stop_hook_active":true}"#);
     assert_eq!(gate(br#"{"conversationId":"conv-1"}"#).1, r#"{"session_id":"conv-1"}"#);
-    assert_eq!(gate(br#"{"workspacePaths":["/ws/b","/ws/c"]}"#).0, Some(PathBuf::from("/ws/b")));
-    assert_eq!(gate(br#"{"cwd":"rel","workspacePaths":["/ws/b"]}"#).0, Some(PathBuf::from("/ws/b")));
+    let ws_bc = serde_json::json!({"workspacePaths": [ws_b, ws_c]}).to_string();
+    assert_eq!(gate(ws_bc.as_bytes()).0, Some(PathBuf::from(ws_b)));
+    let rel_cwd = serde_json::json!({"cwd": "rel", "workspacePaths": [ws_b]}).to_string();
+    assert_eq!(gate(rel_cwd.as_bytes()).0, Some(PathBuf::from(ws_b)));
     assert_eq!(gate(br#"{"cwd":"","workspacePaths":[]}"#), (None, "{}".to_owned()));
     assert_eq!(gate(br#"{"conversationId":"  "}"#), (None, "{}".to_owned()));
     assert_eq!(gate("{\"conversationId\":\"\u{1F600}\"}".as_bytes()).1, "{\"session_id\":\"\u{1F600}\"}");
@@ -719,11 +732,14 @@ fn antigravity_transport_records_clean_block_cap_halt_and_workspace() {
     let tmp = TempDirGuard::new("agy");
     let repo = init_team_repo(&tmp.path);
     let state_base = tmp.path.join("state");
+    let outside = tmp.path.join("outside");
+    std::fs::create_dir(&outside).unwrap();
     // Antigravity runs the hook from the directory of hooks.json: the process root is not the workspace.
-    let args = StopArgs { root: PathBuf::from("/"), host: Some("antigravity".into()), deadline_ms: 5_000 };
+    let args = StopArgs { root: outside, host: Some("antigravity".into()), deadline_ms: 5_000 };
     let rule = std::sync::Mutex::new(None::<&str>);
     let runner = fn_runner(|_, mode, _, _| Ok(verdict_raw(mode, *rule.lock().unwrap())));
-    let payload = format!(r#"{{"conversationId":"agy-1","cwd":"{}","terminationReason":"NO_TOOL_CALL"}}"#, repo.display());
+    let repo_json = serde_json::to_string(&repo).unwrap();
+    let payload = format!(r#"{{"conversationId":"agy-1","cwd":{repo_json},"terminationReason":"NO_TOOL_CALL"}}"#);
     let run = |raw: &str, explicit: bool| {
         let mut out = Vec::new();
         let rc = antigravity_transport_with_io_and_state(&args, explicit, &runner, raw.as_bytes(), Some(&state_base), &mut out);
@@ -785,20 +801,23 @@ fn antigravity_host_api_routes_through_the_adapter() {
     let tmp = TempDirGuard::new("agy_api");
     let repo = init_team_repo(&tmp.path);
     let state_base = tmp.path.join("state");
+    let outside = tmp.path.join("outside");
+    std::fs::create_dir(&outside).unwrap();
     let runner = fn_runner(|_, mode, _, _| Ok(verdict_raw(mode, Some("goodfence-clone-new"))));
-    let payload = format!(r#"{{"conversationId":"api","cwd":"{}"}}"#, repo.display());
-    let run = |root: &str| {
-        let args = StopArgs { root: PathBuf::from(root), host: Some("antigravity".into()), deadline_ms: 5_000 };
+    let repo_json = serde_json::to_string(&repo).unwrap();
+    let payload = format!(r#"{{"conversationId":"api","cwd":{repo_json}}}"#);
+    let run = |root: PathBuf| {
+        let args = StopArgs { root, host: Some("antigravity".into()), deadline_ms: 5_000 };
         let mut out = Vec::new();
         let rc = stop_transport_with_io_and_state("antigravity", &args, &runner, Some(payload.as_bytes()), Some(&state_base), &mut out).unwrap();
         (rc, String::from_utf8(out).unwrap())
     };
     // No root (Python's `repo=None`): the payload's cwd is the workspace and the record is Antigravity's.
-    let (rc, out) = run("");
+    let (rc, out) = run(PathBuf::new());
     assert_eq!(rc, 0);
     assert!(out.starts_with(r#"{"decision":"continue","reason":"#), "{out}");
-    // An explicit root wins: `/` is outside any repository, so the stop is allowed.
-    assert_eq!(run("/"), (0, ANTIGRAVITY_ALLOW.to_owned()));
+    // An explicit root wins: `outside` is outside any repository, so the stop is allowed.
+    assert_eq!(run(outside), (0, ANTIGRAVITY_ALLOW.to_owned()));
 }
 
 #[test]
@@ -812,7 +831,7 @@ fn antigravity_stdin_and_gate_share_one_deadline() {
         *seen.lock().unwrap() = Some(deadline);
         Ok(verdict_raw(mode, None))
     });
-    let payload = format!(r#"{{"cwd":"{}"}}"#, repo.display());
+    let payload = serde_json::json!({"cwd": repo}).to_string();
     let start = Instant::now();
     let stdin_deadline = std::cell::Cell::new(None);
     let record = crate::stop::adapter::antigravity_with(&args, false, |deadline| {

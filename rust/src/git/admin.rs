@@ -265,7 +265,7 @@ fn joined(base: &Path, target: &Path) -> Result<PathBuf> {
         match c {
             Component::ParentDir => check(result.pop())?,
             Component::Normal(n) if n != ".git" => {
-                custody::validate_repo_path_component(n.to_str().ok_or_else(config_error)?)?;
+                crate::custody::paths::validate_os_path_component(n.to_str().ok_or_else(config_error)?)?;
                 result.push(n);
             }
             _ => result.push(c),

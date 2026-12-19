@@ -125,13 +125,20 @@ fn publish(dir: &SafeDirHandle, skill: &Snapshot, marker: &Snapshot, text: &[u8]
 // marker or mask the original publication error if restoration fails.
 fn restore_marker(dir: &SafeDirHandle, old: &Snapshot, text: &[u8], expected: &[u8]) -> FenceResult<()> {
     let current = Snapshot::read(dir, MARKER_NAME)?;
+    let still_incomplete = || -> FenceResult<()> {
+        current.recheck(dir)?;
+        if Snapshot::read(dir, SKILL_NAME)?.bytes() == Some(text) {
+            return Err(churn());
+        }
+        Ok(())
+    };
     if current.bytes() != Some(expected) || Snapshot::read(dir, SKILL_NAME)?.bytes() == Some(text) {
         return Ok(());
     }
     if let Some(data) = old.bytes() {
-        sys::atomic_write_profile(dir, MARKER_NAME, data, || current.recheck(dir))
+        sys::atomic_write_profile(dir, MARKER_NAME, data, still_incomplete)
     } else {
-        current.recheck(dir)?;
+        still_incomplete()?;
         dir.unlink_child(MARKER_NAME)
     }
 }

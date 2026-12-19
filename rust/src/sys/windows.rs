@@ -63,11 +63,15 @@ fn try_create_rel(parent: HANDLE, name: &str, op: RelativeOpen) -> FenceResult<O
         Attributes: OBJ_CASE_INSENSITIVE, SecurityDescriptor: sd.cast(), ..Default::default()
     };
     let (mut h, mut iosb) = (null_mut(), IO_STATUS_BLOCK::default());
+    let is_dir = options & FILE_DIRECTORY_FILE != 0;
     // The parent is borrowed. The counted name and optional DACL live through
     // this synchronous call. Never follow or request recall of the final entry.
-    let flags = options | FILE_OPEN_REPARSE_POINT | FILE_OPEN_NO_RECALL | FILE_SYNCHRONOUS_IO_NONALERT;
+    // NT rejects FILE_OPEN_NO_RECALL combined with FILE_DIRECTORY_FILE (STATUS_INVALID_PARAMETER).
+    let no_recall = if is_dir { 0 } else { FILE_OPEN_NO_RECALL };
+    let file_attrs = if is_dir { FILE_ATTRIBUTE_DIRECTORY } else { FILE_ATTRIBUTE_NORMAL };
+    let flags = options | FILE_OPEN_REPARSE_POINT | no_recall | FILE_SYNCHRONOUS_IO_NONALERT;
     let st = unsafe { NtCreateFile(&mut h, access | SYNCHRONIZE, &oa, &mut iosb, null(),
-        FILE_ATTRIBUTE_NORMAL, share, disposition, flags, null(), 0) };
+        file_attrs, share, disposition, flags, null(), 0) };
     if !sd.is_null() { unsafe { LocalFree(sd.cast()); } }
     if st == STATUS_OBJECT_NAME_NOT_FOUND { return Ok(None); }
     if st < 0 || h.is_null() { return Err(fe(ErrorKind::IoRefusal, "goodfence-ntopen", format!("0x{:08x}", st as u32))); }
@@ -269,6 +273,8 @@ fn dispose(h: HANDLE) -> FenceResult<()> {
 #[repr(C)]
 struct Rename {
     flags: u32,
+    #[cfg(target_pointer_width = "64")]
+    _pad: u32,
     root: HANDLE,
     bytes: u32,
     name: [u16; 255],
@@ -278,7 +284,14 @@ const _: () = assert!(offset_of!(Rename, name) == offset_of!(FILE_RENAME_INFORMA
 impl Rename {
     fn new(dir: &SafeDirHandle, name: &str) -> FenceResult<Self> {
         paths::validate_single_component(name)?;
-        let mut info = Self { flags: FILE_RENAME_REPLACE_IF_EXISTS, root: dir.handle, bytes: 0, name: [0; 255] };
+        let mut info = Self {
+            flags: FILE_RENAME_REPLACE_IF_EXISTS,
+            #[cfg(target_pointer_width = "64")]
+            _pad: 0,
+            root: dir.handle,
+            bytes: 0,
+            name: [0; 255],
+        };
         for (i, unit) in name.encode_utf16().enumerate() {
             *info.name.get_mut(i).ok_or_else(|| fe(ErrorKind::UnsafePathName, "goodfence-name-len", "name too long"))? = unit;
             info.bytes += 2;
