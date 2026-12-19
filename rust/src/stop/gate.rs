@@ -2,6 +2,7 @@
 //! Stop gate shared by the native entry point and both host transports.
 
 use super::authority::{self, RepoInspection};
+use super::display::safe_display_text;
 use super::state::{BlockCounts, SessionStore};
 use crate::supervisor::{DEFAULT_STOP_DEADLINE_MS, STOP_RAYON_WORKERS, SupervisedCheckResult, parse_strict_json, run_checker_child};
 use crate::types::{ErrorKind, FenceError, FenceResult};
@@ -18,26 +19,6 @@ const WORKER_LIMIT_MS: u64 = 19_000;
 const MAX_ERROR_DETAIL: usize = 1024;
 /// A host that never closes stdin gets at most this long, inside the Stop deadline.
 const STDIN_WAIT: Duration = Duration::from_secs(2);
-
-/// Render untrusted single-line strings with visible control, format, and bidi escapes (`terminal.py:17`).
-pub fn safe_display_text(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        let code = ch as u32;
-        match ch {
-            '\r' => out.push_str("\\r"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            _ if code < 0x20 || (0x7F..=0x9F).contains(&code) => { use std::fmt::Write; let _ = write!(&mut out, "\\x{code:02x}"); }
-            _ if matches!(code, 0x00AD | 0x0600..=0x0605 | 0x061C | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0xE0000..=0xE007F) => {
-                use std::fmt::Write;
-                if code <= 0xFFFF { let _ = write!(&mut out, "\\u{code:04x}"); } else { let _ = write!(&mut out, "\\U{code:08x}"); }
-            }
-            _ => out.push(ch),
-        }
-    }
-    out
-}
 
 #[derive(Clone, Debug)]
 pub struct StopArgs {

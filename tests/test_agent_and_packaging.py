@@ -20,7 +20,7 @@ from goodfence.agent.doctor import run_doctor
 from goodfence.agent import hook, launch
 from goodfence.agent.hook import run_hook_stop
 from goodfence.agent.skills import BEGIN_MARKER, END_MARKER, install_skills, read_bundled_skill_text
-from tests._kit import git_init_and_commit, git_run, run_antigravity as agy, stop_team_repo, stop_verdict as verdict
+from tests._kit import git_commit_all, git_init_and_commit, git_run, run_antigravity as agy, stop_team_repo, stop_verdict as verdict
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -101,6 +101,116 @@ def test_doctor_health_checks_and_expired_waiver_fail(tmp_path: Path) -> None:
     )
     rows_fail, rc_fail = run_doctor(repo=repo, home_dir=fake_home)
     assert rc_fail == 1 and any(lvl == "FAIL" for lvl, _ in rows_fail)
+
+
+@pytest.mark.parametrize("branch", [None, "main", "release/old", "same-tip", "deleted", "direct", "direct-same", "foreign"])
+def test_doctor_origin_head_disagreement_is_read_only(tmp_path: Path, branch: str | None) -> None:
+    repo = tmp_path / "app"
+    old = git_init_and_commit(repo, {".goodfence/config.toml": 'schema = 1\nmode = "team"\ntarget = "origin/main"\n'})
+    (repo / "app.py").write_text("a = 1\n")
+    tip = git_commit_all(repo, "advance main")
+    git_run(repo, "update-ref", "refs/remotes/origin/main", tip)
+    if branch in ("direct", "direct-same"):
+        git_run(repo, "update-ref", "refs/remotes/origin/HEAD", old if branch == "direct" else tip)
+    elif branch == "foreign":
+        git_run(repo, "branch", "foreign", old)
+        git_run(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/heads/foreign")
+    elif branch:
+        ref = f"refs/remotes/origin/{branch}"
+        if branch != "deleted":
+            git_run(repo, "update-ref", ref, old if branch == "release/old" else tip)
+        git_run(repo, "symbolic-ref", "refs/remotes/origin/HEAD", ref)
+    before = git_run(repo, "for-each-ref", "--format=%(refname) %(symref) %(objectname)").stdout
+    rows, rc = run_doctor(repo=repo, home_dir=tmp_path / "home")
+    assert rc == 0 and len(rows) <= 15
+    assert git_run(repo, "for-each-ref", "--format=%(refname) %(symref) %(objectname)").stdout == before
+    warnings = [(level, msg) for level, msg in rows if msg.startswith("git: origin/HEAD")]
+    if branch in (None, "main", "direct-same", "foreign"):
+        assert warnings == []
+    else:
+        (level, msg), = warnings
+        assert level == "WARN" and "`git remote set-head origin -a`" in msg
+        if branch == "deleted":
+            assert "dangling" in msg and "origin/deleted" in msg
+            assert git_run(repo, "symbolic-ref", "refs/remotes/origin/HEAD").stdout.strip() == ref
+        else:
+            label = "origin/HEAD" if branch == "direct" else f"origin/{branch}"
+            actual = tip if branch == "same-tip" else old
+            assert f"{label} {actual[:12]}" in msg and f"origin/main {tip[:12]}" in msg
+            assert "intentional" in msg and "stale" in msg
+
+
+@pytest.mark.parametrize("target", ["main", "refs/heads/main", "HEAD", "@", "upstream/main", "origin/HEAD",
+                                    "refs/remotes/origin/main", "origin/main"])
+def test_doctor_warns_only_for_explicit_origin_branch_at_same_tip(tmp_path, target):
+    repo = tmp_path / "app"
+    tip = git_init_and_commit(repo, {".goodfence/config.toml": f'schema = 1\nmode = "team"\ntarget = "{target}"\n'})
+    for ref in ("origin/main", "upstream/main", "origin/old"):
+        git_run(repo, "update-ref", "refs/remotes/" + ref, tip)
+    for branch in ("main", "old"):
+        git_run(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/" + branch)
+        rows, rc = run_doctor(repo=repo, home_dir=tmp_path / "home")
+        assert rc == 0 and ("OK", f"git merge-base: {tip[:12]}") in rows
+        warned = any(level == "WARN" and msg.startswith("git: origin/HEAD") for level, msg in rows)
+        assert warned == (branch == "old" and target in ("origin/main", "refs/remotes/origin/main"))
+
+
+def test_doctor_warns_on_local_commit_drift_only_with_an_origin_head(tmp_path):
+    repo = tmp_path / "app"
+    old = git_init_and_commit(repo, {".goodfence/config.toml": 'schema = 1\ntarget = "main"\n'})
+    git_run(repo, "update-ref", "refs/remotes/origin/main", old)
+    (repo / "app.py").write_text("value = 1\n")
+    current = git_commit_all(repo, "advance local main")
+    rows, rc = run_doctor(repo=repo, home_dir=tmp_path / "home")
+    assert rc == 0 and not any(msg.startswith("git: origin/HEAD") for _, msg in rows)
+    git_run(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    rows, rc = run_doctor(repo=repo, home_dir=tmp_path / "home")
+    warning, = [msg for level, msg in rows if level == "WARN" and msg.startswith("git: origin/HEAD")]
+    assert rc == 0 and f"origin/main {old[:12]}" in warning and f"main {current[:12]}" in warning
+
+
+def test_doctor_remote_only_main_and_bounded_dangling_warning(tmp_path):
+    repo = tmp_path / "app"
+    tip = git_init_and_commit(repo, {".goodfence/config.toml": 'schema = 1\ntarget = "main"\n'})
+    git_run(repo, "branch", "-m", "topic")
+    git_run(repo, "update-ref", "refs/remotes/origin/main", tip)
+    git_run(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    rows, rc = run_doctor(repo=repo, home_dir=tmp_path / "home")
+    assert rc == 0 and ("OK", f"git merge-base: {tip[:12]}") in rows
+    assert not any(msg.startswith("git: origin/HEAD") for _, msg in rows)
+    git_run(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/" + "\u202e" * 40)
+    rows, rc = run_doctor(repo=repo, home_dir=tmp_path / "home")
+    warning, = [msg for level, msg in rows if level == "WARN" and msg.startswith("git: origin/HEAD")]
+    assert rc == 0 and "origin/" + r"\u202e" * 14 + "..." in warning
+
+
+def test_policy_mixed_escapes_and_bounds_hostile_names(tmp_path: Path, capsys, monkeypatch) -> None:
+    hostile = "bad\n\r\x1b[31m\u202e\u06dd" + "😀" * 5000
+    cause = hook.policy_mixed(tmp_path / hostile, "a" * 40, hostile, "b" * 40, True)
+    assert cause.count(r"bad\n\r\x1b[31m\u202e\u06dd") == 2 and len(cause) <= 1024
+    assert "... bbbbbbbbbbbb" in cause and "git remote set-head origin -a" in cause
+    monkeypatch.setattr(hook, "_supervise", lambda: (2, cause))
+    assert hook.stop_transport("codex") == 0
+    record = capsys.readouterr().out
+    assert record.isascii() and len(record) <= 4096
+    assert json.loads(record) == {"continue": False, "stopReason": f"Owner required: {cause}"}
+
+
+@pytest.mark.parametrize("host", ["claude-code", "codex"])
+@pytest.mark.parametrize("raw,expected", [
+    ("😀" * 1088, "😀" * 337),
+    ("a" + "😀" * 1088, "a" + "😀" * 337),
+    ("\udcff\ud800" + "😀" * 1088, r"\xff\ud800" + "😀" * 336),
+    ("\x1b" * 1088, r"\x1b" * 256),
+])
+def test_halt_bounds_escaped_bytes_and_unicode(monkeypatch, capsys, host, raw, expected):
+    monkeypatch.setattr(hook, "_supervise", lambda: (2, raw))
+    assert hook.stop_transport(host) == 0
+    record = capsys.readouterr().out.encode("ascii")
+    assert len(record) <= 4096 and record.endswith(b"\n")
+    decoded = json.loads(record)
+    decoded["stopReason"].encode("utf-8", errors="strict")
+    assert decoded == {"continue": False, "stopReason": f"Owner required: {expected}"}
 
 
 def test_hook_stop_basic_contract(tmp_path: Path) -> None:
@@ -211,7 +321,7 @@ def test_next_steps_block_is_exact_stderr_only_and_every_command_parses(tmp_path
 
     want = (
         "goodfence next steps\n"
-        "  Stop hook:      goodfence hook stop-config --host <claude-code|codex>\n"
+        "  Stop hook:      goodfence hook stop-config --host <claude-code|codex|antigravity>\n"
         "  Pre-push gate:  see `goodfence attach --help` (--pre-push)\n"
         "  Local counts:   goodfence impact --enable-local\n"
         "                  optional, off by default, never uploaded; a person must run it in a terminal\n"
