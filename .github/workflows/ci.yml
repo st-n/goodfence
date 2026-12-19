@@ -311,25 +311,38 @@ jobs:
         run: |
           $target = Join-Path $env:LOCALAPPDATA 'goodfence-ci-target'
           "CARGO_TARGET_DIR=$target" >> $env:GITHUB_ENV
+      # Avoid competing with other tests during wall-clock scaling checks.
       - name: Run native tests and require the Windows fixtures
+        id: normal
         shell: bash
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/native-tests.txt"
-          cargo test --manifest-path rust/Cargo.toml --locked --no-fail-fast -- --format pretty | tee "$log"
-          cargo test --manifest-path rust/Cargo.toml --features failpoints --locked --no-fail-fast -- --format pretty | tee "$RUNNER_TEMP/native-failpoints.txt"
+          cargo test --manifest-path rust/Cargo.toml --locked --no-fail-fast -- --test-threads=1 --format pretty | tee "$log"
           grep -F 'windows_state_ancestors_checked_before_creation_and_on_reuse ... ok' "$log"
           grep -F 'windows_stop_config_quotes_plain_paths_and_rejects_shell_characters ... ok' "$log"
-          if grep -Eq '[1-9][0-9]* ignored;' "$log" "$RUNNER_TEMP/native-failpoints.txt"; then exit 1; fi
+          if grep -Eq '[1-9][0-9]* ignored;' "$log"; then exit 1; fi
+      - name: Run native tests with failpoints
+        if: "!cancelled() && steps.normal.outcome != 'skipped'"
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/native-failpoints.txt"
+          cargo test --manifest-path rust/Cargo.toml --features failpoints --locked --no-fail-fast -- --test-threads=1 --format pretty | tee "$log"
+          grep -F 'windows_state_ancestors_checked_before_creation_and_on_reuse ... ok' "$log"
+          if grep -Eq '[1-9][0-9]* ignored;' "$log"; then exit 1; fi
       - name: Exercise the Windows CLI against committed team policy
+        if: "!cancelled() && steps.normal.outcome != 'skipped'"
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           cargo build --locked --manifest-path rust/Cargo.toml --bin goodfence
           $exe = Join-Path $env:CARGO_TARGET_DIR 'debug\goodfence.exe'
-          $env:GOODFENCE_STATE_DIR = Join-Path $env:RUNNER_TEMP 'gf-state'
-          $repo = Join-Path $env:RUNNER_TEMP 'team sample'
+          $fixture = Join-Path $env:LOCALAPPDATA ("goodfence-fixture-" + [guid]::NewGuid())
+          New-Item -ItemType Directory -Path $fixture | Out-Null
+          $env:GOODFENCE_STATE_DIR = Join-Path $fixture 'gf-state'
+          $repo = Join-Path $fixture 'team sample'
           git init -b main $repo
           Set-Location $repo
           New-Item -ItemType Directory .goodfence | Out-Null

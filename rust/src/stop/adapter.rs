@@ -2,7 +2,8 @@
 
 //! Claude Code, Codex & Antigravity Stop host transport (`QA-M5-2` strict write guard, `QA-M6-3` host timeout coupling).
 
-use super::gate::{self, CheckerRunner, StopArgs, StopOutcome, parse_hook_payload, safe_display_text, supervise_stop_with_state_base};
+use super::display::safe_display_text;
+use super::gate::{self, CheckerRunner, StopArgs, StopOutcome, parse_hook_payload, supervise_stop_with_state_base};
 use crate::supervisor::parse_strict_json;
 use crate::supervisor::{DEFAULT_STOP_DEADLINE_MS, verified_current_exe, verify_exe_path};
 use crate::types::{ErrorKind, FenceError, FenceResult};

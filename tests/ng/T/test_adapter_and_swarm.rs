@@ -601,6 +601,11 @@ fn stop_timeout_kills_registered_tree_before_exit() {
 fn windows_stop_config_quotes_plain_paths_and_rejects_shell_characters() {
     use crate::stop::adapter::stop_config_for_exe;
     let tmp = TempDirGuard::new("winexe");
+    // TEMP can use an 8.3 alias. Expect the resolved directory and the exact copied filename.
+    let canonical = tmp.path.canonicalize().unwrap();
+    let root = canonical.to_str().unwrap();
+    let root = root.strip_prefix(r"\\?\").unwrap_or(root);
+    assert!(root.as_bytes().get(1) == Some(&b':'), "expected a local drive");
     let exe = verified_current_exe().unwrap();
     for name in ["tool.exe", "Tool (x86)-1_2.exe", "José café O'Neil.exe", "A&B + [#] ~ @.exe"] {
         let path = tmp.path.join(name);
@@ -608,7 +613,7 @@ fn windows_stop_config_quotes_plain_paths_and_rejects_shell_characters() {
         let raw = stop_config_for_exe("codex", &path).unwrap();
         let hook: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(hook["hooks"]["Stop"][0]["hooks"][0]["command"],
-            format!("\"{}\" hook stop --host codex", path.display()));
+            format!("\"{root}\\{name}\" hook stop --host codex"));
     }
     for ch in "%!$`^;".chars() {
         let path = tmp.path.join(format!("tool{ch}.exe"));

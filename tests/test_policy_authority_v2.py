@@ -807,7 +807,7 @@ def test_non_ci_stale_branch_uses_merge_base_and_still_blocks_m4_and_package_ren
         rc_chk, data_chk = run_check_json(root, capsys=capsys)
         assert rc_chk == 0, f"Stale feature branch falsely failed non-CI check: {data_chk}"
         assert run_hook_stop(repo=root, payload={"session_id": "ur2-clean"}) == 2
-        assert "team policy differs from protected target" in capsys.readouterr().err
+        assert "goodfence-policy-mixed: repository policy is out of sync" in capsys.readouterr().err
         assert run_hook_pre_push(repo=root) == 0
         capsys.readouterr()
 

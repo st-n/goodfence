@@ -19,7 +19,7 @@ pub const MARKER_NAME: &str = ".goodfence-skill-version";
 const CLIENTS: [&str; 3] = ["claude", "codex", "gemini"];
 
 /// SHA-256 of every `SKILL.md` goodfence has shipped before this build. The current text is added at run time.
-const SHIPPED: [&str; 8] = [
+const SHIPPED: [&str; 9] = [
     "177910085d78741bf223620401640bd50c2c15596ed5d96631c6458e42872d2e", // v0.3.0
     "8fd6d22b84a47381df34e6113010b2947aacfd93d9ca10f9992a3fa4b95c9f10", // v0.4.0
     "85698ff231e3b2ca301b3737ffbd42b0858c5ec1b53252e1af7b281c4631567c", // v0.5.0
@@ -28,11 +28,12 @@ const SHIPPED: [&str; 8] = [
     "c40a988aaa9bdbc89652620a5f9d1a78206ff3a951612844dccea3e7dd5a19d2", // v0.11.0
     "56c24905afd9650029dd22deae5dfb3add440c7f81e7bca07ab06ff9dc426757", // v0.12.0
     "7b3831fc35b4db3e95bdd03ddd7af585971cba7055d804170e0bd28d33a91a50", // v0.13.0
+    "cb8865e38a1e4f09fb397762c7155f56bf75010e34e9b63a7a7a4e58bec9339d", // v0.14.0-v0.14.2
 ];
 
 /// The same block `agent/next_steps.py` prints (a test compares the two sources).
 pub const NEXT_STEPS: &str = "goodfence next steps\n\
-\x20 Stop hook:      goodfence hook stop-config --host <claude-code|codex>\n\
+\x20 Stop hook:      goodfence hook stop-config --host <claude-code|codex|antigravity>\n\
 \x20 Pre-push gate:  see `goodfence attach --help` (--pre-push)\n\
 \x20 Local counts:   goodfence impact --enable-local\n\
 \x20                 optional, off by default, never uploaded; a person must run it in a terminal\n";

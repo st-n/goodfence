@@ -4,16 +4,18 @@
 
 pub mod adapter;
 pub(crate) mod authority;
+mod display;
 mod gate;
 pub(crate) mod state;
 
 pub use adapter::{ANTIGRAVITY_ALLOW, AntigravityStop, DEFAULT_STOP_TIMEOUT_S, HOST_KILL_TREE_MARGIN_S, MIN_HOST_STOP_TIMEOUT_S, stop_config, stop_transport};
 pub use authority::{AuthorityMode, AuthoritySnapshot, POLICY_FILES};
 pub use crate::authority::non_waivable as is_non_waivable_rule;
+pub use display::safe_display_text;
 pub use gate::{
     CheckerRunner, HookPayload, MAX_HOOK_PAYLOAD_BYTES, MAX_IDENTICAL_BLOCKS_PER_SESSION,
     MAX_TOTAL_BLOCKS_PER_CYCLE, SelfExecChecker, StopArgs, StopOutcome, parse_hook_payload,
-    safe_display_text, supervise_stop, supervise_stop_with_state_base,
+    supervise_stop, supervise_stop_with_state_base,
 };
 pub use state::{BlockCounts, SessionStore};
 
