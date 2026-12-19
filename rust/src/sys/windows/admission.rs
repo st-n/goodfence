@@ -79,6 +79,9 @@ impl Destination {
     }
 
     pub(super) fn enter(&mut self, left: &mut Duration) -> Option<Turn> {
+        // One live turn per writer through the end of Drop. Reusing its
+        // identity would let a cancelled wait remove the holder's entry.
+        Arc::get_mut(&mut self.key)?;
         // Declare the turn first so unwind releases the mutex before Turn::drop.
         let turn = Turn(self.key.clone());
         let mut entries = TURNS.lock().unwrap_or_else(|e| e.into_inner());
@@ -189,6 +192,22 @@ mod tests {
             &first(&mut entries[1..], &next, now).unwrap().key,
             &next
         ));
+    }
+
+    #[test]
+    fn a_live_turn_cannot_be_registered_twice() {
+        let mut writer = Destination::new(7, 8, "nested");
+        let mut peer = Destination::new(7, 8, "NESTED");
+        let mut left = ALLOWANCE;
+        let mut immediate = Duration::ZERO;
+        let held = writer.enter(&mut left).unwrap();
+        assert!(writer.enter(&mut immediate).is_none());
+        assert!(peer.enter(&mut immediate).is_none());
+        assert!(writer.enter(&mut left).is_none());
+        assert_eq!(left, ALLOWANCE);
+        drop(held);
+        assert!(writer.enter(&mut immediate).is_some());
+        assert!(peer.enter(&mut immediate).is_some());
     }
 
     #[test]
