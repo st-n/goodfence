@@ -22,9 +22,9 @@ const PRIVATE_DIR: &str = "D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
 
 enum RelativeOpen {
     Existing { access: u32, options: u32 },
-    Directory,
+    Directory(Option<&'static str>),
     Lock,
-    Temporary,
+    Temporary(Option<&'static str>),
 }
 
 fn nt_open_rel(parent: HANDLE, name: &str, access: u32, options: u32) -> FenceResult<HANDLE> {
@@ -32,16 +32,20 @@ fn nt_open_rel(parent: HANDLE, name: &str, access: u32, options: u32) -> FenceRe
 }
 
 fn nt_create_rel(parent: HANDLE, name: &str, op: RelativeOpen) -> FenceResult<HANDLE> {
+    try_create_rel(parent, name, op)?.ok_or_else(|| fe(ErrorKind::IoRefusal, "goodfence-ntopen", "entry not found"))
+}
+
+fn try_create_rel(parent: HANDLE, name: &str, op: RelativeOpen) -> FenceResult<Option<HANDLE>> {
     paths::validate_single_component(name)?;
     let (access, options, share, disposition, sddl) = match op {
         RelativeOpen::Existing { access, options } => (access, options, SHARE_ALL, FILE_OPEN, None),
-        RelativeOpen::Directory => (DIR_ACCESS, FILE_DIRECTORY_FILE, SHARE_ALL, FILE_OPEN_IF, Some(PRIVATE_DIR)),
+        RelativeOpen::Directory(sddl) => (DIR_ACCESS, FILE_DIRECTORY_FILE, SHARE_ALL, FILE_OPEN_IF, sddl),
         // LockFileEx accepts either generic read or write. Read alone also
         // permits locking a legacy session file without mutating its data.
         RelativeOpen::Lock => (FILE_GENERIC_READ, FILE_NON_DIRECTORY_FILE,
             FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN_IF, Some(PRIVATE_FILE)),
-        RelativeOpen::Temporary => (FILE_GENERIC_WRITE | DELETE, FILE_NON_DIRECTORY_FILE | FILE_WRITE_THROUGH,
-            FILE_SHARE_READ, FILE_CREATE, Some(PRIVATE_FILE)),
+        RelativeOpen::Temporary(sddl) => (FILE_GENERIC_WRITE | DELETE, FILE_NON_DIRECTORY_FILE | FILE_WRITE_THROUGH,
+            FILE_SHARE_READ, FILE_CREATE, sddl),
     };
     let mut u16s: Vec<u16> = name.encode_utf16().collect();
     let bytes = u16::try_from(u16s.len().saturating_mul(2))
@@ -65,8 +69,9 @@ fn nt_create_rel(parent: HANDLE, name: &str, op: RelativeOpen) -> FenceResult<HA
     let st = unsafe { NtCreateFile(&mut h, access | SYNCHRONIZE, &oa, &mut iosb, null(),
         FILE_ATTRIBUTE_NORMAL, share, disposition, flags, null(), 0) };
     if !sd.is_null() { unsafe { LocalFree(sd.cast()); } }
+    if st == STATUS_OBJECT_NAME_NOT_FOUND { return Ok(None); }
     if st < 0 || h.is_null() { return Err(fe(ErrorKind::IoRefusal, "goodfence-ntopen", format!("0x{:08x}", st as u32))); }
-    Ok(h)
+    Ok(Some(h))
 }
 fn query_info(h: HANDLE) -> FenceResult<(FileIdentity, u32, FILE_STANDARD_INFO)> {
     let (mut b, mut s, mut f): (FILE_BASIC_INFO, FILE_STANDARD_INFO, FILE_ID_INFO) = unsafe { (zeroed(), zeroed(), zeroed()) };
@@ -132,7 +137,12 @@ impl SafeDirHandle {
     }
     pub(crate) fn dir_identity(&self) -> FenceResult<FileIdentity> { Ok(query_info(self.handle)?.0) }
     pub(crate) fn stat_child(&self, name: &str) -> FenceResult<DirEntryMeta> {
-        let g = SafeFileHandle { handle: nt_open_rel(self.handle, name, FILE_READ_ATTRIBUTES | SYNCHRONIZE, 0)? };
+        self.lookup_child(name)?.ok_or_else(|| fe(ErrorKind::IoRefusal, "goodfence-ntopen", "entry not found"))
+    }
+    pub(crate) fn lookup_child(&self, name: &str) -> FenceResult<Option<DirEntryMeta>> {
+        let op = RelativeOpen::Existing { access: FILE_READ_ATTRIBUTES, options: 0 };
+        let Some(handle) = try_create_rel(self.handle, name, op)? else { return Ok(None) };
+        let g = SafeFileHandle { handle };
         let (mut identity, attrs, _) = query_info(g.handle)?;
         let mut tag = FILE_ATTRIBUTE_TAG_INFO::default();
         if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
@@ -146,13 +156,16 @@ impl SafeDirHandle {
         }
         let (kind, reparse_tag, mode) = metadata::win_entry(attrs, tag.ReparseTag);
         identity.mode = mode;
-        Ok(DirEntryMeta { raw_name: name.as_bytes().to_vec(), kind, reparse_tag, identity })
+        Ok(Some(DirEntryMeta { raw_name: name.as_bytes().to_vec(), kind, reparse_tag, identity }))
     }
     pub fn open_child_dir(&self, name: &str) -> FenceResult<Self> {
         self.checked_child_dir(name, nt_open_rel(self.handle, name, DIR_ACCESS, FILE_DIRECTORY_FILE)?)
     }
     pub(crate) fn ensure_child_dir(&self, name: &str) -> FenceResult<Self> {
-        self.checked_child_dir(name, nt_create_rel(self.handle, name, RelativeOpen::Directory)?)
+        self.checked_child_dir(name, nt_create_rel(self.handle, name, RelativeOpen::Directory(Some(PRIVATE_DIR)))?)
+    }
+    pub(crate) fn ensure_profile_dir(&self, name: &str) -> FenceResult<Self> {
+        self.checked_child_dir(name, nt_create_rel(self.handle, name, RelativeOpen::Directory(None))?)
     }
     fn checked_child_dir(&self, name: &str, handle: HANDLE) -> FenceResult<Self> {
         let dh = Self { handle, path: self.path.join(name), volume_id: self.volume_id };
@@ -273,11 +286,14 @@ impl Rename {
         Ok(info)
     }
 
-    fn publish(&self, file: &File) -> FenceResult<()> {
+    fn publish(&self, file: &File, check: impl Fn() -> FenceResult<()>) -> FenceResult<()> {
         let size = (offset_of!(Rename, name) + self.bytes as usize).max(size_of::<FILE_RENAME_INFORMATION>());
         let mut iosb = IO_STATUS_BLOCK::default();
         let mut attempt = 0;
         loop {
+            // A sharing violation may have delayed us long enough for a
+            // user edit. Revalidate on each attempt, including the first.
+            check()?;
             // The synchronous file and target directory remain open on every
             // retry. FileNameLength counts bytes, excluding any terminator.
             // Class 10 has the same layout. Our sole flag (1) occupies
@@ -296,8 +312,16 @@ impl Rename {
 }
 
 pub fn atomic_write_private(dir: &SafeDirHandle, name: &str, data: &[u8]) -> FenceResult<()> {
+    atomic_write(dir, name, data, Some(PRIVATE_FILE), || Ok(()))
+}
+
+pub(crate) fn atomic_write_profile(dir: &SafeDirHandle, name: &str, data: &[u8], check: impl Fn() -> FenceResult<()>) -> FenceResult<()> {
+    atomic_write(dir, name, data, None, check)
+}
+
+fn atomic_write(dir: &SafeDirHandle, name: &str, data: &[u8], sddl: Option<&'static str>, check: impl Fn() -> FenceResult<()>) -> FenceResult<()> {
     let target = Rename::new(dir, name)?;
-    let h = nt_create_rel(dir.handle, &super::temp::next_temp_name(), RelativeOpen::Temporary)?;
+    let h = nt_create_rel(dir.handle, &super::temp::next_temp_name(), RelativeOpen::Temporary(sddl))?;
     // FILE_CREATE gave us a unique synchronous write-through handle with DELETE.
     // Flush the writable file before publication. Never reopen the temporary.
     let mut file = unsafe { File::from_raw_handle(h) };
@@ -305,7 +329,7 @@ pub fn atomic_write_private(dir: &SafeDirHandle, name: &str, data: &[u8]) -> Fen
         .map_err(|e| fe(ErrorKind::IoRefusal, "goodfence-tmp-write", e.to_string()))
         .and_then(|()| {
             crate::failpoints::hit("atomic_write_before_rename");
-            target.publish(&file)
+            target.publish(&file, check)
         });
     if result.is_err() { let _ = dispose(h); }
     result

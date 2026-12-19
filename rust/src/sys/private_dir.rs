@@ -46,13 +46,19 @@ fn child(parent: &SafeDirHandle, name: &str, create: bool) -> FenceResult<SafeDi
 #[cfg(unix)]
 impl SafeDirHandle {
     pub(crate) fn ensure_child_dir(&self, name: &str) -> FenceResult<Self> {
+        self.ensure_dir(name, 0o700)
+    }
+    pub(crate) fn ensure_profile_dir(&self, name: &str) -> FenceResult<Self> {
+        self.ensure_dir(name, 0o777)
+    }
+    fn ensure_dir(&self, name: &str, mode: libc::mode_t) -> FenceResult<Self> {
         paths::validate_single_component(name)?;
         if let Ok(existing) = self.open_child_dir(name) {
             return Ok(existing);
         }
         let c = std::ffi::CString::new(name).map_err(|_| refused())?;
         // The borrowed directory stays open and the single name is NUL terminated.
-        if unsafe { libc::mkdirat(self.fd, c.as_ptr(), 0o700) } != 0 {
+        if unsafe { libc::mkdirat(self.fd, c.as_ptr(), mode) } != 0 {
             created(Err(io::Error::last_os_error()))?;
         }
         self.open_child_dir(name)
@@ -70,6 +76,14 @@ fn child(parent: &SafeDirHandle, name: &str, create: bool) -> FenceResult<SafeDi
 }
 
 impl SafeDirHandle {
+    /// Preserve the Unix root ownership check when binding the client by handle.
+    pub(crate) fn open_profile_client(&self, name: &str) -> FenceResult<Self> {
+        let client = self.open_child_dir(name)?;
+        #[cfg(unix)]
+        super::unix::verify_root_owner(&fstat_fd(client.fd)?)?;
+        Ok(client)
+    }
+
     pub(crate) fn create_private_child(&self, name: &str) -> FenceResult<Self> {
         paths::validate_single_component(name)?;
         private(child(self, name, true)?)
@@ -106,7 +120,6 @@ fn bind_private_dir(path: &Path, create: bool) -> FenceResult<SafeDirHandle> {
 
 /// A profile may be redirected. Require a local, reparse-free chain without
 /// imposing the more restrictive state-directory DACL on client settings.
-#[cfg(windows)]
 pub(crate) fn open_profile_dir(path: &Path) -> FenceResult<SafeDirHandle> {
     bind_dir(path, SafeDirHandle::open_child_dir)
 }

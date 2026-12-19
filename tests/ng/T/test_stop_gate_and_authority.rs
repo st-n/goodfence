@@ -726,8 +726,14 @@ fn windows_junction_swap_cannot_redirect_custody_or_skill_publication() {
 
     fs::create_dir(tmp.path.join(".codex")).unwrap();
     link(r".codex\skills");
-    let result = crate::skills::install(&tmp.path, "never write through a junction", false);
-    assert!(result.is_err() || result.unwrap().iter().all(|line| line.starts_with("[skip]")));
+    link(".claude");
+    fs::create_dir(tmp.path.join(".gemini")).unwrap();
+    for dry in [true, false] {
+        let lines = crate::skills::install(&tmp.path, "safe", dry).unwrap();
+        assert!(lines[0].starts_with("[skip] claude:") && lines[1].starts_with("[skip] codex:"));
+        assert!(lines[2].contains("gemini: installed "));
+        assert_eq!(tmp.path.join(".gemini/skills/goodfence/SKILL.md").exists(), !dry);
+    }
     assert_eq!(fs::read(outside.join("sentinel")).unwrap(), b"keep");
     assert_eq!(fs::read_dir(outside).unwrap().count(), 1);
 }
@@ -749,4 +755,30 @@ fn windows_mkdir_checks_the_bound_parent_acl_after_rename() {
     assert_eq!(error.code, "goodfence-private-acl");
     assert!(!tmp.path.join("moved/refused").exists());
     assert!(!parent.join("refused").exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn skills_inherit_profile_grants_but_state_publication_remains_private() {
+    use crate::sys;
+    let tmp = TempDirGuard::new("profile_acl");
+    let client = tmp.path.join(".codex");
+    std::fs::create_dir(&client).unwrap();
+    let grant = super::run_tool("icacls.exe", &[".codex", "/grant", "*S-1-5-11:(OI)(CI)(R)"], &tmp.path);
+    assert_eq!(grant.exit_code, Some(0), "{grant:?}");
+    crate::skills::install(&tmp.path, "profile", false).unwrap();
+    let skills = sys::open_profile_dir(&client.join("skills")).unwrap();
+    let dest = skills.open_child_dir("goodfence").unwrap();
+    for dir in [&skills, &dest] {
+        assert!(sys::inspect_win_acl_handle(dir).unwrap().verify_private(true).is_err());
+    }
+    for name in ["SKILL.md", crate::skills::MARKER_NAME] {
+        let (file, _) = dest.open_child_file(name, None).unwrap();
+        assert!(sys::verify_private_file_handle(&file).is_err());
+    }
+    let state = skills.ensure_child_dir("state").unwrap();
+    sys::inspect_win_acl_handle(&state).unwrap().verify_private(true).unwrap();
+    sys::atomic_write_private(&state, "data", b"state").unwrap();
+    let (file, _) = state.open_child_file("data", None).unwrap();
+    sys::verify_private_file_handle(&file).unwrap();
 }

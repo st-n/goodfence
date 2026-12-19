@@ -1,7 +1,6 @@
 #![allow(unsafe_code)]
 //! Sole module permitted `unsafe`. Budgets for OS primitives: Windows <= 450 LOC, Unix <= 250 LOC.
 mod private_dir;
-#[cfg(windows)]
 pub(crate) use private_dir::open_profile_dir;
 pub use private_dir::{create_private_dir, open_private_dir};
 #[cfg(unix)]
@@ -13,7 +12,7 @@ mod unix;
 mod windows;
 #[cfg(unix)]
 pub(crate) use unix::{
-    PosixStatInfo, current_euid, lstat_posix, verify_private_file_handle, verify_private_leaf, verify_private_state_dir,
+    PosixStatInfo, atomic_write_profile, current_euid, lstat_posix, verify_private_file_handle, verify_private_leaf, verify_private_state_dir,
 };
 #[cfg(unix)]
 pub use unix::{SafeDirHandle, SafeFileHandle, atomic_write_private};
@@ -21,7 +20,7 @@ pub use unix::{SafeDirHandle, SafeFileHandle, atomic_write_private};
 pub use windows::{SafeDirHandle, SafeFileHandle, atomic_write_private};
 #[cfg(windows)]
 pub(crate) use windows::{
-    inspect_win_acl_handle, inspect_win_acl_path, verify_lease_file_handle, verify_private_file_handle,
+    atomic_write_profile, inspect_win_acl_handle, inspect_win_acl_path, verify_lease_file_handle, verify_private_file_handle,
     verify_private_state_dir,
 };
 #[cfg(windows)]
