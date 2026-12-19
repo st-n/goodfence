@@ -631,7 +631,9 @@ fn windows_hook_quotes_for_the_selected_launcher() {
     }
     assert_eq!(windows_exe(r"C:\bin\gf.exe", "git-bash").unwrap(), "C:/bin/gf.exe");
     assert_eq!(windows_exe(rich, "git-bash").unwrap(), r#"'C:/José café/O'"'"'Neil + @ & # ~ [工具]/gf.exe'"#);
-    assert!(windows_exe(rich, "unknown").is_err());
+    for shell in ["sh", "unknown"] {
+        assert_eq!(windows_exe(rich, shell).unwrap_err().code, "goodfence-hook-shell");
+    }
 }
 
 #[test]

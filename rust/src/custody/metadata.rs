@@ -61,10 +61,8 @@ fn norm_vol(vol: &str) -> String {
 
 fn checked_guid(volume: &str) -> FenceResult<String> {
     let vol = norm_vol(volume);
-    let guid = vol.strip_prefix(r"\\?\volume{").and_then(|s| s.strip_suffix(r"}\"));
-    if guid.is_some_and(|g| g.len() == 36 && g.bytes().enumerate().all(|(i, b)| {
-        if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() }
-    })) {
+    let root = vol.strip_prefix(r"\\?\").and_then(|s| s.strip_suffix('\\'));
+    if root.is_some_and(paths::is_volume_guid) {
         return Ok(vol);
     }
     Err(err(ErrorKind::ForbiddenAlias, "goodfence-sec03-volume-guid", "unresolved local volume GUID"))

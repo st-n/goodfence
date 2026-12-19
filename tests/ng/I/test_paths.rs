@@ -101,6 +101,10 @@ fn hostile_unc_and_device_paths_refused_with_zero_opens() {
         r"\\?\GLOBALROOT\Device\HarddiskVolume1",
         "//host/share/repo",
         "//./pipe/trap",
+        r"/\host/share", r"\/host/share", r"/\.\pipe\trap", r"\/.\pipe\trap",
+        r"\??\C:\Windows", "/??/C:/Windows", r"\\?\C:\dir\file:ads", r"\\?\C:\CON",
+        r"\\?\Volume{not-a-guid}\repo", r"\\?\C:\..\repo", r"\\?\C:\a.\repo",
+        r"\\?\Volume{11111111-2222-3333-4444-555555555555}\repo:ads",
     ];
     for raw in hostile {
         let p = Path::new(raw);

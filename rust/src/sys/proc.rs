@@ -231,6 +231,9 @@ pub fn spawn_isolated(cmd: &mut Command) -> FenceResult<ChildGuard> {
     #[cfg(windows)]
     let job = {
         let job = create_job()?;
+        // CommandExt replaces all caller flags and has no getter. Callers
+        // must supply a flag-free Command. Combine any future flags here
+        // with CREATE_SUSPENDED so assignment always precedes execution.
         cmd.creation_flags(CREATE_SUSPENDED);
         job
     };

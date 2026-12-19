@@ -527,7 +527,7 @@ fn windows_lock_refuses_deletion_until_the_last_holder_closes() {
 fn windows_nt_component_refusals_leave_no_files_or_streams() {
     let tmp = TempDirGuard::new("win_component");
     let dir = SafeDirHandle::open_root(&tmp.path).unwrap();
-    for name in ["x:y", "CON.toml", "leaf.", "leaf ", "FOO~1", r"\\host\share", &"🌲".repeat(128)] {
+    for name in ["x:y", "CON.toml", "leaf.", "leaf ", "LPT1", r"\\host\share", &"🌲".repeat(128)] {
         assert_eq!(atomic_write_private(&dir, name, b"x").unwrap_err().kind, ErrorKind::UnsafePathName);
         assert!(dir.unlink_child(name).is_err());
         assert!(dir.open_lock_file(name).is_err());

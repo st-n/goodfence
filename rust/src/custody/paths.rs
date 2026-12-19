@@ -167,30 +167,30 @@ pub fn reject_hostile_os_path(path: &Path) -> FenceResult<()> {
     if raw.is_empty() || raw.contains('\0') {
         return Err(err(ErrorKind::UnsafePathName, "goodfence-empty-or-nul-path", "empty or NUL path"));
     }
-    let lower = raw.to_ascii_lowercase();
-    if lower.starts_with(r"\\.\")
-        || lower.starts_with("//./")
-        || lower.starts_with(r"\\?\unc\")
-        || lower.starts_with("//?/unc/")
-        || lower.starts_with(r"\\?\pipe\")
-        || lower.starts_with(r"\\?\globalroot\")
-    {
+    let normalized = raw.replace('/', r"\");
+    if normalized.starts_with(r"\??\") || normalized.starts_with(r"\\") && !local_verbatim_path(&raw) {
         return Err(err(ErrorKind::ForbiddenAlias, "goodfence-hostile-device-or-unc", format!("refusing Win32 device/pipe/UNC target: {raw}")));
     }
-    if lower.starts_with(r"\\") {
-        let b = lower.as_bytes();
-        let is_local_drive = lower.starts_with(r"\\?\")
-            && b.get(4).is_some_and(u8::is_ascii_alphabetic)
-            && b.get(5) == Some(&b':')
-            && matches!(b.get(6), Some(b'\\' | b'/'));
-        if !is_local_drive && !lower.starts_with(r"\\?\volume{") {
-            return Err(err(ErrorKind::ForbiddenAlias, "goodfence-hostile-unc", format!("refusing UNC network path: {raw}")));
-        }
-    }
-    if raw.starts_with("//") {
-        return Err(err(ErrorKind::ForbiddenAlias, "goodfence-hostile-unc", format!("refusing POSIX network/UNC path: {raw}")));
-    }
     Ok(())
+}
+
+// Only literal backslashes delimit a verbatim namespace. Accept just local
+// drives and volume GUIDs, then apply the same checks as handle-relative opens.
+fn local_verbatim_path(raw: &str) -> bool {
+    let Some((root, tail)) = raw.strip_prefix(r"\\?\").and_then(|p| p.split_once('\\')) else {
+        return false;
+    };
+    let drive = matches!(root.as_bytes(), [letter, b':'] if letter.is_ascii_alphabetic());
+    (drive || is_volume_guid(root))
+        && tail.split_terminator('\\').all(|part| validate_os_component(part, true).is_ok())
+}
+
+pub(super) fn is_volume_guid(root: &str) -> bool {
+    let lower = root.to_ascii_lowercase();
+    let guid = lower.strip_prefix("volume{").and_then(|s| s.strip_suffix('}'));
+    guid.is_some_and(|g| g.len() == 36 && g.bytes().enumerate().all(|(i, b)| {
+        if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() }
+    }))
 }
 
 /// Validate every path component across all OSes (case/NFKC collisions, 8.3 `~`, ADS, trailing dot/space,
@@ -202,14 +202,22 @@ pub fn validate_repo_path_component(comp: &str) -> FenceResult<()> {
 fn validate_and_fold_component(comp: &str) -> FenceResult<String> {
     validate_os_component(comp, false)?;
     let key = fold_key(comp);
-    validate_windows_component(comp, &key)?;
+    let stem = validate_windows_component(comp, &key)?;
+    // TEMP and profile ancestors can legitimately use 8.3 names. Only
+    // repository paths must exclude aliases of other tracked entries.
+    if let Some((_, suffix)) = stem.rsplit_once('~')
+        && !suffix.is_empty()
+        && suffix.chars().all(|c| c.is_ascii_digit())
+    {
+        return Err(err(ErrorKind::UnsafePathName, "goodfence-short-name-alias", format!("8.3 short-name alias rejected: {comp:?}")));
+    }
     if key == ".git" {
         return Err(err(ErrorKind::UnsafePathName, "goodfence-nonportable-component", format!("nonportable normalized component: {comp:?}")));
     }
     Ok(key)
 }
 
-fn validate_windows_component(comp: &str, key: &str) -> FenceResult<()> {
+fn validate_windows_component<'a>(comp: &str, key: &'a str) -> FenceResult<&'a str> {
     if comp.chars().any(is_control_or_bidi) {
         return Err(err(ErrorKind::UnsafePathName, "goodfence-control-char", format!("control/bidi char in {comp:?}")));
     }
@@ -227,13 +235,7 @@ fn validate_windows_component(comp: &str, key: &str) -> FenceResult<()> {
     if WIN_DEVICES.contains(&stem) {
         return Err(err(ErrorKind::UnsafePathName, "goodfence-win32-device-name", format!("Win32 device name rejected: {comp:?}")));
     }
-    if let Some((_, suffix)) = stem.rsplit_once('~')
-        && !suffix.is_empty()
-        && suffix.chars().all(|c| c.is_ascii_digit())
-    {
-        return Err(err(ErrorKind::UnsafePathName, "goodfence-short-name-alias", format!("8.3 short-name alias rejected: {comp:?}")));
-    }
-    Ok(())
+    Ok(stem)
 }
 
 /// In a complete directory enumeration every name has a single parent.
@@ -388,7 +390,7 @@ fn relative_opens_reject_windows_streams_without_banning_unix_colons() {
 fn windows_relative_names_are_checked_before_the_os_call() {
     for name in [
         "x:y", "x::$DATA", "x：ads", "CON.toml", "NUL", "aux .txt", "LPT¹.rs",
-        "a.", "a ", "FOO~1", "foO~123.bin", r"\\host\share", r"\\?\UNC\host\share",
+        "a.", "a ", ".", "..", "a/b", "a\\b", "a\0b", "x\ny", r"\\host\share", r"\\?\UNC\host\share",
     ] {
         let error = validate_os_component(name, true).unwrap_err();
         assert_eq!(error.kind, ErrorKind::UnsafePathName, "{name}");
@@ -397,5 +399,20 @@ fn windows_relative_names_are_checked_before_the_os_call() {
     }
     for name in [".git", ".goodfence", "café", "backup~", "COM10.txt"] {
         validate_os_component(name, true).unwrap();
+    }
+}
+
+#[test]
+fn short_names_are_valid_os_ancestors_but_never_repo_components() {
+    for name in ["RUNNER~1", "FOO~1", "foO~123.bin"] {
+        validate_single_component(name).unwrap();
+        validate_os_component(name, true).unwrap();
+        assert_eq!(validate_repo_path_component(name).unwrap_err().code, "goodfence-short-name-alias");
+    }
+    for path in [
+        r"C:\Users\RUNNER~1\AppData\Local\Temp", r"\\?\C:\Users\RUNNER~1\AppData\Local\Temp",
+        r"\\?\D:\", r"\\?\Volume{11111111-2222-3333-4444-555555555555}\repo",
+    ] {
+        reject_hostile_os_path(Path::new(path)).unwrap();
     }
 }

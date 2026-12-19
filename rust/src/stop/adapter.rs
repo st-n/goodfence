@@ -324,7 +324,7 @@ pub(super) fn windows_exe(exe: &str, shell: &str) -> FenceResult<String> {
     match shell {
         "cmd" => Ok(format!("\"{path}\"")),
         "powershell" | "pwsh" => Ok(format!("& '{}'", path.replace('\'', "''"))),
-        "git-bash" | "sh" => Ok(shell_quote_exe(&path.replace('\\', "/"))),
+        "git-bash" => Ok(shell_quote_exe(&path.replace('\\', "/"))),
         _ => Err(err(ErrorKind::UnsafeConfig, "goodfence-hook-shell", "expected cmd, powershell, pwsh or git-bash")),
     }
 }

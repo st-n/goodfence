@@ -49,6 +49,7 @@ mod windows {
         fs,
         os::windows::{fs::OpenOptionsExt, process::CommandExt},
         path::PathBuf,
+        sync::atomic::{AtomicU32, Ordering},
         thread,
         time::{Duration, Instant},
     };
@@ -57,15 +58,22 @@ mod windows {
 
     impl Scratch {
         fn new(label: &str) -> Self {
-            let path = env::temp_dir().join(format!("gf-{label}-{}", std::process::id()));
-            fs::create_dir(&path).unwrap();
-            Self(path)
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            loop {
+                let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+                let path = env::temp_dir().join(format!("gf-{label}-{}-{seq}", std::process::id()));
+                match fs::create_dir(&path) {
+                    Ok(()) => return Self(path),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => panic!("cannot create {}: {e}", path.display()),
+                }
+            }
         }
     }
 
     impl Drop for Scratch {
         fn drop(&mut self) {
-            fs::remove_dir_all(&self.0).unwrap();
+            let _ = fs::remove_dir_all(&self.0);
         }
     }
 
