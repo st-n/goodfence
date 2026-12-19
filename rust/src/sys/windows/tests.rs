@@ -102,7 +102,7 @@ fn readers_can_open_a_published_file_before_the_writer_closes() {
         let mut writer = unsafe { File::from_raw_handle(h) };
         writer.write_all(b"complete").unwrap();
         writer.sync_all().unwrap();
-        Rename::new(&dir, "published").unwrap().publish(&writer, || Ok(())).unwrap();
+        Rename::new(&dir, "published").unwrap().publish(&writer, || Ok(()), None).unwrap();
         let (reader, _) = dir.open_child_file("published", None).unwrap();
         assert_eq!(reader.read_all_bounded(8).unwrap().0, b"complete");
         drop(writer);
@@ -111,7 +111,7 @@ fn readers_can_open_a_published_file_before_the_writer_closes() {
 }
 
 // Dedicated worker threads keep the rendezvous local to this test.
-use std::{cell::Cell, sync::mpsc};
+use std::{cell::Cell, sync::mpsc, time::Duration};
 thread_local! {
     pub(super) static ATTEMPTS: Cell<usize> = const { Cell::new(0) };
     pub(super) static BEFORE_CLOSE: Cell<Option<Box<dyn FnOnce()>>> = const { Cell::new(None) };
@@ -163,4 +163,25 @@ fn same_destination_waits_for_writer_close() {
     result.unwrap();
     assert_eq!(attempts, 1, "local contention spent a rename retry");
     assert_eq!(target, b"next");
+}
+
+#[test]
+fn external_reader_preserves_all_retries_and_unpublished_cleanup() {
+    let path = std::env::temp_dir().join(crate::sys::temp::next_temp_name());
+    std::fs::create_dir(&path).unwrap();
+    let dir = SafeDirHandle::open_root(&path).unwrap();
+    let target = path.join("prior");
+    atomic_write_private(&dir, "prior", b"old").unwrap();
+    let reader = File::options().read(true).share_mode(FILE_SHARE_READ).open(&target).unwrap();
+    ATTEMPTS.set(0);
+    let failure = atomic_write_private(&dir, "prior", b"failed").unwrap_err();
+    assert_eq!(failure.code, "goodfence-rename");
+    assert_eq!(ATTEMPTS.get(), 24);
+    assert_eq!(std::fs::read(&target).unwrap(), b"old");
+    assert_eq!(std::fs::read_dir(&path).unwrap().count(), 1);
+    drop(reader);
+    atomic_write_private(&dir, "prior", b"new").unwrap();
+    assert_eq!(std::fs::read(target).unwrap(), b"new");
+    drop(dir);
+    std::fs::remove_dir_all(path).unwrap();
 }
