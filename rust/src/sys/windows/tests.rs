@@ -102,10 +102,129 @@ fn readers_can_open_a_published_file_before_the_writer_closes() {
         let mut writer = unsafe { File::from_raw_handle(h) };
         writer.write_all(b"complete").unwrap();
         writer.sync_all().unwrap();
-        Rename::new(&dir, "published").unwrap().publish(&writer, || Ok(())).unwrap();
+        Rename::new(&dir, "published").unwrap().publish(&writer, || Ok(()), None).unwrap();
         let (reader, _) = dir.open_child_file("published", None).unwrap();
         assert_eq!(reader.read_all_bounded(8).unwrap().0, b"complete");
         drop(writer);
     }
     let _ = std::fs::remove_dir_all(path);
+}
+
+// Dedicated worker threads keep the rendezvous local to this test.
+use std::{cell::Cell, sync::mpsc, time::Duration};
+thread_local! {
+    pub(super) static ATTEMPTS: Cell<usize> = const { Cell::new(0) };
+    pub(super) static BEFORE_CLOSE: Cell<Option<Box<dyn FnOnce()>>> = const { Cell::new(None) };
+    pub(super) static BEFORE_RETRY: Cell<Option<Box<dyn FnOnce()>>> = const { Cell::new(None) };
+    pub(super) static WAITING: Cell<Option<mpsc::Sender<()>>> = const { Cell::new(None) };
+}
+
+#[test]
+fn same_destination_waits_for_writer_close() {
+    const LIMIT: Duration = Duration::from_secs(15);
+    let path = std::env::temp_dir().join(crate::sys::temp::next_temp_name());
+    std::fs::create_dir(&path).unwrap();
+    let root = path.as_path();
+    let (published, ready) = mpsc::channel();
+    let (release, hold) = mpsc::channel();
+    let (waiting, queued) = mpsc::channel();
+    let (waited, result, attempts) = std::thread::scope(|scope| {
+        let first = scope.spawn(move || {
+            let dir = SafeDirHandle::open_root(root).unwrap();
+            BEFORE_CLOSE.set(Some(Box::new(move || {
+                published.send(()).unwrap();
+                hold.recv_timeout(LIMIT).expect("winner never released");
+            })));
+            atomic_write_private(&dir, "target", b"first").unwrap();
+        });
+        ready.recv_timeout(LIMIT).expect("winner never published");
+        let next = scope.spawn(move || {
+            let dir = SafeDirHandle::open_root(root).unwrap();
+            WAITING.set(Some(waiting));
+            let result = atomic_write_private(&dir, "target", b"next");
+            (result, ATTEMPTS.get())
+        });
+        // If the contender exits without waiting, its sender disconnects.
+        let waited = queued.recv_timeout(LIMIT);
+        let dir = SafeDirHandle::open_root(root).unwrap();
+        atomic_write_private(&dir, "other", b"independent").unwrap();
+        assert_eq!(std::fs::read(root.join("target")).unwrap(), b"first");
+        release.send(()).unwrap();
+        first.join().unwrap();
+        let (result, attempts) = next.join().unwrap();
+        (waited, result, attempts)
+    });
+    let target = std::fs::read(root.join("target")).unwrap();
+    let other = std::fs::read(root.join("other")).unwrap();
+    let files = std::fs::read_dir(root).unwrap().count();
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(files, 2, "a temporary file survived");
+    assert_eq!(other, b"independent");
+    assert!(waited.is_ok(), "no wait, {attempts} attempts, {result:?}");
+    result.unwrap();
+    assert_eq!(attempts, 1, "local contention spent a rename retry");
+    assert_eq!(target, b"next");
+}
+
+#[test]
+fn external_reader_preserves_all_retries_and_unpublished_cleanup() {
+    let path = std::env::temp_dir().join(crate::sys::temp::next_temp_name());
+    std::fs::create_dir(&path).unwrap();
+    let dir = SafeDirHandle::open_root(&path).unwrap();
+    let target = path.join("prior");
+    atomic_write_private(&dir, "prior", b"old").unwrap();
+    let reader = File::options().read(true).share_mode(FILE_SHARE_READ).open(&target).unwrap();
+    ATTEMPTS.set(0);
+    let failure = atomic_write_private(&dir, "prior", b"failed").unwrap_err();
+    assert_eq!(failure.code, "goodfence-rename");
+    assert_eq!(ATTEMPTS.get(), 24);
+    assert_eq!(std::fs::read(&target).unwrap(), b"old");
+    assert_eq!(std::fs::read_dir(&path).unwrap().count(), 1);
+    drop(reader);
+    atomic_write_private(&dir, "prior", b"new").unwrap();
+    assert_eq!(std::fs::read(target).unwrap(), b"new");
+    drop(dir);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn stalled_private_winner_times_out_its_peer_without_touching_the_target() {
+    let path = std::env::temp_dir().join(crate::sys::temp::next_temp_name());
+    std::fs::create_dir(&path).unwrap();
+    let dir = SafeDirHandle::open_root(&path).unwrap();
+    let peer = SafeDirHandle::open_root(&path).unwrap();
+    BEFORE_CLOSE.set(Some(Box::new(move || {
+        ATTEMPTS.set(0);
+        let err = atomic_write_private(&peer, "HELD", b"discard").unwrap_err();
+        assert_eq!(err.code, "goodfence-rename-wait");
+        assert_eq!(ATTEMPTS.get(), 0);
+    })));
+    atomic_write_private(&dir, "held", b"winner").unwrap();
+    assert_eq!(std::fs::read(path.join("held")).unwrap(), b"winner");
+    assert_eq!(std::fs::read_dir(&path).unwrap().count(), 1);
+    atomic_write_private(&dir, "held", b"recovered").unwrap();
+    drop(dir);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn a_denied_attempt_releases_its_turn_before_backoff() {
+    let path = std::env::temp_dir().join(crate::sys::temp::next_temp_name());
+    std::fs::create_dir(&path).unwrap();
+    let dir = SafeDirHandle::open_root(&path).unwrap();
+    let peer = SafeDirHandle::open_root(&path).unwrap();
+    let target = path.join("busy");
+    atomic_write_private(&dir, "busy", b"old").unwrap();
+    let reader = File::options().read(true).share_mode(FILE_SHARE_READ).open(&target).unwrap();
+    BEFORE_RETRY.set(Some(Box::new(move || {
+        drop(reader);
+        atomic_write_private(&peer, "busy", b"between attempts").unwrap();
+    })));
+    ATTEMPTS.set(0);
+    atomic_write_private(&dir, "busy", b"retried").unwrap();
+    assert!(ATTEMPTS.get() >= 3);
+    assert_eq!(std::fs::read(target).unwrap(), b"retried");
+    assert_eq!(std::fs::read_dir(&path).unwrap().count(), 1);
+    drop(dir);
+    std::fs::remove_dir_all(path).unwrap();
 }

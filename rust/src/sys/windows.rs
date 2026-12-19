@@ -1,9 +1,10 @@
 use crate::custody::{metadata, paths};
 use crate::types::{CanonicalRootKey, DirEntryMeta, ErrorKind, FenceError, FenceResult, FileIdentity};
 use std::{fs::File, io::Write, os::windows::{fs::OpenOptionsExt, io::{AsRawHandle, FromRawHandle}}};
-use std::{ffi::OsStr, mem::{offset_of, size_of, zeroed}, os::windows::ffi::OsStrExt, path::{Path, PathBuf}, ptr::{null, null_mut}, time::Duration};
+use std::{ffi::OsStr, mem::{offset_of, size_of, zeroed}, os::windows::ffi::OsStrExt, path::{Path, PathBuf}, ptr::{null, null_mut}};
 use windows_sys::Wdk::{Foundation::OBJECT_ATTRIBUTES, Storage::FileSystem::*};
 use windows_sys::Win32::{Foundation::*, Security::{ACE_HEADER, Authorization::*, *}, Storage::FileSystem::*, System::IO::*, System::Threading::*};
+mod admission;
 #[cfg(test)]
 mod tests;
 const _: () = assert!(offset_of!(FILE_ID_EXTD_DIR_INFORMATION, FileName) == 88);
@@ -299,14 +300,26 @@ impl Rename {
         Ok(info)
     }
 
-    fn publish(&self, file: &File, check: impl Fn() -> FenceResult<()>) -> FenceResult<()> {
+    fn publish(&self, file: &File, check: impl Fn() -> FenceResult<()>,
+        mut private: Option<admission::Destination>) -> FenceResult<Option<admission::Turn>> {
         let size = (offset_of!(Rename, name) + self.bytes as usize).max(size_of::<FILE_RENAME_INFORMATION>());
         let mut iosb = IO_STATUS_BLOCK::default();
         let mut attempt = 0;
+        let mut left = admission::ALLOWANCE;
+        let mut last = None;
         loop {
             // A sharing violation may have delayed us long enough for a
             // user edit. Revalidate on each attempt, including the first.
             check()?;
+            let turn = match &mut private {
+                None => None,
+                Some(dest) => Some(dest.enter(&mut left).ok_or_else(|| {
+                    let status = last.map_or_else(|| "none".to_owned(), |s| format!("0x{s:08x}"));
+                    fe(ErrorKind::IoRefusal, "goodfence-rename-wait", format!("publication wait expired, last rename: {status}"))
+                })?),
+            };
+            #[cfg(test)]
+            tests::ATTEMPTS.set(tests::ATTEMPTS.get() + 1);
             // The synchronous file and target directory remain open on every
             // retry. FileNameLength counts bytes, excluding any terminator.
             // Class 10 has the same layout. Our sole flag (1) occupies
@@ -314,12 +327,18 @@ impl Rename {
             let mut rename = |class| unsafe { NtSetInformationFile(file.as_raw_handle(), &mut iosb,
                 std::ptr::from_ref(self).cast(), size as u32, class) };
             let st = with_legacy_info(rename(FileRenameInformationEx), || rename(FileRenameInformation));
-            if st >= 0 { return Ok(()); }
-            if attempt == 23 || !matches!(st, STATUS_ACCESS_DENIED | STATUS_SHARING_VIOLATION | STATUS_OBJECT_NAME_NOT_FOUND) {
+            if st >= 0 { return Ok(turn); }
+            drop(turn);
+            if matches!(st, STATUS_ACCESS_DENIED | STATUS_SHARING_VIOLATION | STATUS_OBJECT_NAME_NOT_FOUND)
+                && let Some(delay) = admission::backoff(attempt, &mut left) {
+                last = Some(st as u32);
+                #[cfg(test)]
+                if let Some(pause) = tests::BEFORE_RETRY.take() { pause(); }
+                std::thread::sleep(delay);
+                attempt += 1;
+            } else {
                 return Err(fe(ErrorKind::IoRefusal, "goodfence-rename", format!("0x{:08x}", st as u32)));
             }
-            std::thread::sleep(Duration::from_millis(2 << attempt.min(4)));
-            attempt += 1;
         }
     }
 }
@@ -334,17 +353,29 @@ pub(crate) fn atomic_write_profile(dir: &SafeDirHandle, name: &str, data: &[u8],
 
 fn atomic_write(dir: &SafeDirHandle, name: &str, data: &[u8], sddl: Option<&'static str>, check: impl Fn() -> FenceResult<()>) -> FenceResult<()> {
     let target = Rename::new(dir, name)?;
+    let private = if sddl.is_some() {
+        let id = dir.dir_identity()?;
+        Some(admission::Destination::new(id.volume_id, id.file_id, name))
+    } else { None };
     let h = nt_create_rel(dir.handle, &super::temp::next_temp_name(), RelativeOpen::Temporary(sddl))?;
     // FILE_CREATE gave us a unique synchronous write-through handle with DELETE.
     // Flush the writable file before publication. Never reopen the temporary.
+    // After a successful rename, this same file still denies replacement until
+    // close. Declare the turn first so the file also closes first on unwind.
+    let mut turn = None;
     let mut file = unsafe { File::from_raw_handle(h) };
     let result = file.write_all(data).and_then(|()| file.sync_all())
         .map_err(|e| fe(ErrorKind::IoRefusal, "goodfence-tmp-write", e.to_string()))
         .and_then(|()| {
             crate::failpoints::hit("atomic_write_before_rename");
-            target.publish(&file, check)
+            turn = target.publish(&file, check, private)?;
+            Ok(())
         });
     if result.is_err() { let _ = dispose(h); }
+    #[cfg(test)]
+    if result.is_ok() && let Some(pause) = tests::BEFORE_CLOSE.take() { pause(); }
+    drop(file);
+    drop(turn);
     result
 }
 fn sid_text(sid: PSID) -> FenceResult<String> {
