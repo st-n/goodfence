@@ -345,17 +345,19 @@ def test_single_snapshot_check_walks_twice_and_reuses_directory_prefixes(repo, m
         return original_open(*args, **kwargs)
 
     def component(fd, name, **kwargs):
+        opened_fd = child(fd, name, **kwargs)
         if in_listing:
-            components.append(name)
-        return child(fd, name, **kwargs)
+            # An ancestor of the fixture can also be named "data" or "deep".
+            components.append(safeio._identity(os.fstat(opened_fd)))
+        return opened_fd
 
     monkeypatch.setattr(LayerSnapshot, "_list_entries", record)
     monkeypatch.setattr(safeio, "open_dir_nofollow", opened)
     monkeypatch.setattr(safeio, "_child_dir", component)
     assert cli.cmd_check(repo, None, target_ref="HEAD") == 0
     assert walks == [193, 193]
-    assert components.count("deep") == 16
-    assert components.count("data") == 2
+    for path in [repo / "data", *(repo / f"data/g{group}/deep" for group in range(8))]:
+        assert components.count(safeio._identity(path.stat())) == 2, path
     optimized = len(opens)
     opens.clear()
     walks.clear()
