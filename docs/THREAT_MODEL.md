@@ -138,10 +138,10 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 | `--ci` flag | `src/goodfence/cli_parser.py:56` |
 | Protected-target evaluation | `src/goodfence/policy.py:410` (`evaluate_policy_check`) |
 | Independent proposal check with an empty diff, active waivers and no rename transport | `src/goodfence/policy_eval.py:287` (`_self_check`) |
-| Persisted clone, cycle, suppression and layer rekeys require exact preview bytes | `src/goodfence/clones.py:27` (`content_moves`), `src/goodfence/policy_diff.py:596` (`canonical_rekey`) |
+| Persisted clone, cycle, suppression and layer rekeys require exact preview bytes | `src/goodfence/clones.py:27` (`content_moves`), `src/goodfence/policy_diff.py:594` (`canonical_rekey`) |
 | Bootstrap of an initial policy on a target without `.goodfence/` | `src/goodfence/policy.py:210` (`_evaluate_bootstrap`) |
 | Prospective merge tree from objects | `src/goodfence/git_io.py:576` (`compute_prospective_merge_tree`), `:580` (runs `merge-tree --write-tree`) |
-| `protected_globs` changes count as loosening in either direction | `src/goodfence/policy_diff.py:663-664` |
+| `protected_globs` changes count as loosening in either direction | `src/goodfence/policy_diff.py:661-662` |
 | Protected paths mixed with other paths: `goodfence-policy-mixed` | `src/goodfence/policy_layers.py:131` (`_protected_changes`), `:145` |
 | Recognized loosening plus any non-`.goodfence/` change: `goodfence-policy-mixed` | `src/goodfence/policy.py:839-841` |
 
@@ -168,18 +168,19 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 
 | Control | Anchor |
 |---|---|
-| `20 s` overall budget with up to `3` identical or `6` total correction requests per turn <!-- gf:limit --> | `src/goodfence/cli_parser.py:12` (`DEFAULT_STOP_TIMEOUT_S`), `src/goodfence/agent/hook.py:41-42` |
+| `20 s` overall budget with up to `3` identical or `6` total correction requests per turn <!-- gf:limit --> | `src/goodfence/cli_parser.py:12` (`DEFAULT_STOP_TIMEOUT_S`), `src/goodfence/agent/hook.py:37-38` |
 | Host timeout reserves `10 s` to kill the checker process group, reap it and deliver a halt <!-- gf:limit --> | `src/goodfence/agent/attach.py:96` (`stop_config`) |
-| `1 MiB` payload and state caps <!-- gf:limit --> | `src/goodfence/agent/hook.py:46-47` |
-| One deadline for discovery, input, checker and state; the Antigravity transport starts it before reading stdin (at most `2 s` of it), so a custom `--timeout` is never spent twice <!-- gf:limit --> | `src/goodfence/agent/hook.py:424` (`_supervise`), `src/goodfence/agent/hook.py:383` (`_antigravity`) |
-| Attachment checked before stdin is read; the Antigravity transport must first read its payload (same `1 MiB` cap and deadline) to learn the workspace, because Antigravity runs hooks from the directory of `hooks.json` | `src/goodfence/agent/hook.py:78` (`_check_worktree_attachment`), `src/goodfence/agent/hook.py:383` (`_antigravity`) |
-| Cap enforcement on the recorded digest and total counts | `src/goodfence/agent/hook.py:205` (`_record_block_counts`) |
-| Stop binds the team marker and verifies policy presence, modes and bytes against HEAD, index and protected target before and after checking | `src/goodfence/agent/hook.py:269` (`_team_authority`) |
+| `1 MiB` payload and state caps <!-- gf:limit --> | `src/goodfence/agent/hook.py:42-43` |
+| One deadline for discovery, input, checker and state; the Antigravity transport starts it before reading stdin (at most `2 s` of it), so a custom `--timeout` is never spent twice <!-- gf:limit --> | `src/goodfence/agent/hook.py:424` (`_supervise`), `src/goodfence/agent/hook.py:378` (`_antigravity`) |
+| Attachment checked before stdin is read; the Antigravity transport must first read its payload (same `1 MiB` cap and deadline) to learn the workspace, because Antigravity runs hooks from the directory of `hooks.json` | `src/goodfence/agent/hook.py:74` (`_check_worktree_attachment`), `src/goodfence/agent/hook.py:378` (`_antigravity`) |
+| Cap enforcement on the recorded digest and total counts | `src/goodfence/agent/hook.py:194` (`_record_block_counts`) |
+| Stop binds the team marker and verifies policy presence, modes and bytes against HEAD, index and protected target before and after checking | `src/goodfence/agent/hook.py:249` (`_team_authority`) |
 | Private per-session counters locked and atomically replaced outside worktrees and Git administration | `src/goodfence/agent/safeio.py:347` (`mutate_private_state`) |
-| Gate refusal remains exit `2` at the cap and on errors; only a host adapter may exit `0`, after flushing one complete record: `continue=false` for Claude Code and Codex; for Antigravity, which fails open on any non-zero exit, `decision=continue` for a correction block and `{}` (stop allowed, cause on stderr) for a pass or a terminal halt | `src/goodfence/agent/hook.py:371` (`stop_transport`), `src/goodfence/agent/hook.py:383` (`_antigravity`) |
-| **Antigravity fails open.** Antigravity treats a non-zero exit or unparsable stdout as "allow", so this transport cannot refuse a stop: a malformed payload (including a non-boolean `continuationActive`, non-UTF-8 input or a lone surrogate), an infrastructure or authority refusal and the loop cap all write `{}` and log the cause to stderr (a closed or broken stderr never costs the record). The local hook only asks the agent to keep fixing; Zone B CI on the protected target remains the authority | `src/goodfence/agent/hook.py:383` (`_antigravity`), `rust/src/stop/adapter.rs` (`antigravity_with`) |
-| Antigravity's `continuationActive` is forwarded as `stop_hook_active`, so `false` on the same `conversationId` starts a new turn and re-arms the loop caps; absent stays absent (no reset) | `src/goodfence/agent/hook.py:383` (`_antigravity`), `rust/src/stop/adapter.rs` (`parse_antigravity_payload`) |
-| One Antigravity record of at most `4096` bytes, its reason cut at a character, written completely <!-- gf:limit --> | `src/goodfence/agent/hook.py:387` (`_antigravity_record`), `rust/src/stop/adapter.rs` (`antigravity_record`) |
+| Gate refusal remains exit `2` at the cap and on errors; only a host adapter may exit `0`, after flushing one complete record: `continue=false` for Claude Code and Codex; for Antigravity, which fails open on any non-zero exit, `decision=continue` for a correction block and `{}` (stop allowed, cause on stderr) for a pass or a terminal halt | `src/goodfence/agent/hook.py:366` (`stop_transport`), `src/goodfence/agent/hook.py:378` (`_antigravity`) |
+| **Antigravity fails open.** Antigravity treats a non-zero exit or unparsable stdout as "allow", so this transport cannot refuse a stop: a malformed payload (including a non-boolean `continuationActive`, non-UTF-8 input or a lone surrogate), an infrastructure or authority refusal and the loop cap all write `{}` and log the cause to stderr (a closed or broken stderr never costs the record). The local hook only asks the agent to keep fixing; Zone B CI on the protected target remains the authority | `src/goodfence/agent/hook.py:378` (`_antigravity`), `rust/src/stop/adapter.rs` (`antigravity_with`) |
+| Antigravity's `continuationActive` is forwarded as `stop_hook_active`, so `false` on the same `conversationId` starts a new turn and re-arms the loop caps; absent stays absent (no reset) | `src/goodfence/agent/hook.py:378` (`_antigravity`), `rust/src/stop/adapter.rs` (`parse_antigravity_payload`) |
+| Claude Code and Codex halt records fit in `4096` ASCII bytes including the newline. Truncation preserves complete JSON escapes and UTF-16 surrogate pairs. <!-- gf:limit --> | `src/goodfence/agent/hook.py:413` (`_bounded_record`), `rust/src/stop/adapter.rs` (`format_halt_json`) |
+| One Antigravity record of at most `4096` bytes, its reason cut at a character, written completely <!-- gf:limit --> | `src/goodfence/agent/hook.py:382` (`_antigravity_record`), `rust/src/stop/adapter.rs` (`antigravity_record`) |
 | Pre-push checks Git objects for the proposed refs within a `120 s` deadline <!-- gf:limit --> | `src/goodfence/agent/prepush.py:648` (`run_hook_pre_push`) |
 | `PYTHON*` scrubbed except `PYTHONDONTWRITEBYTECODE` | `src/goodfence/agent/launch.py:18` (`build_safe_python_env`) |
 | `python -P -m goodfence`, no `sys.path` edits | `src/goodfence/agent/launch.py:28` (`build_safe_cmd`) |

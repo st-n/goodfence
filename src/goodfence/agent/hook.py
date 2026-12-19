@@ -20,13 +20,8 @@ from goodfence.agent.launch import run_goodfence_subprocess, subprocess_deadline
 from goodfence.agent.next_steps import policy_mixed
 from goodfence.agent.prepush_refs import stop_target_label
 from goodfence.agent.safeio import (
-    read_stdin_bounded as _read_stdin,
-    UnsafePathError,
-    ensure_state_dir_identity,
-    safe_read_repo_file,
-    mutate_private_state,
-    is_separate_gitfile,
-    validate_git_admin_paths,
+    UnsafePathError, ensure_state_dir_identity, is_separate_gitfile, mutate_private_state,
+    read_stdin_bounded as _read_stdin, safe_read_repo_file, validate_git_admin_paths,
 )
 from goodfence.baseline import BASELINE_REL
 from goodfence.cli_parser import DEFAULT_STOP_TIMEOUT_S
@@ -34,9 +29,10 @@ from goodfence.config import CONFIG_REL, parse_config
 from goodfence.git_io import (
     discover_git_toplevel, git_revision_snapshot, read_git_file, resolve_commit, resolve_target_ref, run_git,
 )
-from goodfence.policy_diff import POLICY_FILES, _anchored_non_ci_target, load_policy_from_tree, read_worktree_policy_file
-from goodfence.sarif import safe_display_text
-from goodfence.terminal import print_stderr
+from goodfence.policy_diff import (
+    POLICY_FILES, _anchored_non_ci_target, _remote_team_target, load_policy_from_tree, read_worktree_policy_file,
+)
+from goodfence.terminal import print_stderr, safe_display_text
 
 MAX_IDENTICAL_BLOCKS_PER_SESSION = 3
 MAX_TOTAL_BLOCKS_PER_CYCLE = 6
@@ -120,21 +116,19 @@ def _attachment(toplevel: Path) -> tuple[bool, str | None, str | None]:
             return True, None, err
 
     try:
-        cfg_raw = safe_read_repo_file(toplevel, CONFIG_REL)
+        cfg, err = parse_config(safe_read_repo_file(toplevel, CONFIG_REL).decode("utf-8"))
     except FileNotFoundError:
         target = None
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         return True, None, str(exc)
     else:
-        try:
-            cfg, err = parse_config(cfg_raw.decode("utf-8"))
-        except ValueError as exc:
-            return True, None, str(exc)
         if cfg is None:
             return True, None, err or "invalid config"
         if cfg.mode == "team":
             return True, None, None
         target = cfg.target
+    if _remote_team_target(toplevel, resolve_target_ref(toplevel)[0]):
+        return True, None, None
     target_ref, _ = resolve_target_ref(toplevel, config_target=_anchored_non_ci_target(toplevel) or target)
     if target_ref:
         tip, err = resolve_commit(toplevel, target_ref)
@@ -168,13 +162,8 @@ def _resolve_hook_state_target(toplevel: Path, _authority=None) -> tuple[Path, s
 
 
 def _mutate_session(
-    state_target: tuple[Path, str, tuple[int, int]] | None,
-    session_id: str,
-    fn: Callable[[dict[str, Any]], bool],
-    *,
-    create: bool = True,
-    deadline: float,
-    repo: Path,
+    state_target: tuple[Path, str, tuple[int, int]] | None, session_id: str, fn: Callable[[dict[str, Any]], bool],
+    *, create: bool = True, deadline: float, repo: Path,
 ) -> bool:
     if state_target is None:
         raise OSError("session state unavailable")
@@ -203,14 +192,8 @@ def _mutate_session(
 
 
 def _record_block_counts(
-    state_target: tuple[Path, str, tuple[int, int]] | None,
-    session_id: str,
-    digest: str,
-    *,
-    reset_cycle: bool,
-    deadline: float,
-    repo: Path,
-    seed: list | None = None,
+    state_target: tuple[Path, str, tuple[int, int]] | None, session_id: str, digest: str,
+    *, reset_cycle: bool, deadline: float, repo: Path, seed: list | None = None,
 ) -> tuple[int, int, bool]:
     """Atomically updates per-cycle identical-digest and total block counters; returns `(digest_count, total_count, persisted_ok)`."""
     digest_count = total_count = 1
@@ -248,21 +231,18 @@ def _reset_session_state(state_target: tuple[Path, str, tuple[int, int]] | None,
 
 
 def _extract_error_detail(stderr: str, *, stdout: str = "") -> str:
-    """Extracts the JSON `error` field from `goodfence check --json`, falling back to stderr or first non-brace line."""
-    stdout = stdout.strip()
-    if stdout:
-        try:
-            parsed = json.loads(stdout)
-            if isinstance(parsed, dict):
-                err_val = parsed.get("error")
-                if isinstance(err_val, str) and err_val.strip():
-                    return err_val.strip()[:_MAX_ERROR_DETAIL]
-        except (ValueError, RecursionError):
-            pass
+    """Extracts the JSON `error` field from `goodfence check --json`, falling back to stderr or last non-brace line."""
+    try:
+        parsed = json.loads(stdout) if stdout else None
+        detail = parsed.get("error") if isinstance(parsed, dict) else None
+        if isinstance(detail, str) and detail.strip():
+            return detail.strip()[:_MAX_ERROR_DETAIL]
+    except (ValueError, RecursionError):
+        pass
     for stream in (stderr, stdout):
-        lines = [line.strip() for line in stream.splitlines() if line.strip() and line.strip() not in ("{", "}", "[", "]")]
-        if lines:
-            return lines[-1][:_MAX_ERROR_DETAIL]
+        for line in reversed(stream.splitlines()):
+            if line.strip() not in ("", "{", "}", "[", "]"):
+                return line.strip()[:_MAX_ERROR_DETAIL]
     return ""
 
 
@@ -274,10 +254,16 @@ def _team_authority(repo, team_target=None):
     policy, error = load_policy_from_tree(repo, head)
     if error or policy is None or policy.errors:
         raise ValueError(error or "invalid HEAD policy")
-    target = _anchored_non_ci_target(repo)
-    if team_target and (target != team_target or not policy.present or policy.config.mode != "team"):
+    team = policy.present and policy.config.mode == "team"
+    configured = policy.config.target if team else None
+    # Retain the checker's anchor even when the native default (e.g. a direct origin/HEAD) differs.
+    anchor = _anchored_non_ci_target(repo)
+    default, _ = resolve_target_ref(repo)
+    remote = anchor if default == anchor else _remote_team_target(repo, default)
+    downgrade = remote is not None and not team
+    if team_target and not downgrade and (anchor != team_target or not team):
         raise ValueError("cannot bind team attachment to protected team policy")
-    if not target and (not policy.present or policy.config.mode != "team"):
+    if not (team or remote or anchor):
         raw, _ = read_worktree_policy_file(repo, CONFIG_REL)
         live, error = parse_config(raw.decode()) if raw is not None else (None, None)
         if error or (live and live.mode == "team"):
@@ -286,10 +272,7 @@ def _team_authority(repo, team_target=None):
         if not ref or not resolve_commit(repo, ref)[0]:
             raise ValueError(error or "cannot resolve authority")
         return head, None, None
-    target = target or resolve_target_ref(repo, config_target=policy.config.target)[0]
-    tip, error = resolve_commit(repo, target) if target else (None, "missing protected target")
-    if not tip:
-        raise ValueError(error or "cannot resolve authority")
+
     def records(*args):
         rc, out, err = run_git(repo, [*args, "--", *POLICY_FILES])
         if rc or err or (out and not out.endswith("\0")):
@@ -297,9 +280,17 @@ def _team_authority(repo, team_target=None):
         return out.split("\0")[:-1]
 
     committed = records("ls-tree", "-z", head)
-    if committed != records("ls-tree", "-z", tip):
-        ref, via_head = stop_target_label(repo, target, team_target or policy.config.target, run_git)
-        raise ValueError(policy_mixed(repo, head, ref, tip, via_head))
+    # Match native Stop's comparison order and bind the tips across the checker run.
+    tips = []
+    targets = [ref for ref in (configured, remote, anchor) if ref] or [default]
+    for target in dict.fromkeys(targets):
+        tip, error = resolve_commit(repo, target) if target else (None, "missing protected target")
+        if not tip:
+            raise ValueError(error or "cannot resolve authority")
+        if downgrade or (tip not in tips and committed != records("ls-tree", "-z", tip)):
+            ref, via_head = stop_target_label(repo, target, configured if target == configured else None, run_git)
+            raise ValueError(policy_mixed(repo, head, ref, tip, via_head))
+        tips.append(tip)
     expected = {}
     for row in committed:
         meta, path = row.split("\t")
@@ -319,7 +310,7 @@ def _team_authority(repo, team_target=None):
             blob = f"blob {len(data)}\0".encode() + data
             if hashlib.new("sha1" if len(oid) == 40 else "sha256", blob).hexdigest() != oid:
                 raise ValueError(f"team policy content changed at {path}")
-    return head, tip, team_target
+    return head, tuple(tips), team_target
 
 
 @contextmanager
@@ -368,6 +359,10 @@ def _emit(data: str, *, complete: bool = False) -> int:
     return 0
 
 
+def _halt_cause(text: str) -> str:
+    return safe_display_text(text[:_MAX_ERROR_DETAIL])[:_MAX_ERROR_DETAIL]
+
+
 def stop_transport(host: str, **kwargs) -> int:
     """Adapt Stop for Claude Code, Codex or Antigravity. A terminal halt is never a gate receipt."""
     if host == "antigravity":
@@ -376,7 +371,7 @@ def stop_transport(host: str, **kwargs) -> int:
         raise ValueError("unsupported Stop host")
     code, cause = _supervise(**kwargs)
     if code == 2 and cause:
-        return _emit(json.dumps({"continue": False, "stopReason": f"Owner required: {cause}"}, separators=(",", ":")) + "\n")
+        return _emit(_bounded_record('{"continue":false,"stopReason":"Owner required: ', _halt_cause(cause)))
     return code
 
 
@@ -397,7 +392,7 @@ def _antigravity_record(*, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=
                 raise ValueError("invalid continuationActive")
         except (OSError, ValueError, RecursionError) as exc:
             cause = str(exc) if isinstance(exc, OSError) or "1 MiB" in str(exc) else ""
-            cause = safe_display_text(cause[:_MAX_ERROR_DETAIL] or "malformed hook JSON payload on stdin")
+            cause = _halt_cause(cause or "malformed hook JSON payload on stdin")
             print_stderr(f"goodfence stop hook: malformed Antigravity Stop payload: {cause}")
             return "{}\n"
         if data.get("terminationReason", "NO_TOOL_CALL") != "NO_TOOL_CALL":
@@ -412,9 +407,14 @@ def _antigravity_record(*, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=
         code, cause = _supervise(repo=repo or probe, timeout_s=timeout_s, block=block, payload=inner)
     if code != 2 or cause:
         return "{}\n"
-    prefix, units = '{"decision":"continue","reason":"', []
+    return _bounded_record('{"decision":"continue","reason":"', "\n".join(block))
+
+
+def _bounded_record(prefix: str, reason: str) -> str:
+    """Budget the ASCII envelope and each complete JSON escape, including both halves of an astral pair."""
+    units = []
     room = _MAX_RECORD - len(prefix) - 3  # the closing quote, brace and newline
-    for unit in (json.dumps(ch)[1:-1] for ch in "\n".join(block)):  # cut at a character, as the native engine
+    for unit in (json.dumps(ch, ensure_ascii=True)[1:-1] for ch in reason):
         if (room := room - len(unit)) < 0:
             break
         units.append(unit)
@@ -432,14 +432,14 @@ def _supervise(*, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=None, raw
                 raise TimeoutError("Stop deadline exceeded")
             return code, next(iter(halt), None)
     except Exception as exc:
-        cause = safe_display_text(str(exc)[:_MAX_ERROR_DETAIL] or type(exc).__name__)
+        cause = _halt_cause(str(exc) or type(exc).__name__)
         print_stderr(f"goodfence stop hook: {cause}")
         return 2, cause
 
 
 def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None, block=None):
     def _err(msg):
-        cause = safe_display_text(msg[:_MAX_ERROR_DETAIL + 64])
+        cause = _halt_cause(msg)
         if halt is not None:
             halt.append(cause)
         print_stderr(f"goodfence stop hook: {cause}")

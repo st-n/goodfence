@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import time
@@ -11,17 +12,15 @@ import pytest
 
 from goodfence.agent import hook, launch
 from goodfence.baseline import BASELINE_REL, write_init_files
+from goodfence.cli import main
 from goodfence.config import CONFIG_REL, format_config
-from tests._kit import git_commit_all, git_init_and_commit, git_run, run_antigravity as agy, stop_team_repo, stop_verdict
+from tests._kit import git_commit_all, git_init_and_commit, git_run, run_antigravity as agy, stop_mixed_repo, stop_team_repo, stop_verdict as verdict
 
 
 @pytest.fixture
 def team(tmp_path, monkeypatch):
     monkeypatch.setenv("GOODFENCE_NO_LOCAL_METRICS", "1")
     return stop_team_repo(tmp_path / "repo")
-
-
-verdict = stop_verdict
 
 
 def assert_halt(repo, host, capsys):
@@ -189,9 +188,6 @@ def test_halt_requires_complete_flushed_record(monkeypatch, failure):
 
 @pytest.mark.parametrize("host", ["claude-code", "codex"])
 def test_host_timeout_and_slow_checker(team, monkeypatch, capsys, host):
-    import shlex
-    from goodfence.cli import main
-
     assert main(["hook", "stop-config", "--host", host]) == 0
     config = json.loads(capsys.readouterr().out)["hooks"]["Stop"][0]["hooks"][0]
     assert config["timeout"] >= hook.DEFAULT_STOP_TIMEOUT_S + 10 >= 30
@@ -268,9 +264,6 @@ def test_team_marker_removal_during_clean_check_denies(team, monkeypatch):
 
 
 def test_antigravity_stop_config_is_a_named_flat_stop_hook(capsys):
-    import shlex
-    from goodfence.cli import main
-
     assert main(["hook", "stop-config", "--host", "antigravity"]) == 0
     doc = json.loads(capsys.readouterr().out)
     assert list(doc) == ["goodfence-stop"] and list(doc["goodfence-stop"]) == ["Stop"]
@@ -375,24 +368,33 @@ def test_antigravity_python_native_differential_parity(tmp_path, shared_native_c
     assert rc == 0 and "(block 1/3, total 1/6)" in json.loads(out)["reason"]
 
 
-@pytest.mark.parametrize("target", ["origin/main", "origin/release/old", "origin/HEAD", None])
-def test_policy_mixed_owner_record_is_identical(tmp_path, shared_native_cli, target):
+@pytest.mark.parametrize("host", [None, "claude-code", "codex", "antigravity"])
+@pytest.mark.parametrize("case,target,label,tip_index", [
+    ("stale", "origin/main", "origin/HEAD -> origin/release/old", 1),
+    ("stale", "origin/release/old", "origin/release/old", 1),
+    ("stale", "origin/HEAD", "origin/HEAD -> origin/release/old", 1),
+    ("stale", None, "origin/HEAD -> origin/release/old", 1),
+    ("local", "origin/main", "origin/HEAD -> origin/main", 2),
+    ("local-marker", "origin/main", "origin/HEAD -> origin/main", 2),
+    ("marker", None, "origin/HEAD -> origin/main", 2),
+    ("explicit-first", "origin/release", "origin/release", 1),
+    ("same-tip", "origin/release", "origin/release", 2),
+    ("remote-only", "main", "main", 2),
+    ("local-main", "main", "main", 1),
+    ("master-only", None, "origin/master", 1),
+    ("direct", None, "origin/HEAD", 1),
+])
+def test_policy_mixed_owner_record_is_identical(tmp_path, shared_native_cli, case, target, label, tip_index, host):
     repo = tmp_path / "sample"
-    cfg = 'schema = 1\nmode = "team"\n'
-    git_init_and_commit(repo, {CONFIG_REL: cfg})
-    write_init_files(repo, [], {}, {})
-    tip = git_commit_all(repo, "old policy")
-    git_run(repo, "update-ref", "refs/remotes/origin/release/old", tip)
-    git_run(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release/old")
-    (repo / CONFIG_REL).write_text(cfg + (f'target = "{target}"\n' if target else "# changed\n"))
-    head = git_commit_all(repo, "new policy")
-    git_run(repo, "update-ref", "refs/remotes/origin/main", head)
-    args = ["hook", "stop", "--host", "codex"]
-    py = subprocess.run([sys.executable, "-I", "-m", "goodfence", *args], cwd=repo, input=b"{}", capture_output=True, check=True)
-    rs = subprocess.run([shared_native_cli, *args], cwd=repo, input=b"{}", capture_output=True, check=True)
-    assert (py.stdout, py.stderr) == (rs.stdout, rs.stderr)
-    label = "origin/release/old" if target == "origin/release/old" else "origin/HEAD -> origin/release/old"
-    msg = json.loads(py.stdout)["stopReason"]
-    assert msg.startswith("Owner required: goodfence-policy-mixed: repository policy is out of sync in sample ")
-    assert f"HEAD {head[:12]} .goodfence/ differs from {label} {tip[:12]}" in msg
-    assert ("git remote set-head origin -a" in msg) == (target != "origin/release/old")
+    tips = stop_mixed_repo(repo, case, target)
+    hint = ("Pull or rebase, or run 'git remote set-head origin -a' if the default branch moved."
+            if " -> " in label else "Check the target and pull or rebase to sync policy.")
+    cause = (f"goodfence-policy-mixed: repository policy is out of sync in sample "
+             f"(HEAD {tips[0][:12]} .goodfence/ differs from {label} {tips[tip_index][:12]}). {hint}")
+    halt = json.dumps({"continue": False, "stopReason": f"Owner required: {cause}"}, separators=(",", ":"))
+    stdout = (halt + "\n").encode() if host in ("claude-code", "codex") else b"{}\n" if host else b""
+    stderr = f"goodfence stop hook: {cause}\n".encode()
+    args = ["hook", "stop", "--host", host] if host else ["hook", "stop"]
+    for engine in ([sys.executable, "-I", "-m", "goodfence"], [shared_native_cli]):
+        result = subprocess.run([*engine, *args], cwd=repo, input=b"{}", capture_output=True, timeout=30)
+        assert (result.returncode, result.stdout, result.stderr) == (0 if host else 2, stdout, stderr)

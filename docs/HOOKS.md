@@ -124,9 +124,11 @@ The native binary prints the same entries with its own path in place of `<python
 
 ### When repository policy is out of sync
 
-`Owner required: goodfence-policy-mixed` can appear even on a turn with no edits. Stop names the repository and the commits whose `.goodfence/` files differ. Check the target before pulling or rebasing. If the message shows `origin/HEAD ->` an old branch, confirm the remote default branch with the owner. The owner can run `git remote set-head origin -a` to refresh the local pointer after fetching the new branch.
+Policy can fall out of sync even on a turn with no edits. For Claude Code and Codex, the JSON `stopReason` on stdout starts with `Owner required: goodfence-policy-mixed:`. Direct Stop and Antigravity report `goodfence stop hook: goodfence-policy-mixed:` on stderr.
 
-Python `goodfence doctor` warns when `origin/HEAD` and the configured target disagree. A different target may be intentional. Doctor leaves Git refs unchanged.
+Stop names the repository and the commits whose `.goodfence/` files differ. Check the target before pulling or rebasing. If the message shows `origin/HEAD ->` an old branch, confirm the remote default branch with the owner. The owner can run `git remote set-head origin -a` to refresh the local pointer after fetching the new branch.
+
+Python `goodfence doctor` warns when `origin/HEAD` points to a missing branch or resolves to a different commit from the configured target. It also warns when the target explicitly names a different `origin` branch, even if both currently point to the same commit. A different target may be intentional. Doctor leaves Git refs unchanged.
 
 ## Git `pre-push` hook
 

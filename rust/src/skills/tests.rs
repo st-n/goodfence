@@ -27,13 +27,13 @@ fn manifest(rel: &str) -> String { std::fs::read_to_string(Path::new(env!("CARGO
 #[test]
 fn embedded_skill_and_next_steps_match_the_python_sources() {
     assert_eq!(SKILL_MD, manifest("../src/goodfence/_data/skills/goodfence/SKILL.md"));
-    let py = manifest("../src/goodfence/agent/next_steps.py");
-    for needle in [
-        "goodfence hook stop-config --host <claude-code|codex|antigravity>", "see `goodfence attach --help` (--pre-push)",
-        "goodfence impact --enable-local", "optional, off by default, never uploaded; a person must run it in a terminal",
-    ] {
-        assert!(py.contains(needle) && NEXT_STEPS.contains(needle), "{needle}");
-    }
+    let rendered = crate::supervisor::test_python()
+        .args(["-I", "-B", "-S", "-c", "import sys\nsys.path.insert(0, sys.argv[1])\n\
+                from goodfence.agent.next_steps import next_steps_text\nsys.stdout.buffer.write(next_steps_text().encode())"])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../src"))
+        .output().expect("Python is required to render next_steps_text()");
+    assert!(rendered.status.success(), "{}", String::from_utf8_lossy(&rendered.stderr));
+    assert_eq!(rendered.stdout, NEXT_STEPS.as_bytes());
     assert_eq!(
         NEXT_STEPS,
         "goodfence next steps\n  Stop hook:      goodfence hook stop-config --host <claude-code|codex|antigravity>\n\

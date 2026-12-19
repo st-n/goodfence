@@ -22,7 +22,7 @@ LOCAL_NOTE = "optional, off by default, never uploaded; a person must run it in 
 _LABEL = 16  # Width of the label column after a two-space indent.
 
 
-def _display_name(name: str) -> str:
+def display_name(name: str) -> str:
     """Keep each field within 96 displayed characters, including complete escapes."""
     parts = []
     remaining = 93
@@ -37,8 +37,8 @@ def _display_name(name: str) -> str:
 
 
 def policy_mixed(repo: Path, head: str, target: str, tip: str, via_origin_head: bool) -> str:
-    name = _display_name(repo.name or str(repo))
-    ref = _display_name(target.removeprefix("refs/remotes/"))
+    name = display_name(repo.name or str(repo))
+    ref = display_name(target.removeprefix("refs/remotes/"))
     hint = "Check the target and pull or rebase to sync policy."
     if via_origin_head:
         ref = f"origin/HEAD -> {ref}"

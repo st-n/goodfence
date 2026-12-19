@@ -665,35 +665,35 @@ def doctor_hooks_row(toplevel: Path, hooks: Path, is_default: bool) -> tuple[str
 
 
 def stop_target_label(repo: Path, target: str, configured: str | None, run) -> tuple[str, bool]:
-    """Annotate the selected comparison only when it came through the symbolic remote HEAD."""
+    """Keep an explicit target's spelling. Only a symbolic default merits the set-head hint."""
     origin = "refs/remotes/origin/HEAD"
-    alias = target in (origin, "origin/HEAD")
-    if not alias and (configured in (target, target.removeprefix("refs/remotes/")) or not target.startswith("refs/remotes/origin/")):
-        return target, False
+    if configured and configured not in (origin, "origin/HEAD"):
+        return configured, False
+    if target in (origin, "origin/HEAD") and (names := target_specs(repo, target, run)):
+        target = names[0]
     rc, ref, _ = run(repo, ["symbolic-ref", "-q", origin])
-    ref = ref.rstrip("\n")
-    if not rc and ref.startswith("refs/remotes/origin/") and (target == ref or alias):
-        return ref, True
-    return target, False
+    return target, not rc and target.startswith("refs/remotes/origin/") and target == ref.rstrip("\n")
 
 
-def origin_head_warning(repo: Path, target: str, run, resolve) -> str | None:
-    # Probe the exact ref first. Normal target resolution falls back to main/master.
+def origin_head_warning(repo: Path, target: str | None, run, resolve, display) -> str | None:
+    """Probe the exact remote HEAD without the normal main/master fallback."""
     origin = "refs/remotes/origin/HEAD"
     rc, ref, _ = run(repo, ["symbolic-ref", "-q", origin])
-    if rc and run(repo, ["show-ref", "--verify", "--quiet", origin])[0]:
+    if rc not in (0, 1) or (not rc and not ref.startswith("refs/remotes/origin/")):
         return None
-    remote = origin if rc else ref.rstrip("\n")
-    actual, configured = resolve(repo, remote)[0], resolve(repo, target)[0]
-    if not actual or not configured:
+    branch = ref.rstrip("\n").removeprefix("refs/remotes/") if not rc else None
+    status, oid, _ = run(repo, ["rev-parse", "--verify", "-q", "--end-of-options", origin + "^{commit}"])
+    if status == 1 and branch and run(repo, ["show-ref", "--verify", "--quiet", origin])[0] == 1:
+        return f"git: origin/HEAD is dangling ({display(branch)} is missing). Run `git remote set-head origin -a`."
+    if status or not target:
         return None
-    try:
-        names = target_specs(repo, target, run)
-    except ValueError:
-        names = []
-    if actual == configured and (not names or remote in names):
+    name = target.removeprefix("refs/remotes/")
+    if name in (branch, "origin/HEAD"):
         return None
-    label = remote.removeprefix("refs/remotes/")
-    return (f"git: origin/HEAD ({label[:96]} {actual[:12]}) differs from configured target "
-            f"({target[:96]} {configured[:12]}). This may be intentional or origin/HEAD may be stale. "
-            "If the default branch moved, run 'git remote set-head origin -a'.")
+    configured = resolve(repo, target)[0]
+    different_branch = branch and name.startswith("origin/")
+    if not configured or (oid.strip() == configured and not different_branch):
+        return None
+    return (f"git: origin/HEAD ({display(branch or 'origin/HEAD')} {oid[:12]}) differs from configured target "
+            f"({display(target)} {configured[:12]}). This may be intentional or origin/HEAD may be stale. "
+            "If the default branch moved, run `git remote set-head origin -a`.")
