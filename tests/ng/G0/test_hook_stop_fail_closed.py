@@ -382,7 +382,7 @@ def test_antigravity_python_native_differential_parity(tmp_path, shared_native_c
     ("remote-only", "main", "main", 2),
     ("local-main", "main", "main", 1),
     ("master-only", None, "origin/master", 1),
-    ("direct", None, "origin/HEAD", 1),
+    ("direct", None, "origin/HEAD", 1), ("direct==HEAD", None, "origin/main", 2),
 ])
 def test_policy_mixed_owner_record_is_identical(tmp_path, shared_native_cli, case, target, label, tip_index, host):
     repo = tmp_path / "sample"

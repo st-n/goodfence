@@ -209,8 +209,8 @@ def stop_mixed_repo(repo: Path, case: str, target: str | None) -> tuple[str, str
         git_run(repo, "update-ref", origin + "master", first)
         return head, first, second
     git_run(repo, "update-ref", origin + "main", head if case == "stale" else second)
-    if case == "direct":
-        git_run(repo, "update-ref", origin + "HEAD", first)
+    if case in ("direct", "direct==HEAD"):
+        git_run(repo, "update-ref", origin + "HEAD", "HEAD" if case == "direct==HEAD" else first)
     elif case == "stale":
         git_run(repo, "update-ref", origin + "release/old", first)
         git_run(repo, "symbolic-ref", origin + "HEAD", origin + "release/old")
