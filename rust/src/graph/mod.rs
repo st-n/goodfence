@@ -3,6 +3,7 @@
 pub mod clones;
 mod id;
 mod layers;
+pub mod reach;
 mod util;
 pub use id::family_id;
 pub use layers::*;
