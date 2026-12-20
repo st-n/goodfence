@@ -283,6 +283,32 @@ struct Binding {
     base: PathBuf,
 }
 
+#[cfg(windows)]
+fn same_dir_handles(a: &Dir, b: &Dir) -> Result<bool> {
+    let (a_id, b_id) = (a.dir_identity()?, b.dir_identity()?);
+    Ok(
+        a_id.volume_id == b_id.volume_id
+            && a_id.file_id == b_id.file_id
+            && a.canonical_root_key()? == b.canonical_root_key()?,
+    )
+}
+
+fn same_dir_path(actual: &Path, expected: &Path, expected_dir: &Dir) -> Result<bool> {
+    if actual == expected {
+        return Ok(true);
+    }
+    #[cfg(windows)]
+    {
+        let resolved = anchor(actual)?;
+        same_dir_handles(&resolved, expected_dir)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = expected_dir;
+        Ok(false)
+    }
+}
+
 fn bind(root: &Dir, path: &Path) -> Result<Binding> {
     let mut forbidden = vec![root.canonical_root_key()?];
     let marker = entry(root, ".git")?.ok_or_else(config_error)?;
@@ -315,15 +341,21 @@ fn bind(root: &Dir, path: &Path) -> Result<Binding> {
             custody::validate_repo_path_component(name)?;
             let here = base.join("worktrees").join(name);
             let dir = wts.open_child_dir(name)?;
-            check(pointer(&dir, "commondir", "", &here)? == base)?;
+            check(same_dir_path(&pointer(&dir, "commondir", "", &here)?, &base, &common)?)?;
             let back = pointer(&dir, "gitdir", "", &here)?;
             check(back.ends_with(".git"))?;
             let checkout = back.parent().ok_or_else(config_error)?;
             let linked = anchor(checkout)?;
-            check(pointer(&linked, ".git", "gitdir: ", checkout)? == here)?;
-            forbidden.push(linked.canonical_root_key()?);
+            check(same_dir_path(&pointer(&linked, ".git", "gitdir: ", checkout)?, &here, &dir)?)?;
+            let linked_key = linked.canonical_root_key()?;
+            forbidden.push(linked_key.clone());
             if here == admin {
-                check(checkout == path && linked.canonical_root_key()? == forbidden[0])?;
+                #[cfg(windows)]
+                let same_checkout =
+                    checkout == path || (linked_key == forbidden[0] && same_dir_handles(&linked, root)?);
+                #[cfg(not(windows))]
+                let same_checkout = checkout == path;
+                check(same_checkout && linked_key == forbidden[0])?;
                 bound = Some(dir);
             }
         }
@@ -557,14 +589,38 @@ impl Admin {
         } else {
             let target = pointer(&dir, ".git", "gitdir: ", &self.path.join(path))?;
             let suffix = format!("modules/{path}");
-            check(target == self.base.join(&suffix) || target == self.admin.join(&suffix))?;
-            (descend(if target.starts_with(&self.admin) { &self.git } else { &self.common }, &suffix)?, target)
+            let expected_admin = self.admin.join(&suffix);
+            let expected_base = self.base.join(&suffix);
+            let module_dir = if target == expected_admin {
+                descend(&self.git, &suffix)?
+            } else if target == expected_base {
+                descend(&self.common, &suffix)?
+            } else {
+                #[cfg(windows)]
+                {
+                    let mut matched = None;
+                    for (parent, expected) in [(&self.git, &expected_admin), (&self.common, &expected_base)] {
+                        if let Ok(cand) = descend(parent, &suffix)
+                            && same_dir_path(&target, expected, &cand)?
+                        {
+                            matched = Some(cand);
+                            break;
+                        }
+                    }
+                    matched.ok_or_else(invalid)?
+                }
+                #[cfg(not(windows))]
+                {
+                    return Err(invalid());
+                }
+            };
+            (module_dir, target)
         };
         check(entry(&admin, "commondir")?.is_none())?;
         let (cfg, _) = configuration(&admin, &admin, true)?;
         check(!cfg.bare)?;
         if let Some(back) = &cfg.worktree {
-            check(joined(&location, back)? == self.path.join(path))?;
+            check(same_dir_path(&joined(&location, back)?, &self.path.join(path), &dir)?)?;
         } else {
             check(marker.kind == EntryKind::Dir)?;
         }
@@ -651,7 +707,7 @@ impl Admin {
         let (cfg, config_digest) = configuration(&common, &git, sub)?;
         check(cfg.bare != sub)?;
         if let Some(back) = &cfg.worktree {
-            check(joined(&admin, back)? == path)?;
+            check(same_dir_path(&joined(&admin, back)?, &path, &root)?)?;
         }
         let forbidden = vec![root.canonical_root_key()?, git.canonical_root_key()?];
         let info_attrs = optional(&common, "info/attributes", 1 << 20)?.unwrap_or_default();

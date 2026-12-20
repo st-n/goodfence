@@ -175,6 +175,13 @@ impl SafeDirHandle {
         metadata::check_expected_identity(&id, expected)?;
         Ok((h, id))
     }
+    pub(crate) fn verify_single_link(&self, name: &str, expected: &FileIdentity) -> FenceResult<()> {
+        let (h, _) = self.open_child_file(name, Some(expected))?;
+        if fstat_fd(h.fd)?.st_nlink != 1 {
+            return Err(fe(ErrorKind::UnsafeAcl, "goodfence-hardlink", "expected a single-link file"));
+        }
+        Ok(())
+    }
     pub fn read_dir_entries(&self) -> FenceResult<Vec<DirEntryMeta>> {
         let dup = unsafe { libc::fcntl(self.fd, libc::F_DUPFD_CLOEXEC, 0) };
         if dup < 0 { return Err(last_e("goodfence-dup")); }

@@ -3,6 +3,7 @@
 pub(crate) mod bootstrap;
 mod diff;
 mod findings;
+pub mod local;
 mod lockfiles;
 mod policy;
 mod rekey;

@@ -191,6 +191,14 @@ impl SafeDirHandle {
         metadata::check_expected_identity(&id, expected)?;
         Ok((fh, id))
     }
+    pub(crate) fn verify_single_link(&self, name: &str, expected: &FileIdentity) -> FenceResult<()> {
+        let (fh, _) = self.open_child_file(name, Some(expected))?;
+        let (_, _, info) = query_info(fh.handle)?;
+        if info.NumberOfLinks != 1 || info.DeletePending {
+            return Err(fe(ErrorKind::UnsafeAcl, "goodfence-hardlink", "expected a single-link file"));
+        }
+        Ok(())
+    }
     pub fn read_dir_entries(&self) -> FenceResult<Vec<DirEntryMeta>> { self.read_dir_entries_with_buf(&mut [0; 8192]) }
     pub(crate) fn read_dir_entries_with_buf(&self, buf: &mut [u64; 8192]) -> FenceResult<Vec<DirEntryMeta>> {
         let (mut out, mut restart) = (Vec::new(), true);
