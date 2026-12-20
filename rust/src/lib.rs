@@ -8,6 +8,7 @@ pub mod custody;
 pub mod failpoints;
 pub mod git;
 pub mod lease;
+pub mod lockfiles;
 pub mod sys;
 pub mod types;
 pub mod upgrade;
