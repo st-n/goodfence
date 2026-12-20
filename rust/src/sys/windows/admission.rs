@@ -1,5 +1,7 @@
 //! A private Windows writer owns a destination for one rename through close.
 //! Only active attempts and waiters occupy the table. Retries queue at the tail.
+#[cfg(test)]
+use crate::sys::publication_trace as trace;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -28,6 +30,8 @@ pub(super) struct Turn(Arc<Key>);
 
 #[derive(Clone, Copy)]
 struct Wait {
+    #[cfg(test)]
+    progress: u32,
     gap: Duration,
     until: Instant,
     limit: Instant,
@@ -37,6 +41,8 @@ impl Wait {
     fn new(start: Instant, left: Duration, extra: Duration) -> Self {
         let until = start + left;
         Self {
+            #[cfg(test)]
+            progress: 0,
             gap: left,
             until,
             limit: until + extra,
@@ -45,8 +51,30 @@ impl Wait {
 
     fn advance(&mut self, now: Instant) {
         if now < self.until {
+            #[cfg(test)]
+            {
+                self.progress += 1;
+            }
             self.until = (now + self.gap).min(self.limit);
         }
+    }
+
+    #[cfg(test)]
+    fn observe(self, now: Instant, event: &'static str, head: Option<&Entry>) {
+        // Nonzero head identifies a ticket. Low bit 1 means queued, 0 held.
+        let key = head.map_or(0, |e| {
+            u64::from(e.ticket) * 2 + u64::from(e.waiting.is_some())
+        });
+        trace::locked(
+            now,
+            event,
+            [
+                key,
+                trace::ns(self.until.saturating_duration_since(now)),
+                trace::ns(self.limit - self.until),
+                u64::from(self.progress),
+            ],
+        );
     }
 
     // The two balances always sum to the old total minus time spent queued.
@@ -56,6 +84,8 @@ impl Wait {
 }
 
 struct Entry {
+    #[cfg(test)]
+    ticket: u32,
     key: Arc<Key>,
     // A granted turn never expires. Its writer may still own the published handle.
     waiting: Option<Wait>,
@@ -88,6 +118,12 @@ impl Destination {
         let start = Instant::now();
         let busy = first(&mut entries, &self.key, start).is_some();
         entries.push(Entry {
+            #[cfg(test)]
+            ticket: trace::locked(
+                start,
+                if busy { "queue" } else { "take" },
+                [trace::ns(*left), trace::ns(self.extra), 0, 0],
+            ),
             key: self.key.clone(),
             waiting: busy.then(|| Wait::new(start, *left, self.extra)),
         });
@@ -106,16 +142,26 @@ impl Destination {
                 .find(|e| Arc::ptr_eq(&e.key, &self.key))?
                 .waiting?;
             if now >= wait.until {
+                #[cfg(test)]
+                wait.observe(
+                    now,
+                    "expire",
+                    first(&mut entries, &self.key, now).as_deref(),
+                );
                 return None;
             }
             let head = first(&mut entries, &self.key, now)?;
             if Arc::ptr_eq(&head.key, &self.key) {
+                #[cfg(test)]
+                wait.observe(now, "grant", Some(head));
                 head.waiting = None;
                 (*left, self.extra) = wait.remaining(now);
                 return Some(turn);
             }
             // A descheduled head can expire without waking to remove itself.
             let wake = head.waiting.map_or(wait.until, |w| w.until.min(wait.until));
+            #[cfg(test)]
+            wait.observe(now, "wait", Some(head));
             (entries, _) = CHANGED
                 .wait_timeout(entries, wake - now)
                 .unwrap_or_else(|e| e.into_inner());
@@ -127,6 +173,17 @@ fn release(entries: &mut Vec<Entry>, key: &Arc<Key>, now: Instant) {
     let Some(index) = entries.iter().position(|e| Arc::ptr_eq(&e.key, key)) else {
         return;
     };
+    #[cfg(test)]
+    {
+        let tag = if entries[index].waiting.is_some() {
+            "cancel"
+        } else if std::thread::panicking() {
+            "unwind"
+        } else {
+            "release"
+        };
+        trace::locked(now, tag, [u64::from(entries[index].ticket), 0, 0, 0]);
+    }
     let holder = entries.remove(index).waiting.is_none();
     if holder && !std::thread::panicking() {
         // A failed attempt also vacates its place. It can only retry behind us.
@@ -146,6 +203,8 @@ impl Drop for Turn {
         release(&mut entries, &self.0, Instant::now());
         drop(entries);
         CHANGED.notify_all();
+        #[cfg(test)]
+        trace::mark("notified", 0);
     }
 }
 
@@ -178,6 +237,7 @@ mod tests {
         let now = Instant::now();
         let key = || Arc::new(Key(3, 4, "pending".into()));
         let entry = |waiting_until: Option<Instant>| Entry {
+            ticket: 0,
             key: key(),
             waiting: waiting_until.map(|until| Wait::new(until, Duration::ZERO, Duration::ZERO)),
         };
@@ -255,6 +315,7 @@ mod tests {
         let at = |ms| start + Duration::from_millis(ms);
         let key = || Arc::new(Key(11, 2, "progress".into()));
         let queued = |key, t| Entry {
+            ticket: 0,
             key,
             waiting: Some(Wait::new(t, ALLOWANCE, ALLOWANCE)),
         };
@@ -263,6 +324,7 @@ mod tests {
         let cancelled = key();
         let mut entries = vec![
             Entry {
+                ticket: 0,
                 key: active.clone(),
                 waiting: None,
             },

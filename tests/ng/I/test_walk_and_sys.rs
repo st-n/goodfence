@@ -297,22 +297,52 @@ fn atomic_write_private_16_writer_race_and_durability() {
     let tmp = TempDirGuard::new("atomic_16w");
     let dir_path = tmp.path.clone();
     let barrier = Arc::new(Barrier::new(16));
-    let mut handles = Vec::new();
+    #[cfg(windows)]
+    use crate::sys::publication_trace::{Capture, mark};
+    #[cfg(windows)]
+    let capture = Capture::new();
+    // A partial spawn must not strand the first workers at a 16-party barrier.
+    let started = Arc::new(std::sync::OnceLock::<bool>::new());
+    let mut handles = Vec::with_capacity(16);
     for wid in 0..16usize {
         let p = dir_path.clone();
         let b = Arc::clone(&barrier);
-        handles.push(std::thread::spawn(move || {
-            let dir = SafeDirHandle::open_root(&p).unwrap();
+        let ready = started.clone();
+        #[cfg(windows)]
+        let recorder = capture.clone();
+        let worker = std::thread::Builder::new().spawn(move || {
+            let opened = std::panic::catch_unwind(|| SafeDirHandle::open_root(&p));
+            #[cfg(windows)]
+            let traced = std::panic::catch_unwind(|| recorder.begin(wid));
+            if !*ready.wait() { return; }
             b.wait();
+            #[cfg(windows)]
+            let _worker = traced.unwrap();
+            let dir = opened.unwrap().unwrap();
             for iter in 0..8usize {
                 let payload = format!("HEADER:{wid:02}:{iter:02}:{}:END", "X".repeat(256));
-                atomic_write_private(&dir, "witness.dat", payload.as_bytes()).expect("atomic write succeeds");
+                #[cfg(windows)]
+                mark("start", iter as u64);
+                let result = atomic_write_private(&dir, "witness.dat", payload.as_bytes());
+                #[cfg(windows)]
+                mark(if result.is_ok() { "ok" } else { "err" }, iter as u64);
+                result.expect("atomic write succeeds");
             }
-        }));
+        });
+        let Ok(handle) = worker else { break };
+        handles.push(handle);
     }
-    for h in handles {
-        h.join().unwrap();
+    let count = handles.len();
+    started.set(count == 16).unwrap();
+    let mut failed = 0u16;
+    for (wid, worker) in handles.into_iter().enumerate() {
+        if worker.join().is_err() { failed |= 1 << wid; }
     }
+    // The directory stays live through every join, including a failed writer.
+    #[cfg(windows)]
+    let _failure = capture.on_failure(count, failed);
+    assert_eq!(count, 16, "could not start every writer");
+    assert_eq!(failed, 0, "atomic writer failure bitmask");
     let final_bytes = std::fs::read(dir_path.join("witness.dat")).unwrap();
     let text = std::str::from_utf8(&final_bytes).expect("valid utf8");
     assert!(text.starts_with("HEADER:") && text.ends_with(":END"), "torn read detected: {text:?}");
