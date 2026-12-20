@@ -4,9 +4,9 @@
 
 use crate::authority::FILES;
 use crate::custody::paths::fold_key;
-use crate::git::{self, Dir, admin::Admin};
+use crate::git::{self, Dir};
 use crate::graph::sha256;
-use crate::stop::{authority::discover_git_toplevel, safe_display_text};
+use crate::stop::safe_display_text;
 use crate::supervisor::parse_strict_json;
 use crate::types::{DirEntryMeta, EntryKind, FileIdentity};
 use serde_json::Value;
@@ -232,19 +232,7 @@ fn verify_unlinked_regular(
 
 /// Observe one checkout root purely read-only without selecting or mutating authority.
 pub fn observe_root(root: &Path) -> Result<StatusObservation, &'static str> {
-    let top = discover_git_toplevel(root).map_err(|_| "unsupported or missing folder")?;
-    let parent = root.parent().ok_or("repository required")?;
-    if top.as_deref() != Some(root)
-        || discover_git_toplevel(parent)
-            .map_err(|_| "uncertain ancestry")?
-            .is_some()
-    {
-        return Err("expected an unambiguous top-level checkout");
-    }
-    let admin = Admin::open(root).map_err(|_| "unsupported repository binding")?;
-    if !admin.matches_environment() || admin.git.path() != root.join(".git") {
-        return Err("expected own same-directory repository");
-    }
+    let admin = super::open_status_checkout(root)?;
     let contents = admin
         .root
         .read_dir_entries()
@@ -439,36 +427,4 @@ pub fn status_for_os_args(args: &[OsString]) -> StatusOutput {
         },
         StatusCliAction::Run(path) => status_for_path(path),
     }
-}
-
-/// Print-and-return entry point matching Snapshot E's CLI surface (ready for integrator wiring).
-pub fn dispatch(args: &[String]) -> i32 {
-    let output = match parse_status_args(args) {
-        StatusCliAction::Help => StatusOutput {
-            exit_code: 0,
-            stdout: format!("{USAGE}\n"),
-            stderr: String::new(),
-        },
-        StatusCliAction::Usage => StatusOutput {
-            exit_code: 2,
-            stdout: String::new(),
-            stderr: format!("{USAGE}\n"),
-        },
-        StatusCliAction::Unsupported(verb) => StatusOutput {
-            exit_code: 2,
-            stdout: String::new(),
-            stderr: format!(
-                "goodfence-unsupported-native: {}\n",
-                safe_display_text(verb)
-            ),
-        },
-        StatusCliAction::Run(path) => status_for_path(path),
-    };
-    if !output.stdout.is_empty() {
-        print!("{}", output.stdout);
-    }
-    if !output.stderr.is_empty() {
-        eprint!("{}", output.stderr);
-    }
-    output.exit_code
 }
