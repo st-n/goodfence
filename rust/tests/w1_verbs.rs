@@ -968,3 +968,51 @@ fn stop_aliases_positive_and_negative_controls() {
         );
     }
 }
+
+fn hook_cli(cwd: &Path, args: &[&str]) -> (i32, Vec<u8>, String) {
+    let spec = ChildSpec {
+        exe: env!("CARGO_BIN_EXE_goodfence").into(),
+        cwd: cwd.to_owned(),
+        args: std::iter::once("hook")
+            .chain(args.iter().copied())
+            .map(str::to_owned)
+            .collect(),
+        env_overrides: vec![],
+        stdout_limit: 4096,
+        stderr_limit: 4096,
+    };
+    let out = run_child_with_deadline(&spec, Instant::now() + Duration::from_secs(15)).unwrap();
+    (out.exit_code.unwrap(), out.stdout, String::from_utf8(out.stderr).unwrap())
+}
+
+#[test]
+fn stop_cli_aliases_select_the_same_root_and_keep_host_options() {
+    let temp = TempRoot::new("stop-cli");
+    let run = |args: &[&str]| hook_cli(temp.path(), args);
+    let clean = run(&["stop", "--root", ".", "--deadline-ms", "5000"]);
+    assert_eq!(clean, (0, vec![], String::new()));
+    assert_eq!(run(&["stop", "--repo", ".", "--no-cache", "--timeout", "5"]), clean);
+    let missing = run(&["stop", "--root", "missing", "--host", "codex"]);
+    assert_eq!(missing.0, 0);
+    let halt: serde_json::Value = serde_json::from_slice(&missing.1).unwrap();
+    assert_eq!(halt["continue"], false);
+    assert_eq!(run(&["stop", "--timeout=5", "--host", "codex", "--repo=missing"]), missing);
+}
+
+#[test]
+fn stop_cli_refuses_conflicts_and_bad_values_before_host_delivery() {
+    let temp = TempRoot::new("stop-refusals");
+    for (args, diagnostic) in [
+        (&["stop", "--repo", ".", "--root", "."][..], "cannot combine"),
+        (&["stop", "--timeout", "5", "--deadline-ms", "5000"], "cannot combine"),
+        (&["stop", "--timeout=5", "--timeout", "5"], "duplicate"),
+        (&["stop", "--repo", "--no-cache"], "missing value"),
+        (&["stop", "--host", "codex", "--timeout", "0"], "greater than zero"),
+        (&["stop", "--timeout=18446744073709552"], "overflows"),
+        (&["stop-config", "--host", "codex", "--repo", "."], "unsupported"),
+    ] {
+        let (code, stdout, stderr) = hook_cli(temp.path(), args);
+        assert_eq!(code, 2, "{args:?}");
+        assert!(stdout.is_empty() && stderr.contains(diagnostic), "{args:?}: {stderr}");
+    }
+}

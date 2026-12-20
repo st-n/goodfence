@@ -1,6 +1,5 @@
 #![forbid(unsafe_code)]
 //! Fail-closed parser for Stop CLI `--repo <path>` and `--timeout <seconds>` aliases.
-//! Ready for integrator wiring into `cli.rs` without changing existing dispatch behavior.
 
 use crate::stop::DEFAULT_STOP_TIMEOUT_S;
 use std::ffi::OsStr;
@@ -181,6 +180,12 @@ where
         };
         decoded.push(text.to_owned());
     }
+    parse_stop_aliases(decoded.iter().map(String::as_str))
+}
+
+pub(crate) fn parse_stop_aliases<'a>(
+    mut it: impl Iterator<Item = &'a str>,
+) -> Result<StopAliasArgs, StopAliasError> {
     let mut out = StopAliasArgs {
         root: None,
         deadline_ms: None,
@@ -188,7 +193,6 @@ where
     };
     let mut seen_root = None;
     let mut seen_deadline = None;
-    let mut it = decoded.iter().map(String::as_str);
     while let Some(token) = it.next() {
         let (flag, inline) = match token.split_once('=') {
             Some((k, v)) => (k, Some(v)),

@@ -79,7 +79,7 @@ fn dispatch_hook(args: &[String]) -> FenceResult<i32> {
         .next()
         .ok_or_else(|| invalid("expected stop or stop-config"))?;
     let mut no_cache = cache_veto();
-    let mut root_explicit = false;
+    let mut aliases = Vec::new();
     #[cfg(windows)]
     let mut shell = None;
     let mut opts = stop::StopArgs {
@@ -90,6 +90,10 @@ fn dispatch_hook(args: &[String]) -> FenceResult<i32> {
     while let Some(flag) = it.next() {
         if command == "stop" && flag == "--no-cache" {
             no_cache = true;
+            continue;
+        }
+        if command == "stop" && flag.contains('=') {
+            aliases.push(flag);
             continue;
         }
         let value = it
@@ -104,18 +108,20 @@ fn dispatch_hook(args: &[String]) -> FenceResult<i32> {
             "--host" if opts.host.is_none() => {
                 opts.host = Some(stop::adapter::validate_config_host(value)?.into());
             }
-            "--root" if command == "stop" => {
-                opts.root = value.into();
-                root_explicit = true;
-            }
-            "--deadline-ms" if command == "stop" => {
-                opts.deadline_ms = value.parse().map_err(|_| invalid("invalid deadline"))?;
-            }
+            _ if command == "stop" => aliases.extend([flag, value]),
             _ => return Err(invalid(format!("unsupported hook argument {flag}"))),
         }
     }
     match command {
-        "stop" => stop::run_hook_stop_from_cli(&opts, root_explicit, no_cache),
+        "stop" => {
+            let parsed = crate::verbs::stop_aliases::parse_stop_aliases(aliases.into_iter())
+                .map_err(|err| invalid(err.to_string()))?;
+            if let Some(root) = parsed.root {
+                opts.root = root;
+            }
+            opts.deadline_ms = parsed.deadline_ms.unwrap_or_default();
+            stop::run_hook_stop_from_cli(&opts, parsed.root_explicit, no_cache)
+        }
         "stop-config" => {
             let host = opts
                 .host
