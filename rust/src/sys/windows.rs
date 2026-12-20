@@ -6,6 +6,8 @@ use windows_sys::Wdk::{Foundation::OBJECT_ATTRIBUTES, Storage::FileSystem::*};
 use windows_sys::Win32::{Foundation::*, Security::{ACE_HEADER, Authorization::*, *}, Storage::FileSystem::*, System::IO::*, System::Threading::*};
 mod admission;
 #[cfg(test)]
+use super::publication_trace as trace;
+#[cfg(test)]
 mod tests;
 const _: () = assert!(offset_of!(FILE_ID_EXTD_DIR_INFORMATION, FileName) == 88);
 const SHARE_ALL: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
@@ -73,6 +75,8 @@ fn try_create_rel(parent: HANDLE, name: &str, op: RelativeOpen) -> FenceResult<O
     let flags = options | FILE_OPEN_REPARSE_POINT | no_recall | FILE_SYNCHRONOUS_IO_NONALERT;
     let st = unsafe { NtCreateFile(&mut h, access | SYNCHRONIZE, &oa, &mut iosb, null(),
         file_attrs, share, disposition, flags, null(), 0) };
+    #[cfg(test)]
+    trace::mark("created", st as u32 as u64);
     if !sd.is_null() { unsafe { LocalFree(sd.cast()); } }
     if st == STATUS_OBJECT_NAME_NOT_FOUND { return Ok(None); }
     if st < 0 || h.is_null() { return Err(fe(ErrorKind::IoRefusal, "goodfence-ntopen", format!("0x{:08x}", st as u32))); }
@@ -311,6 +315,8 @@ impl Rename {
             // A sharing violation may have delayed us long enough for a
             // user edit. Revalidate on each attempt, including the first.
             check()?;
+            #[cfg(test)]
+            trace::mark("attempt", attempt as u64);
             let turn = match &mut private {
                 None => None,
                 Some(dest) => Some(dest.enter(&mut left).ok_or_else(|| {
@@ -326,7 +332,11 @@ impl Rename {
             // its ReplaceIfExists byte and leaves the padding zero.
             let mut rename = |class| unsafe { NtSetInformationFile(file.as_raw_handle(), &mut iosb,
                 std::ptr::from_ref(self).cast(), size as u32, class) };
+            #[cfg(test)]
+            trace::mark("rename", 0);
             let st = with_legacy_info(rename(FileRenameInformationEx), || rename(FileRenameInformation));
+            #[cfg(test)]
+            trace::mark("status", st as u32 as u64);
             if st >= 0 { return Ok(turn); }
             drop(turn);
             if matches!(st, STATUS_ACCESS_DENIED | STATUS_SHARING_VIOLATION | STATUS_OBJECT_NAME_NOT_FOUND)
@@ -334,6 +344,8 @@ impl Rename {
                 last = Some(st as u32);
                 #[cfg(test)]
                 if let Some(pause) = tests::BEFORE_RETRY.take() { pause(); }
+                #[cfg(test)]
+                trace::mark("retry", trace::ns(delay));
                 std::thread::sleep(delay);
                 attempt += 1;
             } else {
@@ -357,6 +369,8 @@ fn atomic_write(dir: &SafeDirHandle, name: &str, data: &[u8], sddl: Option<&'sta
         let id = dir.dir_identity()?;
         Some(admission::Destination::new(id.volume_id, id.file_id, name))
     } else { None };
+    #[cfg(test)]
+    trace::mark("creating", 0);
     let h = nt_create_rel(dir.handle, &super::temp::next_temp_name(), RelativeOpen::Temporary(sddl))?;
     // FILE_CREATE gave us a unique synchronous write-through handle with DELETE.
     // Flush the writable file before publication. Never reopen the temporary.
@@ -371,10 +385,16 @@ fn atomic_write(dir: &SafeDirHandle, name: &str, data: &[u8], sddl: Option<&'sta
             turn = target.publish(&file, check, private)?;
             Ok(())
         });
+    #[cfg(test)]
+    trace::mark("disposing", u64::from(result.is_err()));
     if result.is_err() { let _ = dispose(h); }
     #[cfg(test)]
     if result.is_ok() && let Some(pause) = tests::BEFORE_CLOSE.take() { pause(); }
+    #[cfg(test)]
+    trace::mark("close", 0);
     drop(file);
+    #[cfg(test)]
+    trace::mark("closed", 0);
     drop(turn);
     result
 }

@@ -6,6 +6,8 @@ pub use private_dir::{create_private_dir, open_private_dir};
 #[cfg(unix)]
 pub(crate) use private_dir::{verify_lease_file_handle, verify_lease_parent};
 mod temp;
+#[cfg(all(test, windows))]
+pub(crate) mod publication_trace;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
