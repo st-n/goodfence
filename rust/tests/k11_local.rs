@@ -6,12 +6,14 @@ use goodfence_native::{
         FILES,
         local::{
             Change, FileState, LocalMismatch, LocalPin, LocalSnapshot, LocalStatus, Observation,
-            PinError, PinSlotKind, StoredPin, Worktree, WorktreeInspection,
+            PinError, StoredPin, Worktree, WorktreeInspection,
         },
     },
     supervisor::{ChildSpec, run_child_with_deadline},
     types::{ErrorKind, FenceError, FileIdentity},
 };
+#[cfg(unix)]
+use goodfence_native::authority::local::PinSlotKind;
 use sha2::{Digest, Sha256};
 use std::{
     fs,

@@ -8,12 +8,16 @@ use goodfence_native::verbs::policy_status::{
     status_for_path,
 };
 use goodfence_native::verbs::stop_aliases::{
-    DEFAULT_TIMEOUT_S, MS_PER_SECOND, StopAliasArgs, StopAliasError, parse_repo_path_os,
-    parse_stop_aliases_os, parse_timeout_seconds, parse_timeout_seconds_os, seconds_to_ms,
+    DEFAULT_TIMEOUT_S, MS_PER_SECOND, StopAliasArgs, StopAliasError, parse_stop_aliases_os,
+    parse_timeout_seconds, seconds_to_ms,
 };
+#[cfg(unix)]
+use goodfence_native::verbs::stop_aliases::{parse_repo_path_os, parse_timeout_seconds_os};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::ffi::{OsStr, OsString};
+#[cfg(unix)]
+use std::ffi::OsStr;
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;

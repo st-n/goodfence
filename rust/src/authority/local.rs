@@ -714,6 +714,7 @@ mod tests {
     };
 
     const LOCAL: &[u8] = b"schema=1\r\nmode=\"local\"\r\ntarget=\"topic/main\"\r\n";
+    #[cfg(unix)]
     const LOCAL_DIGEST: &str = "bfd384d0b9ebdce10bc32ab92716053d91462c58eb81d31e364771716516ccef";
     const BASELINE: &[u8] = b"schema=1\ndetector=\"goodfence/2\"\n";
 
