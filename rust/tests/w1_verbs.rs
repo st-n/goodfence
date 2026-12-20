@@ -315,8 +315,8 @@ fn policy_status_all_ten_boundary_controls() {
         ],
     );
     let expected_ok = format!(
-        "goodfence policy status: OK (pin matches at {}/.git/{PIN_FILE})\n",
-        sample.display()
+        "goodfence policy status: OK (pin matches at {})\n",
+        sample.join(".git").join(PIN_FILE).display()
     );
     let ok = status_for_path(sample.to_str().expect("utf8"));
     assert_eq!(ok.exit_code, 0);
@@ -437,8 +437,8 @@ fn policy_status_equal_and_drift_rendering() {
     assert_eq!(
         ok.stdout,
         format!(
-            "goodfence policy status: OK (pin matches at {}/.git/{PIN_FILE})\n",
-            repo.display()
+            "goodfence policy status: OK (pin matches at {})\n",
+            repo.join(".git").join(PIN_FILE).display()
         )
     );
     assert!(ok.stderr.is_empty());
@@ -456,7 +456,15 @@ fn policy_status_equal_and_drift_rendering() {
         assert!(dot_out.stdout.contains("OK (pin matches at "));
         let decoy_cwd = status_for_path(decoy.to_str().expect("utf8"));
         assert_eq!(decoy_cwd.exit_code, 0);
-        assert!(decoy_cwd.stdout.contains("nearby/.git/goodfence-policy-pin.json"));
+        assert!(
+            decoy_cwd.stdout.contains(
+                &Path::new("nearby")
+                    .join(".git")
+                    .join(PIN_FILE)
+                    .display()
+                    .to_string()
+            )
+        );
     }
 
     // Mode flips on all 4 files.
@@ -660,11 +668,24 @@ fn policy_status_deliberate_refusals_and_strict_decode() {
         fs::remove_file(&extra).expect("rm doc hardlink");
     }
 
-    // Case-clashing pin file.
+    // Case-clashing pin file: test uppercase-only replacement on every filesystem
+    // (works on both case-sensitive Linux and case-insensitive NTFS/APFS) plus
+    // simultaneous dual-entry clash on Linux.
     let folded = pin_path.with_file_name(PIN_FILE.to_ascii_uppercase());
-    fs::write(&folded, &original).expect("write upper pin");
-    assert_refusal(&status_for_path(repo.to_str().expect("utf8")));
-    fs::remove_file(&folded).expect("rm upper pin");
+    #[cfg(target_os = "linux")]
+    {
+        fs::write(&folded, &original).expect("write upper pin");
+        assert_refusal(&status_for_path(repo.to_str().expect("utf8")));
+        fs::remove_file(&folded).expect("rm upper pin");
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        fs::remove_file(&pin_path).expect("rm lower pin");
+        fs::write(&folded, &original).expect("write upper pin");
+        assert_refusal(&status_for_path(repo.to_str().expect("utf8")));
+        fs::remove_file(&folded).expect("rm upper pin");
+        fs::write(&pin_path, &original).expect("restore lower pin");
+    }
 
     // Restored pin works.
     assert_eq!(status_for_path(repo.to_str().expect("utf8")).exit_code, 0);

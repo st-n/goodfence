@@ -195,39 +195,9 @@ fn read_single_regular(
     let id = lookup_entry(rows, name, EntryKind::File)?.ok_or("absent file")?;
     let (data, observed) =
         git::read(dir, name, Some(&id), limit).map_err(|_| "unreadable or changed file")?;
-    verify_unlinked_regular(dir, name, &observed)?;
+    dir.verify_single_link(name, &observed)
+        .map_err(|_| "linked or replaced file")?;
     Ok((data, observed))
-}
-
-#[cfg(unix)]
-fn verify_unlinked_regular(
-    dir: &Dir,
-    name: &str,
-    observed: &FileIdentity,
-) -> Result<(), &'static str> {
-    use std::os::unix::fs::MetadataExt;
-    let st = dir
-        .path()
-        .join(name)
-        .symlink_metadata()
-        .map_err(|_| "lost file")?;
-    if st.nlink() != 1
-        || !st.is_file()
-        || u128::from(st.dev()) != observed.volume_id
-        || u128::from(st.ino()) != observed.file_id
-    {
-        return Err("linked or replaced file");
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn verify_unlinked_regular(
-    _dir: &Dir,
-    _name: &str,
-    _observed: &FileIdentity,
-) -> Result<(), &'static str> {
-    Err("unsupported platform link verification")
 }
 
 /// Observe one checkout root purely read-only without selecting or mutating authority.
