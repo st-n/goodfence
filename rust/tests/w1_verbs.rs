@@ -41,8 +41,11 @@ impl TempRoot {
         ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("create temp root");
-        let canonical = fs::canonicalize(&dir).expect("canonicalize temp root");
-        Self(canonical)
+        #[cfg(unix)]
+        let resolved = fs::canonicalize(&dir).expect("canonicalize temp root");
+        #[cfg(not(unix))]
+        let resolved = dir;
+        Self(resolved)
     }
 
     fn path(&self) -> &Path {
