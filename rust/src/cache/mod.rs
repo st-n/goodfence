@@ -207,7 +207,8 @@ impl Cache {
         if self.pending.is_empty() {
             return None;
         }
-        let _lock = dir.try_private_lock()?;
+        // A cache write is optional even if opening its lock fails.
+        let Ok(Some(_lock)) = dir.try_private_lock() else { return None };
         let previous = self.old.generation();
         let old = Pack::read(dir, Some(self.old)).unwrap_or_default();
         // Skip duplicate work by another writer. On an unchanged generation,

@@ -10,6 +10,7 @@ use crate::types::{EntryKind, ErrorKind, FenceError, FenceResult};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::{thread, time::{Duration, Instant}};
@@ -38,8 +39,15 @@ fn verify_owner_private_dir(dir: &SafeDirHandle, path: &Path) -> FenceResult<()>
         }
     }
     #[cfg(windows)]
-    for parent in path.ancestors().skip(1) {
-        sys::verify_state_parent(parent)?;
+    {
+        // Rebind the no-follow chain and require the same leaf. Every parent
+        // ACL is inspected on the handle used for the next relative open.
+        let rebound = sys::open_private_dir(path)?;
+        let id = rebound.dir_identity()?;
+        let held = dir.dir_identity()?;
+        if (id.volume_id, id.file_id) != (held.volume_id, held.file_id) {
+            return Err(err(ErrorKind::CustodyEscape, "goodfence-state-swap", "state directory changed"));
+        }
     }
     Ok(())
 }
@@ -160,21 +168,24 @@ impl SessionStore {
             dir_lock = lock_dir.state_lock_until(deadline)?;
         }
         let state_name = Self::session_file_name(session_id);
-        let lock_path = self.dir_path.join(&state_name).with_extension("lock");
-        let mut opts = OpenOptions::new();
-        opts.read(true).write(true).create(true);
+        #[cfg(windows)]
+        let lock_file = self.dir.open_session_lock(&format!("{}.lock", sha256_hex(session_id.as_bytes())))?;
         #[cfg(unix)]
-        { use std::os::unix::fs::OpenOptionsExt; opts.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC); }
-        let lock_file = opts.open(&lock_path)
-            .map_err(|e| err(ErrorKind::IoRefusal, "goodfence-state-lock-open", format!("cannot open state lock: {e}")))?;
-        #[cfg(unix)]
-        {
+        let lock_file = {
+            let lock_path = self.dir_path.join(&state_name).with_extension("lock");
+            let mut opts = OpenOptions::new();
+            opts.read(true).write(true).create(true);
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+            let lock_file = opts.open(&lock_path)
+                .map_err(|e| err(ErrorKind::IoRefusal, "goodfence-state-lock-open", format!("cannot open state lock: {e}")))?;
             use std::os::unix::fs::MetadataExt;
             let m = lock_file.metadata().map_err(|e| err(ErrorKind::IoRefusal, "goodfence-state-lock-stat", e.to_string()))?;
             if !m.is_file() || m.uid() != sys::current_euid() || (m.mode() & 0o077) != 0 {
                 return Err(err(ErrorKind::UnsafeAcl, "goodfence-state-lock-acl", "unsafe state lock file"));
             }
-        }
+            lock_file
+        };
         let jitter = u64::from(std::process::id() % 5) + 1;
         loop {
             match lock_file.try_lock() {

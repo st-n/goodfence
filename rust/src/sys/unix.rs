@@ -59,6 +59,13 @@ unsafe fn clear_errno() { unsafe { *libc::__errno_location() = 0; } }
 #[cfg(target_os = "macos")]
 unsafe fn clear_errno() { unsafe { *libc::__error() = 0; } }
 
+pub(super) fn verify_root_owner(st: &libc::stat) -> FenceResult<()> {
+    if st.st_uid != current_euid() && st.st_uid != 0 && !metadata::is_sticky_temp_mode(mode_bits(st.st_mode)) {
+        return Err(fe(ErrorKind::UnsafeAcl, "goodfence-root-owner", "untrusted uid"));
+    }
+    Ok(())
+}
+
 impl SafeDirHandle {
     pub fn open_root(path: &Path) -> FenceResult<Self> {
         #[cfg(all(test, feature = "failpoints"))]
@@ -75,9 +82,7 @@ impl SafeDirHandle {
             return Err(err);
         }
         let (mut h, st) = (Self { fd, path: PathBuf::new() }, fstat_fd(fd)?);
-        if st.st_uid != current_euid() && st.st_uid != 0 && !metadata::is_sticky_temp_mode(mode_bits(st.st_mode)) {
-            return Err(fe(ErrorKind::UnsafeAcl, "goodfence-root-owner", "untrusted uid"));
-        }
+        verify_root_owner(&st)?;
         let canon = std::fs::canonicalize(path)
             .map_err(|e| fe(ErrorKind::IoRefusal, "goodfence-canon", e.to_string()))?;
         let lst = lstat_posix(&canon)?;
@@ -116,13 +121,18 @@ impl SafeDirHandle {
     }
     pub(crate) fn dir_identity(&self) -> FenceResult<FileIdentity> { Ok(stat_parts(&fstat_fd(self.fd)?).1) }
     pub(crate) fn stat_child(&self, name: &str) -> FenceResult<DirEntryMeta> {
+        self.lookup_child(name)?.ok_or_else(|| fe(ErrorKind::ConcurrentChurn, "goodfence-fstatat", "entry not found"))
+    }
+    pub(crate) fn lookup_child(&self, name: &str) -> FenceResult<Option<DirEntryMeta>> {
         paths::validate_single_component(name)?;
         let (c, mut st) = (cstr(name.as_bytes())?, unsafe { std::mem::zeroed::<libc::stat>() });
         if unsafe { libc::fstatat(self.fd, c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
-            return Err(fe(ErrorKind::ConcurrentChurn, "goodfence-fstatat", io::Error::last_os_error().to_string()));
+            let e = io::Error::last_os_error();
+            if e.kind() == io::ErrorKind::NotFound { return Ok(None); }
+            return Err(fe(ErrorKind::ConcurrentChurn, "goodfence-fstatat", e.to_string()));
         }
         let (kind, identity) = stat_parts(&st);
-        Ok(DirEntryMeta { raw_name: name.as_bytes().to_vec(), kind, reparse_tag: 0, identity })
+        Ok(Some(DirEntryMeta { raw_name: name.as_bytes().to_vec(), kind, reparse_tag: 0, identity }))
     }
     pub(crate) fn readlink_child(&self, name: &str) -> FenceResult<PathBuf> {
         paths::validate_single_component(name)?;
@@ -217,12 +227,20 @@ impl SafeFileHandle {
 }
 
 pub fn atomic_write_private(dir: &SafeDirHandle, name: &str, data: &[u8]) -> FenceResult<()> {
+    atomic_write(dir, name, data, 0o600, || Ok(()))
+}
+
+pub(crate) fn atomic_write_profile(dir: &SafeDirHandle, name: &str, data: &[u8], check: impl Fn() -> FenceResult<()>) -> FenceResult<()> {
+    atomic_write(dir, name, data, 0o666, check)
+}
+
+fn atomic_write(dir: &SafeDirHandle, name: &str, data: &[u8], mode: libc::c_uint, check: impl Fn() -> FenceResult<()>) -> FenceResult<()> {
     paths::validate_single_component(name)?;
     let dst = cstr(name.as_bytes())?;
     let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
     let (tmp, fd) = loop {
         let cand = cstr(super::temp::next_temp_name().as_bytes())?;
-        let fd = unsafe { libc::openat(dir.fd, cand.as_ptr(), flags, 0o600) };
+        let fd = unsafe { libc::openat(dir.fd, cand.as_ptr(), flags, mode) };
         if fd >= 0 { break (cand, fd); }
         if io::Error::last_os_error().raw_os_error() != Some(libc::EEXIST) {
             return Err(last_e("goodfence-tmp-create"));
@@ -242,10 +260,15 @@ pub fn atomic_write_private(dir: &SafeDirHandle, name: &str, data: &[u8]) -> Fen
         Ok(())
     })();
     unsafe { libc::close(fd); }
-    if let Err(e) = res { unsafe { libc::unlinkat(dir.fd, tmp.as_ptr(), 0); } return Err(e); }
-    crate::failpoints::hit("atomic_write_before_rename");
-    if unsafe { libc::renameat(dir.fd, tmp.as_ptr(), dir.fd, dst.as_ptr()) } != 0 {
-        let e = last_e("goodfence-atomic-rename");
+    let publication = res.and_then(|()| {
+        crate::failpoints::hit("atomic_write_before_rename");
+        check()?;
+        if unsafe { libc::renameat(dir.fd, tmp.as_ptr(), dir.fd, dst.as_ptr()) } != 0 {
+            return Err(last_e("goodfence-atomic-rename"));
+        }
+        Ok(())
+    });
+    if let Err(e) = publication {
         unsafe { libc::unlinkat(dir.fd, tmp.as_ptr(), 0); }
         return Err(e);
     }

@@ -1,19 +1,20 @@
 #![allow(unsafe_code)]
-//! Sole module permitted `unsafe` (`<= 250` LOC/target OS handle/ACL primitives — owned by Lane I).
+//! Sole module permitted `unsafe`. Budgets for OS primitives: Windows <= 450 LOC, Unix <= 250 LOC.
 mod private_dir;
+pub(crate) use private_dir::open_profile_dir;
 pub use private_dir::{create_private_dir, open_private_dir};
-#[cfg(windows)]
-pub(crate) use private_dir::verify_state_parent;
 #[cfg(unix)]
 pub(crate) use private_dir::{verify_lease_file_handle, verify_lease_parent};
 mod temp;
+#[cfg(all(test, windows))]
+pub(crate) mod publication_trace;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
 mod windows;
 #[cfg(unix)]
 pub(crate) use unix::{
-    PosixStatInfo, current_euid, lstat_posix, verify_private_file_handle, verify_private_leaf, verify_private_state_dir,
+    PosixStatInfo, atomic_write_profile, current_euid, lstat_posix, verify_private_file_handle, verify_private_leaf, verify_private_state_dir,
 };
 #[cfg(unix)]
 pub use unix::{SafeDirHandle, SafeFileHandle, atomic_write_private};
@@ -21,35 +22,21 @@ pub use unix::{SafeDirHandle, SafeFileHandle, atomic_write_private};
 pub use windows::{SafeDirHandle, SafeFileHandle, atomic_write_private};
 #[cfg(windows)]
 pub(crate) use windows::{
-    inspect_win_acl_handle, inspect_win_acl_path, verify_lease_file_handle, verify_private_file_handle,
+    atomic_write_profile, inspect_win_acl_handle, inspect_win_acl_path, verify_lease_file_handle, verify_private_file_handle,
     verify_private_state_dir,
 };
 #[cfg(windows)]
 pub(crate) use windows::verify_private_file_handle as verify_private_leaf;
 
-/// Advisory exclusive lock over one private state directory, released on drop. Unix locks the directory
-/// descriptor (shared with Python); Windows holds the private `.lock` file.
-pub(crate) struct StateLock<'a> {
-    #[cfg(unix)]
-    dir: &'a SafeDirHandle,
-    #[cfg(windows)]
-    _file: std::fs::File,
-    #[cfg(windows)]
-    _dir: std::marker::PhantomData<&'a SafeDirHandle>,
-}
-
-#[cfg(unix)]
-impl Drop for StateLock<'_> {
-    fn drop(&mut self) { self.dir.funlock(); }
-}
+pub(crate) use private_dir::StateLock;
 
 impl SafeDirHandle {
     /// Take the lock without waiting. `Ok(None)` means another holder has it.
     pub(crate) fn try_state_lock(&self) -> crate::types::FenceResult<Option<StateLock<'_>>> {
         #[cfg(unix)]
-        return Ok(self.try_flock()?.then_some(StateLock { dir: self }));
+        return Ok(if self.try_flock()? { Some(StateLock::Directory(self)) } else { None });
         #[cfg(windows)]
-        return Ok(self.try_private_lock().map(|_file| StateLock { _file, _dir: std::marker::PhantomData }));
+        return self.try_private_lock();
     }
 
     /// Poll until `deadline` (20 ms steps, as `safeio._flock` does).
@@ -66,6 +53,21 @@ impl SafeDirHandle {
     }
 }
 pub mod proc;
+
+/// Owner actions require a console. In particular, MSYS pty pipes and
+/// redirected input are not evidence of an interactive Windows console.
+pub fn stdin_is_interactive_tty() -> bool {
+    #[cfg(unix)]
+    unsafe { libc::isatty(libc::STDIN_FILENO) == 1 }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::{Foundation::INVALID_HANDLE_VALUE, System::Console::*};
+        // GetStdHandle returns a borrowed handle owned by the process.
+        let input = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
+        let mut mode = 0;
+        !input.is_null() && input != INVALID_HANDLE_VALUE && unsafe { GetConsoleMode(input, &mut mode) != 0 }
+    }
+}
 
 // SAFETY: these own kernel handles, never pointers to Rust data. Shared
 // callers use positional reads and parent-relative opens. Closing requires

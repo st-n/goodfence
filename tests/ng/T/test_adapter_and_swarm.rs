@@ -607,7 +607,7 @@ fn windows_stop_config_quotes_plain_paths_and_rejects_shell_characters() {
     let root = root.strip_prefix(r"\\?\").unwrap_or(root);
     assert!(root.as_bytes().get(1) == Some(&b':'), "expected a local drive");
     let exe = verified_current_exe().unwrap();
-    for name in ["tool.exe", "Tool (x86)-1_2.exe"] {
+    for name in ["tool.exe", "Tool (x86)-1_2.exe", "José café O'Neil.exe", "A&B + [#] ~ @.exe"] {
         let path = tmp.path.join(name);
         std::fs::copy(&exe, &path).unwrap();
         let raw = stop_config_for_exe("codex", &path).unwrap();
@@ -615,7 +615,7 @@ fn windows_stop_config_quotes_plain_paths_and_rejects_shell_characters() {
         assert_eq!(hook["hooks"]["Stop"][0]["hooks"][0]["command"],
             format!("\"{root}\\{name}\" hook stop --host codex"));
     }
-    for ch in "%!$`^&é".chars() {
+    for ch in "%!$`^;".chars() {
         let path = tmp.path.join(format!("tool{ch}.exe"));
         std::fs::copy(&exe, &path).unwrap();
         assert!(stop_config_for_exe("codex", &path).is_err());
@@ -623,17 +623,39 @@ fn windows_stop_config_quotes_plain_paths_and_rejects_shell_characters() {
 }
 
 #[test]
-fn windows_hook_always_quotes_and_limits_the_alphabet() {
+fn windows_hook_quotes_for_the_selected_launcher() {
     use crate::stop::adapter::windows_exe;
-    for path in [r"C:\bin\gf.exe", r"D:/Program Files (x86)/GF_0-1.exe"] {
-        let expected = format!("\"{path}\"");
-        assert_eq!(windows_exe(path).unwrap(), expected);
-        assert_eq!(windows_exe(&format!(r"\\?\{path}")).unwrap(), expected);
+    let rich = r"C:\José café\O'Neil + @ & # ~ [工具]\gf.exe";
+    for path in [r"C:\bin\gf.exe", r"D:/Program Files (x86)/GF_0-1.exe", rich, "C:/Jose\u{301}/gf.exe"] {
+        for spelling in [path.to_owned(), format!(r"\\?\{path}")] {
+            assert_eq!(windows_exe(&spelling, "cmd").unwrap(), format!("\"{path}\""));
+            for shell in ["powershell", "pwsh"] {
+                assert_eq!(windows_exe(&spelling, shell).unwrap(), format!("& '{}'", path.replace('\'', "''")));
+            }
+        }
     }
-    for ch in "%!$`^&|<>\"'?*;@+=é\n\t".chars() {
-        assert!(windows_exe(&format!(r"C:\bin\bad{ch}.exe")).is_err(), "{ch:?}");
+    assert_eq!(windows_exe(r"C:\bin\gf.exe", "git-bash").unwrap(), "C:/bin/gf.exe");
+    assert_eq!(windows_exe(rich, "git-bash").unwrap(), r#"'C:/José café/O'"'"'Neil + @ & # ~ [工具]/gf.exe'"#);
+    for shell in ["sh", "unknown"] {
+        assert_eq!(windows_exe(rich, shell).unwrap_err().code, "goodfence-hook-shell");
     }
-    assert!(windows_exe(r"\\?\UNC\host\gf.exe").is_err());
+}
+
+#[test]
+fn windows_hooks_reject_expansion_injection_and_ambiguous_paths() {
+    use crate::stop::adapter::windows_exe;
+    for shell in ["cmd", "powershell", "pwsh", "git-bash"] {
+        for ch in "%!$`^|<>\"?*;=:\n\r\t\0\u{85}\u{2028}\u{202e}‘’“”".chars() {
+            assert!(windows_exe(&format!(r"C:\bin\bad{ch}.exe"), shell).is_err(), "{shell} {ch:?}");
+        }
+        for path in [
+            r"\\?\UNC\host\gf.exe", r"\\.\pipe\gf.exe", r"C:relative.exe", r"C:\..\gf.exe",
+            r"C:\bin.\gf.exe", r"C:\bin \gf.exe", r"C:\bin\gf.exe:stream",
+            r#"C:\foo" & calc & "bar.exe"#, r"C:\%TEMP%\gf.exe", r"C:\$(calc)\gf.exe",
+        ] {
+            assert!(windows_exe(path, shell).is_err(), "{shell} {path}");
+        }
+    }
 }
 
 #[test]

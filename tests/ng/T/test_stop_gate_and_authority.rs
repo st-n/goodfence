@@ -664,3 +664,121 @@ fn windows_state_ancestors_checked_before_creation_and_on_reuse() {
     assert!(SessionStore::open_with_base(&admin, Some(&base)).is_err());
     assert!(store.reset_session("test", Instant::now() + Duration::from_secs(5)).is_err());
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_stop_reuses_inherited_read_only_session_locks() {
+    use std::time::{Duration, Instant};
+    let tmp = TempDirGuard::new("legacy_session_lock");
+    let admin = crate::git::admin::Admin::open(&init_team_repo(&tmp.path)).unwrap();
+    let store = SessionStore::open_with_base(&admin, Some(&tmp.path.join("state"))).unwrap();
+    let parent = store.dir_path();
+    let grant = super::run_tool("icacls.exe", &[".", "/grant", "*S-1-5-11:(OI)(CI)(R)"], parent);
+    assert_eq!(grant.exit_code, Some(0), "{grant:?}");
+    let name = SessionStore::session_file_name("legacy").replace(".json", ".lock");
+    // Match the old OpenOptions creation path. Its inherited AU read grant
+    // still disqualifies it as a private data file.
+    std::fs::File::create_new(parent.join(&name)).unwrap();
+    let dir = crate::sys::open_private_dir(parent).unwrap();
+    assert_eq!(dir.open_lock_file(&name).unwrap_err().kind, crate::types::ErrorKind::UnsafeAcl);
+    store.reset_session("legacy", Instant::now() + Duration::from_secs(5)).unwrap();
+    let held = dir.open_session_lock(&name).unwrap();
+    held.try_lock().unwrap();
+    let blocked = store.reset_session("legacy", Instant::now()).unwrap_err();
+    assert_eq!(blocked.code, "goodfence-state-lock-timeout");
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_junction_swap_cannot_redirect_custody_or_skill_publication() {
+    use crate::sys::{SafeDirHandle, atomic_write_private};
+    use crate::types::EntryKind;
+    use std::fs;
+
+    let tmp = TempDirGuard::new("junction");
+    let root = SafeDirHandle::open_root(&tmp.path).unwrap();
+    let held = root.ensure_child_dir("state").unwrap();
+    let outside = tmp.path.join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("sentinel"), b"keep").unwrap();
+    atomic_write_private(&held, "sentinel", b"held").unwrap();
+    fs::rename(tmp.path.join("state"), tmp.path.join("bound")).unwrap();
+    let link = |name| {
+        let out = super::run_tool("cmd.exe", &["/d", "/c", "mklink", "/j", name, "outside"], &tmp.path);
+        assert_eq!(out.exit_code, Some(0), "{out:?}");
+    };
+    link("state");
+    let meta = root.stat_child("state").unwrap();
+    assert_eq!((meta.kind, meta.reparse_tag), (EntryKind::ReparseMountPoint, 0xA000_0003));
+    let listed = root.read_dir_entries().unwrap().into_iter().find(|e| e.raw_name == b"state").unwrap();
+    assert_eq!((listed.kind, listed.reparse_tag), (meta.kind, meta.reparse_tag));
+    assert!(root.open_child_dir("state").is_err());
+    assert!(root.ensure_child_dir("state").is_err());
+    // Negative control for the fixture itself. The stale path now reaches outside.
+    assert_eq!(fs::read(tmp.path.join("state/sentinel")).unwrap(), b"keep");
+    held.unlink_child("sentinel").unwrap();
+    atomic_write_private(&held, "published", b"bound").unwrap();
+    held.create_private_child("child").unwrap();
+    let _lock = held.try_private_lock().unwrap().unwrap();
+    assert_eq!(fs::read(tmp.path.join("bound/published")).unwrap(), b"bound");
+    assert!(tmp.path.join("bound/child").is_dir());
+    assert!(tmp.path.join("bound/.lock").is_file());
+
+    fs::create_dir(tmp.path.join(".codex")).unwrap();
+    link(r".codex\skills");
+    link(".claude");
+    fs::create_dir(tmp.path.join(".gemini")).unwrap();
+    for dry in [true, false] {
+        let lines = crate::skills::install(&tmp.path, "safe", dry).unwrap();
+        assert!(lines[0].starts_with("[skip] claude:") && lines[1].starts_with("[skip] codex:"));
+        assert!(lines[2].contains("gemini: installed "));
+        assert_eq!(tmp.path.join(".gemini/skills/goodfence/SKILL.md").exists(), !dry);
+    }
+    assert_eq!(fs::read(outside.join("sentinel")).unwrap(), b"keep");
+    assert_eq!(fs::read_dir(outside).unwrap().count(), 1);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_mkdir_checks_the_bound_parent_acl_after_rename() {
+    use crate::sys::SafeDirHandle;
+    use std::fs;
+    let tmp = TempDirGuard::new("parent_acl");
+    let root = SafeDirHandle::open_root(&tmp.path).unwrap();
+    let held = root.ensure_child_dir("parent").unwrap();
+    let parent = tmp.path.join("parent");
+    fs::rename(&parent, tmp.path.join("moved")).unwrap();
+    root.ensure_child_dir("parent").unwrap();
+    let out = super::run_tool("icacls.exe", &["moved", "/grant", "*S-1-5-11:(WD)"], &tmp.path);
+    assert_eq!(out.exit_code, Some(0), "{out:?}");
+    let error = held.create_private_child("refused").err().unwrap();
+    assert_eq!(error.code, "goodfence-private-acl");
+    assert!(!tmp.path.join("moved/refused").exists());
+    assert!(!parent.join("refused").exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn skills_inherit_profile_grants_but_state_publication_remains_private() {
+    use crate::sys;
+    let tmp = TempDirGuard::new("profile_acl");
+    let client = tmp.path.join(".codex");
+    std::fs::create_dir(&client).unwrap();
+    let grant = super::run_tool("icacls.exe", &[".codex", "/grant", "*S-1-5-11:(OI)(CI)(R)"], &tmp.path);
+    assert_eq!(grant.exit_code, Some(0), "{grant:?}");
+    crate::skills::install(&tmp.path, "profile", false).unwrap();
+    let skills = sys::open_profile_dir(&client.join("skills")).unwrap();
+    let dest = skills.open_child_dir("goodfence").unwrap();
+    for dir in [&skills, &dest] {
+        assert!(sys::inspect_win_acl_handle(dir).unwrap().verify_private(true).is_err());
+    }
+    for name in ["SKILL.md", crate::skills::MARKER_NAME] {
+        let (file, _) = dest.open_child_file(name, None).unwrap();
+        assert!(sys::verify_private_file_handle(&file).is_err());
+    }
+    let state = skills.ensure_child_dir("state").unwrap();
+    sys::inspect_win_acl_handle(&state).unwrap().verify_private(true).unwrap();
+    sys::atomic_write_private(&state, "data", b"state").unwrap();
+    let (file, _) = state.open_child_file("data", None).unwrap();
+    sys::verify_private_file_handle(&file).unwrap();
+}

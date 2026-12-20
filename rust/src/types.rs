@@ -58,6 +58,8 @@ pub enum EntryKind {
     File,
     Dir,
     Symlink,
+    ReparseCloud,
+    ReparseMountPoint, // Includes directory junctions, which carry the same NT tag.
     ReparseOther,
     Special,
 }

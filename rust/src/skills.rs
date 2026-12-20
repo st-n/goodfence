@@ -7,9 +7,9 @@
 //! friends are not edited natively.
 
 use crate::stop::safe_display_text;
-use crate::types::{ErrorKind, FenceError, FenceResult};
+use crate::sys::{self, SafeDirHandle};
+use crate::types::{EntryKind, ErrorKind, FenceError, FenceResult, FileIdentity};
 use sha2::{Digest, Sha256};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Byte-identical to `src/goodfence/_data/skills/goodfence/SKILL.md` (a unit test enforces it); a copy because the
@@ -47,66 +47,155 @@ fn refuse(msg: impl Into<String>) -> FenceError { FenceError::new(ErrorKind::IoR
 
 fn marker_text(hash: &str) -> String { format!("goodfence {}\nsha256 {hash}\n", env!("CARGO_PKG_VERSION")) }
 
-fn is_plain(path: &Path, dir: bool) -> bool {
-    path.symlink_metadata().is_ok_and(|m| !m.file_type().is_symlink() && if dir { m.is_dir() } else { m.is_file() })
-}
-
-/// Write `bytes` to `dir/name` through a fresh sibling and a rename; an existing target is replaced whole.
-fn publish(dir: &Path, name: &str, bytes: &[u8]) -> FenceResult<()> {
-    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
-    let io = |e: std::io::Error| refuse(format!("cannot write {}: {e}", dir.join(name).display()));
-    let _ = std::fs::remove_file(&tmp);
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(io)?;
-    let written = file.write_all(bytes).and_then(|()| file.sync_all());
-    drop(file);
-    written.and_then(|()| std::fs::rename(&tmp, dir.join(name))).map_err(|e| { let _ = std::fs::remove_file(&tmp); io(e) })
-}
+const MAX_SKILL_BYTES: u64 = 64 * 1024;
+const SKILL_NAME: &str = "SKILL.md";
+const UNRELATED: Outcome = Outcome::Preserved("unrelated entry preserved");
 
 enum Outcome { Installed, Updated, Unchanged, Preserved(&'static str) }
 
-fn install_one(dir: &Path, text: &str, shipped: &[&str], dry_run: bool) -> FenceResult<Outcome> {
-    let (current, skill) = (sha256_hex(text.as_bytes()), dir.join("SKILL.md"));
-    match dir.symlink_metadata() {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Ok(_) if is_plain(dir, true) => {}
-        _ => return Ok(Outcome::Preserved("unrelated entry preserved")),
+struct Snapshot {
+    name: &'static str,
+    existing: Option<(Vec<u8>, FileIdentity)>,
+}
+
+impl Snapshot {
+    fn read(dir: &SafeDirHandle, name: &'static str) -> FenceResult<Self> {
+        // Look up the actual publication name, including NTFS equivalents
+        // outside ASCII case folding. Only a missing entry counts as absent.
+        let existing = match dir.lookup_child(name)? {
+            None => None,
+            Some(entry) if entry.kind == EntryKind::File => {
+                let (file, _) = dir.open_child_file(name, Some(&entry.identity))?;
+                Some(file.read_all_bounded(MAX_SKILL_BYTES)?)
+            }
+            Some(_) => return Err(FenceError::new(ErrorKind::CustodyEscape, "goodfence-skill-type", "expected a regular file")),
+        };
+        Ok(Self { name, existing })
     }
-    let existing = match skill.symlink_metadata() {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Ok(_) if is_plain(&skill, false) => Some(std::fs::read(&skill).map_err(|e| refuse(format!("cannot read {}: {e}", skill.display())))?),
-        _ => return Ok(Outcome::Preserved("unrelated entry preserved")),
+
+    fn bytes(&self) -> Option<&[u8]> {
+        self.existing.as_ref().map(|(data, _)| data.as_slice())
+    }
+
+    fn recheck(&self, dir: &SafeDirHandle) -> FenceResult<()> {
+        let now = dir.lookup_child(self.name)?.map(|e| e.identity);
+        if now != self.existing.as_ref().map(|(_, id)| *id) {
+            return Err(churn());
+        }
+        Ok(())
+    }
+
+    #[cfg(any(windows, test))]
+    fn unambiguous(&self, entries: &[crate::types::DirEntryMeta]) -> bool {
+        let mut matches = entries.iter().filter(|e| e.raw_name.eq_ignore_ascii_case(self.name.as_bytes()));
+        match (matches.next(), &self.existing) {
+            (None, None) => true,
+            (Some(entry), Some((_, id))) => matches.next().is_none() && entry.identity.file_id == id.file_id,
+            _ => false,
+        }
+    }
+}
+
+fn churn() -> FenceError {
+    FenceError::new(ErrorKind::ConcurrentChurn, "goodfence-skill-churn", "skill destination changed")
+}
+
+fn publish(dir: &SafeDirHandle, skill: &Snapshot, marker: &Snapshot, text: &[u8], expected: &[u8]) -> FenceResult<()> {
+    // Publish metadata first so a marker refusal cannot leave a new skill
+    // behind. Each rename is atomic, and a rerun repairs an interrupted pair.
+    crate::failpoints::hit("skills_before_publish");
+    let repair = marker.bytes() != Some(expected);
+    if repair {
+        sys::atomic_write_profile(dir, MARKER_NAME, expected, || {
+            skill.recheck(dir)?;
+            marker.recheck(dir)
+        })?;
+    }
+    if skill.bytes() == Some(text) { return Ok(()); }
+    let result = sys::atomic_write_profile(dir, SKILL_NAME, text, || {
+        if Snapshot::read(dir, MARKER_NAME)?.bytes() != Some(expected) { return Err(churn()); }
+        skill.recheck(dir)
+    });
+    if result.is_err() && repair {
+        let _ = restore_marker(dir, marker, text, expected);
+    }
+    result
+}
+
+// Leave a concurrent successful installation intact. Never undo a changed
+// marker or mask the original publication error if restoration fails.
+fn restore_marker(dir: &SafeDirHandle, old: &Snapshot, text: &[u8], expected: &[u8]) -> FenceResult<()> {
+    let current = Snapshot::read(dir, MARKER_NAME)?;
+    let still_incomplete = || -> FenceResult<()> {
+        current.recheck(dir)?;
+        if Snapshot::read(dir, SKILL_NAME)?.bytes() == Some(text) {
+            return Err(churn());
+        }
+        Ok(())
     };
-    let outcome = match existing.as_deref().map(sha256_hex) {
+    if current.bytes() != Some(expected) || Snapshot::read(dir, SKILL_NAME)?.bytes() == Some(text) {
+        return Ok(());
+    }
+    if let Some(data) = old.bytes() {
+        sys::atomic_write_profile(dir, MARKER_NAME, data, still_incomplete)
+    } else {
+        still_incomplete()?;
+        dir.unlink_child(MARKER_NAME)
+    }
+}
+
+fn install_one(client: &SafeDirHandle, text: &str, shipped: &[&str], dry_run: bool) -> FenceResult<Outcome> {
+    let descend = |parent: &SafeDirHandle, name| {
+        match parent.lookup_child(name)? {
+            Some(entry) if entry.kind == EntryKind::Dir => parent.open_child_dir(name).map(Some),
+            Some(_) => Err(FenceError::new(ErrorKind::CustodyEscape, "goodfence-skill-dir", "expected a plain directory")),
+            None if dry_run => Ok(None),
+            None => parent.ensure_profile_dir(name).map(Some),
+        }
+    };
+    let Some(skills) = descend(client, "skills")? else { return Ok(Outcome::Installed) };
+    let Some(dest) = descend(&skills, "goodfence")? else { return Ok(Outcome::Installed) };
+    let skill = Snapshot::read(&dest, SKILL_NAME)?;
+    let marker = Snapshot::read(&dest, MARKER_NAME)?;
+    #[cfg(windows)]
+    {
+        // A case-sensitive directory can contain multiple ASCII spellings.
+        let entries = dest.read_dir_entries()?;
+        if !skill.unambiguous(&entries) || !marker.unambiguous(&entries) { return Ok(UNRELATED); }
+    }
+    let current = sha256_hex(text.as_bytes());
+    let expected = marker_text(&current);
+    let outcome = match skill.bytes().map(sha256_hex) {
         None => Outcome::Installed,
-        Some(h) if h == current => Outcome::Unchanged,
-        Some(h) if shipped.contains(&h.as_str()) => Outcome::Updated,
+        Some(h) if h == current && marker.bytes() == Some(expected.as_bytes()) => return Ok(Outcome::Unchanged),
+        Some(h) if h == current || shipped.contains(&h.as_str()) => Outcome::Updated,
         Some(_) => return Ok(Outcome::Preserved("user-edited SKILL.md preserved")),
     };
     if !dry_run {
-        std::fs::create_dir_all(dir).map_err(|e| refuse(format!("cannot create {}: {e}", dir.display())))?;
-        if !matches!(outcome, Outcome::Unchanged) { publish(dir, "SKILL.md", text.as_bytes())?; }
-        let marker = marker_text(&current);
-        if std::fs::read_to_string(dir.join(MARKER_NAME)).ok().as_deref() != Some(marker.as_str()) {
-            publish(dir, MARKER_NAME, marker.as_bytes())?;
-        }
+        publish(&dest, &skill, &marker, text.as_bytes(), expected.as_bytes())?;
     }
     Ok(outcome)
 }
 
-/// Install into every client directory found under `home`; the returned lines are what the CLI prints.
+/// Install into every client directory found under the profile.
 pub fn install(home: &Path, text: &str, dry_run: bool) -> FenceResult<Vec<String>> {
     let (prefix, mut lines) = (if dry_run { "[dry-run] " } else { "" }, Vec::new());
+    let profile = sys::open_profile_dir(home)?;
     for client in CLIENTS {
-        if !is_plain(&home.join(format!(".{client}")), true) { continue; }
-        let skills = home.join(format!(".{client}")).join("skills");
-        let dir = skills.join("goodfence");
-        // `symlink_metadata` on `dir` follows a linked `skills/`, so the parent is checked on its own: a link or a
-        // file there is preserved and nothing is written through it. An absent parent is created by the install.
-        if !matches!(skills.symlink_metadata(), Err(ref e) if e.kind() == std::io::ErrorKind::NotFound) && !is_plain(&skills, true) {
-            lines.push(format!("[skip] {client}: unrelated entry preserved at {}", skills.display()));
-            continue;
-        }
-        lines.push(match install_one(&dir, text, &SHIPPED, dry_run)? {
+        let name = format!(".{client}");
+        let Some(entry) = profile.lookup_child(&name)? else { continue };
+        let dir = home.join(&name).join("skills").join("goodfence");
+        let result = if entry.kind == EntryKind::Dir {
+            profile.open_profile_client(&name).and_then(|parent| install_one(&parent, text, &SHIPPED, dry_run))
+        } else {
+            Ok(UNRELATED)
+        };
+        let outcome = match result {
+            Err(e) if e.kind == ErrorKind::CustodyEscape => UNRELATED,
+            Err(e) if e.code == "goodfence-read-oversize" => Outcome::Preserved("oversized user-edited skill or marker preserved"),
+            other => other?,
+        };
+        lines.push(match outcome {
             Outcome::Preserved(why) => format!("[skip] {client}: {why} at {}", dir.display()),
             done => {
                 let word = match done { Outcome::Installed => "installed", Outcome::Updated => "updated", _ => "unchanged" };
