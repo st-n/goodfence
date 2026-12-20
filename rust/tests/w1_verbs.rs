@@ -714,18 +714,21 @@ fn policy_status_deliberate_refusals_and_strict_decode() {
     );
     assert_refusal(&status_for_path(nested.to_str().expect("utf8")));
 
-    let tab_repo = temp.path().join("tab\tname");
-    init_repo(&tab_repo, true);
-    write_docs_and_pin(
-        &tab_repo,
-        [
-            Some(DOC_BODIES[0]),
-            Some(DOC_BODIES[1]),
-            Some(DOC_BODIES[2]),
-            Some(DOC_BODIES[3]),
-        ],
-    );
-    assert_refusal(&status_for_path(tab_repo.to_str().expect("utf8")));
+    #[cfg(unix)]
+    {
+        let tab_repo = temp.path().join("tab\tname");
+        init_repo(&tab_repo, true);
+        write_docs_and_pin(
+            &tab_repo,
+            [
+                Some(DOC_BODIES[0]),
+                Some(DOC_BODIES[1]),
+                Some(DOC_BODIES[2]),
+                Some(DOC_BODIES[3]),
+            ],
+        );
+        assert_refusal(&status_for_path(tab_repo.to_str().expect("utf8")));
+    }
 
     #[cfg(unix)]
     {

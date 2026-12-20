@@ -331,6 +331,12 @@ pub fn render_refusal(reason: &str) -> StatusOutput {
 
 /// Observe twice to reject concurrent churn during display, then render purely.
 pub fn status_for_path(path: &str) -> StatusOutput {
+    if Path::new(path)
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return render_refusal("parent traversal path");
+    }
     let Ok(root) = std::path::absolute(path) else {
         return render_refusal("invalid root");
     };
