@@ -61,6 +61,7 @@ pub struct LexResult {
     pub max_depth: usize,
     pub line_count: u32,
     pub token_count: u32,
+    pub steps: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -106,6 +107,7 @@ struct Lexer<'a> {
     ext: Vec<(usize, usize)>,
     comments: Vec<(u32, String)>,
     maxd: usize,
+    steps: usize,
     no_close_brace: usize,
     st: Vec<Frame>,
 }
@@ -114,13 +116,14 @@ impl<'a> Lexer<'a> {
     fn new(src: &'a str) -> Self {
         Self {
             s: src, n: src.len(), i: 0, char_i: 0, line: 1,
-            ext: Vec::new(), comments: Vec::new(), maxd: 1,
+            ext: Vec::new(), comments: Vec::new(), maxd: 1, steps: 0,
             no_close_brace: src.len() + 1,
             st: vec![Frame::code('\0', Mode::S, None, false)],
         }
     }
 
     fn adv(&mut self, j: usize) {
+        self.steps += j.saturating_sub(self.i);
         for ch in self.s[self.i..j].chars() {
             if ch == '\n' { self.line += 1; }
             self.char_i += 1;
@@ -172,6 +175,7 @@ impl<'a> Lexer<'a> {
                 if self.st[0].gen_tok.is_some() { self.endgen(); }
                 return Ok(std::mem::take(&mut self.st[0].toks));
             }
+            self.steps += 1;
             match self.st.last().expect("stack").kind {
                 FrameKind::Code => self.step_code()?,
                 FrameKind::Dq => self.step_dq()?,
@@ -442,12 +446,13 @@ impl<'a> Lexer<'a> {
         tok.op.push_str(op);
         let top = self.st.last_mut().expect("stack");
         let len = top.toks.len();
+        let mut lookback = 0usize;
         let attr_open = op == "(" && {
             let mut k = len;
-            while k > 0 && top.toks[k - 1].k == TokKind::Nl { k -= 1; }
+            while k > 0 && top.toks[k - 1].k == TokKind::Nl { k -= 1; lookback += 1; }
             k > 0 && top.toks[k - 1].k == TokKind::Id && {
                 let mut m = k - 1;
-                while m > 0 && (matches!(top.toks[m - 1].k, TokKind::Id | TokKind::Nl) || (top.toks[m - 1].k == TokKind::Op && top.toks[m - 1].v == ".")) { m -= 1; }
+                while m > 0 && (matches!(top.toks[m - 1].k, TokKind::Id | TokKind::Nl) || (top.toks[m - 1].k == TokKind::Op && top.toks[m - 1].v == ".")) { m -= 1; lookback += 1; }
                 m > 0 && top.toks[m - 1].k == TokKind::Op && top.toks[m - 1].v == "["
             }
         };
@@ -455,6 +460,7 @@ impl<'a> Lexer<'a> {
             && top.toks[len - 1].k == TokKind::Id && !(len >= 2 && matches!(top.toks[len - 2].v.as_str(), "-" | "!"))
             && (top.toks[len - 1].e == i || (!self.s[top.toks[len - 1].e..i].is_empty()
                 && self.s[top.toks[len - 1].e..i].chars().all(is_ws) && len >= 2 && top.toks[len - 2].v == "[")));
+        self.steps += lookback;
         if op != "{" && matches!(top.mode, Mode::S | Mode::K) { top.mode = Mode::E; }
         self.adv(i + op.len());
         let term = if op.ends_with('(') { ')' } else { '}' };
@@ -799,6 +805,6 @@ pub fn lex_pwsh(src: &str) -> Result<LexResult, PwshLimit> {
     }
     Ok(LexResult {
         tokens, extents: lexer.ext, comments: lexer.comments, max_depth: lexer.maxd,
-        line_count: count_lines(src), token_count,
+        line_count: count_lines(src), token_count, steps: lexer.steps,
     })
 }

@@ -306,6 +306,38 @@ fn shell_i2_nul_ansi_unbalanced_and_dos_sh_01() {
     }
 }
 
+const MAX_STEPS_RATIO: f64 = 1.5;
+const MAX_STEPS_PER_BYTE: f64 = 4.0;
+
+fn check_linear_steps(
+    name: &str,
+    small_bytes: usize,
+    small_steps: usize,
+    large_bytes: usize,
+    large_steps: usize,
+) -> Result<(), String> {
+    if small_bytes == 0 || large_bytes == 0 {
+        return Err(format!("{name}: empty input ({small_bytes} -> {large_bytes} bytes)"));
+    }
+    if small_steps == 0 || large_steps == 0 {
+        return Err(format!("{name}: zero work steps ({small_steps} -> {large_steps})"));
+    }
+    let spb_small = small_steps as f64 / small_bytes as f64;
+    let spb_large = large_steps as f64 / large_bytes as f64;
+    if spb_small > MAX_STEPS_PER_BYTE || spb_large > MAX_STEPS_PER_BYTE {
+        return Err(format!(
+            "{name}: steps/byte exceeded bound {MAX_STEPS_PER_BYTE:.2} ({spb_small:.2} -> {spb_large:.2})"
+        ));
+    }
+    if spb_large > spb_small * MAX_STEPS_RATIO {
+        return Err(format!(
+            "{name}: steps/byte grew {spb_small:.2} -> {spb_large:.2} (ratio {:.2}x > {MAX_STEPS_RATIO:.2}x)",
+            spb_large / spb_small
+        ));
+    }
+    Ok(())
+}
+
 #[test]
 fn shell_linearity_20k_vs_80k_bytes() {
     type GenEntry = (&'static str, fn(usize) -> String);
@@ -327,29 +359,51 @@ fn shell_linearity_20k_vs_80k_bytes() {
         let (r80, _) = lex(&s80, false).expect("lex 80k");
         let spb20 = r20.steps as f64 / s20.len() as f64;
         let spb80 = r80.steps as f64 / s80.len() as f64;
-        assert!(
-            spb80 <= (spb20 * 1.5).max(4.0),
-            "{name}: steps/byte grew {spb20:.2} -> {spb80:.2}"
+        eprintln!(
+            "shell {name}: 20k={}B/{}steps ({spb20:.3}/B) -> 80k={}B/{}steps ({spb80:.3}/B) ratio={:.3}x",
+            s20.len(),
+            r20.steps,
+            s80.len(),
+            r80.steps,
+            spb80 / spb20
         );
+        check_linear_steps(name, s20.len(), r20.steps, s80.len(), r80.steps)
+            .unwrap_or_else(|e| panic!("{e}"));
 
-        let t0 = Instant::now();
         let f20 = scan(s20.as_bytes(), "s20.sh", &cfg, |_| Match::None);
-        let dt20 = t0.elapsed().as_secs_f64().max(1e-6);
-
-        let t1 = Instant::now();
         let f80 = scan(s80.as_bytes(), "s80.sh", &cfg, |_| Match::None);
-        let dt80 = t1.elapsed().as_secs_f64().max(1e-6);
-
         assert!(f20.limit.is_none() && f80.limit.is_none());
-        let cost20 = dt20 / s20.len() as f64;
-        let cost80 = dt80 / s80.len() as f64;
-        assert!(
-            cost80 < cost20 * 2.0,
-            "{name}: native cost/byte doubled ({:.3} -> {:.3} us/B)",
-            cost20 * 1e6,
-            cost80 * 1e6
-        );
     }
+}
+
+#[test]
+fn shell_linearity_check_rejects_quadratic() {
+    let quad_steps = |n: usize, div: usize| (n / 100) * (n / 100) / div;
+    // Both points stay below MAX_STEPS_PER_BYTE (0.50 -> 2.00), so only the ratio guard catches O(n^2).
+    let err_under_cap = check_linear_steps(
+        "quad_under_cap",
+        20_000,
+        quad_steps(20_000, 4),
+        80_000,
+        quad_steps(80_000, 4),
+    )
+    .expect_err("quadratic curve under cap must fail linearity check");
+    assert!(err_under_cap.contains("ratio"), "unexpected error: {err_under_cap}");
+
+    // Exceeds MAX_STEPS_PER_BYTE at 80k (2.00 -> 8.00).
+    let err_over_cap = check_linear_steps(
+        "quad_over_cap",
+        20_000,
+        quad_steps(20_000, 1),
+        80_000,
+        quad_steps(80_000, 1),
+    )
+    .expect_err("quadratic curve over cap must fail linearity check");
+    assert!(err_over_cap.contains("exceeded bound"), "unexpected error: {err_over_cap}");
+
+    // Zero work steps and empty inputs fail closed.
+    assert!(check_linear_steps("zero_steps", 20_000, 0, 80_000, 0).is_err());
+    assert!(check_linear_steps("empty", 0, 10, 80_000, 40).is_err());
 }
 
 #[test]
