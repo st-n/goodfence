@@ -304,6 +304,7 @@ fn atomic_write_private_16_writer_race_and_durability() {
     // A partial spawn must not strand the first workers at a 16-party barrier.
     let started = Arc::new(std::sync::OnceLock::<bool>::new());
     let mut handles = Vec::with_capacity(16);
+    let mut spawn_error = None;
     for wid in 0..16usize {
         let p = dir_path.clone();
         let b = Arc::clone(&barrier);
@@ -329,7 +330,10 @@ fn atomic_write_private_16_writer_race_and_durability() {
                 result.expect("atomic write succeeds");
             }
         });
-        let Ok(handle) = worker else { break };
+        let Ok(handle) = worker else {
+            spawn_error = worker.err();
+            break;
+        };
         handles.push(handle);
     }
     let count = handles.len();
@@ -341,7 +345,7 @@ fn atomic_write_private_16_writer_race_and_durability() {
     // The directory stays live through every join, including a failed writer.
     #[cfg(windows)]
     let _failure = capture.on_failure(count, failed);
-    assert_eq!(count, 16, "could not start every writer");
+    assert_eq!(count, 16, "could not start every writer: {spawn_error:?}");
     assert_eq!(failed, 0, "atomic writer failure bitmask");
     let final_bytes = std::fs::read(dir_path.join("witness.dat")).unwrap();
     let text = std::str::from_utf8(&final_bytes).expect("valid utf8");

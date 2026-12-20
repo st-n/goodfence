@@ -5,6 +5,7 @@
 
 use std::{
     cell::RefCell,
+    collections::VecDeque,
     sync::{
         Arc, OnceLock,
         atomic::{AtomicU32, Ordering},
@@ -22,7 +23,7 @@ pub(crate) struct Capture {
 }
 #[derive(Default)]
 struct Rows {
-    events: Vec<Event>,
+    events: VecDeque<Event>,
     dropped: usize,
 }
 struct Log {
@@ -44,7 +45,7 @@ impl Capture {
 
     pub(crate) fn begin(self: &Arc<Self>, writer: usize) -> Worker {
         let rows = Rows {
-            events: Vec::with_capacity(CAP),
+            events: VecDeque::with_capacity(CAP),
             dropped: 0,
         };
         LOG.set(Some(Log {
@@ -70,6 +71,7 @@ impl Capture {
                 rows.dropped
             );
             for (index, (ns, seq, tag, [a, b, c, d])) in rows.events.iter().enumerate() {
+                let index = rows.dropped + index;
                 eprintln!("GFQ1 {writer} {index} {ns} {seq} {tag} {a} {b} {c} {d}");
             }
         }
@@ -99,16 +101,18 @@ fn record(at: Option<Instant>, tag: &'static str, data: [u64; 4]) -> u32 {
         } else {
             0
         };
-        if log.rows.events.len() < CAP {
-            let elapsed = at
-                .unwrap_or_else(Instant::now)
-                .checked_duration_since(log.run.start);
-            log.rows
-                .events
-                .push((elapsed.map_or(u64::MAX, ns), seq, tag, data));
-        } else {
+        // Each writer stops on its first error. Keep that terminal status and
+        // error together even on overflow. Any drop invalidates queue replay.
+        if log.rows.events.len() == CAP {
+            log.rows.events.pop_front();
             log.rows.dropped += 1;
         }
+        let elapsed = at
+            .unwrap_or_else(Instant::now)
+            .checked_duration_since(log.run.start);
+        log.rows
+            .events
+            .push_back((elapsed.map_or(u64::MAX, ns), seq, tag, data));
         seq
     })
 }
