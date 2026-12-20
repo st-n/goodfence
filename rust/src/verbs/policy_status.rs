@@ -217,10 +217,11 @@ pub fn observe_root(root: &Path) -> Result<StatusObservation, &'static str> {
     let mut ids = vec![admin.root.dir_identity().map_err(|_| "lost root")?];
     for (name, handle) in [(".git", &admin.git), (".goodfence", &gf_dir)] {
         let id = dir_id(name)?;
-        if id != handle.dir_identity().map_err(|_| "lost directory")? {
+        let actual = handle.dir_identity().map_err(|_| "lost directory")?;
+        if id.volume_id != actual.volume_id || id.file_id != actual.file_id || id.mode != actual.mode {
             return Err("changed folder");
         }
-        ids.push(id);
+        ids.push(actual);
     }
     let slots = admin
         .git

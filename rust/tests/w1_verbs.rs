@@ -319,7 +319,7 @@ fn policy_status_all_ten_boundary_controls() {
         sample.join(".git").join(PIN_FILE).display()
     );
     let ok = status_for_path(sample.to_str().expect("utf8"));
-    assert_eq!(ok.exit_code, 0);
+    assert_eq!(ok.exit_code, 0, "stderr={}", ok.stderr);
     assert_eq!(ok.stdout, expected_ok);
     assert!(ok.stderr.is_empty());
 
@@ -433,7 +433,7 @@ fn policy_status_equal_and_drift_rendering() {
     )
     .expect("write compact");
     let ok = status_for_path(repo.to_str().expect("utf8"));
-    assert_eq!(ok.exit_code, 0);
+    assert_eq!(ok.exit_code, 0, "stderr={}", ok.stderr);
     assert_eq!(
         ok.stdout,
         format!(
@@ -850,7 +850,7 @@ fn policy_status_readonly_zero_write_proof() {
     #[cfg(unix)]
     make_readonly(&repo);
     let out = status_for_path(repo.to_str().expect("utf8"));
-    assert_eq!(out.exit_code, 0);
+    assert_eq!(out.exit_code, 0, "stderr={}", out.stderr);
     assert!(out.stdout.contains("OK (pin matches at "));
     assert!(out.stderr.is_empty());
     assert_eq!(before, snapshot_tree(&repo));
