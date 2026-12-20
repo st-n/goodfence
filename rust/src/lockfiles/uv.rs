@@ -14,6 +14,8 @@ pub const MAX_LOCK_BYTES: usize = 4 << 20;
 pub const MAX_PACKAGES: usize = 16_384;
 /// Maximum number of dependencies accepted inside a single list.
 pub const MAX_DEPS_PER_LIST: usize = 4_096;
+/// Maximum number of wheel records accepted for one package.
+pub const MAX_WHEELS_PER_PACKAGE: usize = 4_096;
 /// Maximum total dependency edges accepted per lockfile.
 pub const MAX_TOTAL_EDGES: usize = 131_072;
 /// Maximum accepted length in bytes for string fields (names, versions, markers, sources).
@@ -36,6 +38,7 @@ const PACKAGE_KEYS: &[&str] = &[
     "resolution-markers",
 ];
 const DEPENDENCY_KEYS: &[&str] = &["name", "version", "source", "marker", "extra", "group"];
+const ARTIFACT_KEYS: &[&str] = &["url", "hash", "size", "upload-time", "filename"];
 const SOURCE_KEYS: &[&str] = &[
     "registry",
     "editable",
@@ -145,12 +148,31 @@ pub struct UvDependency {
     pub group: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UvArtifactKind {
+    Sdist,
+    Wheel,
+}
+
+/// A hash-pinned distribution located by URL, filename, or both.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct UvArtifact {
+    pub kind: UvArtifactKind,
+    pub url: Option<String>,
+    pub filename: Option<String>,
+    pub hash: String,
+    pub size: Option<u64>,
+    pub upload_time: Option<String>,
+}
+
 /// Canonical locked package record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UvPackage {
     pub name: String,
     pub version: Option<String>,
     pub source: Option<UvSource>,
+    pub artifacts: Vec<UvArtifact>,
     pub dependencies: Vec<UvDependency>,
     pub dev_dependencies: BTreeMap<String, Vec<UvDependency>>,
     pub optional_dependencies: BTreeMap<String, Vec<UvDependency>>,
@@ -209,12 +231,22 @@ pub struct UvPackageChange {
     pub to: UvPackageKey,
 }
 
+/// A substitution removes the old record and adds the new one. Neither a URL
+/// nor a hash is a stable identity for pairing wheels across lockfiles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UvArtifactChange {
+    pub package: UvPackageKey,
+    pub removed: Vec<UvArtifact>,
+    pub added: Vec<UvArtifact>,
+}
+
 /// Deterministic structural diff between two canonical [`UvLockGraph`] values.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UvLockDiff {
     pub added_packages: Vec<UvPackageKey>,
     pub removed_packages: Vec<UvPackageKey>,
     pub changed_packages: Vec<UvPackageChange>,
+    pub changed_artifacts: Vec<UvArtifactChange>,
     pub added_edges: Vec<UvEdge>,
     pub removed_edges: Vec<UvEdge>,
 }
@@ -225,6 +257,7 @@ impl UvLockDiff {
         self.added_packages.is_empty()
             && self.removed_packages.is_empty()
             && self.changed_packages.is_empty()
+            && self.changed_artifacts.is_empty()
             && self.added_edges.is_empty()
             && self.removed_edges.is_empty()
     }
@@ -477,6 +510,100 @@ fn parse_grouped_dependencies(
     Ok(groups)
 }
 
+fn parse_artifact(value: &Value, kind: UvArtifactKind) -> Result<UvArtifact, UvLockError> {
+    let field = match kind {
+        UvArtifactKind::Sdist => "sdist",
+        UvArtifactKind::Wheel => "wheels",
+    };
+    let table = value.as_table().ok_or(UvLockError::MalformedField {
+        field,
+        reason: "artifact must be a table",
+    })?;
+    check_allowed_keys(table, ARTIFACT_KEYS, field)?;
+    let string = |key: &'static str| {
+        table
+            .get(key)
+            .map(|value| {
+                let raw = value.as_str().ok_or(UvLockError::MalformedField {
+                    field: key,
+                    reason: "must be a string",
+                })?;
+                check_string_field(raw, key, false)
+            })
+            .transpose()
+    };
+    let url = string("url")?;
+    let filename = string("filename")?;
+    if url.is_none() && filename.is_none() {
+        return Err(UvLockError::MalformedField {
+            field,
+            reason: "artifact requires a url or filename",
+        });
+    }
+    let hash = string("hash")?.ok_or(UvLockError::MalformedField {
+        field: "hash",
+        reason: "artifact requires a hash",
+    })?;
+    let valid = hash.split_once(':').is_some_and(|(algorithm, digest)| {
+        matches!(
+            (algorithm, digest.len()),
+            ("sha256", 64) | ("sha384", 96) | ("sha512", 128)
+        ) && digest
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    });
+    if !valid {
+        return Err(UvLockError::MalformedField {
+            field: "hash",
+            reason: "expected sha256, sha384 or sha512 with a full lowercase hex digest",
+        });
+    }
+    let size = match table.get("size") {
+        None => None,
+        Some(value) => Some(
+            value
+                .as_integer()
+                .and_then(|n| u64::try_from(n).ok())
+                .ok_or(UvLockError::MalformedField {
+                    field: "size",
+                    reason: "must be a non-negative integer",
+                })?,
+        ),
+    };
+    Ok(UvArtifact {
+        kind,
+        url,
+        filename,
+        hash,
+        size,
+        upload_time: string("upload-time")?,
+    })
+}
+
+fn parse_artifacts(table: &toml::Table) -> Result<Vec<UvArtifact>, UvLockError> {
+    let mut artifacts = Vec::new();
+    if let Some(sdist) = table.get("sdist") {
+        artifacts.push(parse_artifact(sdist, UvArtifactKind::Sdist)?);
+    }
+    if let Some(wheels) = table.get("wheels") {
+        let wheels = wheels.as_array().ok_or(UvLockError::MalformedField {
+            field: "wheels",
+            reason: "must be an array of tables",
+        })?;
+        if wheels.len() > MAX_WHEELS_PER_PACKAGE {
+            return Err(UvLockError::LimitExceeded {
+                limit: "wheels-per-package",
+                max: MAX_WHEELS_PER_PACKAGE,
+            });
+        }
+        for wheel in wheels {
+            artifacts.push(parse_artifact(wheel, UvArtifactKind::Wheel)?);
+        }
+        artifacts.sort_unstable();
+    }
+    Ok(artifacts)
+}
+
 fn parse_package(
     value: &Value,
     index: usize,
@@ -533,22 +660,7 @@ fn parse_package(
         }
     };
 
-    if let Some(sdist) = table.get("sdist")
-        && !sdist.is_table()
-    {
-        return Err(UvLockError::MalformedPackage {
-            index,
-            reason: "`sdist` must be a table".to_owned(),
-        });
-    }
-    if let Some(wheels) = table.get("wheels")
-        && !wheels.as_array().is_some_and(|arr| arr.iter().all(Value::is_table))
-    {
-        return Err(UvLockError::MalformedPackage {
-            index,
-            reason: "`wheels` must be an array of tables".to_owned(),
-        });
-    }
+    let artifacts = parse_artifacts(table)?;
     if let Some(meta) = table.get("metadata")
         && !meta.is_table()
     {
@@ -583,6 +695,7 @@ fn parse_package(
         name,
         version,
         source,
+        artifacts,
         dependencies,
         dev_dependencies,
         optional_dependencies,
@@ -718,6 +831,22 @@ fn collect_edges(graph: &UvLockGraph) -> BTreeSet<UvEdge> {
     edges
 }
 
+// Both lists are sorted. Match each occurrence once so duplicate wheels count.
+fn artifact_difference(left: &[UvArtifact], mut right: &[UvArtifact]) -> Vec<UvArtifact> {
+    let mut difference = Vec::new();
+    for artifact in left {
+        while right.first().is_some_and(|other| other < artifact) {
+            right = &right[1..];
+        }
+        if right.first() == Some(artifact) {
+            right = &right[1..];
+        } else {
+            difference.push(artifact.clone());
+        }
+    }
+    difference
+}
+
 /// Compute a deterministic structural diff between two canonical [`UvLockGraph`] values.
 ///
 /// Singleton removed/added entries sharing the same package `name` are paired in
@@ -725,22 +854,39 @@ fn collect_edges(graph: &UvLockGraph) -> BTreeSet<UvEdge> {
 /// and `added_packages`. All marker-scoped dependency edge additions and removals
 /// are preserved verbatim in sorted order.
 pub fn diff_uv_graphs(base: &UvLockGraph, head: &UvLockGraph) -> UvLockDiff {
-    let base_keys: BTreeSet<UvPackageKey> = base.packages.iter().map(UvPackage::key).collect();
-    let head_keys: BTreeSet<UvPackageKey> = head.packages.iter().map(UvPackage::key).collect();
+    let mut packages = BTreeMap::<UvPackageKey, (Option<&UvPackage>, Option<&UvPackage>)>::new();
+    for pkg in &base.packages {
+        packages.entry(pkg.key()).or_default().0 = Some(pkg);
+    }
+    for pkg in &head.packages {
+        packages.entry(pkg.key()).or_default().1 = Some(pkg);
+    }
 
     let mut removed_by_name: BTreeMap<&str, Vec<UvPackageKey>> = BTreeMap::new();
-    for key in base_keys.difference(&head_keys) {
-        removed_by_name
-            .entry(key.name.as_str())
-            .or_default()
-            .push(key.clone());
-    }
     let mut added_by_name: BTreeMap<&str, Vec<UvPackageKey>> = BTreeMap::new();
-    for key in head_keys.difference(&base_keys) {
-        added_by_name
-            .entry(key.name.as_str())
-            .or_default()
-            .push(key.clone());
+    let mut changed_artifacts = Vec::new();
+    for (key, (before, after)) in &packages {
+        if before.is_none() {
+            added_by_name
+                .entry(&key.name)
+                .or_default()
+                .push(key.clone());
+        }
+        if after.is_none() {
+            removed_by_name
+                .entry(&key.name)
+                .or_default()
+                .push(key.clone());
+        }
+        let old = before.map_or(&[][..], |pkg| pkg.artifacts.as_slice());
+        let new = after.map_or(&[][..], |pkg| pkg.artifacts.as_slice());
+        if old != new {
+            changed_artifacts.push(UvArtifactChange {
+                package: key.clone(),
+                removed: artifact_difference(old, new),
+                added: artifact_difference(new, old),
+            });
+        }
     }
 
     let names: BTreeSet<&str> = removed_by_name
@@ -775,6 +921,7 @@ pub fn diff_uv_graphs(base: &UvLockGraph, head: &UvLockGraph) -> UvLockDiff {
         added_packages: added_packages.into_iter().collect(),
         removed_packages: removed_packages.into_iter().collect(),
         changed_packages: changed_packages.into_iter().collect(),
+        changed_artifacts,
         added_edges: head_edges.difference(&base_edges).cloned().collect(),
         removed_edges: base_edges.difference(&head_edges).cloned().collect(),
     }

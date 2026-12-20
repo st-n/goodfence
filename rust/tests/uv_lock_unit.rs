@@ -1,13 +1,216 @@
 use goodfence_native::lockfiles::uv::{
-    MAX_LOCK_BYTES, UvDependency, UvEdgeKind, UvLockError, UvPackageKey, UvSource, diff_uv_graphs,
+    MAX_LOCK_BYTES, MAX_WHEELS_PER_PACKAGE, UvArtifact, UvArtifactChange, UvArtifactKind,
+    UvDependency, UvEdgeKind, UvLockError, UvLockGraph, UvPackageKey, UvSource, diff_uv_graphs,
     parse_uv_lock,
 };
 use std::path::PathBuf;
 
 fn repo_uv_lock_bytes() -> Vec<u8> {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let lock_path = manifest_dir.parent().expect("workspace root").join("uv.lock");
+    let lock_path = manifest_dir
+        .parent()
+        .expect("workspace root")
+        .join("uv.lock");
     std::fs::read(&lock_path).unwrap_or_else(|e| panic!("read {}: {e}", lock_path.display()))
+}
+
+fn artifact_lock(fields: &str) -> Result<UvLockGraph, UvLockError> {
+    let lock = format!("version = 1\n[[package]]\nname = 'alpha'\nversion = '1'\n{fields}\n");
+    parse_uv_lock(lock.as_bytes())
+}
+
+#[test]
+fn uv_lock_reports_artifact_substitution() {
+    let old_hash = format!("sha256:{}", "1".repeat(64));
+    let new_hash = format!("sha256:{}", "2".repeat(64));
+    let old_url = "https://files.pythonhosted.org/alpha.tar.gz";
+    let new_url = "https://evil.example/alpha.tar.gz";
+    let lock = |url: &str, hash: &str| {
+        artifact_lock(&format!("sdist = {{ url = '{url}', hash = '{hash}' }}")).unwrap()
+    };
+    let base = lock(old_url, &old_hash);
+    let head = lock(new_url, &new_hash);
+    let diff = diff_uv_graphs(&base, &head);
+    assert!(!diff.is_empty());
+    assert_ne!(base, head);
+    let expected = |url: &str, hash| UvArtifact {
+        kind: UvArtifactKind::Sdist,
+        url: Some(url.to_owned()),
+        filename: None,
+        hash,
+        size: None,
+        upload_time: None,
+    };
+    assert_eq!(
+        diff.changed_artifacts,
+        [UvArtifactChange {
+            package: UvPackageKey {
+                name: "alpha".to_owned(),
+                version: Some("1".to_owned()),
+                source: None,
+            },
+            removed: vec![expected(old_url, old_hash)],
+            added: vec![expected(new_url, new_hash)],
+        }]
+    );
+    assert!(diff.changed_packages.is_empty());
+}
+
+#[test]
+fn uv_lock_detects_single_field_changes_on_both_artifact_kinds() {
+    let hash = "a".repeat(64);
+    let original = format!("{{ url = 'https://example.org/a', hash = 'sha256:{hash}', size = 1 }}");
+    for (prefix, suffix) in [("sdist = ", ""), ("wheels = [", "]")] {
+        let lock = |entry: &str| artifact_lock(&format!("{prefix}{entry}{suffix}")).unwrap();
+        let base = lock(&original);
+        let empty = artifact_lock("").unwrap();
+        let additions = diff_uv_graphs(&empty, &base);
+        let removals = diff_uv_graphs(&base, &empty);
+        assert!(!additions.is_empty() && !removals.is_empty());
+        assert_eq!(
+            additions.changed_artifacts[0].added,
+            base.packages[0].artifacts
+        );
+        assert_eq!(
+            removals.changed_artifacts[0].removed,
+            base.packages[0].artifacts
+        );
+        for changed in [
+            original.replace(&hash, &"b".repeat(64)),
+            original.replace("example.org", "evil.example"),
+            original.replace("size = 1", "size = 2"),
+            original.replace("size = 1", "size = 1, upload-time = '2026-12-01T00:00:00Z'"),
+            original.replace("size = 1", "size = 1, filename = 'alpha'"),
+        ] {
+            let head = lock(&changed);
+            assert!(
+                !diff_uv_graphs(&base, &head).is_empty(),
+                "{prefix}{changed}"
+            );
+            assert_ne!(base, head);
+        }
+    }
+}
+
+#[test]
+fn uv_lock_rejects_unknown_and_empty_artifacts() {
+    for field in [
+        "sdist = { totally = 'unknown' }",
+        "wheels = [{ totally = 'unknown' }]",
+    ] {
+        assert!(matches!(
+            artifact_lock(field),
+            Err(UvLockError::UnsupportedField { field, .. }) if field == "totally"
+        ));
+    }
+    for field in [
+        "sdist = {}",
+        "wheels = [{}]",
+        "sdist = []",
+        "wheels = {}",
+        "wheels = [1]",
+    ] {
+        assert!(matches!(
+            artifact_lock(field),
+            Err(UvLockError::MalformedField { .. })
+        ));
+    }
+}
+
+#[test]
+fn uv_lock_requires_valid_artifact_fields() {
+    let digest = "f".repeat(64);
+    for hash in [
+        String::new(),
+        digest.clone(),
+        format!("SHA256:{digest}"),
+        format!("sha256:{}", "A".repeat(64)),
+        format!("sha256:{}", "g".repeat(64)),
+        format!("sha256:{digest}0"),
+        format!("sha256:{}", &digest[..63]),
+        format!("sha384:{digest}"),
+        format!("sha512:{digest}"),
+        format!("sha224:{digest}"),
+    ] {
+        let field = format!("sdist = {{ url = 'https://example.org/a', hash = '{hash}' }}");
+        assert!(
+            matches!(
+                artifact_lock(&field),
+                Err(UvLockError::MalformedField { field: "hash", .. })
+            ),
+            "{hash}"
+        );
+    }
+    let valid_hash = format!("hash = 'sha256:{digest}'");
+    let url = "url = 'https://example.org/a'";
+    for fields in [
+        url.to_owned(),
+        valid_hash.clone(),
+        format!("{url}, hash = 1"),
+        format!("{valid_hash}, url = ''"),
+        format!("{valid_hash}, url = 42"),
+        format!("{valid_hash}, {url}, filename = ''"),
+        format!("{valid_hash}, {url}, filename = false"),
+        format!("{valid_hash}, {url}, size = -1"),
+        format!("{valid_hash}, {url}, size = '42'"),
+        format!("{valid_hash}, {url}, upload-time = 2"),
+    ] {
+        let field = format!("wheels = [{{ {fields} }}]");
+        assert!(
+            matches!(
+                artifact_lock(&field),
+                Err(UvLockError::MalformedField { .. })
+            ),
+            "{field}"
+        );
+    }
+}
+
+#[test]
+fn uv_lock_sorts_wheels_and_preserves_multiplicity_and_kind() {
+    let a = format!(
+        "{{ filename = 'a.whl', hash = 'sha384:{}' }}",
+        "a".repeat(96)
+    );
+    let b = format!(
+        "{{ filename = 'b.whl', hash = 'sha512:{}' }}",
+        "b".repeat(128)
+    );
+    let base = artifact_lock(&format!("wheels = [{a}, {b}]")).unwrap();
+    let reordered = artifact_lock(&format!("wheels = [{b}, {a}]")).unwrap();
+    assert_eq!(base, reordered);
+    assert!(diff_uv_graphs(&base, &reordered).is_empty());
+
+    let extra = artifact_lock(&format!("wheels = [{b}, {a}, {b}]")).unwrap();
+    let diff = diff_uv_graphs(&base, &extra);
+    let change = &diff.changed_artifacts[0];
+    assert!(change.removed.is_empty());
+    assert_eq!(change.added.len(), 1);
+    assert_eq!(change.added[0].filename.as_deref(), Some("b.whl"));
+    assert_eq!(change.added[0].kind, UvArtifactKind::Wheel);
+
+    let moved = artifact_lock(&format!("sdist = {a}\nwheels = [{b}]")).unwrap();
+    let diff = diff_uv_graphs(&base, &moved);
+    let change = &diff.changed_artifacts[0];
+    assert_eq!(change.removed[0].kind, UvArtifactKind::Wheel);
+    assert_eq!(change.added[0].kind, UvArtifactKind::Sdist);
+}
+
+#[test]
+fn uv_lock_bounds_wheel_count() {
+    let wheel = format!(
+        "{{ filename = 'a.whl', hash = 'sha256:{}' }},",
+        "0".repeat(64)
+    );
+    let wheels = wheel.repeat(MAX_WHEELS_PER_PACKAGE);
+    assert!(artifact_lock(&format!("wheels = [{wheels}]")).is_ok());
+    assert_eq!(
+        artifact_lock(&format!("wheels = [{wheels}{wheel}]")),
+        Err(UvLockError::LimitExceeded {
+            limit: "wheels-per-package",
+            max: MAX_WHEELS_PER_PACKAGE,
+        })
+    );
 }
 
 #[test]
@@ -31,6 +234,14 @@ fn uv_lock_parses_repo_lockfile_with_markers_and_dev_deps() {
         .find(|p| p.name == "pytest")
         .expect("pytest package");
     assert_eq!(pytest.version.as_deref(), Some("9.2.0"));
+    assert_eq!(pytest.artifacts.len(), 2);
+    assert_eq!(pytest.artifacts[0].kind, UvArtifactKind::Sdist);
+    assert_eq!(pytest.artifacts[0].size, Some(1_797_555));
+    assert_eq!(pytest.artifacts[1].kind, UvArtifactKind::Wheel);
+    assert_eq!(
+        pytest.artifacts[1].upload_time.as_deref(),
+        Some("2026-10-27T21:30:19.131Z")
+    );
     assert_eq!(
         pytest.source,
         Some(UvSource::Registry {
