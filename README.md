@@ -1,6 +1,8 @@
 # goodfence
 
-**In protected CI, goodfence checks a proposed merge against the target branch’s rules so a pull request cannot weaken those rules while making the codebase structurally worse.**
+**goodfence checks a proposed merge against the target branch’s rules.** In protected CI, a pull request cannot loosen those rules and introduce a regression in the same change.
+
+[Try it locally](#quickstart) · [Windows](#windows) · [Team setup](#adopt-it-as-a-team) · [Agent hooks](#recommended-setup-for-coding-agents)
 
 Suppose a test fails and a coding agent is asked to fix the build. It hides the failure, then switches off the check that would have noticed:
 
@@ -13,7 +15,7 @@ Suppose a test fails and a coding agent is asked to fix the build. It hides the 
 +languages = ["python"]
 ```
 
-The build is green. goodfence is not:
+The script now reports success even when pytest fails. The protected check catches the policy change.
 
 ```bash gf:run=opening gf:rc=1
 goodfence check --ci --target origin/main
@@ -30,7 +32,7 @@ goodfence check: FAIL (hard_fail=1, warn=0, waived=0)
 
 Rules come from the target branch, so a PR cannot loosen and break them together. A policy-only loosening PR can pass marked for owner review. Restore the config line and `|| true` fails as `goodfence-gate-bypass-added`.
 
-goodfence also catches new copies of existing code, import cycles, forbidden imports, skipped tests, lint suppressions and oversized files. A baseline records existing structural problems; the checks flag new problems and growth beyond the configured limits. Try it locally in [Quickstart](#quickstart), or see [measured timings and script-corpus results](#measurements). It reads source text and does not run or type-check your code, so [keep your other tools](#what-goodfence-does-not-replace).
+Baseline existing issues once. goodfence then flags new copies of code, import cycles, forbidden imports, skipped tests, lint suppressions and growth beyond configured limits. It reads source text without running or type-checking your code. [Keep running your tests and linters](#what-goodfence-does-not-replace).
 
 ## Quickstart
 
@@ -50,7 +52,7 @@ On macOS and Linux, you can also install via Homebrew. Apple Silicon macOS and L
 brew install st-n/tap/goodfence
 ```
 
-For verified installation directly from the GitHub Release before installing (requires `uv`, internet access, and GitHub CLI 2.102 or later signed in with `gh auth login`), download the release wheel, verify its online GitHub build provenance attestation, and install only if verification succeeds:
+To verify the wheel before installing, sign in with `gh auth login` using GitHub CLI 2.102 or later. The following commands require internet access and install the wheel only after GitHub verifies its build provenance.
 
 ```bash gf:norun=needs-published-release
 gh release download v0.14.2 --repo st-n/goodfence --pattern 'goodfence-*.whl' --pattern SHA256SUMS.txt &&
@@ -71,11 +73,11 @@ goodfence check --target origin/main
 
 ### Windows
 
-**Read this before you download.** `goodfence.exe` (x86_64) works in repositories that already have a committed `.goodfence/` team policy (initialize `.goodfence/` once with the Python engine on Linux, macOS, or WSL). It implements `check`, `facts --jsonl`, `rekey --preview`, `lease-check`, `hook` (`stop`, `stop-config`, `pre-push`), `upgrade` (prints install-specific upgrade advice), local `impact` admin flags (`--enable-local`, `--disable-local`, `--reset-local`), and Windows `skills install` (`SKILL.md` only). Unported commands (such as `init`, `attach`, `doctor`, `review`, `report`, `bug-report`, `impact` reporting, `accept`, `migrate`, `policy`, `waive`, `variant`, `cpp-import`, and `unity-import`) print one stable `goodfence-unsupported-native:` line and exit `2`. `goodfence.exe` also exits with code `2` on `mode = "local"`, `--format sarif`, C++ include rules (`[layers.cpp]`), HLSL or Godot shaders, and conflicting or complex merges that its built-in three-way merge declines. For some highly repetitive files, its built-in merge can also accept a merge whose result differs from Git; protected CI running the Python engine is authoritative. The first launch of a freshly downloaded copy can take several seconds while Windows Defender scans it.
+**The Windows x64 binary needs a committed team policy.** If your repository has no `.goodfence/` yet, [set it up once](#adopt-it-as-a-team) with the Python CLI on Linux, macOS or WSL.
 
-On Windows, choose the shell your host uses to launch the Stop hook. For example, run `goodfence.exe hook stop-config --host codex --shell pwsh` for PowerShell 7. The Windows binary accepts `cmd` (the default, assuming hosts invoke `cmd /d /s /c "<cmd>"`; use `--shell pwsh` or `git-bash` if your host invokes `cmd /c` without `/s` on install paths containing `& ( ) @`), `powershell`, `pwsh` and `git-bash`.
+Use `goodfence.exe` for checks and hooks. The [command comparison](docs/HOOKS.md#python-and-goodfenceexe-differences) lists unsupported options and merge limitations. Keep the Python check in protected CI as the final authority on merges.
 
-With GitHub CLI 2.102 or later signed in (`gh auth login`), download the Windows release set — including the attested archive (`goodfence-0.14.2-win-x64.zip`, which bundles the Authenticode-signed `goodfence.exe` and all three license notices), the standalone files, and `SHA256SUMS-win.txt`:
+Sign in with `gh auth login` using GitHub CLI 2.102 or later. Download the signed executable, the archive, license files and checksums.
 
 ```powershell gf:norun=needs-published-release
 gh release download v0.14.2 --repo st-n/goodfence --dir goodfence-0.14.2 `
@@ -83,19 +85,21 @@ gh release download v0.14.2 --repo st-n/goodfence --dir goodfence-0.14.2 `
   --pattern LICENSE --pattern THIRD_PARTY_NOTICES.md --pattern COPYRIGHT-library.html
 ```
 
-[Verify the Authenticode signature, attestations, and checksums](SECURITY.md#windows) inside `goodfence-0.14.2\`, then run the verified binary from your repository root (for example `C:\path\to\goodfence-0.14.2\goodfence.exe` or after adding it to `PATH`):
+[Verify the signature, attestations and checksums](SECURITY.md#windows) in `goodfence-0.14.2`. In PowerShell, open that verified directory and run `$env:Path = "$($PWD.Path);$env:Path"` to add it for this session. Switch to the root of a full clone with `origin/main` in the same terminal. Confirm `(Get-Command goodfence.exe).Source` points to the verified file. Windows Defender can take a few seconds on first launch.
 
 ```powershell gf:winrun
-.\goodfence.exe check --ci --target origin/main
+goodfence.exe check --ci --target origin/main
 ```
+
+For agent hooks, follow the [Windows setup for your build](docs/HOOKS.md#windows-setup). The v0.14.2 download predates the `--shell` option.
 
 ### Adopt it as a team
 
-In a clean clone, skip the first two cleanup lines; if you ran the disposable trial above, remove those local trial files first, then propose a shared policy on a branch:
+Before staging team policy, [preserve its line endings on checkout](docs/HOOKS.md#preserve-team-policy-on-checkout), especially if anyone uses `core.autocrlf=true`.
 
-```bash gf:run=trial
-rm -r .goodfence
-sed -i.bak -E '/^\/?\.goodfence\/?$/d' "$(git rev-parse --git-path info/exclude)"
+Use a **fresh, full clone** with no existing policy. Keep the disposable local trial separate. If your team already committed `.goodfence/`, use that policy and go straight to [agent setup](#recommended-setup-for-coding-agents).
+
+```bash gf:run=team
 git switch -c add-goodfence origin/main
 goodfence attach . --mode team --target origin/main
 git add .goodfence
@@ -106,13 +110,13 @@ Open a pull request and merge it after review. From then on, run `goodfence chec
 
 ### Recommended setup for coding agents
 
-When you or an agent set up goodfence, finish three steps ([Hooks](docs/HOOKS.md)):
+1. Preview `goodfence skills install --dry-run` with the Python CLI. Run `goodfence skills install` to install the bundled skill.
+2. Print your [Stop hook configuration](docs/HOOKS.md#agent-stop-hook) with `goodfence hook stop-config --host codex`. Substitute `claude-code` or `antigravity` for other hosts. Merge the JSON into the settings file listed for your host.
+3. Run `goodfence doctor` with the Python CLI to check the settings. Trigger a real Stop event to confirm the host invokes the hook. For Git checks, see [pre-push setup](docs/HOOKS.md#git-pre-push-hook).
 
-- **Install the bundled skill once per machine:** run `goodfence skills install` (writes `SKILL.md` into Claude Code, Codex, and `~/.gemini/skills` for Gemini CLI and Antigravity CLI; Antigravity App/IDE use separate skill roots).
-- **Enable hooks:** run `goodfence hook stop-config --host claude-code` (or `--host codex`, or `--host antigravity`), merge the printed JSON into that host's settings file (`~/.claude/settings.json` for Claude Code, `~/.codex/hooks.json` for Codex, `~/.gemini/config/hooks.json` for Antigravity CLI), check it with `goodfence doctor` (Python engine only; its `stop-hooks:` row only reads those files), and pass `--pre-push` to `goodfence attach` (Python engine).
-- **Prompt about local impact tracking (recommended, off by default):** `goodfence impact` stays local and never uploads anything (`goodfence impact` reporting runs in the Python engine; `--enable-local`/`--disable-local`/`--reset-local` work in both Python and native). Because `goodfence impact --enable-local` requires an interactive terminal, agents should ask the user whether to run it.
+[Local impact tracking](docs/IMPACT.md) is optional and off by default. Ask the user before enabling it. Only an interactive user can run `goodfence impact --enable-local`.
 
-For `check` and `review`, exit code `0` is clean, `1` means findings, and `2` means goodfence could not decide (treat it as a failure). Only `goodfence review` uses `3`, when it refuses to send code out or a reviewer fails.
+For `check` and `review`, exit code `0` is clean, `1` means findings, and `2` means goodfence could not decide (treat it as a failure). Review also returns `3` if it refuses to send code or a reviewer fails.
 
 ## Measurements
 

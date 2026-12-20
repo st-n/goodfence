@@ -37,7 +37,15 @@ python3 -I -B packaging/native/gen_notices.py --root . --check
 
 ## Release, documentation, and export verification
 
-Maintainers run the documentation gate before each release to verify commands, flags, rule IDs, links, runnable examples, notices, exit codes and sealed benchmark tables.
+Check documentation on **every release**, including patches. Run the Quickstart and version tests with the normal suite or use the focused command below.
+
+```bash gf:norun=needs-build-tools
+uv run --locked pytest -q tests/test_0100_release.py -k 'documentation or quickstart'
+```
+
+When changing an example, update its test and run it from a fresh clone. Keep local trials separate from team setup. Verify flags, rule IDs, exit codes and hook instructions against each supported build. Label features that require a source build.
+
+Before publication, check rendered links, release downloads, support dates or versions, notices and packaged skills. Match benchmark tables to their original results. Ask a reader to follow the installation and recovery steps without additional instructions.
 
 Whenever you add, rename or remove shipped files in `src/`, `tests/`, `scripts/`, `docs/` or root metadata:
 

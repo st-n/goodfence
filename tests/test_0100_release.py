@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 from pathlib import Path
+import re
 import tarfile
 import tomllib
 import zipfile
@@ -65,3 +66,46 @@ def test_registry_oracle():
     assert not result["missing_observed"] and not result["false_certainty"]
     assert len(result["conservative_extras"]) == 7
     assert not result["unclassified_extras"] and not result["missing_retained"]
+
+
+def test_release_documentation_versions():
+    """Check active installation commands, preserving historical benchmark data."""
+    security = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    series = __version__.rsplit(".", 1)[0]
+    assert f"| {series}.x | Yes |" in security
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert re.search(r"^## \[([^\]]+)\]", changelog, re.M)[1] == __version__
+    for name in ("README.md", "SECURITY.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        blocks = re.findall(r"^```(?:bash|powershell)\b.*?\n(.*?)^```$", text, re.M | re.S)
+        versions = set(re.findall(r"(?:\bv|goodfence-)(\d+\.\d+\.\d+)\b", "\n".join(blocks)))
+        assert versions == {__version__}, (name, versions)
+
+
+@pytest.mark.parametrize("scenario", ["trial", "team"])
+def test_readme_quickstart(scenario, tmp_path, monkeypatch):
+    """Exercise reviewed argv on fresh repositories. Never evaluate Markdown as shell code."""
+    from goodfence.cli import main
+    from tests._kit import git_init_and_commit, git_run
+
+    repo = tmp_path / "sample project"
+    git_init_and_commit(repo, {"example.py": "def total(xs):\n    return sum(xs)\n"})
+    git_run(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    monkeypatch.chdir(repo)
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    blocks = re.findall(rf"^```bash gf:run={scenario}\n(.*?)^```$", readme, re.M | re.S)
+    target = ["--target", "origin/main"]
+    if scenario == "trial":
+        assert blocks == ["goodfence attach . --target origin/main\ngoodfence check --target origin/main\n"]
+        assert main(["attach", ".", *target]) == 0
+        assert main(["check", *target]) == 0
+        assert not git_run(repo, "status", "--porcelain").stdout
+    else:
+        assert blocks == ['git switch -c add-goodfence origin/main\ngoodfence attach . --mode team --target origin/main\n'
+                          'git add .goodfence\ngit commit -m "Add goodfence policy"\n']
+        git_run(repo, "switch", "-c", "add-goodfence", "origin/main")
+        assert main(["attach", ".", "--mode", "team", *target]) == 0
+        git_run(repo, "add", ".goodfence")
+        git_run(repo, "commit", "-m", "Add goodfence policy")
+        assert ".goodfence/config.toml" in git_run(repo, "ls-files").stdout.splitlines()
+        assert main(["check", "--ci", *target]) == 0
