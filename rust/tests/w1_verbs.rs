@@ -384,7 +384,7 @@ fn policy_status_all_ten_boundary_controls() {
         ],
     );
     let unborn_out = status_for_path(unborn.to_str().expect("utf8"));
-    assert_eq!(unborn_out.exit_code, 0);
+    assert_eq!(unborn_out.exit_code, 0, "stderr={}", unborn_out.stderr);
     assert!(unborn_out.stderr.is_empty());
 
     let detached = temp.path().join("detached");
@@ -400,8 +400,42 @@ fn policy_status_all_ten_boundary_controls() {
         ],
     );
     let detached_out = status_for_path(detached.to_str().expect("utf8"));
-    assert_eq!(detached_out.exit_code, 0);
+    assert_eq!(detached_out.exit_code, 0, "stderr={}", detached_out.stderr);
     assert!(detached_out.stderr.is_empty());
+}
+
+#[test]
+fn policy_status_unborn_survives_stale_refs_and_objects_directory_timestamps() {
+    let temp = TempRoot::new("stale-dirs");
+    let stale = temp.path().join("unborn-stale");
+    init_repo(&stale, false);
+    write_docs_and_pin(
+        &stale,
+        [
+            Some(DOC_BODIES[0]),
+            Some(DOC_BODIES[1]),
+            Some(DOC_BODIES[2]),
+            Some(DOC_BODIES[3]),
+        ],
+    );
+    // Advance clock and mutate inside refs/ and objects/ without opening them
+    // directly so Windows NTFS leaves stale $FILE_NAME timestamps in .git/.
+    std::thread::sleep(Duration::from_millis(30));
+    fs::create_dir(stale.join(".git/refs/stale-tick")).expect("create refs child");
+    fs::create_dir(stale.join(".git/objects/stale-tick")).expect("create objects child");
+
+    let out = status_for_path(stale.to_str().expect("utf8"));
+    assert_eq!(out.exit_code, 0, "stderr={}", out.stderr);
+    assert!(out.stderr.is_empty());
+
+    // Negative control: replacing refs with a regular file must still refuse.
+    let refs = stale.join(".git/refs");
+    let refs_held = stale.join(".git/refs.held");
+    fs::rename(&refs, &refs_held).expect("move refs");
+    fs::write(&refs, b"not a directory\n").expect("write refs file");
+    assert_refusal(&status_for_path(stale.to_str().expect("utf8")));
+    fs::remove_file(&refs).expect("remove refs file");
+    fs::rename(&refs_held, &refs).expect("restore refs");
 }
 
 #[test]

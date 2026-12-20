@@ -200,6 +200,20 @@ fn read_single_regular(
     Ok((data, observed))
 }
 
+fn check_dir_identity(
+    expected: FileIdentity,
+    handle: &Dir,
+) -> Result<FileIdentity, &'static str> {
+    let actual = handle.dir_identity().map_err(|_| "lost directory")?;
+    if expected.volume_id != actual.volume_id
+        || expected.file_id != actual.file_id
+        || expected.mode != actual.mode
+    {
+        return Err("changed folder");
+    }
+    Ok(actual)
+}
+
 /// Observe one checkout root purely read-only without selecting or mutating authority.
 pub fn observe_root(root: &Path) -> Result<StatusObservation, &'static str> {
     let admin = super::open_status_checkout(root)?;
@@ -216,12 +230,7 @@ pub fn observe_root(root: &Path) -> Result<StatusObservation, &'static str> {
         .map_err(|_| "missing or linked document folder")?;
     let mut ids = vec![admin.root.dir_identity().map_err(|_| "lost root")?];
     for (name, handle) in [(".git", &admin.git), (".goodfence", &gf_dir)] {
-        let id = dir_id(name)?;
-        let actual = handle.dir_identity().map_err(|_| "lost directory")?;
-        if id.volume_id != actual.volume_id || id.file_id != actual.file_id || id.mode != actual.mode {
-            return Err("changed folder");
-        }
-        ids.push(actual);
+        ids.push(check_dir_identity(dir_id(name)?, handle)?);
     }
     let slots = admin
         .git
@@ -229,8 +238,16 @@ pub fn observe_root(root: &Path) -> Result<StatusObservation, &'static str> {
         .map_err(|_| "unreadable slot directory")?;
     // A .git marker alone does not establish a checkout. Unborn branches remain
     // valid symbolic HEADs; their target is never used to select a policy.
+    // Open each subdirectory handle so NTFS MFT timestamps are read directly
+    // rather than stale parent $FILE_NAME directory-index copies that flush
+    // during try_resolve("HEAD") and cause false churn between observations.
     for name in ["refs", "objects"] {
-        ids.push(lookup_entry(&slots, name, EntryKind::Dir)?.ok_or("incomplete repository")?);
+        let expected = lookup_entry(&slots, name, EntryKind::Dir)?.ok_or("incomplete repository")?;
+        let dir = admin
+            .git
+            .open_child_dir(name)
+            .map_err(|_| "incomplete repository")?;
+        ids.push(check_dir_identity(expected, &dir)?);
     }
     let (head, head_id) =
         read_single_regular(&admin.git, &slots, "HEAD", MAX_HEAD_BYTES).map_err(|_| "invalid HEAD")?;
