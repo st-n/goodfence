@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Bounded, deterministic transitive layer-reach engine for `reach = "transitive"`.
 //!
 //! Computes the lexicographically smallest shortest non-empty simple path
@@ -201,6 +202,7 @@ impl CanonicalGraph {
         self.collapsed_edges
     }
 
+    #[cfg(test)]
     fn edge_lookup(&self, src: u32, dst: u32) -> Option<usize> {
         let start = self.offsets[src as usize];
         let end = self.offsets[src as usize + 1];
@@ -460,7 +462,8 @@ pub fn check_reach(
 }
 
 /// Convenience entry point that validates/canonicalizes `edges` and runs [`check_reach`].
-pub fn find_transitive_violations(
+#[cfg(test)]
+fn find_transitive_violations(
     edges: &[Edge],
     rules: &[ReachRule],
     max_visits: usize,
@@ -474,7 +477,8 @@ pub fn find_transitive_violations(
 /// This checks structural validity, endpoint membership, simplicity (no repeated internal
 /// vertices), edge existence, and exact canonical minimum [`EdgeMeta`]. Minimality across
 /// all graph paths is verified independently by the test oracle.
-pub fn validate_witness(
+#[cfg(test)]
+fn validate_witness(
     graph: &CanonicalGraph,
     rules: &[ReachRule],
     violation: &Violation,
