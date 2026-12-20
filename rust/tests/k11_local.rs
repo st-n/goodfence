@@ -862,3 +862,78 @@ fn k11_marker_mismatch_and_symlink_and_mode_drift_fail_closed() {
         WorktreeInspection::Io(_)
     ));
 }
+
+#[cfg(windows)]
+#[test]
+fn k11_worktrees_open_via_windows_short_and_verbatim_paths() {
+    let pair = Pair::new(true);
+    let [(primary, _), (linked, _)] = pair.worktrees();
+    let baseline_main = Worktree::open(&primary).unwrap();
+    let baseline_linked = Worktree::open(&linked).unwrap();
+    assert!(baseline_main.verified().is_ok());
+    assert!(baseline_linked.verified().is_ok());
+
+    // Verbatim extended-length (\\?\C:\...) paths from fs::canonicalize must bind cleanly.
+    let verbatim_main = fs::canonicalize(&primary).unwrap();
+    let verbatim_linked = fs::canonicalize(&linked).unwrap();
+    assert!(verbatim_main.to_string_lossy().starts_with(r"\\?\"));
+    let v_main = Worktree::open(&verbatim_main).unwrap();
+    let v_linked = Worktree::open(&verbatim_linked).unwrap();
+    assert!(v_main.verified().is_ok());
+    assert!(v_linked.verified().is_ok());
+    assert_eq!(baseline_main.change(&v_main), None);
+    assert_eq!(baseline_linked.change(&v_linked), None);
+
+    // Lowercase drive-letter alias must bind cleanly.
+    let lower_str = primary.to_string_lossy();
+    if let Some((first, rest)) = lower_str.split_at_checked(1) {
+        let lower_main = PathBuf::from(format!("{}{rest}", first.to_ascii_lowercase()));
+        let l_main = Worktree::open(&lower_main).unwrap();
+        assert!(l_main.verified().is_ok());
+        assert_eq!(baseline_main.change(&l_main), None);
+    }
+
+    // NTFS 8.3 short-path alias (e.g. C:\Users\RUNNER~1\... or GF-K11~1) must bind cleanly.
+    let spec = ChildSpec {
+        exe: "cmd".into(),
+        args: vec!["/C".into(), "for %I in (.) do @echo %~sI".into()],
+        cwd: pair.0.clone(),
+        env_overrides: vec![],
+        stdout_limit: 4096,
+        stderr_limit: 4096,
+    };
+    let out = run_child_with_deadline(&spec, Instant::now() + Duration::from_secs(15)).unwrap();
+    assert_eq!(out.exit_code, Some(0));
+    let short_root = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+    assert!(
+        short_root.is_dir(),
+        "expected existing short root dir, got {:?}",
+        short_root
+    );
+    let short_main = short_root.join("main");
+    let short_linked = short_root.join("linked");
+    if short_root != pair.0 {
+        assert!(
+            short_root.to_string_lossy().contains('~'),
+            "expected 8.3 short path, got {}",
+            short_root.display()
+        );
+        let s_main = Worktree::open(&short_main).unwrap();
+        let s_linked = Worktree::open(&short_linked).unwrap();
+        assert!(s_main.verified().is_ok());
+        assert!(s_linked.verified().is_ok());
+        assert_eq!(baseline_main.change(&s_main), None);
+        assert_eq!(baseline_linked.change(&s_linked), None);
+    }
+
+    // Negative control: pointing linked worktree gitdir at a different existing dir still fails closed.
+    let decoy = pair.0.join("decoy");
+    fs::create_dir(&decoy).unwrap();
+    fs::write(
+        primary.join(".git/worktrees/linked/gitdir"),
+        format!("{}/.git\n", decoy.to_string_lossy().replace('\\', "/")),
+    )
+    .unwrap();
+    assert!(Worktree::open(&short_main).is_err());
+    assert!(Worktree::open(&short_linked).is_err());
+}
