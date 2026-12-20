@@ -578,10 +578,11 @@ impl Pair {
     fn new(with_goodfence: bool) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let seq = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir()
-            .canonicalize()
-            .unwrap()
-            .join(format!("gf-k11-{}-{seq}", std::process::id()));
+        #[cfg(unix)]
+        let base_tmp = std::env::temp_dir().canonicalize().unwrap();
+        #[cfg(not(unix))]
+        let base_tmp = std::env::temp_dir();
+        let path = base_tmp.join(format!("gf-k11-{}-{seq}", std::process::id()));
         fs::create_dir(&path).unwrap();
         let pair = Self(path);
         let main = pair.0.join("main");
