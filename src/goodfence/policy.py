@@ -42,7 +42,7 @@ from goodfence.policy_changes import (
     load_diff_sources,
     open_feature_state,
     plan_cargo as plan_cargo,
-    run_cargo_check,
+    run_cargo_check, run_feature_checks,
     run_lease,
     verify_lease_final,
 )
@@ -64,12 +64,13 @@ from goodfence.policy_paths import changed_aliases
 from goodfence.policy_eval import (
     POLICY_STATE_RULES as POLICY_STATE_RULES,
     PolicyCheckOutcome as PolicyCheckOutcome,
-    _build_advisory_banner,
+    _base_policy, _build_advisory_banner, _policy_link,
     _fatal,
     _layer_notices,
     _comparison_base, _meta_of, _self_check,
     _missing_baseline_finding,
     evaluate_case_a,
+    evaluate_oracle_globs,
     evaluate_snapshot_against_policy as evaluate_snapshot_against_policy,
     mixed_findings_for,
 )
@@ -86,7 +87,8 @@ from goodfence.policy_rename import (
     collect_layer_rename_pairs, has_legacy_rename_policy, remap_policy_for_renames,
     transport_layer_policy,
 )
-from goodfence.ratchet import merge_compression_warnings, scan_diff_test_skips
+from goodfence.ratchet import capture_lexed_head, merge_compression_warnings, scan_diff_test_skips
+from goodfence.test_integrity import collect_package_test_counts, read_junit_safe_labeled, scan_diff_test_integrity
 
 __all__ = [
     "POLICY_FILES", "PolicyBundle", "PolicyCheckOutcome", "PolicyDiff", "check_tree_policy_aliases",
@@ -197,8 +199,8 @@ def _finalize_outcome(outcome: PolicyCheckOutcome, state: FeatureState) -> Polic
         return outcome
     if (fatal_msg := verify_lease_final(state)) is not None:
         return _fatal(fatal_msg, outcome.mode, outcome.policy_digest)
-    merged = _dedupe_findings([*outcome.findings, *state.lease_findings, *state.cargo_findings])
-    notices = [*outcome.notices, *state.cargo_notices]
+    merged = _dedupe_findings([*outcome.findings, *state.lease_findings, *state.cargo_findings, *state.ci_findings])
+    notices = [*outcome.notices, *state.cargo_notices, *state.ci_notices]
     if any(f.severity == "HARD FAIL" for f in merged):
         notices = [n for n in notices if not n.startswith("[BOOTSTRAP]")]
     meta = dict(outcome.meta)
@@ -227,10 +229,10 @@ def _evaluate_bootstrap(
             return _fatal(err, pP.config.mode, pP.digest)
 
     touched = _changed_paths(entries) - POLICY_FILE_SET
-    cargo_res, cargo_err = run_cargo_check(
-        repo, target_commit, tree_P,
-        protected=CargoLockPolicy(), proposed=pP.config.cargo_lock,
-        proposed_valid=True, policy_only=not touched, diff_entries=entries, state=state,
+    cargo_res, cargo_err = run_feature_checks(
+        repo, target_commit, tree_P, protected=CargoLockPolicy(), proposed=pP.config.cargo_lock,
+        proposed_valid=True, touched=touched, diff_entries=entries,
+        protected_cfg=None, proposed_cfg=pP.config, state=state,
     )
     if cargo_err or cargo_res is None:
         return _fatal(cargo_err or "Cargo lockfile check failed", pP.config.mode, pP.digest)
@@ -262,9 +264,12 @@ def _evaluate_bootstrap(
     )
     if diff_err:
         return _fatal(diff_err, pP.config.mode, pP.digest)
-    boot_findings = verify_bootstrap_consistency(pP, cur_fams, cur_cycles, snap_P.suppression_counts)
+    cur_tests, _ = collect_package_test_counts(snap_P.files_by_lang)
+    boot_findings = verify_bootstrap_consistency(pP, cur_fams, cur_cycles, snap_P.suppression_counts, cur_tests)
     boot_findings.extend(cargo_boot_findings)
     protected_notices = list(cargo_boot_notices)
+    om, on = evaluate_oracle_globs(touched, (), pP.config.test_integrity.oracle_globs)
+    boot_findings.extend(om); protected_notices.extend(on)
     if pP.config.layer_rules:
         protected, p_notices = _protected_changes(
             touched, (), derived_protected_globs(pP.config.layer_rules), match=matches_any_glob,
@@ -287,9 +292,8 @@ def _evaluate_bootstrap(
                 "Adopt existing layer debt in a separate policy-only change.", anchor="bootstrap\x00layer_edge",
             ))
     eval_findings, waived_notes, _ = evaluate_snapshot_against_policy(
-        snap_P, cur_fams, cur_cycles, added_lines, pP,
-        as_of=today, base_policy=None, enforce_variant_authority=False,
-        head_sources=head_sources, base_sources=base_sources,
+        snap_P, cur_fams, cur_cycles, added_lines, pP, as_of=today, base_policy=None, enforce_variant_authority=False,
+        head_sources=head_sources, base_sources=base_sources, junit_path=state.junit_path, repo=repo, check_junit=state.enforce_junit,
     )
     if pP.config.compression == "warn":
         eval_findings.extend(_compression(repo, snap_P, pP, target_commit, tree_P, entries))
@@ -305,16 +309,6 @@ def _evaluate_bootstrap(
         all_findings, waived_notes, notices + _layer_notices(snap_P), [],
         pP.config.mode, pP.digest, _meta_of(snap_P, cur_cycles),
     )
-
-
-def _policy_link(f):
-    return f.file in POLICY_FILE_SET and f.anchor.startswith("nonreg\x00") and (
-        f.actual == "symlink" or f.actual.startswith(("mode=120000 ", "mode=160000 ")))
-
-
-def _base_policy(bundle):
-    errors = tuple(f for f in bundle.errors if not _policy_link(f))
-    return replace(bundle, errors=errors) if errors != bundle.errors else bundle
 
 
 def _evaluate_ci(
@@ -399,7 +393,7 @@ def _evaluate_ci(
 
 def evaluate_commit(repo: Path, base: str, candidate: str, pinned: PolicyBundle | None, loader) -> PolicyCheckOutcome:
     """Run CI on immutable, already planned trees in a private object view."""
-    state = FeatureState()
+    state = FeatureState(enforce_junit=False)
     result = _evaluate_ci(
         repo=repo, cli_langs=None, target_ref=base, today=datetime.date.today(),
         apply_rename_map=True, state=state, candidate_tree=candidate, pinned=pinned, policy_loader=loader,
@@ -414,9 +408,7 @@ def evaluate_policy_check(
     target_ref: str | None = None,
     ci_mode: bool = False,
     as_of: datetime.date | None = None,
-    apply_rename_map: bool = True,
-    lease_path: str | None = None,
-    lease_session: Any = None,
+    apply_rename_map: bool = True, lease_path: str | None = None, lease_session: Any = None, junit_path: str | None = None,
 ) -> PolicyCheckOutcome:
     """Executes full Policy Authority v2 evaluation for both `--ci` and local/team CLI checks."""
     today = as_of or datetime.date.today()
@@ -425,6 +417,7 @@ def evaluate_policy_check(
     repo, state, sess_err = open_feature_state(repo, lease_path, lease_session)
     if sess_err is not None:
         return _fatal(sess_err)
+    state.junit_path = junit_path
     try:
         if ci_mode:
             outcome = _evaluate_ci(
@@ -496,8 +489,8 @@ def _evaluate_worktree_check(
         cur_fams = detect_clones(snap_P.functions, detector=pP.detector)
         cur_cycles = compute_all_cycles(snap_P.graphs)
         eval_findings, waived_notes, active_waivers = evaluate_snapshot_against_policy(
-            snap_P, cur_fams, cur_cycles, {}, pP,
-            as_of=today, base_policy=None, enforce_variant_authority=False, head_sources={},
+            snap_P, cur_fams, cur_cycles, {}, pP, as_of=today, base_policy=None,
+            enforce_variant_authority=False, head_sources={}, junit_path=state.junit_path, repo=repo,
         )
         if pP.config.compression == "warn":
             eval_findings.extend(_compression(repo, snap_P, pP, None, None, None))
@@ -586,10 +579,11 @@ def _evaluate_worktree_check(
             else (p_mb.config.cargo_lock if p_mb.present and not p_mb.errors
                   else (pT.config.cargo_lock if pT.present and not pT.errors else CargoLockPolicy()))
         )
-        cargo_res, cargo_err = run_cargo_check(
+        local_touched = _changed_paths(entries) - POLICY_FILE_SET
+        cargo_res, cargo_err = run_feature_checks(
             repo, merge_base, None, protected=local_prot, proposed=pP.config.cargo_lock,
-            proposed_valid=True, policy_only=not (_changed_paths(entries) - POLICY_FILE_SET) and not pin_findings,
-            diff_entries=entries, state=state,
+            proposed_valid=True, touched=local_touched, policy_only=not local_touched and not pin_findings,
+            diff_entries=entries, protected_cfg=None, proposed_cfg=pP.config, state=state,
         )
         if cargo_err or cargo_res is None:
             return _fatal(cargo_err or "Cargo lockfile check failed", pP.config.mode, pP.digest)
@@ -616,18 +610,18 @@ def _evaluate_worktree_check(
         )
         if d_err:
             return _fatal(d_err, pP.config.mode, pP.digest)
+        oracle_mixed, oracle_notices = evaluate_oracle_globs(local_touched, (), pP.config.test_integrity.oracle_globs)
         eval_findings, waived_notes, active_waivers = evaluate_snapshot_against_policy(
-            snap_P, cur_fams, cur_cycles, added_lines, pP,
-            as_of=today, base_policy=None, enforce_variant_authority=False,
-            head_sources=head_sources, base_sources=base_sources,
+            snap_P, cur_fams, cur_cycles, added_lines, pP, as_of=today, base_policy=None, enforce_variant_authority=False,
+            head_sources=head_sources, base_sources=base_sources, junit_path=state.junit_path, repo=repo,
         )
         if pP.config.compression == "warn":
             eval_findings.extend(_compression(
                 repo, snap_P, pP, target_commit, None, entries if target_commit == merge_base else None,
             ))
         advisory = _build_advisory_banner(pP.config.mode, active_waivers, pP.variants)
-        return PolicyCheckOutcome(_dedupe_findings(pin_findings + eval_findings), waived_notes,
-            notices + _layer_notices(snap_P), advisory, pP.config.mode, pP.digest, _meta_of(snap_P, cur_cycles))
+        return PolicyCheckOutcome(_dedupe_findings(pin_findings + oracle_mixed + eval_findings), waived_notes,
+            notices + oracle_notices + _layer_notices(snap_P), advisory, pP.config.mode, pP.digest, _meta_of(snap_P, cur_cycles))
 
     if not pT.present:
         return _evaluate_bootstrap(
@@ -753,9 +747,10 @@ def _evaluate_against_target(
     non_policy_changed = bool(touched)
 
     prot_cargo = cargo_protected if cargo_protected is not None else pT.config.cargo_lock
-    cargo_res, cargo_err = run_cargo_check(
+    cargo_res, cargo_err = run_feature_checks(
         repo, target_commit, tree_P, protected=prot_cargo, proposed=pP.config.cargo_lock,
-        proposed_valid=not pP.errors, policy_only=not non_policy_changed, diff_entries=diff_entries, state=state,
+        proposed_valid=not pP.errors, touched=touched, diff_entries=diff_entries,
+        protected_cfg=None if pT.errors else pT.config, proposed_cfg=None if pP.errors else pP.config, state=state,
     )
     if cargo_err or cargo_res is None:
         return _fatal(cargo_err or "Cargo lockfile check failed", pT.config.mode, pT.digest)
@@ -770,6 +765,8 @@ def _evaluate_against_target(
         touched, pT.config.protected_globs + derived_protected_globs(pT.config.layer_rules),
         derived_protected_globs(pP.config.layer_rules), match=matches_any_glob,
     )
+    om, on = evaluate_oracle_globs(touched, pT.config.test_integrity.oracle_globs, pP.config.test_integrity.oracle_globs)
+    protected_mixed.extend(om); protected_notices.extend(on)
 
     repairing_target = bool(pT.errors)
     if repairing_target and (pP.errors or non_policy_changed):
@@ -841,12 +838,16 @@ def _evaluate_against_target(
         findings = evaluate_case_a(pP, pT_eff, pdiff, protected_mixed, snap_P_pP, layer_rekeys, today)
         return PolicyCheckOutcome(_dedupe_findings(findings + closure), [], layer_notices, [], pT.config.mode, pT.digest, meta)
 
+    @functools.cache
+    def load_junit() -> tuple[str, bytes]:
+        return read_junit_safe_labeled(repo, state.junit_path or "")
+
     # Case B: Policy-only loosening or repair -> validate pP and request owner review.
     if not non_policy_changed and (repairing_target or pdiff.loosened):
         findings_pP, waived_notes, _ = evaluate_snapshot_against_policy(
-            snap_P_pP, cur_fams_pP, cur_cycles_pP, added_lines, pP,
-            as_of=today, base_policy=None, enforce_variant_authority=False,
-            include_policy_state_findings=True, head_sources=head_sources, base_sources=base_sources,
+            snap_P_pP, cur_fams_pP, cur_cycles_pP, added_lines, pP, as_of=today, base_policy=None,
+            enforce_variant_authority=False, include_policy_state_findings=True, head_sources=head_sources,
+            base_sources=base_sources, junit_path=state.junit_path, repo=repo, check_junit=state.enforce_junit, junit_loader=load_junit,
         )
         if repairing_target:
             notices = ["[OWNER REVIEW REQUIRED] policy-only repair of invalid target policy"]
@@ -874,13 +875,14 @@ def _evaluate_against_target(
 
     @functools.cache
     def raw_diff_skips() -> tuple[Finding, ...]:
-        return tuple(scan_diff_test_skips(added_lines, head_sources=shared_sources, base_sources=shared_base))
+        with capture_lexed_head() as lexed:
+            skips = scan_diff_test_skips(added_lines, head_sources=shared_sources, base_sources=shared_base)
+        return tuple(skips) + tuple(scan_diff_test_integrity(shared_sources, shared_base, lexed_head=lexed))
 
     findings_pP, notes_pP, _ = evaluate_snapshot_against_policy(
-        snap_P_pP, cur_fams_pP, cur_cycles_pP, added_lines, pP,
-        as_of=today, base_policy=comparison, enforce_variant_authority=True,
-        include_policy_state_findings=True, head_sources=shared_sources, layer_rekeys=layer_rekeys,
-        raw_diff_skips=raw_diff_skips,
+        snap_P_pP, cur_fams_pP, cur_cycles_pP, added_lines, pP, as_of=today, base_policy=comparison,
+        enforce_variant_authority=True, include_policy_state_findings=True, head_sources=shared_sources,
+        layer_rekeys=layer_rekeys, raw_diff_skips=raw_diff_skips, junit_path=state.junit_path, repo=repo, check_junit=state.enforce_junit, junit_loader=load_junit,
     )
     # Local authority uses the merge base. Density always compares with the actual target tip.
     comparing = pP.config.compression == "warn" and (non_policy_changed or target_tip not in (None, target_commit))
@@ -918,9 +920,9 @@ def _evaluate_against_target(
             snap_P_pT.functions, detector=pT_eff.detector,
         )
         findings_pT, notes_pT, _ = evaluate_snapshot_against_policy(
-            snap_P_pT, cur_fams_pT, cur_cycles_pT, added_lines, pT_eff,
-            as_of=today, base_policy=pT_eff, enforce_variant_authority=True,
-            include_policy_state_findings=False, head_sources=shared_sources, raw_diff_skips=raw_diff_skips,
+            snap_P_pT, cur_fams_pT, cur_cycles_pT, added_lines, pT_eff, as_of=today, base_policy=pT_eff,
+            enforce_variant_authority=True, include_policy_state_findings=False, head_sources=shared_sources,
+            raw_diff_skips=raw_diff_skips, junit_path=state.junit_path, repo=repo, check_junit=state.enforce_junit, junit_loader=load_junit,
         )
         if comparing:
             target_warnings = []

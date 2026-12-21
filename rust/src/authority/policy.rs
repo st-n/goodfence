@@ -28,6 +28,7 @@ pub struct Scan {
     pub resolution: Resolution,
     pub families: Vec<Family>,
     pub(crate) lockfiles: Sources,
+    pub(crate) gate_configs: Sources,
 }
 impl Scan {
     pub fn package(&self, p: &str) -> &str {
@@ -53,6 +54,7 @@ impl Scan {
             },
             families: vec![],
             lockfiles: BTreeMap::new(),
+            gate_configs: BTreeMap::new(),
         }
     }
 }
@@ -221,6 +223,99 @@ impl Default for Cargo {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct TestsConfig {
+    pub(super) integrity: TestIntegrityConfig,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct TestIntegrityConfig {
+    pub(super) oracle_globs: Vec<String>,
+    pub(super) junit_enabled: bool,
+    pub(super) per_package_floor: bool,
+}
+impl Default for TestIntegrityConfig {
+    fn default() -> Self {
+        Self {
+            oracle_globs: vec![],
+            junit_enabled: false,
+            per_package_floor: true,
+        }
+    }
+}
+
+fn bool_true() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CiRequired {
+    pub required_commands: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CiConfig {
+    #[serde(default = "bool_true")]
+    pub workflows: bool,
+    #[serde(default = "bool_true")]
+    pub scripts_json: bool,
+    #[serde(default = "bool_true")]
+    pub makefiles: bool,
+    #[serde(default = "bool_true")]
+    pub config_slices: bool,
+    #[serde(rename = "required_commands")]
+    raw_required_commands: Option<Vec<String>>,
+    #[serde(skip)]
+    pub required_commands: Vec<String>,
+    pub required: Option<CiRequired>,
+}
+impl Default for CiConfig {
+    fn default() -> Self {
+        Self {
+            workflows: true,
+            scripts_json: true,
+            makefiles: true,
+            config_slices: true,
+            raw_required_commands: None,
+            required_commands: vec![],
+            required: None,
+        }
+    }
+}
+impl CiConfig {
+    pub(super) fn validate_and_normalize(&mut self) -> FenceResult<()> {
+        let direct = self.raw_required_commands.take();
+        let nested = self.required.take().and_then(|r| r.required_commands);
+        match (direct, nested) {
+            (Some(_), Some(_)) => {
+                return Err(invalid(
+                    "[ci] cannot set both required_commands and [ci.required] required_commands",
+                ));
+            }
+            (Some(cmds), None) | (None, Some(cmds)) => self.required_commands = cmds,
+            (None, None) => {}
+        }
+        for cmd in &self.required_commands {
+            if cmd.is_empty()
+                || cmd != cmd.trim()
+                || cmd.bytes().any(|b| b < 32 || b == 127)
+            {
+                return Err(invalid("ci.required_commands requires nonempty strings"));
+            }
+        }
+        if !self.workflows && !self.required_commands.is_empty() {
+            return Err(invalid(
+                "[ci] cannot set required_commands when workflows = false",
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -236,9 +331,11 @@ pub struct Config {
     pub(super) cycles: Cycles,
     pub(super) layers: Layers,
     pub(super) lockfiles: Locks,
+    pub(super) tests: TestsConfig,
     pub shell: ScriptConfig,
     pub powershell: ScriptConfig,
     pub hooks: Hooks,
+    pub ci: CiConfig,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -261,9 +358,11 @@ impl Default for Config {
             },
             layers: Layers::default(),
             lockfiles: Locks::default(),
+            tests: TestsConfig::default(),
             shell: ScriptConfig::default(),
             powershell: ScriptConfig::default(),
             hooks: Hooks::default(),
+            ci: CiConfig::default(),
         }
     }
 }
@@ -307,6 +406,7 @@ impl Config {
         cfg.shell.validate()?;
         cfg.powershell.validate()?;
         cfg.hooks.validate()?;
+        cfg.ci.validate_and_normalize()?;
         for r in cfg.rules() {
             // Native has no [layers.cpp] resolver yet. An unconfigured
             // C++ rule cannot use generic include lookup as ownership proof.
@@ -351,6 +451,21 @@ impl Config {
         if !(1..=16).contains(&paths.len()) {
             return Err(invalid("expected 1 to 16 Cargo lockfile paths"));
         }
+        cfg.tests.integrity.oracle_globs.sort();
+        cfg.tests.integrity.oracle_globs.dedup();
+        for glob in &cfg.tests.integrity.oracle_globs {
+            if glob.contains(['\\', '[', ']'])
+                || glob.chars().any(is_control_or_format)
+                || FILES.contains(&fold_key(glob).as_str())
+                || glob.split('/').any(|p| {
+                    matches!(p, "" | "." | "..")
+                        || p != p.trim()
+                        || (p.contains("**") && p != "**")
+                })
+            {
+                return Err(invalid("invalid tests.integrity.oracle_globs entry"));
+            }
+        }
         Ok(cfg)
     }
     pub fn wgsl(&self) -> &crate::resolvers::Wgsl {
@@ -386,6 +501,12 @@ pub(super) struct Cycle {
 }
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct TestFloor {
+    pub(super) active_tests: usize,
+    pub(super) assert_calls: usize,
+}
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Baseline {
     pub(super) schema: u32,
     pub(super) detector: String,
@@ -397,6 +518,8 @@ pub(super) struct Baseline {
     pub(super) cycles: BTreeMap<String, Cycle>,
     #[serde(default)]
     pub(super) suppressions: BTreeMap<String, usize>,
+    #[serde(default)]
+    pub(super) tests: BTreeMap<String, TestFloor>,
     #[serde(default)]
     pub(super) layer_edge: Vec<LayerKey>,
 }

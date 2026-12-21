@@ -24,6 +24,7 @@ from goodfence.baseline import (
     parse_baseline_toml,
     parse_variants_toml,
     tighten_baseline,
+    tighten_test_floors,
     toml_str,
     variants_detector,
 )
@@ -282,15 +283,16 @@ def cmd_check(
     output_path: Path | str | None = None,
     lease_path: str | None = None,
     lease_session=None,
+    junit_path: str | None = None,
 ) -> int:
     def run(output, lease):
-        return _cmd_check(repo, cli_langs, target_ref, ci_mode, as_of, as_json, fmt, output, lease)
+        return _cmd_check(repo, cli_langs, target_ref, ci_mode, as_of, as_json, fmt, output, lease, junit_path)
 
     return _with_check_binding(repo, lease_path, output_path, lease_session, run)
 
 
 @git_revision_snapshot()
-def _cmd_check(repo, cli_langs, target_ref, ci_mode, as_of, as_json, fmt, output_path, lease):
+def _cmd_check(repo, cli_langs, target_ref, ci_mode, as_of, as_json, fmt, output_path, lease, junit_path=None):
     session = lease.get("lease_session")
     if session is not None and session.toplevel is not None:
         repo = Path(session.toplevel)
@@ -310,8 +312,10 @@ def _cmd_check(repo, cli_langs, target_ref, ci_mode, as_of, as_json, fmt, output
             gate for item in cli_langs.split(",") for gate in GATE_ALIASES.get(item.strip().lower(), (item,))
         )
     try:
-        outcome = evaluate_policy_check(repo, cli_langs, target_ref=target_ref, ci_mode=ci_mode, as_of=as_of, **lease)
-    except ValueError as exc:
+        outcome = evaluate_policy_check(
+            repo, cli_langs, target_ref=target_ref, ci_mode=ci_mode, as_of=as_of, junit_path=junit_path, **lease,
+        )
+    except (ValueError, OSError) as exc:
         return _emit_error(str(exc), exit_code=2, fmt=eff_fmt, output_path=output_path)
     if outcome.fatal_error is not None:
         return _emit_error(outcome.fatal_error, exit_code=2, fmt=eff_fmt, output_path=output_path)
@@ -355,7 +359,7 @@ def cmd_accept(repo: Path, cli_langs: str | None, *, target_ref: str | None = No
             return 1
         if snap.layers is None:
             verify_worktree_reads(reads)
-        summary_holder: list[tuple[int, int, int, int]] = []
+        summary_holder: list[tuple[int, int, int, int, int, int, int]] = []
 
         def _transform(existing: str) -> str:
             if not existing:
@@ -370,9 +374,14 @@ def cmd_accept(repo: Path, cli_langs: str | None, *, target_ref: str | None = No
             new_fams, new_cyc, new_supps = tighten_baseline(
                 old_doc, old_fams, fams, shrinks, cur_cycles, snap.suppression_counts, scanned_langs=langs
             )
-            summary_holder[:] = [
-                (len(new_fams), sum(f.tokens for f in new_fams), len(new_cyc), sum(new_supps.values())),
-            ]
+            from goodfence.test_integrity import collect_package_test_counts
+            cur_tests, _ = collect_package_test_counts(snap.files_by_lang)
+            new_tests = tighten_test_floors(old_doc.get("tests") or {}, cur_tests)
+            summary_holder[:] = [(
+                len(new_fams), sum(f.tokens for f in new_fams), len(new_cyc), sum(new_supps.values()),
+                len(new_tests), sum(t["active_tests"] for t in new_tests.values()),
+                sum(t["assert_calls"] for t in new_tests.values()),
+            )]
             limits = old_doc.get("limits") or {}
             options = dict(warn_lines=int(limits.get("warn_lines", cfg.warn_lines)),
                            hard_fail_lines=int(limits.get("hard_fail_lines", cfg.fail_lines)))
@@ -395,6 +404,7 @@ def cmd_accept(repo: Path, cli_langs: str | None, *, target_ref: str | None = No
                 new_supps,
                 detector=old_doc["detector"],
                 layer_edges=edges,
+                tests=new_tests,
                 **options,
             )
             if snap.layers is None:
@@ -418,12 +428,11 @@ def cmd_accept(repo: Path, cli_langs: str | None, *, target_ref: str | None = No
             return 2
     if (wrote or snap.layers is None) and not _update_single_local_pin(repo, cfg.mode, BASELINE_REL):
         return 2
-    n_fams, n_toks, n_cyc, n_supps = summary_holder[0]
-    print(
-        f"goodfence accept: monotonically tightened {BASELINE_REL}\n"
-        f"  clones:       {n_fams} families ({n_toks} tokens)\n"
-        f"  packages:     {n_cyc} cycle maps, {n_supps} suppression ceiling total"
-    )
+    n_fams, n_toks, n_cyc, n_supps, n_tpkgs, n_tact, n_tass = summary_holder[0]
+    tline = f"\n  tests:        {n_tpkgs} packages ({n_tact} active tests, {n_tass} assertions)" if n_tpkgs else ""
+    print(f"goodfence accept: monotonically tightened {BASELINE_REL}\n"
+          f"  clones:       {n_fams} families ({n_toks} tokens)\n"
+          f"  packages:     {n_cyc} cycle maps, {n_supps} suppression ceiling total{tline}")
     return 0
 
 
@@ -661,8 +670,10 @@ def _check_options(args):
         except ValueError as exc:
             return _emit_error(f"invalid --as-of date: {exc}", exit_code=2, fmt=eff_fmt, output_path=output)
         repo = args.root.resolve()
+        if args.junit is not None and (args.root.is_symlink() or (sys.platform != "darwin" and Path(os.path.abspath(args.root)) != repo)):
+            return _emit_error("symlinked --root refused with --junit", exit_code=2, fmt=eff_fmt, output_path=output)
         with _local_cache(repo, args.no_cache or args.ci_mode):
-            return _cmd_check(repo, args.langs, args.target, args.ci_mode, as_of, args.as_json, eff_fmt, output, lease)
+            return _cmd_check(repo, args.langs, args.target, args.ci_mode, as_of, args.as_json, eff_fmt, output, lease, args.junit)
 
     return _with_check_binding(args.root, args.lease, args.output, None, run)
 

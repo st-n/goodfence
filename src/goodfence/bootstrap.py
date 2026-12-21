@@ -9,7 +9,7 @@ from goodfence.agent.safeio import UnsafePathError, safe_rmw_repo_file, safe_wri
 from goodfence.baseline import (
     BASELINE_REL, DETECTOR_VERSION, VARIANTS_REL, WAIVERS_REL, cycle_summaries_to_dict,
     format_baseline_toml, format_empty_variants_toml, format_empty_waivers_toml,
-    parse_variants_toml, write_init_files,
+    parse_variants_toml, tighten_test_floors, write_init_files,
 )
 from goodfence.clones import detect_clones
 from goodfence.config import GoodfenceConfig, load_config
@@ -25,6 +25,7 @@ from goodfence.policy import (
 from goodfence.policy_diff import PolicyBundle
 from goodfence.sarif import _emit_error, safe_display_text
 from goodfence.terminal import _require_interactive_tty
+from goodfence.test_integrity import collect_package_test_counts
 
 
 def _resolve_active_langs(cli_langs: str | None, cfg: GoodfenceConfig) -> list[str]:
@@ -161,10 +162,13 @@ def cmd_init(repo: Path, cli_langs: str | None, *, force: bool = False, pin_poli
             snap, families, cycles = _scan_and_analyze(repo, _resolve_active_langs(cli_langs, cfg), cfg, detector)
             if rc := _require_complete_layers(snap.layers):
                 return rc
+            cur_tests, _ = collect_package_test_counts(snap.files_by_lang)
+            prev_tests = (kept.baseline_doc.get("tests") or {}) if (overwrite and kept.baseline_doc) else {}
+            init_tests = tighten_test_floors(prev_tests, cur_tests)
             if snap.layers is None:
                 verify_worktree_reads(reads)
                 write_init_files(repo, families, cycles, snap.suppression_counts, warn_lines=cfg.warn_lines,
-                                 hard_fail_lines=cfg.fail_lines, force=overwrite, detector=detector)
+                                 hard_fail_lines=cfg.fail_lines, force=overwrite, detector=detector, tests=init_tests)
             else:
                 if not overwrite and kept.waivers_raw:
                     raise ValueError("fresh layer bootstrap requires an empty waiver list")
@@ -178,7 +182,7 @@ def cmd_init(repo: Path, cli_langs: str | None, *, force: bool = False, pin_poli
                     return _keep_newlines(format_baseline_toml(
                         families, cycle_summaries_to_dict(cycles), snap.suppression_counts,
                         warn_lines=cfg.warn_lines, hard_fail_lines=cfg.fail_lines, detector=detector,
-                        layer_edges=snap.layers.edges,
+                        layer_edges=snap.layers.edges, tests=init_tests,
                     ), existing)
 
                 safe_rmw_repo_file(repo, BASELINE_REL, _seed)

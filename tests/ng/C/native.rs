@@ -32,6 +32,7 @@ fn file(path: &str, raw: &[u8]) -> FileFacts {
         imports: vec![],
         directives: vec![],
         errors: vec![],
+        test_integrity: Default::default(),
     }
 }
 fn import(kind: &str, spec: &str) -> ImportFact {
@@ -855,12 +856,12 @@ fn symmetric_skip_ratchet_closes_n1_n2_n2b_n3_without_false_positives() {
             "import pytest\n@pytest.mark.skip(\n)\ndef test_pay():\n    assert 0\n",
             false, Some((2, "Python pytest/unittest skip"))),
         ("n3_move_skip", "tests/test_payments.py",
-            "import pytest\n\n\n@pytest.mark.skip\ndef test_ui():\n    assert True\n\n\ndef test_pay():\n    assert 1 == 1\n",
-            "import pytest\n\n\ndef test_ui():\n    assert True\n\n\n@pytest.mark.skip\ndef test_pay():\n    assert 1 == 2\n",
+            "import pytest\n\n\n@pytest.mark.skip\ndef test_ui():\n    assert ui_ok()\n\n\ndef test_pay():\n    assert 1 == 1\n",
+            "import pytest\n\n\ndef test_ui():\n    assert ui_ok()\n\n\n@pytest.mark.skip\ndef test_pay():\n    assert 1 == 2\n",
             false, Some((8, "Python pytest/unittest skip"))),
         ("n3_rust_move_ignore", "crates/a/tests/pay.rs",
-            "#[test]\n#[ignore]\nfn ui() {}\n\n#[test]\nfn pay() { assert_eq!(1, 1); }\n",
-            "#[test]\nfn ui() {}\n\n#[test]\n#[ignore]\nfn pay() { assert_eq!(1, 2); }\n",
+            "#[test]\n#[ignore]\nfn ui() { assert!(ui_ok()); }\n\n#[test]\nfn pay() { assert_eq!(1, 1); }\n",
+            "#[test]\nfn ui() { assert!(ui_ok()); }\n\n#[test]\n#[ignore]\nfn pay() { assert_eq!(1, 2); }\n",
             false, Some((5, "Rust #[ignore]"))),
         ("neg_untouched_skip", "tests/test_payments.py",
             "import pytest\n\n\n\n@pytest.mark.skip\ndef test_old():\n    assert False\n\n\n\ndef test_other():\n    assert 1 == 1\n",

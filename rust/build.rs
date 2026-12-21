@@ -55,6 +55,9 @@ fn main() -> io::Result<()> {
         "src/cache",
         "src/check",
         "src/graph",
+        "src/authority/test_integrity_cfamily.rs",
+        "src/authority/test_integrity_scan.rs",
+        "src/authority/test_integrity_expr.rs",
     ] {
         println!("cargo:rerun-if-changed={input}");
         track(Path::new(input), &mut revision)?;

@@ -71,6 +71,7 @@ impl Repo {
             json: true,
             no_cache: true,
             workers: None,
+            junit: None,
         }
     }
 }

@@ -54,6 +54,7 @@ pub fn extract_python(src: &PaddedSource<'_>, detector: &str) -> FenceResult<Fil
         imports: vec![],
         directives: vec![],
         errors: vec![],
+        test_integrity: Default::default(),
     };
     let source = text.strip_prefix('\u{feff}').unwrap_or(&text);
     let lex = tokenize::Lex::scan(source);

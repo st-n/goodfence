@@ -828,6 +828,154 @@ where
     }
 }
 
+pub(crate) fn extract_exec_commands(text: &str) -> Vec<(u32, Vec<String>, bool)> {
+    use lex::{TokKind, Token};
+    use std::collections::{HashMap, HashSet};
+    let Ok(lex_res) = lex::lex_pwsh(text) else {
+        return Vec::new();
+    };
+    let mut fns: HashMap<String, Vec<Token>> = HashMap::new();
+    for z in util::group_stmts(&lex_res.tokens) {
+        let kw = util::head_kw(&z);
+        if matches!(kw, "function" | "filter" | "workflow")
+            && z.len() > 1
+            && let Some(body) = z.iter().find(|t| t.k == TokKind::Grp && t.op == "{")
+        {
+            let name = util::strip_scope_prefix(&z[1].v.to_ascii_lowercase()).to_owned();
+            fns.insert(name, body.kids.clone().unwrap_or_default());
+        }
+    }
+    fn walk(
+        seq: &[Token],
+        uncond: bool,
+        depth: usize,
+        fns: &HashMap<String, Vec<Token>>,
+        call_stack: &mut HashSet<String>,
+        out: &mut Vec<(u32, Vec<String>, bool)>,
+    ) {
+        if depth > lex::MAX_DEPTH {
+            return;
+        }
+        for orig_z in util::group_stmts(seq) {
+            let (z, _) = util::strip_leading_cast(&orig_z);
+            if z.is_empty() {
+                continue;
+            }
+            if let Some(kids) = util::single_group_kids(&z) {
+                walk(kids, uncond, depth + 1, fns, call_stack, out);
+                continue;
+            }
+            let kw = util::head_kw(&z);
+            if matches!(kw, "function" | "filter" | "workflow" | "trap" | "param") {
+                continue;
+            }
+            if util::is_block_kw(kw) {
+                if let Some(blk) = z.iter().find(|t| t.k == TokKind::Grp && t.op == "{")
+                    && let Some(kids) = blk.kids.as_deref()
+                {
+                    walk(kids, uncond, depth + 1, fns, call_stack, out);
+                }
+                continue;
+            }
+            if kw == "if" {
+                let (mut always, mut all_false) = (false, true);
+                for (cond, body) in util::split_if_branches(&z) {
+                    if always {
+                        break;
+                    }
+                    let truth = if cond.is_none() { "unknown" } else { literal::cond_truth(cond) };
+                    if truth == "false" {
+                        continue;
+                    }
+                    let br_uncond = uncond && ((cond.is_none() && all_false) || truth == "true");
+                    if let Some(kids) = body.kids.as_deref() {
+                        walk(kids, br_uncond, depth + 1, fns, call_stack, out);
+                    }
+                    if truth == "true" {
+                        always = true;
+                    }
+                    if cond.is_some() {
+                        all_false = false;
+                    }
+                }
+                continue;
+            }
+            if kw == "try" {
+                let (tb, handlers) = util::split_try_parts(&z);
+                if let Some(blk) = tb
+                    && let Some(kids) = blk.kids.as_deref()
+                {
+                    walk(kids, uncond, depth + 1, fns, call_stack, out);
+                }
+                for (hk, blk) in handlers {
+                    if let Some(kids) = blk.kids.as_deref() {
+                        walk(kids, if hk == "finally" { uncond } else { false }, depth + 1, fns, call_stack, out);
+                    }
+                }
+                continue;
+            }
+            if matches!(kw, "switch" | "foreach" | "for" | "while" | "until" | "do") {
+                for tok in &z {
+                    if tok.k == TokKind::Grp
+                        && tok.op == "{"
+                        && let Some(kids) = tok.kids.as_deref()
+                    {
+                        walk(kids, if kw == "do" { uncond } else { false }, depth + 1, fns, call_stack, out);
+                    }
+                }
+                continue;
+            }
+            if matches!(kw, "exit" | "throw" | "return") {
+                return;
+            }
+            let (parts, seps) = util::split_tokens(&z, util::BOOL_OPS);
+            for (pi, pp) in parts.iter().enumerate() {
+                let part_uncond = uncond && (pi == 0 || seps[pi - 1] == "&&");
+                let (pipes, _) = util::split_tokens(pp, util::SINGLE_PIPE);
+                for p in pipes {
+                    let (head_tok, args, inv) = util::cmd_head(&p);
+                    let Some(ht) = head_tok else { continue };
+                    if ht.k == TokKind::Grp && ht.op == "{" && matches!(inv, "&" | ".") {
+                        if let Some(kids) = ht.kids.as_deref() {
+                            walk(kids, part_uncond, depth + 1, fns, call_stack, out);
+                        }
+                        continue;
+                    }
+                    if matches!(ht.k, TokKind::Var | TokKind::Grp | TokKind::Op) {
+                        continue;
+                    }
+                    let head_s = if ht.dyn_val { ht.v.replace('\0', "$") } else { ht.v.clone() };
+                    let mut words = Vec::with_capacity(args.len() + 1);
+                    words.push(head_s.clone());
+                    for a in args {
+                        match a.k {
+                            TokKind::Par => words.push(format!("-{}", a.v)),
+                            TokKind::Word | TokKind::Id | TokKind::Str => {
+                                words.push(if a.dyn_val { a.v.replace('\0', "$") } else { a.v.clone() });
+                            }
+                            TokKind::Var => words.push(format!("${}", a.v)),
+                            _ => {}
+                        }
+                    }
+                    out.push((ht.line, words, part_uncond));
+                    let low = head_s.to_ascii_lowercase();
+                    if !call_stack.contains(&low)
+                        && let Some(body) = fns.get(&low)
+                    {
+                        call_stack.insert(low.clone());
+                        walk(body, part_uncond, depth + 1, fns, call_stack, out);
+                        call_stack.remove(&low);
+                    }
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let mut call_stack = HashSet::new();
+    walk(&lex_res.tokens, true, 0, &fns, &mut call_stack, &mut out);
+    out
+}
+
 #[cfg(test)]
 #[path = "../../../tests/ng/S/native_pwsh.rs"]
 mod native_pwsh;

@@ -202,6 +202,7 @@ pub(crate) fn extract_bound(src: &PaddedSource<'_>) -> FenceResult<FileFacts> {
             imports: Vec::new(),
             directives: Vec::new(),
             errors: Vec::new(),
+            test_integrity: Default::default(),
         });
     }
 
@@ -224,6 +225,7 @@ pub(crate) fn extract_bound(src: &PaddedSource<'_>) -> FenceResult<FileFacts> {
                 imports: Vec::new(),
                 directives: skips,
                 errors: vec![ParseErrorFact { cause: cause.to_string(), line: 0, rule: String::new(), detail }],
+                test_integrity: Default::default(),
             });
         }
     };
@@ -246,6 +248,7 @@ pub(crate) fn extract_bound(src: &PaddedSource<'_>) -> FenceResult<FileFacts> {
             imports: Vec::new(),
             directives,
             errors: Vec::new(),
+            test_integrity: Default::default(),
         });
     }
 
@@ -414,6 +417,7 @@ pub(crate) fn extract_bound(src: &PaddedSource<'_>) -> FenceResult<FileFacts> {
         imports,
         directives,
         errors,
+        test_integrity: Default::default(),
     })
 }
 

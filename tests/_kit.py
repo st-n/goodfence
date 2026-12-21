@@ -233,6 +233,22 @@ def stop_verdict(rule: str | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess([], len(rows), json.dumps(result), "")
 
 
+def find_native_binary() -> Path | None:
+    """Locate the native Rust `goodfence` binary if explicitly set or built locally."""
+    env_bin = os.environ.get("GOODFENCE_NATIVE_BIN")
+    if env_bin:
+        candidate = Path(env_bin)
+        if not candidate.is_file():
+            raise AssertionError(f"GOODFENCE_NATIVE_BIN={env_bin!r} does not exist")
+        return candidate
+    repo_root = Path(__file__).resolve().parents[1]
+    for rel in ("rust/target/debug/goodfence", "rust/target/release/goodfence"):
+        candidate = repo_root / rel
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def run_antigravity(capsys, **kwargs) -> tuple[int, dict, str]:
     """Run the Antigravity Stop transport: (rc, the one parsed stdout record, stderr)."""
     from goodfence.agent import hook

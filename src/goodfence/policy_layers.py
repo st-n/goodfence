@@ -16,7 +16,7 @@ _RULE_FIELDS = {
 }
 _CONFIG_FIELDS = {
     "mode", "target", "languages", "exclude_dirs", "generated_globs", "vendor_globs", "protected_globs",
-    "warn_lines", "fail_lines", "cycles_gate", "compression", "cpp", "engine", "layer_rules", "cargo_lock", "reason",
+    "warn_lines", "fail_lines", "cycles_gate", "compression", "cpp", "engine", "layer_rules", "cargo_lock", "test_integrity", "ci", "reason",
 }
 _MISSING = object()
 RESOLVERS = ("cpp", "csharp", *SHADER_LANGS)
@@ -35,7 +35,7 @@ def config_remainder(old: GoodfenceConfig, new: GoodfenceConfig) -> list[str]:
 
 
 def unlayered_scan_matches(old: GoodfenceConfig, new: GoodfenceConfig) -> bool:
-    return not _differences(old, new, {"reason", "cargo_lock"})
+    return not _differences(old, new, {"reason", "cargo_lock", "ci"})
 
 
 def resolver_changes(old: GoodfenceConfig, new: GoodfenceConfig) -> list[str]:

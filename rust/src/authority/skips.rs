@@ -155,6 +155,7 @@ pub(crate) fn extract_skip_only(
         directives: vec![],
         errors: vec![],
         decode_mode: "utf8".into(),
+        test_integrity: super::test_integrity_scan::analyze_bytes(path, raw, dialect),
     };
     if dialect == LangDialect::Python2 {
         let mut buf = raw.to_vec();

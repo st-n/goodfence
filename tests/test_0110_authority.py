@@ -635,7 +635,7 @@ def test_authority_mutant_kills(tmp_path, monkeypatch):
     git_commit_all(boot_repo, "boot with added edge")
     assert any(f.rule == "goodfence-lockfile-dep-added" for f in _check(boot_repo, ci=True).findings)
     monkeypatch.setattr(
-        policy,
+        policy_changes,
         "run_cargo_check",
         lambda *a, **kw: (policy_changes.CargoResult((), frozenset(), {}, False), None),
     )

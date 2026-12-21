@@ -62,6 +62,15 @@ fn render(policy: &Policy) -> Vec<u8> {
     for (pkg, n) in &b.suppressions {
         let _ = writeln!(text, "{} = {n}", quote(pkg));
     }
+    for (pkg, t) in &b.tests {
+        let _ = writeln!(
+            text,
+            "\n[tests.{}]\nactive_tests = {}\nassert_calls = {}",
+            quote(pkg),
+            t.active_tests,
+            t.assert_calls
+        );
+    }
     for edge in b.layer_edge.iter().collect::<BTreeSet<_>>() {
         text.push_str("\n[[layer_edge]]\n");
         for (key, val) in ["rule", "lang", "source", "kind", "target"]

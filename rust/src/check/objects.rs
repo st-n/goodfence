@@ -69,7 +69,10 @@ fn verify_paths(tree: &git::Tree, candidate: bool) -> Result<()> {
         if FILES.contains(&key.as_str()) || key == ".goodfence" {
             check(path == &key && key != ".goodfence")?;
         }
-        if candidate && monitored(path) && !matches!(e.mode, 0o100644 | 0o100755) {
+        if candidate
+            && (monitored(path) || crate::gate_configs::is_gate_config_path(path))
+            && !matches!(e.mode, 0o100644 | 0o100755)
+        {
             return Err(crate::graph::invalid(format!(
                 "monitored path is not a regular file: `{path}`"
             )));
@@ -78,7 +81,7 @@ fn verify_paths(tree: &git::Tree, candidate: bool) -> Result<()> {
     Ok(())
 }
 fn keep(path: &str) -> bool {
-    monitored(path) || cargo_lock(path)
+    monitored(path) || cargo_lock(path) || crate::gate_configs::is_gate_config_path(path)
 }
 
 #[derive(Default)]
@@ -159,10 +162,12 @@ impl Blob {
 
 fn from_disk(cache: &Cache, path: &str, bytes: Vec<u8>) -> Blob {
     let mut blob = Blob::raw(bytes, None);
+    let is_gate = crate::gate_configs::is_gate_config_path(path);
     if let Some((d, r)) = classify(path) {
         let sha = crate::graph::sha256(&blob.bytes);
         let k = cache::key(sha.as_bytes(), None, d, r);
-        if let Some(entry) = cache.get(&k, d, r)
+        if !is_gate
+            && let Some(entry) = cache.get(&k, d, r)
             && entry.digest == blob.digest
             && entry.size == blob.size
             && entry.facts.content_sha256 == sha
@@ -188,10 +193,12 @@ struct BlobMemo {
 impl BlobMemo {
     fn git_blob(&mut self, batch: &mut pack::Batch<'_>, cache: &Cache, path: &str, id: Id) -> Result<Blob> {
         let mut key = None;
+        let is_gate = crate::gate_configs::is_gate_config_path(path);
         if let Some((d, r)) = classify(path) {
             let witness = cache.dir.as_ref().and_then(|_| batch.object_witness(id));
             let k = cache::key(id.as_slice(), witness.as_ref().map(|w| &w.0), d, r);
-            if let Some((_, mtime, ctime)) = witness
+            if !is_gate
+                && let Some((_, mtime, ctime)) = witness
                 && cache.is_settled(mtime, ctime)
                 && let Some(hit) = cache.get(&k, d, r)
             {

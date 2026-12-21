@@ -102,7 +102,7 @@ fn rust_table(rng: &mut Rng) -> counts::Counts {
     for _ in 0..[0, 0, 1, 2, 3, 5, 8, 20, 60][rng.below(9)] {
         let month = if rng.below(2) == 0 { format!("{:04}-{:02}", 1 + rng.below(9999), 1 + rng.below(12)) } else { format!("2026-{:02}", 1 + rng.below(12)) };
         let n = [1, 2, 7, 255, 65_535, counts::COUNT_MAX, 1 + rng.next() % counts::COUNT_MAX][rng.below(7)];
-        table.insert((month, counts::LANGS[rng.below(13)].into(), counts::RULES[rng.below(12)].into(), counts::EVENTS[rng.below(2)].into()), n);
+        table.insert((month, counts::LANGS[rng.below(counts::LANGS.len())].into(), counts::RULES[rng.below(counts::RULES.len())].into(), counts::EVENTS[rng.below(counts::EVENTS.len())].into()), n);
     }
     table
 }

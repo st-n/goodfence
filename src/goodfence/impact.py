@@ -27,7 +27,9 @@ from goodfence.langs.registry import _ext_to_lang, resolve_langs
 RULES = ("goodfence-test-skip-added", "goodfence-layer-forbidden", "goodfence-layer-unresolved", "goodfence-cycle-new",
          "goodfence-clone-new", "goodfence-clone-grown", "goodfence-suppression-grown", "goodfence-file-size-limit",
          "goodfence-gate-bypass-added", "goodfence-script-suppression-widened", "goodfence-parse-limit",
-         "goodfence-function-size-limit")
+         "goodfence-function-size-limit", "goodfence-test-gutted", "goodfence-test-surface-dropped",
+         "goodfence-test-oracle-touched", "goodfence-test-unexecuted", "goodfence-ci-gate-removed",
+         "goodfence-ci-required-missing")
 LANGS = ("cpp", "csharp", "jsts", "kotlin", "python", "rust", "swift", "unknown") + SHADER_LANGS + SCRIPT_LANGS
 EVENTS = ("blocked", "fixed")
 ENABLE_COPY = (  # FABLE_CONSENT_LOCKED s3(a); byte-identical in rust/src/impact/cli.rs (a Rust test enforces it).
@@ -48,7 +50,7 @@ SUFFIX_LANG = {**_ext_to_lang(("cpp", "csharp", "jsts", "python", *SHADER_LANGS,
 MARKER, ENABLED, COUNTS = ".goodfence-no-local-metrics", "enabled", "counts.json"
 DEFAULT_COMMITS, MAX_COMMITS, TREE_CAP, BYTE_CAP, BLOB_CAP, DEADLINE_S = 256, 1024, 128, 16 << 20, 1 << 20, 10.0
 ROWS_CAP, COUNT_MAX = 12 * len(LANGS) * len(RULES) * len(EVENTS), 2**31 - 1
-COUNTS_CAP = 258 * 1024  # All 3,744 rows at COUNT_MAX occupy 264,098 bytes.
+COUNTS_CAP = 390 * 1024  # All 5,616 rows at COUNT_MAX occupy 398,954 bytes.
 CARD_FAIL = "goodfence impact: anonymous export unavailable\n"
 VETOED = "local metrics are vetoed for this environment or repository"
 _KIND = {"100644": "blob", "100755": "blob", "120000": "link", "040000": "tree", "160000": "commit"}

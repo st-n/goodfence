@@ -183,6 +183,24 @@ pub struct ParseErrorFact {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuttedHit {
+    pub fn_name: String,
+    pub kind: String,
+    pub line: u32,
+    pub snippet: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skipped: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TestIntegrityFacts {
+    pub active_tests: u32,
+    pub assert_calls: u32,
+    pub gutted: Vec<GuttedHit>,
+    pub active_names: Vec<(String, u32)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileFacts {
     pub raw_path: String,
     pub content_sha256: String,
@@ -195,6 +213,8 @@ pub struct FileFacts {
     pub imports: Vec<ImportFact>,
     pub directives: Vec<DirectiveFact>,
     pub errors: Vec<ParseErrorFact>,
+    #[serde(default)]
+    pub test_integrity: TestIntegrityFacts,
 }
 
 impl BodyFact {

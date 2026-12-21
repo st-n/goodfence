@@ -741,6 +741,13 @@ where
     }
 }
 
+pub(crate) fn extract_exec_commands(text: &str, config: &ScriptConfig) -> Vec<(u32, Vec<String>, bool)> {
+    let Ok((lex_res, items)) = lex(text, false) else {
+        return Vec::new();
+    };
+    crate::shell::gate::extract_exec_commands_from(&lex_res, &items, text, config, lex).unwrap_or_default()
+}
+
 #[cfg(test)]
 #[path = "../../../tests/ng/S/native_shell.rs"]
 mod native_shell;

@@ -34,14 +34,16 @@ MAX_FRAMES, MAX_RULES, MAX_URL, MAX_REPRO = 24, 32, 6000, 64 << 20
 ISSUES = "https://github.com/st-n/goodfence/issues/new"
 COMMANDS = frozenset("""init check lease-check cpp-import unity-import accept report review allowlist-hash migrate policy
     waive variant facts rekey attach doctor hook impact skills upgrade bug-report""".split())
-RULES = frozenset("""baseline-invalid binary-sha256 clone-grown clone-new cycle-cross-shard cycle-new cycle-report
-    detector-migration file-compression file-size-limit file-size-warn function-size-limit function-size-warn
-    gate-bypass-added gate-trap-warn layer-debt-stale layer-forbidden layer-input-integrity layer-unresolved
-    lease-invalid lease-max-files-exceeded lease-new-file-forbidden lease-out-of-scope lockfile-checksum-changed
-    lockfile-dep-added lockfile-limit lockfile-malformed lockfile-missing lockfile-package-added
-    lockfile-source-changed lockfile-unsupported-version lockfile-version-changed parse-limit parse-skipped
-    policy-alias policy-drift policy-mixed policy-pin script-suppression-widened suppression-grown
-    test-skip-added variant-stale variant-unsigned-new waiver-expired waiver-unused""".split())
+RULES = frozenset("""baseline-invalid binary-sha256 ci-gate-removed ci-required-missing clone-grown clone-new
+    cycle-cross-shard cycle-new cycle-report detector-migration file-compression file-size-limit file-size-warn
+    function-size-limit function-size-warn gate-bypass-added gate-trap-warn layer-debt-stale layer-forbidden
+    layer-input-integrity layer-unresolved lease-invalid lease-max-files-exceeded lease-new-file-forbidden
+    lease-out-of-scope lockfile-checksum-changed lockfile-dep-added lockfile-limit lockfile-malformed
+    lockfile-missing lockfile-package-added lockfile-source-changed lockfile-unsupported-version
+    lockfile-version-changed parse-limit parse-skipped policy-alias policy-drift policy-mixed policy-pin
+    script-suppression-widened suppression-grown test-gutted test-oracle-touched test-skip-added
+    test-surface-dropped test-unexecuted variant-stale variant-unsigned-new waiver-expired
+    waiver-unused""".split())
 _ARCH = {"x86_64": "x86_64", "amd64": "x86_64", "arm64": "aarch64", "aarch64": "aarch64"}
 _FRAME = re.compile(r"external|goodfence(?:\.[a-z0-9_]+)*:<?[A-Za-z_][A-Za-z0-9_]{0,63}>?:[0-9]{1,6}")
 _CLASS = re.compile(r"[A-Z][A-Za-z0-9]{0,63}")

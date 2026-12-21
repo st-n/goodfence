@@ -28,7 +28,7 @@ from goodfence.baseline import (
     parse_variants_toml,
 )
 from goodfence.clones import _variant_row_key, detect_clones, evaluate_detector_migration
-from goodfence.config import AUTO_GATE_KEYS, CONFIG_REL, GATE_ALIASES, GoodfenceConfig, parse_config
+from goodfence.config import AUTO_GATE_KEYS, CONFIG_REL, GATE_ALIASES, GoodfenceConfig, diff_ci, parse_config
 from goodfence.git_io import (
     _path_is_excluded, read_blobs_batch, resolve_commit, resolve_git_toplevel, run_git, run_git_bytes,
 )
@@ -53,6 +53,7 @@ from goodfence.policy_paths import (
     check_tree_policy_aliases as check_tree_policy_aliases,
     check_worktree_policy_aliases as check_worktree_policy_aliases,
 )
+from goodfence.test_integrity import diff_test_policy
 
 
 @dataclass(frozen=True)
@@ -610,7 +611,7 @@ def canonical_rekey(target: PolicyBundle, mapped: PolicyBundle, measured, caps=N
     return format_baseline_toml(
         sorted(rows, key=lambda f: (-f.tokens, f.id, f.members)), mapped.baseline_doc.get("cycles", {}), mapped.baseline_doc.get("suppressions", {}),
         warn_lines=_baseline_limits(target)[0], hard_fail_lines=_baseline_limits(target)[1],
-        detector=target.detector, layer_edges=mapped.layer_edges).encode()
+        detector=target.detector, layer_edges=mapped.layer_edges, tests=mapped.baseline_doc.get("tests")).encode()
 
 
 def diff_policies(
@@ -686,6 +687,7 @@ def diff_policies(
     cargo_loosened, cargo_tightened = diff_cargo_policy(cargo_old, nc.cargo_lock)
     loosened.extend(cargo_loosened)
     tightened.extend(cargo_tightened)
+    diff_ci(oc.ci, nc.ci, loosened, tightened)
     if oc.layer_rules or nc.layer_rules:
         _diff_layer_rules(oc, nc, loosened, tightened)
     for key in sorted(new.layer_edges - old.layer_edges):
@@ -791,6 +793,12 @@ def diff_policies(
                 loosened.append(f"suppressions.{pkg} cap raised ({ocap} -> {ncap})")
             elif ncap < ocap:
                 tightened.append(f"suppressions.{pkg} cap lowered ({ocap} -> {ncap})")
+    diff_test_policy(
+        oc, nc,
+        old.baseline_doc.get("tests") if old.baseline_doc is not None else None,
+        new.baseline_doc.get("tests") if new.baseline_doc is not None else None,
+        loosened, tightened,
+    )
 
     old_rows, new_rows = ({_variant_row_key(v): v for v in rows} for rows in (old.variants, new.variants))
     old_var_counts = Counter(_variant_row_key(v) for v in old.variants)
@@ -853,7 +861,7 @@ def verify_bootstrap_consistency(
     pP: PolicyBundle,
     cur_fams: list[CloneFamily],
     cur_cycles: dict[str, CycleSummary],
-    cur_supps: dict[str, int],
+    cur_supps: dict[str, int], cur_tests: Mapping[str, tuple[int, int]] | None = None,
 ) -> list[Finding]:
     """Verifies onboarding bootstrap `.goodfence/` equals a fresh `init` and hides no live violations."""
     findings: list[Finding] = []
@@ -927,12 +935,16 @@ def verify_bootstrap_consistency(
     actual_supps = {k: int(v) for k, v in sorted((pP.baseline_doc.get("suppressions") or {}).items())}
     expected_supps = {k: int(v) for k, v in sorted(cur_supps.items())}
     if actual_supps != expected_supps:
-        findings.append(
-            Finding(
-                "HARD FAIL", "goodfence-bootstrap-inconsistent", BASELINE_REL, 1, "suppressions",
-                str(expected_supps), str(actual_supps),
-                "bootstrap baseline [suppressions] does not match fresh `goodfence init`",
-                anchor="bootstrap\x00suppressions",
-            )
-        )
+        findings.append(Finding(
+            "HARD FAIL", "goodfence-bootstrap-inconsistent", BASELINE_REL, 1, "suppressions",
+            str(expected_supps), str(actual_supps),
+            "bootstrap baseline [suppressions] does not match fresh `goodfence init`",
+            anchor="bootstrap\x00suppressions"))
+    if cur_tests is not None:
+        exp_t = {k: (int(v[0]), int(v[1])) for k, v in sorted(cur_tests.items())}
+        act_t = {k: (int(v["active_tests"]), int(v["assert_calls"])) for k, v in sorted((pP.baseline_doc.get("tests") or {}).items())}
+        if act_t != exp_t:
+            findings.append(Finding("HARD FAIL", "goodfence-bootstrap-inconsistent", BASELINE_REL, 1, "tests",
+                ", ".join(f"{k}=({a}, {b})" for k, (a, b) in exp_t.items()), ", ".join(f"{k}=({a}, {b})" for k, (a, b) in act_t.items()),
+                "bootstrap baseline [tests] does not match fresh `goodfence init`", anchor="bootstrap\x00tests"))
     return findings

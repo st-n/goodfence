@@ -141,7 +141,13 @@ pub fn non_waivable(rule: &str) -> bool {
         || matches!(
             key,
             "test-skip-added"
+                | "test-gutted"
+                | "test-surface-dropped"
+                | "test-oracle-touched"
+                | "test-unexecuted"
                 | "gate-bypass-added"
+                | "ci-gate-removed"
+                | "ci-required-missing"
                 | "script-suppression-widened"
                 | "parse-limit"
                 | "bare-cr"
@@ -163,9 +169,17 @@ pub(crate) struct ExtraSkips {
     pub removed_active: BTreeSet<String>,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct DiffLines<'a> {
     pub changed: &'a BTreeSet<String>,
     pub added: &'a BTreeMap<String, BTreeSet<u32>>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct EvalExtras<'a> {
+    pub skips: Option<&'a ExtraSkips>,
+    pub junit: Option<(&'a str, &'a [u8])>,
+    pub enforce_junit: bool,
 }
 
 pub(crate) struct CompareScans<'a> {
