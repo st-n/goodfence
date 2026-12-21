@@ -2,6 +2,17 @@
 
 All notable changes to `goodfence` are documented in this file.
 
+## [0.16.0] - 2026-12-20
+
+*`v0.15.0` was never published; `v0.16.0` ships all work since `v0.14.2`, including the unreleased `v0.15.0` Windows custody, CI, and Stop ergonomics wave.*
+
+- **Test-integrity ratchet (`[tests.integrity]`, Python + Rust).** Added four non-waivable rules across six languages (`python`, `rust`, `jsts`, `cpp`, `csharp`, `mobile`): `goodfence-test-gutted`, `goodfence-test-surface-dropped` (monotonic `[tests."<pkg>"]` floors for `active_tests` and `assert_calls` in `.goodfence/baseline.toml`, raised by `accept`), `goodfence-test-oracle-touched` (`oracle_globs`), and `goodfence-test-unexecuted` (`check --junit PATH` / `junit_enabled = true`, 16 MiB XML cap, depth 256, DTDs rejected).
+- **Default-on CI-gate & linter-slice analysis (`[ci]`, Python + Rust).** Scans `.github/workflows/*.{yml,yaml}` with a strict fail-closed YAML subset parser (2 MiB / depth 64), `package.json` `scripts`, and `Makefile`/`GNUmakefile`/`justfile` recipes for bypasses (`goodfence-gate-bypass-added`) and removals (`goodfence-ci-gate-removed`); supports `[ci]` / `[ci.required]` `required_commands` (`goodfence-ci-required-missing`, mutually exclusive, requires `workflows = true`); and isolates canonical linter slices (`pyproject.toml`, `Cargo.toml`, `tsconfig*.json`, `clippy.toml`/`.clippy.toml`, `deny.toml`, `.eslintrc*`/`eslint.config.*`) via `goodfence-policy-mixed`. All six new rules enter SARIF 2.1.0 and local `impact` (`18` tracked rules; `34` `NON_WAIVABLE_RULES`).
+- **Windows custody, `--shell` & Stop hook parity.** Added Windows `hook stop-config --shell <cmd|powershell|pwsh|git-bash>`, native `hook stop` `--repo`/`--root` and `--timeout`/`--deadline-ms` aliases, handle-relative Win32 custody (`NtCreateFile`), Job-object cleanup, handle-relative Windows `skills install`, console consent checks, Homebrew `opt/` hook paths, and Windows CI failpoints.
+- **Stop diagnostics, `doctor` & reliability fixes.** Stop names the repository, commits, and `origin/HEAD -> <branch>` on `goodfence-policy-mixed`; `doctor` warns on stale or mismatched `origin/HEAD`; Antigravity joins next steps; halt records are capped at 4,096 bytes. Unlocked `StateLock::File` unconditionally on drop (`rust/src/sys/private_dir.rs`) to avoid Linux `flock`-vs-`fork` races across `O_CLOEXEC`.
+- **Architecture & internal fixes.** Expanded the runtime rank table from 106 to 116 Python modules across 16 ranks, registered all six v0.16 rule IDs in `goodfence bug-report --rule`, and gated script linearity checks on step counts. Includes internal unwired Rust foundation modules for `uv.lock` v1, transitive reachability, K11 local authority, and `policy status`.
+- **Version.** `0.16.0`.
+
 ## [0.14.2] - 2026-12-18
 
 - **Native Antigravity Stop hook (`--host antigravity`, Python + Rust).** `goodfence hook stop --host antigravity` and `goodfence hook stop-config --host antigravity` now support Antigravity's `~/.gemini/config/hooks.json` flat `Stop` handler layout, camelCase payload (`terminationReason`, `workspacePaths`, `conversationId`), bounded stdin deadline (including non-tty character devices), and strict single-line protojson output (`{"decision":"continue","reason":...}` on block, `{}` with rc `0` on allow/cap/unattached so Antigravity does not fail open on non-zero exit). Both engines emit byte-identical records and enforce the 3-identical / 6-total session caps.

@@ -3,7 +3,7 @@
 `goodfence impact` reports what goodfence has measurably tightened, from two sources that never mix.
 
 - **Git history.** Policy tightenings found in the first-parent history of the repository you point it at. This is read-only and needs no consent.
-- **Local counts (opt-in, off by default).** How many times an agent's checks were blocked, and how many were later cleared, counted per rule and language.
+- **Local counts (opt-in, off by default).** How many times an agent's checks were blocked, and how many were later cleared, counted per rule and language across 18 tracked rules (including the six v0.16 test-integrity and CI-gate rules: `goodfence-test-gutted`, `goodfence-test-surface-dropped`, `goodfence-test-oracle-touched`, `goodfence-test-unexecuted`, `goodfence-ci-gate-removed`, and `goodfence-ci-required-missing`).
 
 ## Local counts
 

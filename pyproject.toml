@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "goodfence"
-version = "0.14.2"
+version = "0.16.0"
 description = "Policy gate and structural ratchet that stops coding agents from quietly weakening tests, linters, budgets, or repo rules — SARIF 2.1.0, git hooks, and blind multi-model review across 11 languages"
 readme = "README.md"
 license = "Apache-2.0"

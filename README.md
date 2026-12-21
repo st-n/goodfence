@@ -32,7 +32,7 @@ goodfence check: FAIL (hard_fail=1, warn=0, waived=0)
 
 Rules come from the target branch, so a PR cannot loosen and break them together. A policy-only loosening PR can pass marked for owner review. Restore the config line and `|| true` fails as `goodfence-gate-bypass-added`.
 
-Baseline existing issues once. goodfence then flags new copies of code, import cycles, forbidden imports, skipped tests, lint suppressions and growth beyond configured limits. It reads source text without running or type-checking your code. [Keep running your tests and linters](#what-goodfence-does-not-replace).
+Baseline existing issues once. goodfence then flags new copies of code, import cycles, forbidden imports, skipped tests, gutted tests, test/assertion drops, CI/Makefile/package.json gate removals or bypasses, linter-config weakening, lint suppressions and growth beyond configured limits. It reads source text without running or type-checking your code. [Keep running your tests and linters](#what-goodfence-does-not-replace).
 
 ## Quickstart
 
@@ -55,11 +55,11 @@ brew install st-n/tap/goodfence
 To verify the wheel before installing, sign in with `gh auth login` using GitHub CLI 2.102 or later. The following commands require internet access and install the wheel only after GitHub verifies its build provenance.
 
 ```bash gf:norun=needs-published-release
-gh release download v0.14.2 --repo st-n/goodfence --pattern 'goodfence-*.whl' --pattern SHA256SUMS.txt &&
-  gh attestation verify goodfence-0.14.2-py3-none-any.whl --repo st-n/goodfence \
+gh release download v0.16.0 --repo st-n/goodfence --pattern 'goodfence-*.whl' --pattern SHA256SUMS.txt &&
+  gh attestation verify goodfence-0.16.0-py3-none-any.whl --repo st-n/goodfence \
     --signer-workflow st-n/goodfence/.github/workflows/release.yml \
-    --source-ref refs/tags/v0.14.2 &&
-  uv tool install ./goodfence-0.14.2-py3-none-any.whl
+    --source-ref refs/tags/v0.16.0 &&
+  uv tool install ./goodfence-0.16.0-py3-none-any.whl
 ```
 
 Try it in a disposable clone with full history and no existing `.goodfence/` policy (replace `origin/main` if your default branch has another name). Nothing is committed or pushed:
@@ -80,18 +80,18 @@ Use `goodfence.exe` for checks and hooks. The [command comparison](docs/HOOKS.md
 Sign in with `gh auth login` using GitHub CLI 2.102 or later. Download the signed executable, the archive, license files and checksums.
 
 ```powershell gf:norun=needs-published-release
-gh release download v0.14.2 --repo st-n/goodfence --dir goodfence-0.14.2 `
+gh release download v0.16.0 --repo st-n/goodfence --dir goodfence-0.16.0 `
   --pattern goodfence.exe --pattern 'goodfence-*-win-x64.zip' --pattern SHA256SUMS-win.txt `
   --pattern LICENSE --pattern THIRD_PARTY_NOTICES.md --pattern COPYRIGHT-library.html
 ```
 
-[Verify the signature, attestations and checksums](SECURITY.md#windows) in `goodfence-0.14.2`. In PowerShell, open that verified directory and run `$env:Path = "$($PWD.Path);$env:Path"` to add it for this session. Switch to the root of a full clone with `origin/main` in the same terminal. Confirm `(Get-Command goodfence.exe).Source` points to the verified file. Windows Defender can take a few seconds on first launch.
+[Verify the signature, attestations and checksums](SECURITY.md#windows) in `goodfence-0.16.0`. In PowerShell, open that verified directory and run `$env:Path = "$($PWD.Path);$env:Path"` to add it for this session. Switch to the root of a full clone with `origin/main` in the same terminal. Confirm `(Get-Command goodfence.exe).Source` points to the verified file. Windows Defender can take a few seconds on first launch.
 
 ```powershell gf:winrun
 goodfence.exe check --ci --target origin/main
 ```
 
-For agent hooks, follow the [Windows setup for your build](docs/HOOKS.md#windows-setup). The v0.14.2 download predates the `--shell` option.
+For agent hooks, follow [Windows setup](docs/HOOKS.md#windows-setup) (`--shell`: `pwsh`, `powershell`, `git-bash`, `cmd`).
 
 ### Adopt it as a team
 
@@ -167,7 +167,7 @@ This holds only if the workflow and the goodfence version that run the check are
 
 goodfence has 11 language IDs. `mobile` covers Swift and Kotlin.
 
-| ID | Copies | Cycles | Forbidden imports | Suppressions | Skipped tests | Windows program |
+| ID | Copies | Cycles | Forbidden imports | Suppressions | Test integrity & skips | Windows program |
 |---|---|---|---|---|---|---|
 | `python` | yes | fails | yes | yes | yes | yes |
 | `rust` | yes | fails | yes | yes | yes | yes |
@@ -181,11 +181,11 @@ goodfence has 11 language IDs. `mobile` covers Swift and Kotlin.
 | `shell` | yes | warns | yes | yes | no | yes |
 | `powershell` | yes | warns | yes | yes | no | yes |
 
-List a language under `[cycles] gate` to turn `warns` into `fails`. The first six are on by default. Shell, PowerShell and shaders are opt-in. [Scripts](docs/SCRIPTS.md) explains how goodfence finds build steps whose failure is hidden.
+List a language under `[cycles] gate` to turn `warns` into `fails`. The first six are on by default. Default CI analysis checks workflow and build gates (`[ci]`) and test integrity (`[tests.integrity]`, optional `check --junit PATH`). Standalone shell, PowerShell and shaders are opt-in. [Scripts](docs/SCRIPTS.md) explains how goodfence finds build steps whose failure is hidden.
 
 ## Verify a release
 
-The optional verified install in the Quickstart checks online that our release workflow built the wheel from the `v0.14.2` tag. PyPI distributions carry the same wheel and source-archive bytes listed in `SHA256SUMS.txt`, together with PEP 740 attestations from the same Trusted Publisher workflow (you can compare a `pip download` against the attested `SHA256SUMS.txt`). To verify checksums locally (`SHA256SUMS.txt` covers the wheel, sdist and SBOM; `SHA256SUMS-native.txt` covers the `linux-x64`, `linux-arm64` and `macos-arm64` native archives), pass only the checksum file that lists the asset(s) you downloaded:
+The optional verified install in the Quickstart checks online that our release workflow built the wheel from the `v0.16.0` tag. PyPI distributions carry the same wheel and source-archive bytes listed in `SHA256SUMS.txt`, together with PEP 740 attestations from the same Trusted Publisher workflow (you can compare a `pip download` against the attested `SHA256SUMS.txt`). To verify checksums locally (`SHA256SUMS.txt` covers the wheel, sdist and SBOM; `SHA256SUMS-native.txt` covers the `linux-x64`, `linux-arm64` and `macos-arm64` native archives), pass only the checksum file that lists the asset(s) you downloaded:
 
 ```bash gf:norun=needs-published-release
 # Linux (Python wheel/sdist/SBOM, or replace with SHA256SUMS-native.txt for Unix native archives)
@@ -209,7 +209,7 @@ It has blind spots. A test removed by a runtime condition, an import whose name 
 
 | You want to | Read |
 |---|---|
-| Check shell and PowerShell scripts | [Scripts](docs/SCRIPTS.md) |
+| Check CI workflows, Makefiles, linter configs, shell and PowerShell | [Scripts](docs/SCRIPTS.md) |
 | Add or remove a hook | [Hooks](docs/HOOKS.md) |
 | Run a blind or arbitrated review | [Review](docs/REVIEW.md) |
 | Understand local impact counts and the CI Scoreboard | [Impact](docs/IMPACT.md), [Scoreboard](docs/SCOREBOARD.md) |

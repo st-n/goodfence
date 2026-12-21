@@ -9,7 +9,7 @@ goodfence has two implementations that share the same policy files, rule IDs and
 | Engine | Implementation | Commands | Notes |
 |---|---|---|---|
 | Python CLI (`goodfence`) | Python 3.11+ standard library and Git (zero third-party runtime packages; POSIX) | All commands (`attach`, `init`, `check`, `facts`, `rekey`, `lease-check`, `hook`, `report`, `accept`, `migrate`, `waive`, `variant`, `policy`, `review`, `impact`, `doctor`, `cpp-import`, `unity-import`, `skills`, `upgrade`, `bug-report`, `allowlist-hash`) | Reference engine; supports all 11 language IDs, SARIF 2.1.0, local mode and offline importers |
-| Native binary (`goodfence.exe` on Windows; `goodfence-native` / Unix tarballs on Linux `x86_64`/`arm64` and macOS `arm64`) | Compiled Rust binary (`rust/`) | `check`, `facts --jsonl`, `rekey --preview`, `lease-check`, `hook`, `upgrade`, local `impact` admin flags (`--enable-local`, `--disable-local`, `--reset-local`), and Windows `skills install` (`SKILL.md` only) | Runs without Python; exits `2` on unported commands, `[layers.cpp]`, `hlsl`, `gdshader`, `mode = "local"`, or `--format sarif` |
+| Native binary (`goodfence.exe` on Windows; `goodfence-native` / Unix tarballs on Linux `x86_64`/`arm64` and macOS `arm64`) | Compiled Rust binary (`rust/`) | `check` (including `--junit PATH`, `[tests.integrity]`, `[ci]`), `facts --jsonl`, `rekey --preview`, `lease-check`, `hook` (including `--shell`, `--repo`/`--root`, `--timeout`/`--deadline-ms`), `upgrade`, local `impact` admin flags (`--enable-local`, `--disable-local`, `--reset-local`), and Windows `skills install` (`SKILL.md` only) | Runs without Python; exits `2` on unported commands (`init`, `attach`, `doctor`, `report`, `accept`, `policy`, `migrate`, `waive`, `variant`, `review`), `[layers.cpp]`, `hlsl`, `gdshader`, `mode = "local"`, or `--format sarif`. Internal Rust modules for `uv.lock`, transitive reachability, K11 local authority, and `policy_status` are not wired into the CLI. |
 
 New policies use the `goodfence/2` detector tag. Existing `goodfence/1` policies retain their original Python AST clone token units.
 
@@ -17,22 +17,22 @@ New policies use the `goodfence/2` detector tag. Existing `goodfence/1` policies
 
 ## Internal import ranks
 
-[`scripts/architecture.toml`](../scripts/architecture.toml) assigns each of the 106 Python modules under `src/goodfence/` to one of 16 ranks with zero cycles. Every explicit internal import must point to a lower rank, even inside a function or a `TYPE_CHECKING` block. For example, `cli.py` dispatches fast-path `lease-check` directly to `lease.py` and `lease_git.py` without importing `cli_full.py`, while `cli_full.py` dispatches full subcommands such as `cpp_import.py`. No lower-rank module may import the CLI.
+[`scripts/architecture.toml`](../scripts/architecture.toml) assigns each of the 116 Python modules under `src/goodfence/` to one of 16 ranks with zero cycles. Every explicit internal import must point to a lower rank, even inside a function or a `TYPE_CHECKING` block. For example, `cli.py` dispatches fast-path `lease-check` directly to `lease.py` and `lease_git.py` without importing `cli_full.py`, while `cli_full.py` dispatches full subcommands such as `cpp_import.py`. No lower-rank module may import the CLI.
 
 | Rank | Responsibilities and examples |
 | --- | --- |
-| 00 | Package initializers, shared models, config values, source reads, cache field validation, strict Git record decoding (`git_records.py`) and syntax primitives |
-| 01 | Blob facts, cache encoding, clone and cycle detection, layer/engine/Cargo/script config (`lockfile_config.py`, `script_config.py`), and lexers (`_shell_lex.py`, `_pwsh_lex.py`, `_cfamily_lex.py`) |
+| 00 | Package initializers, shared models, config values, source reads, cache field validation, strict Git record decoding (`git_records.py`), strict YAML subset parser (`yaml_subset.py`), and syntax primitives |
+| 01 | Blob facts, cache encoding, clone and cycle detection, layer/engine/Cargo/script config (`lockfile_config.py`, `script_config.py`), next steps (`agent/next_steps.py`), arbitration contract (`review/arbitration_contract.py`), and lexers (`_shell_lex.py`, `_pwsh_lex.py`, `_cfamily_lex.py`) |
 | 02 | Config parsing, bounded engine lookup, C++ scanning, Kotlin expressions, script gate analyzers (`_shell_gate.py`, `_pwsh_gate.py`), task leases (`lease.py`), and Cargo.lock comparison (`lockfile_cargo.py`) |
-| 03 | Git I/O, C-family expressions, manifests, policy layer comparison, and WGSL operations |
+| 03 | Git I/O, C-family expressions, manifests, canonical linter-config slices (`gate_slices.py`), policy layer comparison, and WGSL operations |
 | 04 | Agent writes, cache storage, language resolution, C# extraction, Unity ownership, lease Git collection (`lease_git.py`), and Cargo lockfile snapshots (`lockfile_snapshot.py`) |
-| 05 | Baseline handling, waiver evaluation (`waivers.py`), and language front ends including shell (`langs/shell.py`), PowerShell (`langs/pwsh.py`), and shaders |
-| 06 | Layer collection, engine coordination, compression streams, C++ resolution, ratchets (`ratchet.py`, `script_ratchet.py`), policy paths, and CLI argument parsing |
-| 07 | Language dispatch (`langs/registry.py`), SARIF, advisory compression, and compilation database parsing |
+| 05 | Baseline handling, agent drift (`agent/drift.py`), waiver evaluation (`waivers.py`), and language front ends including shell (`langs/shell.py`), PowerShell (`langs/pwsh.py`), and shaders |
+| 06 | Layer collection, engine coordination, compression streams, CI-gate analysis (`gate_configs.py`), C++ resolution, ratchets (`ratchet.py`, `script_ratchet.py`), policy paths, upgrade advisor (`upgrade.py`), and CLI argument parsing |
+| 07 | Language dispatch (`langs/registry.py`), SARIF, test-integrity analysis (`test_integrity.py`), advisory compression, and compilation database parsing |
 | 08 | Policy comparison, agent diagnostics and skills, review packs, and Unreal proposals |
-| 09 | Policy pins, rename mapping, snapshot evaluation (`policy_eval.py`), lease/Cargo feature orchestration (`policy_changes.py`), impact, and review providers |
+| 09 | Policy pins, rename mapping, snapshot evaluation (`policy_eval.py`), lease/Cargo feature orchestration (`policy_changes.py`), bug-report bundles (`bug_report.py`), impact, and review providers |
 | 10 | Policy evaluation (`policy.py`), importer sessions, and the review runner |
-| 11 | Repository initialization, C++ and Unity policy import, and pre-push ref protocol (`agent/prepush_refs.py`) |
+| 11 | Repository initialization, C++ and Unity policy import, Round-2 arbitration (`review/arbitrate.py`), and pre-push ref protocol (`agent/prepush_refs.py`) |
 | 12 | Agent attachment and Git pre-push hook evaluation (`agent/prepush.py`) |
 | 13 | Agent Stop hook (`agent/hook.py`) and full CLI implementation (`cli_full.py`) |
 | 14 | Thin fast-path CLI dispatch (`cli.py`) |
@@ -100,7 +100,7 @@ flowchart TD
 ### Policy Authority v2 invariants
 
 - **Effective post-default comparison:** Deleting a limit key from `.goodfence/config.toml` or `.goodfence/baseline.toml` restores its default (for example, `fail_lines = 2500`); comparing resolved effective values stops key deletion from silently widening a tighter limit.
-- **Mixed policy-loosening rejection:** Combining any policy loosening (raising limits, removing languages or script `gate_commands`, adding `allow_suppressions`, adding/extending waivers or variants, enabling `[lockfiles.cargo]` permissions, changing `protected_globs` or `[hooks] allow_orphan_refs`) with any non-`.goodfence/` file change fails with `goodfence-policy-mixed`. Policy-only loosening PRs pass with `[OWNER REVIEW REQUIRED]`.
+- **Mixed policy-loosening rejection:** Combining any policy loosening (raising limits, removing languages or script `gate_commands`, adding `allow_suppressions`, adding/extending waivers or variants, enabling `[lockfiles.cargo]` permissions, loosening `[tests.integrity]` or `[ci]`/`[ci.required]`, editing canonical linter-config slices, changing `protected_globs` or `[hooks] allow_orphan_refs`) with any non-`.goodfence/` file change fails with `goodfence-policy-mixed`. Policy-only loosening PRs pass with `[OWNER REVIEW REQUIRED]`. Both engines also enforce `[tests.integrity]` (including `check --junit PATH` and monotonic `[tests."<pkg>"]` floors) and default-on `[ci]` gate analysis.
 - **No expiry repair deadlock:** On non-loosening changes, `check(P, pT_eff)` excludes policy-state findings (`goodfence-waiver-expired`, `goodfence-variant-stale`) while `check(P, pP)` enforces them. A repair PR that fixes the code and deletes an expired waiver passes cleanly.
 - **Whole-package rename preservation (`-M90%`):** Package-level suppression ceilings and cycle allowances transfer from `old_pkg` to `new_pkg` only when every file in `old_pkg` moved unambiguously into `new_pkg` with zero files remaining.
 - **Protected path isolation:** `protected_globs` (and every `except_from` layer selector) partition non-policy changes; mixing protected and ordinary paths fails with `goodfence-policy-mixed`.
@@ -115,7 +115,7 @@ flowchart TD
 | `check` (genuine local-only) | Pinned local policy on worktree | `merge_base -> worktree` under pinned local policy | Optional: worktree vs `L` |
 | `check` (bootstrap, `T` lacks `.goodfence/`) | Proposed policy `pP` on `P` | Enabling Cargo in bootstrap requires owner review | Optional: worktree vs `L` |
 
-Standalone `lease-check` runs on a fast path in `cli.py` (rank 14) that imports only `lease.py`, `lease_git.py`, `config_values.py`, `source_io.py`, `git_records.py`, and `terminal.py` (omitted in `--json` mode). Monitored `Cargo.lock` paths are preflighted under `4 MiB` per-file and `16 MiB` total caps before parsing, and all 13 lease and Cargo rule IDs are non-waivable. <!-- gf:limit -->
+Standalone `lease-check` runs on a fast path in `cli.py` (rank 14) that imports only `lease.py`, `lease_git.py`, `config_values.py`, `source_io.py`, `git_records.py`, and `terminal.py` (omitted in `--json` mode). Monitored `Cargo.lock` paths are preflighted under `4 MiB` per-file and `16 MiB` total caps before parsing, and all 13 lease and Cargo rule IDs (plus 6 v0.16 test-integrity/CI rules and 15 prior rules: `34` total in `NON_WAIVABLE_RULES`) are non-waivable. <!-- gf:limit -->
 
 ---
 
@@ -173,7 +173,7 @@ Goodfence selects a trusted absolute `git` executable outside the worktree and G
 
 ## 6. Blind Review Pipeline (`goodfence review`)
 
-`goodfence review` (Python CLI only) builds a deterministic, blob-sourced evidence pack (`goodfence-pack/2`, capped at `2 MiB` and `400` files) from `merge-base..HEAD`, screens every byte through `secrets/4` (at most `8 MiB`, no override), and dispatches independent providers concurrently in separate `0700` working directories before verifying `goodfence-review/1` citations and publishing `review-receipt.json` (`goodfence-review-receipt/2`) strictly outside all Git worktree and admin roots. Use `--dry-run` inside `--unshare-net` sandboxes; live `--with` reviews run on the host or CI under operator credentials and optional root-owned `/etc/goodfence/review-policy.toml`. <!-- gf:limit -->
+`goodfence review` (Python CLI only) builds a deterministic, blob-sourced evidence pack (`goodfence-pack/2`, capped at `2 MiB` and `400` files) from `merge-base..HEAD`, screens every byte through `secrets/4` (at most `8 MiB`, no override), and dispatches independent providers concurrently in separate `0700` working directories before verifying `goodfence-review/1` citations and publishing `review-receipt.json` (`goodfence-review-receipt/2`) strictly outside all Git worktree and admin roots. With `--arbitrate PROVIDER`, an advisory Round-2 adjudicator evaluates shuffled, scrubbed Round-1 findings under `goodfence-arbitration/1` and upgrades the receipt to `goodfence-review-receipt/3` without ever lowering the Round-1 exit code. Use `--dry-run` inside `--unshare-net` sandboxes; live `--with` reviews run on the host or CI under operator credentials and optional root-owned `/etc/goodfence/review-policy.toml`. <!-- gf:limit -->
 
 ---
 
