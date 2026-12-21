@@ -14,8 +14,8 @@ pub mod lang_rules;
 pub mod lex;
 mod lex_literals;
 mod lex_rust;
-mod statements;
-mod tokens;
+pub(crate) mod statements;
+pub(crate) mod tokens;
 mod unicode_tables;
 
 pub use brace_replay::BraceReplay;

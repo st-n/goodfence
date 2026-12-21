@@ -14,7 +14,17 @@ from goodfence.layer_match import (
     _backtrack as _backtrack, added_line_numbers as added_line_numbers,
     parse_py_class_bases, scan_py_class_stmt,
 )
-from goodfence.langs._cfamily_literals import csharp_identifier, js_identifier
+from goodfence.langs._cfamily_literals import (
+    csharp_identifier, is_brace_empty as ti_is_brace_empty, js_identifier,
+    ti_check_assert_args as ti_check_assert_args, ti_const_literal as ti_const_literal,
+    ti_eval_const_bool as ti_eval_const_bool, ti_is_strict_bool_true as ti_is_strict_bool_true,
+    ti_is_tautology_cond as ti_is_tautology_cond, ti_norm_expr as ti_norm_expr,
+    ti_same_pure as ti_same_pure, ti_split_commas as ti_split_commas,
+    ti_step_depth as ti_step_depth, ti_strip_ts_wrappers as ti_strip_ts_wrappers,
+    ti_tok_text as ti_tok_text, ti_unwrap as ti_unwrap,
+    ti_walk_brace_body as ti_walk_brace_body, ti_walk_expr_body as ti_walk_expr_body,
+    truncate_brace_return as ti_truncate_brace_return,
+)
 from goodfence.langs._script_common import ScriptFacts, edge_form, edge_status, snapshot_lookup
 from goodfence.model import (
     Finding, FuncInfo, GraphBuilder, LayerCandidate, LayerRef, LayerSite, NormStmt,

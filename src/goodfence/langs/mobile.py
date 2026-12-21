@@ -207,3 +207,164 @@ def scan_mobile(
             if name in known:
                 builder.add_edge(workspace, node, name, at=(rel, line))
     return replay.result(builders["swift"].build() | builders["kotlin"].build())
+
+
+_SWIFT_TEST_DIRS = frozenset({"tests", "test", "spec", "specs"})
+_KT_TEST_ATTRS = frozenset({"Test", "ParameterizedTest", "RepeatedTest"})
+_KT_MEMBER_STARTS = frozenset({
+    "@", "fun", "val", "var", "class", "object", "interface", "override", "private", "public", "internal",
+    "protected", "suspend", "inline", "companion", "init", "constructor", "open", "abstract", "final",
+    "sealed", "data", "enum", "annotation",
+})
+
+
+def _is_test_swift(rel: str) -> bool:
+    parts = rel.replace("\\", "/").split("/")
+    if any(p.lower() in _SWIFT_TEST_DIRS or p.endswith(("Tests", "Test")) for p in parts[:-1]):
+        return True
+    stem = parts[-1].rsplit(".", 1)[0]
+    return stem.endswith(("Tests", "Test", "Spec", "Specs")) or stem.startswith(("Test", "test_"))
+
+
+def _kotlin_expr_body_end(toks, start: int, closes) -> int:
+    n, end = len(toks), start
+    while end < n and toks[end].raw not in (";", "}"):
+        r = toks[end].raw
+        if end > start and toks[end].line > toks[end - 1].line:
+            pr = toks[end - 1].raw
+            if (r in _KT_MEMBER_STARTS
+                    or (pr == "}" and r not in (".", "?.", "?:", ")", "else", "catch", "finally"))
+                    or (pr == ")" and r not in ("{", ".", "?.", "?:", "+", "-", "*", "/", "&&", "||", "==", "!=", "<", ">", "<=", ">="))):
+                break
+        end = (closes.get(end, end) if r in ("(", "[", "{") else end) + 1
+    return end
+
+
+def analyze_mobile_tests(rel: str, toks, *, lang: str) -> list[tuple[str, int, int, list[tuple[str, str, int, str]], bool]]:
+    """Extract Kotlin & Swift test-integrity records `(fn_name, fn_line, asserts, raw_hits, skipped)`."""
+    from goodfence.script_ratchet import (
+        canon_ident, delim_closes, ti_check_assert_args, ti_eval_const_bool, ti_is_brace_empty,
+        ti_split_commas, ti_truncate_brace_return, ti_walk_brace_body, ti_walk_expr_body,
+    )
+    n, closes, records, is_swift = len(toks), delim_closes(toks), [], lang == "swift"
+    swift_test_file, kw = is_swift and _is_test_swift(rel), ("func" if is_swift else "fun")
+    pending_test = pending_skip = False
+    skipped_scopes: list[int] = []
+    xctest_scopes: list[int] = []
+    i = 0
+    while i < n:
+        while skipped_scopes and i > skipped_scopes[-1]:
+            skipped_scopes.pop()
+        while xctest_scopes and i > xctest_scopes[-1]:
+            xctest_scopes.pop()
+        if toks[i].raw == "@":
+            j = i + 1
+            while j < n and toks[j].kind == "IDENT":
+                head = canon_ident(toks[j].raw, lang)
+                if j + 1 < n and toks[j + 1].raw == ".":
+                    j += 2
+                    continue
+                pending_test |= head in (("Test",) if is_swift else _KT_TEST_ATTRS)
+                pending_skip |= head in ("Ignore", "Disabled")
+                j += 1
+                if j < n and toks[j].raw == "(":
+                    cp = closes.get(j, j)
+                    if is_swift and head in ("Test", "Suite") and cp > j:
+                        pending_skip |= any(toks[k].raw == "." and k + 1 < cp and canon_ident(toks[k + 1].raw, lang) == "disabled" for k in range(j + 1, cp))
+                    j = cp + 1
+                break
+            i = j
+            continue
+        if toks[i].kind == "IDENT" and toks[i].raw in ("class", "struct", "enum", "object", "interface", "actor"):
+            j, is_xc = i + 1, False
+            while j < n and toks[j].raw not in ("{", ";"):
+                if is_swift and toks[j].kind == "IDENT" and canon_ident(toks[j].raw, lang) == "XCTestCase":
+                    is_xc = True
+                j = (closes.get(j, j) if toks[j].raw in ("(", "[") else j) + 1
+            if j < n and toks[j].raw == "{" and (cb := closes.get(j, j)) > j:
+                if pending_skip:
+                    skipped_scopes.append(cb)
+                if is_xc:
+                    xctest_scopes.append(cb)
+            pending_test = pending_skip = False
+            i += 1
+            continue
+        if toks[i].kind == "IDENT" and canon_ident(toks[i].raw, lang) == kw and i + 1 < n and toks[i + 1].kind == "IDENT":
+            fn_name, fn_line = canon_ident(toks[i + 1].raw, lang), toks[i].line
+            is_xctest = is_swift and (swift_test_file or bool(xctest_scopes)) and fn_name.startswith("test") and len(fn_name) > 4
+            j = i + 2
+            while j < n and toks[j].raw not in ("{", "=", ";", "}"):
+                j = (closes.get(j, j) if toks[j].raw in ("(", "[") else j) + 1
+            if (pending_test or is_xctest) and j < n and toks[j].raw in ("{", "="):
+                is_expr = toks[j].raw == "="
+                if not is_expr:
+                    cb = closes.get(j, j)
+                    body, nxt = (toks[j + 1 : cb] if cb > j else ()), cb + 1
+                else:
+                    end = _kotlin_expr_body_end(toks, j + 1, closes)
+                    body, nxt = toks[j + 1 : end], end
+                a_cnt, hits = _inspect_mobile_body(
+                    fn_name, fn_line, body, lang, is_expr, canon_ident, delim_closes, ti_check_assert_args,
+                    ti_eval_const_bool, ti_is_brace_empty, ti_split_commas, ti_truncate_brace_return,
+                    ti_walk_brace_body, ti_walk_expr_body,
+                )
+                records.append((fn_name, fn_line, a_cnt, hits, pending_skip or bool(skipped_scopes)))
+                pending_test = pending_skip = False
+                i = nxt
+                continue
+            pending_test = pending_skip = False
+        i += 1
+    return records
+
+
+def _inspect_mobile_body(
+    fn_name, fn_line, body, lang, is_expr, canon_ident, delim_closes, ti_check_assert_args,
+    ti_eval_const_bool, ti_is_brace_empty, ti_split_commas, ti_truncate_brace_return,
+    ti_walk_brace_body, ti_walk_expr_body,
+):
+    if is_expr and (not body or (len(body) == 1 and body[0].raw == "Unit")):
+        return 0, [(fn_name, "empty", fn_line, "= Unit")]
+    eff = body if is_expr else ti_truncate_brace_return(body, delim_closes(body), lang)
+    if not is_expr and ti_is_brace_empty(eff, lang):
+        return 0, [(fn_name, "empty", fn_line, "{}")]
+
+    def _on_tok(k, cl, hits, asserts):
+        m, t = len(eff), eff[k]
+        if lang == "swift" and t.kind == "IDENT" and t.raw in ("if", "guard"):
+            stop = "{" if t.raw == "if" else "else"
+            j = k + 1
+            while j < m and eff[j].raw != stop:
+                j = (cl.get(j, j) if eff[j].raw in ("(", "[", "{") else j) + 1
+            if j < m and ti_eval_const_bool(eff[k + 1 : j], lang) is False:
+                hits.append((fn_name, "dead-guard", t.line, f"{t.raw} false"))
+        elif lang == "swift" and t.raw == "#" and k + 2 < m and eff[k + 1].kind == "IDENT" and eff[k + 2].raw == "(":
+            macro = canon_ident(eff[k + 1].raw, lang)
+            if macro in ("expect", "require"):
+                asserts[0] += 1
+                if (cp := cl.get(k + 2, k + 2)) > k + 2:
+                    ti_check_assert_args(
+                        fn_name, t.line, f"#{macro}", macro, ti_split_commas(eff[k + 3 : cp]), lang,
+                        frozenset({"expect", "require"}), frozenset(), frozenset(), hits,
+                    )
+        elif t.kind == "IDENT" and k + 1 < m and eff[k + 1].raw == "(":
+            name, is_dotted = canon_ident(t.raw, lang), (k > 0 and eff[k - 1].raw in (".", "?."))
+            cp = cl.get(k + 1, k + 1)
+            if lang == "kotlin" and ((name.startswith("assert") and not (name == "assert" and is_dotted)) or (not is_dotted and name in ("check", "fail"))):
+                asserts[0] += 1
+                if cp > k + 1:
+                    ti_check_assert_args(
+                        fn_name, t.line, name, name, ti_split_commas(eff[k + 2 : cp]), lang,
+                        frozenset({"assertTrue", "assert", "check"}), frozenset({"assertFalse"}),
+                        frozenset({"assertEquals", "assertSame"}), hits,
+                    )
+            elif lang == "swift" and (name.startswith("XCTAssert") or name == "XCTFail" or (not is_dotted and name in ("assert", "precondition"))):
+                asserts[0] += 1
+                if cp > k + 1:
+                    ti_check_assert_args(
+                        fn_name, t.line, name, name, ti_split_commas(eff[k + 2 : cp]), lang,
+                        frozenset({"XCTAssert", "XCTAssertTrue", "assert", "precondition"}),
+                        frozenset({"XCTAssertFalse"}), frozenset({"XCTAssertEqual", "XCTAssertIdentical"}), hits,
+                    )
+        return None
+
+    return ti_walk_expr_body(eff, _on_tok) if is_expr else ti_walk_brace_body(fn_name, eff, lang, _on_tok)

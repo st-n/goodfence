@@ -617,8 +617,8 @@ def test_n2_n2b_n3_symmetric_skip_ratchet_and_untouched_negative_control(tmp_pat
         ),
         (
             "n3_move_existing_skip",
-            "import pytest\n\n\n@pytest.mark.skip\ndef test_ui():\n    assert True\n\n\ndef test_pay():\n    assert 1 == 1\n",
-            "import pytest\n\n\ndef test_ui():\n    assert True\n\n\n@pytest.mark.skip\ndef test_pay():\n    assert 1 == 2\n",
+            "import pytest\n\n\n@pytest.mark.skip\ndef test_ui():\n    assert ui_ok()\n\n\ndef test_pay():\n    assert 1 == 1\n",
+            "import pytest\n\n\ndef test_ui():\n    assert ui_ok()\n\n\n@pytest.mark.skip\ndef test_pay():\n    assert 1 == 2\n",
             [(SKIP, 8)],
         ),
         (

@@ -16,6 +16,7 @@ pub mod authority;
 pub mod cfamily;
 pub mod check;
 pub mod facts_types;
+pub(crate) mod gate_configs;
 pub mod graph;
 pub mod impact;
 pub(crate) mod myers;

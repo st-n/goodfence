@@ -3,11 +3,13 @@
 
 use std::collections::BTreeMap;
 
-pub const RULES: [&str; 12] = [
+pub const RULES: [&str; 18] = [
     "goodfence-test-skip-added", "goodfence-layer-forbidden", "goodfence-layer-unresolved", "goodfence-cycle-new",
     "goodfence-clone-new", "goodfence-clone-grown", "goodfence-suppression-grown", "goodfence-file-size-limit",
     "goodfence-gate-bypass-added", "goodfence-script-suppression-widened", "goodfence-parse-limit",
-    "goodfence-function-size-limit",
+    "goodfence-function-size-limit", "goodfence-test-gutted", "goodfence-test-surface-dropped",
+    "goodfence-test-oracle-touched", "goodfence-test-unexecuted", "goodfence-ci-gate-removed",
+    "goodfence-ci-required-missing",
 ];
 pub const LANGS: [&str; 13] = [
     "cpp", "csharp", "jsts", "kotlin", "python", "rust", "swift", "unknown", "wgsl", "hlsl", "gdshader", "shell",
@@ -16,7 +18,7 @@ pub const LANGS: [&str; 13] = [
 pub const EVENTS: [&str; 2] = ["blocked", "fixed"];
 pub const COUNT_MAX: u64 = 2_147_483_647;
 pub const ROWS_CAP: usize = 12 * LANGS.len() * RULES.len() * EVENTS.len();
-pub const COUNTS_CAP: u64 = 258 * 1024;
+pub const COUNTS_CAP: u64 = 390 * 1024;
 
 /// The text is not the canonical counts file.
 #[derive(Debug, PartialEq, Eq)]
@@ -132,8 +134,8 @@ mod tests {
 
     #[test]
     fn caps_match_python() {
-        assert_eq!(ROWS_CAP, 3744);
-        assert_eq!(COUNTS_CAP, 264_192);
+        assert_eq!(ROWS_CAP, 5616);
+        assert_eq!(COUNTS_CAP, 399_360);
     }
 
     #[test]

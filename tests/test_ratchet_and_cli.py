@@ -709,12 +709,45 @@ def test_protected_removal_and_type_change(guard_root, capsys, change) -> None:
     (".github/workflows/ci.yml", ".github/workflows/**", False),
 ])
 def test_nested_and_workflow_paths_mix_with_code(guard_root, capsys, path, glob, exists) -> None:
-    _guard_repo(guard_root, capsys, (glob,), files={path: "# initial\n"} if exists else None)
+    initial = (
+        "name: CI\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n"
+        if path.endswith(".yml") else "# initial\n"
+    )
+    edited = initial.replace("name: CI", "name: CI updated") if path.endswith(".yml") else "# edited\n"
+    _guard_repo(guard_root, capsys, (glob,), files={path: initial} if exists else None)
+    (guard_root / path).parent.mkdir(parents=True, exist_ok=True)
+    (guard_root / path).write_text(edited, encoding="utf-8")
+    (guard_root / "app.py").write_text("x = 1\n", encoding="utf-8")
+    rc, data = _check_guard_ci(guard_root, capsys)
+    assert rc == 1 and _finding_sites(data) == [("goodfence-policy-mixed", "protected-path", path)]
+
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_malformed_workflow_paths_emit_parse_and_mixed(guard_root, capsys, exists) -> None:
+    path = ".github/workflows/ci.yml"
+    _guard_repo(guard_root, capsys, (".github/workflows/**",), files={path: "# initial\n"} if exists else None)
     (guard_root / path).parent.mkdir(parents=True, exist_ok=True)
     (guard_root / path).write_text("# edited\n", encoding="utf-8")
     (guard_root / "app.py").write_text("x = 1\n", encoding="utf-8")
     rc, data = _check_guard_ci(guard_root, capsys)
-    assert rc == 1 and _finding_sites(data) == [("goodfence-policy-mixed", "protected-path", path)]
+    assert rc == 1
+    rules = {f["rule"] for f in data["findings"]}
+    assert rules == {"goodfence-parse-limit", "goodfence-policy-mixed"}
+    assert ("goodfence-policy-mixed", "protected-path", path) in _finding_sites(data)
+
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_malformed_workflow_combines_parse_limit_and_policy_mixed(guard_root, capsys, exists) -> None:
+    path = ".github/workflows/ci.yml"
+    _guard_repo(guard_root, capsys, (".github/workflows/**",), files={path: "# initial\n"} if exists else None)
+    (guard_root / path).parent.mkdir(parents=True, exist_ok=True)
+    (guard_root / path).write_text("# edited\n", encoding="utf-8")
+    (guard_root / "app.py").write_text("x = 1\n", encoding="utf-8")
+    rc, data = _check_guard_ci(guard_root, capsys)
+    assert rc == 1 and set(_finding_sites(data)) == {
+        ("goodfence-parse-limit", "workflow-invalid-structure", path),
+        ("goodfence-policy-mixed", "protected-path", path),
+    }
 
 
 @pytest.mark.parametrize("with_lowercase", [False, True])
@@ -746,7 +779,7 @@ def test_protecting_code_paths(guard_root, capsys, extra) -> None:
     expected = set()
     if extra in ("tests", "both"):
         (guard_root / "tests").mkdir()
-        (guard_root / "tests/test_main.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+        (guard_root / "tests/test_main.py").write_text("def test_ok():\n    val = 1\n    assert val == 1\n", encoding="utf-8")
         expected.add(("goodfence-policy-mixed", "protected-path", "app/main.py"))
     if extra in ("policy", "both"):
         config = format_config(target="main", mode="team", warn_lines=1201, protected_globs=("app/**",))

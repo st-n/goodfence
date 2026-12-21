@@ -816,8 +816,15 @@ mod tests {
                 changed: &changed,
                 added: &BTreeMap::new(),
             };
-            let (live, _) =
-                findings::evaluate(policy, &after, "2026-12-19", None, diff, None, true);
+            let (live, _) = findings::evaluate(
+                policy,
+                &after,
+                "2026-12-19",
+                None,
+                diff,
+                crate::authority::EvalExtras::default(),
+                true,
+            );
             let result = compare(
                 policy,
                 policy,

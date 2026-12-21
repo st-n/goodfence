@@ -12,6 +12,7 @@ from typing import Any
 
 from goodfence.config import CONFIG_REL, GoodfenceConfig, parse_config
 from goodfence.config_values import guard_key, matches_any_glob
+from goodfence.gate_configs import load_and_evaluate_gate_configs
 from goodfence import git_io, git_records, source_io
 from goodfence.git_records import Comparison
 from goodfence.lease import LeaseInputError, LeaseResult, invalid_lease_result
@@ -56,14 +57,17 @@ class CargoResult:
 
 @dataclass
 class FeatureState:
-    """Invocation-scoped state for independent lease and Cargo evaluations."""
-
+    """Invocation-scoped state for independent lease, Cargo, and JUnit evaluations."""
     lease_session: Any = None
     owns_session: bool = False
     lease_result: LeaseResult | None = None
     lease_findings: tuple[Finding, ...] = ()
     cargo_findings: tuple[Finding, ...] = ()
     cargo_notices: list[str] = field(default_factory=list)
+    junit_path: str | None = None
+    enforce_junit: bool = True
+    ci_findings: tuple[Finding, ...] = ()
+    ci_notices: list[str] = field(default_factory=list)
 
 
 def lease_findings(result: LeaseResult) -> tuple[Finding, ...]:
@@ -455,6 +459,76 @@ def run_cargo_check(
         return None, str(exc)
     state.cargo_findings = result.findings
     return result, None
+
+
+def run_gate_configs_check(
+    repo: Path,
+    base_oid: str,
+    candidate_tree: str | None,
+    touched: set[str],
+    *,
+    protected_cfg: GoodfenceConfig | None,
+    proposed_cfg: GoodfenceConfig | None,
+    state: FeatureState,
+) -> str | None:
+    """Evaluate CI-gate surfaces and canonical linter-config slices, recording results on `state`."""
+    configs: list[GoodfenceConfig] = []
+    if protected_cfg is not None and touched:
+        configs.append(protected_cfg)
+    if proposed_cfg is not None and (
+        not configs
+        or proposed_cfg.ci != configs[0].ci
+        or proposed_cfg.shell != configs[0].shell
+        or proposed_cfg.powershell != configs[0].powershell
+        or proposed_cfg.exclude_dirs != configs[0].exclude_dirs
+        or proposed_cfg.generated_globs != configs[0].generated_globs
+        or proposed_cfg.vendor_globs != configs[0].vendor_globs
+    ):
+        configs.append(proposed_cfg)
+    all_findings: list[Finding] = []
+    all_notices: list[str] = []
+    for cfg in configs:
+        findings, notices, err = load_and_evaluate_gate_configs(repo, base_oid, candidate_tree, touched, cfg)
+        if err is not None:
+            return err
+        all_findings.extend(findings)
+        for notice in notices:
+            if notice not in all_notices:
+                all_notices.append(notice)
+    state.ci_findings = tuple(all_findings)
+    state.ci_notices = all_notices
+    return None
+
+
+def run_feature_checks(
+    repo: Path,
+    base_oid: str,
+    candidate_tree: str | None,
+    *,
+    protected: CargoLockPolicy,
+    proposed: CargoLockPolicy,
+    proposed_valid: bool,
+    touched: set[str],
+    diff_entries: list[tuple[str, str, str]],
+    protected_cfg: GoodfenceConfig | None,
+    proposed_cfg: GoodfenceConfig | None,
+    state: FeatureState,
+    policy_only: bool | None = None,
+) -> tuple[CargoResult | None, str | None]:
+    """Run Cargo lockfile and CI-gate feature checks for one policy invocation."""
+    cargo_res, cargo_err = run_cargo_check(
+        repo, base_oid, candidate_tree,
+        protected=protected, proposed=proposed, proposed_valid=proposed_valid,
+        policy_only=(not touched) if policy_only is None else policy_only,
+        diff_entries=diff_entries, state=state,
+    )
+    if cargo_err or cargo_res is None:
+        return None, cargo_err or "Cargo lockfile check failed"
+    ci_err = run_gate_configs_check(
+        repo, base_oid, candidate_tree, touched,
+        protected_cfg=protected_cfg, proposed_cfg=proposed_cfg, state=state,
+    )
+    return (None, ci_err) if ci_err else (cargo_res, None)
 
 
 def load_base_sources_for_diff(

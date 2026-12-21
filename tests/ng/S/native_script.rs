@@ -371,16 +371,16 @@ fn i2_46_47_48_49_50_52_skip_canonicalization_and_variants() {
     assert_eq!(
         check_diff(
             "a.test.js",
-            "\\u0064escribe.skip('s', () => {\n  test('a', () => {});\n});\n",
-            "\\u0064escribe.skip('s', () => {\n  test('a', () => {});\n  \\u0074est('b', () => {});\n});\n",
+            "\\u0064escribe.skip('s', () => {\n  test('a', () => { expect(x).toBe(1); });\n});\n",
+            "\\u0064escribe.skip('s', () => {\n  test('a', () => { expect(x).toBe(1); });\n  \\u0074est('b', () => { expect(x).toBe(2); });\n});\n",
         ),
         ["goodfence-test-skip-added"]
     );
     assert_eq!(
         check_diff(
             "test_a.py",
-            "import pytest\n\u{1d52d}ytestmark = pytest.mark.skip\ndef test_a(): pass\n",
-            "import pytest\n\u{1d52d}ytestmark = pytest.mark.skip\ndef test_a(): pass\ndef test_b(): pass\n",
+            "import pytest\n\u{1d52d}ytestmark = pytest.mark.skip\ndef test_a(): assert x == 1\n",
+            "import pytest\n\u{1d52d}ytestmark = pytest.mark.skip\ndef test_a(): assert x == 1\ndef test_b(): assert x == 2\n",
         ),
         ["goodfence-test-skip-added"]
     );
@@ -388,16 +388,16 @@ fn i2_46_47_48_49_50_52_skip_canonicalization_and_variants() {
     assert_eq!(
         check_diff(
             "test_a.py",
-            "import unittest\n@unittest.skip('old')\nclass T:\n    x = 1 + \\\n2\n    def test_a(self): pass\n",
-            "import unittest\n@unittest.skip('old')\nclass T:\n    x = 1 + \\\n2\n    def test_a(self): pass\n    def test_b(self): pass\n",
+            "import unittest\n@unittest.skip('old')\nclass T:\n    x = 1 + \\\n2\n    def test_a(self): assert x == 1\n",
+            "import unittest\n@unittest.skip('old')\nclass T:\n    x = 1 + \\\n2\n    def test_a(self): assert x == 1\n    def test_b(self): assert x == 2\n",
         ),
         ["goodfence-test-skip-added"]
     );
     assert_eq!(
         check_diff(
             "test_a.py",
-            "import pytest\npytestmark = \\\n    pytest.mark.skip\ndef test_a(): pass\n",
-            "import pytest\npytestmark = \\\n    pytest.mark.skip\ndef test_a(): pass\ndef test_b(): pass\n",
+            "import pytest\npytestmark = \\\n    pytest.mark.skip\ndef test_a(): assert x == 1\n",
+            "import pytest\npytestmark = \\\n    pytest.mark.skip\ndef test_a(): assert x == 1\ndef test_b(): assert x == 2\n",
         ),
         ["goodfence-test-skip-added"]
     );
@@ -417,12 +417,12 @@ fn i2_46_47_48_49_50_52_skip_canonicalization_and_variants() {
         "f\"{f\"{1:0{2}d}\"}\"",
     ] {
         let head = format!(
-            "import pytest\n@pytest.mark.skip\nclass T:\n    def test_1(self): pass\n    _ = {expr}\n    def test_2(self): pass\n    #'''\n"
+            "import pytest\n@pytest.mark.skip\nclass T:\n    def test_1(self): assert x == 1\n    _ = {expr}\n    def test_2(self): assert x == 2\n    #'''\n"
         );
         assert_eq!(
             check_diff(
                 "test_a.py",
-                "import pytest\n@pytest.mark.skip\nclass T:\n    def test_1(self): pass\n",
+                "import pytest\n@pytest.mark.skip\nclass T:\n    def test_1(self): assert x == 1\n",
                 &head,
             ),
             ["goodfence-test-skip-added"],
@@ -441,8 +441,8 @@ fn i2_46_47_48_49_50_52_skip_canonicalization_and_variants() {
     assert_eq!(
         check_diff(
             "a.test.js",
-            "describe.skip('s', () => {\n  test(P + '1', () => {});\n});\ntest(P + '2', () => {});\n",
-            "describe.skip('s', () => {\n  test(P + '2', () => {});\n});\ntest(P + '1', () => {});\n",
+            "describe.skip('s', () => {\n  test(P + '1', () => { expect(a).toBe(1); });\n});\ntest(P + '2', () => { expect(a).toBe(2); });\n",
+            "describe.skip('s', () => {\n  test(P + '2', () => { expect(a).toBe(2); });\n});\ntest(P + '1', () => { expect(a).toBe(1); });\n",
         ),
         ["goodfence-test-skip-added"]
     );
@@ -494,8 +494,8 @@ fn i2_46_47_48_49_50_52_skip_canonicalization_and_variants() {
     assert_eq!(
         check_diff(
             "Tests/A.swift",
-            "@Suite(.disabled('old'))\nactor S { @Test func a() {} }\n",
-            "@Suite(.disabled('old'))\nactor S { @Test func a() {}\n @Test func b() {} }\n",
+            "@Suite(.disabled('old'))\nactor S { @Test func a() { #expect(x == 1) } }\n",
+            "@Suite(.disabled('old'))\nactor S { @Test func a() { #expect(x == 1) }\n @Test func b() { #expect(x == 2) } }\n",
         ),
         ["goodfence-test-skip-added"]
     );
@@ -733,7 +733,7 @@ fn i3_d_globs_renames_extra_skips_and_bare_cr() {
     );
 
     // Excluded vendor/test_v.py -> checked tests/test_v.py must NOT pair as a clean rename
-    let skip_py = "import pytest\n@pytest.mark.skip\ndef test_v(): pass\n";
+    let skip_py = "import pytest\n@pytest.mark.skip\ndef test_v(): assert x == 1\n";
     let base_empty = mk_scan(&[]);
     let head_v = mk_scan(&[("tests/test_v.py", skip_py)]);
     let base_v_facts = extract_skip_only("vendor/test_v.py", skip_py.as_bytes(), LangDialect::Python2, FileRole::Test);

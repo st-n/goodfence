@@ -157,7 +157,7 @@ def test_architecture_and_loc():
 def inventory():
     ranks, defense, pending, limits = gate.manifest(ROOT)
     assert set(ranks.values()) == set(range(16))
-    assert len(ranks) == len(limits["runtime"]) == 112
+    assert len(ranks) == len(limits["runtime"]) == 116
     assert len(defense) == 5
     files, _, _ = gate.sources(ROOT, ranks, pending, limits)
     return ranks, defense, files

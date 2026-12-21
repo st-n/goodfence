@@ -272,3 +272,83 @@ def scan_cpp(
     if layer_facts is not None:
         layer_facts.update(staged)
     return result
+
+
+_CPP_TEST_MACROS = frozenset({
+    "TEST", "TEST_F", "TEST_P", "TYPED_TEST", "TYPED_TEST_P", "TEST_CASE", "SCENARIO", "TEMPLATE_TEST_CASE",
+})
+
+
+def _cpp_preproc_kind(raw: str) -> tuple[str, str]:
+    s = raw.lstrip()
+    if not s.startswith("#"):
+        return "", ""
+    s = s[1:].lstrip()
+    for kw in ("ifdef", "ifndef", "endif", "elif", "else", "if"):
+        if s.startswith(kw) and (len(s) == len(kw) or not (s[len(kw)].isalnum() or s[len(kw)] == "_")):
+            return kw, s[len(kw) :].strip()
+    return "", ""
+
+
+def analyze_cpp_tests(toks) -> list[tuple[str, int, int, list[tuple[str, str, int, str]], bool]]:
+    """Extract C/C++ test-integrity records `(fn_name, fn_line, asserts, raw_hits, skipped)`."""
+    from goodfence.langs._cfamily_lex import lex_cfamily
+    from goodfence.script_ratchet import (
+        canon_ident, delim_closes, ti_check_assert_args, ti_eval_const_bool, ti_is_brace_empty,
+        ti_split_commas, ti_truncate_brace_return, ti_walk_brace_body,
+    )
+    n, closes, records, i = len(toks), delim_closes(toks), [], 0
+    while i < n:
+        if toks[i].kind == "IDENT" and canon_ident(toks[i].raw, "cpp") in _CPP_TEST_MACROS and i + 1 < n and toks[i + 1].raw == "(":
+            macro, cp = canon_ident(toks[i].raw, "cpp"), closes.get(i + 1, i + 1)
+            if cp > i + 1 and cp + 1 < n and toks[cp + 1].raw == "{":
+                cb = closes.get(cp + 1, cp + 1)
+                args = ti_split_commas(toks[i + 2 : cp])
+                if not any(p and p[0].kind == "IDENT" and canon_ident(p[0].raw, "cpp").startswith("DISABLED_") for p in args[:2]):
+                    if macro.startswith(("TEST_CASE", "SCENARIO", "TEMPLATE_TEST_CASE")):
+                        fn_name = args[0][0].raw.strip('"') if args and args[0] else f"{macro}@L{toks[i].line}"
+                    else:
+                        parts = [canon_ident(p[0].raw, "cpp") for p in args[:2] if p and p[0].kind == "IDENT"]
+                        fn_name = ".".join(parts) if parts else f"{macro}@L{toks[i].line}"
+                    body = toks[cp + 2 : cb] if cb > cp + 1 else ()
+                    eff = ti_truncate_brace_return(body, delim_closes(body), "cpp")
+                    if ti_is_brace_empty(eff, "cpp"):
+                        a_cnt, hits = 0, [(fn_name, "empty", toks[i].line, "{}")]
+                    else:
+                        def _on_tok(k, cl, hlist, asserts, _eff=eff, _fn=fn_name):
+                            m, t = len(_eff), _eff[k]
+                            if t.kind == "PREPROC":
+                                kw, rest = _cpp_preproc_kind(t.raw)
+                                if kw == "if" and rest and ti_eval_const_bool([x for x in lex_cfamily(rest, cpp_raw_strings=True) if x.kind != "COMMENT"], "cpp") is False:
+                                    hlist.append((_fn, "dead-guard", t.line, "#if 0"))
+                                    depth, j = 1, k + 1
+                                    while j < m and depth > 0:
+                                        if _eff[j].kind == "PREPROC":
+                                            pkw, _ = _cpp_preproc_kind(_eff[j].raw)
+                                            if pkw in ("if", "ifdef", "ifndef"):
+                                                depth += 1
+                                            elif pkw == "endif":
+                                                depth -= 1
+                                            elif depth == 1 and pkw in ("else", "elif"):
+                                                return j
+                                        j += 1
+                                    return j
+                                return None
+                            if t.kind == "IDENT" and k + 1 < m and _eff[k + 1].raw == "(":
+                                name = canon_ident(t.raw, "cpp")
+                                if name.startswith(("EXPECT_", "ASSERT_", "REQUIRE", "CHECK")) or name in ("assert", "FAIL", "ADD_FAILURE"):
+                                    asserts[0] += 1
+                                    if (acp := cl.get(k + 1, k + 1)) > k + 1:
+                                        ti_check_assert_args(
+                                            _fn, t.line, name, name, ti_split_commas(_eff[k + 2 : acp]), "cpp",
+                                            frozenset({"EXPECT_TRUE", "ASSERT_TRUE", "REQUIRE", "CHECK", "assert"}),
+                                            frozenset({"EXPECT_FALSE", "ASSERT_FALSE", "REQUIRE_FALSE", "CHECK_FALSE"}),
+                                            frozenset({"EXPECT_EQ", "ASSERT_EQ", "EXPECT_STREQ", "ASSERT_STREQ", "REQUIRE_EQ", "CHECK_EQ"}), hlist,
+                                        )
+                            return None
+                        a_cnt, hits = ti_walk_brace_body(fn_name, eff, "cpp", _on_tok)
+                    records.append((fn_name, toks[i].line, a_cnt, hits, False))
+                i = cb + 1
+                continue
+        i += 1
+    return records

@@ -2,7 +2,7 @@ use super::findings::evaluate;
 use super::policy::*;
 use super::rekey;
 pub(crate) use super::types::{CompareScans, DiffLines, ExtraSkips};
-use super::types::{Finding, Outcome};
+use super::types::{EvalExtras, Finding, Outcome};
 use crate::{
     custody::matches_security_glob,
     facts_types::FileFacts,
@@ -140,6 +140,7 @@ impl Changes {
             false,
         );
         self.scripts(a, b);
+        self.ci(&a.ci, &b.ci);
         self.layers(a, b);
         for (i, key) in ["warn_lines", "hard_fail_lines"].iter().enumerate() {
             self.limit(
@@ -223,6 +224,50 @@ impl Changes {
                 *x.suppressions.get(key).unwrap_or(&0) as u64,
                 *y.suppressions.get(key).unwrap_or(&0) as u64,
             );
+        }
+        self.sets(
+            "config.tests.integrity.oracle_globs",
+            &a.tests.integrity.oracle_globs.iter().cloned().collect(),
+            &b.tests.integrity.oracle_globs.iter().cloned().collect(),
+            false,
+        );
+        if a.tests.integrity.junit_enabled != b.tests.integrity.junit_enabled {
+            let dst = if b.tests.integrity.junit_enabled { &mut self.tight } else { &mut self.loose };
+            dst.push(format!(
+                "config.tests.integrity.junit_enabled changed ({} -> {})",
+                a.tests.integrity.junit_enabled, b.tests.integrity.junit_enabled
+            ));
+        }
+        if a.tests.integrity.per_package_floor != b.tests.integrity.per_package_floor {
+            let dst = if b.tests.integrity.per_package_floor { &mut self.tight } else { &mut self.loose };
+            dst.push(format!(
+                "config.tests.integrity.per_package_floor changed ({} -> {})",
+                a.tests.integrity.per_package_floor, b.tests.integrity.per_package_floor
+            ));
+        }
+        for pkg in x
+            .tests
+            .keys()
+            .chain(y.tests.keys())
+            .collect::<BTreeSet<_>>()
+        {
+            match (x.tests.get(pkg), y.tests.get(pkg)) {
+                (Some(_), None) => self.loose.push(format!("tests.{pkg} dropped from baseline")),
+                (None, Some(_)) => self.tight.push(format!("tests.{pkg} added baseline floor")),
+                (Some(ot), Some(nt)) => {
+                    for (field, ov, nv) in [
+                        ("active_tests", ot.active_tests, nt.active_tests),
+                        ("assert_calls", ot.assert_calls, nt.assert_calls),
+                    ] {
+                        if nv < ov {
+                            self.loose.push(format!("tests.{pkg}.{field} lowered ({ov} -> {nv})"));
+                        } else if nv > ov {
+                            self.tight.push(format!("tests.{pkg}.{field} raised ({ov} -> {nv})"));
+                        }
+                    }
+                }
+                (None, None) => {}
+            }
         }
         for w in &new.waivers {
             let id = &w.id;
@@ -400,6 +445,30 @@ impl Changes {
             }
         }
     }
+
+    fn ci(&mut self, a: &CiConfig, b: &CiConfig) {
+        for (key, x, y) in [
+            ("workflows", a.workflows, b.workflows),
+            ("scripts_json", a.scripts_json, b.scripts_json),
+            ("makefiles", a.makefiles, b.makefiles),
+            ("config_slices", a.config_slices, b.config_slices),
+        ] {
+            if x != y {
+                if y {
+                    self.tight.push(format!("config.ci.{key} enabled"));
+                } else {
+                    self.loose.push(format!("config.ci.{key} disabled"));
+                }
+            }
+        }
+        let set = |values: &[String]| values.iter().cloned().collect();
+        self.sets(
+            "config.ci.required_commands",
+            &set(&a.required_commands),
+            &set(&b.required_commands),
+            false,
+        );
+    }
 }
 
 fn protected(a: &Config, b: &Config, touched: &[&String], out: &mut Vec<Finding>, notes: &mut Vec<String>) {
@@ -484,6 +553,24 @@ pub(crate) fn compare_with_skips(
     extra: Option<&ExtraSkips>,
     day: &str,
 ) -> FenceResult<Outcome> {
+    compare_with_skips_and_junit(
+        target,
+        proposal,
+        scans,
+        diff_lines,
+        EvalExtras { skips: extra, junit: None, enforce_junit: false },
+        day,
+    )
+}
+
+pub(crate) fn compare_with_skips_and_junit(
+    target: &Policy,
+    proposal: &Policy,
+    scans: CompareScans<'_>,
+    diff_lines: DiffLines<'_>,
+    extras: EvalExtras<'_>,
+    day: &str,
+) -> FenceResult<Outcome> {
     let CompareScans { before, after, under_target } = scans;
     let (changed, added_lines) = (diff_lines.changed, diff_lines.added);
     date(day)?;
@@ -493,6 +580,7 @@ pub(crate) fn compare_with_skips(
     let mut out = vec![];
     let mut diff = Changes::default();
     protected(&target.config, &proposal.config, &touched, &mut out, &mut notes);
+    super::test_integrity::evaluate_oracle_globs(&target.config, &proposal.config, &touched, &mut out, &mut notes);
     out.extend(super::lockfiles::compare(
         &target.config.lockfiles.cargo,
         &proposal.config.lockfiles.cargo,
@@ -500,6 +588,55 @@ pub(crate) fn compare_with_skips(
         &after.lockfiles,
         mixed,
     ));
+    let touched_set: BTreeSet<String> = touched.iter().map(|s| (*s).clone()).collect();
+    let mut ci_cfgs: Vec<&Config> = Vec::new();
+    if mixed {
+        ci_cfgs.push(&target.config);
+    }
+    if ci_cfgs.is_empty()
+        || proposal.config.ci != ci_cfgs[0].ci
+        || proposal.config.shell != ci_cfgs[0].shell
+        || proposal.config.powershell != ci_cfgs[0].powershell
+        || proposal.config.exclude_dirs != ci_cfgs[0].exclude_dirs
+        || proposal.config.generated_globs != ci_cfgs[0].generated_globs
+        || proposal.config.vendor_globs != ci_cfgs[0].vendor_globs
+    {
+        ci_cfgs.push(&proposal.config);
+    }
+    for cfg in ci_cfgs {
+        let eval_cfg = crate::gate_configs::GateEvalConfig {
+            workflows: cfg.ci.workflows,
+            scripts_json: cfg.ci.scripts_json,
+            makefiles: cfg.ci.makefiles,
+            config_slices: cfg.ci.config_slices,
+            required_commands: &cfg.ci.required_commands,
+            shell: &cfg.shell,
+            powershell: &cfg.powershell,
+            includes: &|p| cfg.includes(p),
+        };
+        let (ci_findings, ci_notices) = crate::gate_configs::evaluate_gate_configs(
+            &before.gate_configs,
+            &after.gate_configs,
+            &touched_set,
+            &eval_cfg,
+        );
+        out.extend(ci_findings.into_iter().map(|f| Finding {
+            severity: "HARD FAIL".into(),
+            rule: f.rule,
+            file: f.file,
+            line: f.line,
+            symbol: f.symbol,
+            expected: f.expected,
+            actual: f.actual,
+            detail: f.detail,
+            anchor: f.anchor,
+        }));
+        for n in ci_notices {
+            if !notes.contains(&n) {
+                notes.push(n);
+            }
+        }
+    }
     verify_ids(
         before
             .families
@@ -568,7 +705,7 @@ pub(crate) fn compare_with_skips(
     // No mapping and no added lines on the independent P -> P pass.
     let empty_added = BTreeMap::new();
     let empty_diff = DiffLines { changed, added: &empty_added };
-    let (closure, _) = evaluate(proposal, after, day, None, empty_diff, None, true);
+    let (closure, _) = evaluate(proposal, after, day, None, empty_diff, EvalExtras::default(), true);
     out.extend(closure.into_iter().filter(Finding::hard));
     if mixed && !diff.loose.is_empty() {
         for reason in diff.loose {
@@ -593,7 +730,7 @@ pub(crate) fn compare_with_skips(
             day,
             Some(before),
             DiffLines { changed, added: added_lines },
-            extra,
+            extras,
             false,
         );
         out.extend(checks);
@@ -605,7 +742,7 @@ pub(crate) fn compare_with_skips(
         day,
         Some(before),
         DiffLines { changed, added: added_lines },
-        extra,
+        extras,
         true,
     );
     out.extend(checks);

@@ -19,6 +19,7 @@
     "review/secrets.py",
     "source_io.py",
     "terminal.py",
+    "yaml_subset.py",
 ]
 01 = [
     "agent/next_steps.py",
@@ -50,6 +51,7 @@
     "lockfile_cargo.py",
 ]
 03 = [
+    "gate_slices.py",
     "git_io.py",
     "langs/_cfamily_expr.py",
     "langs/_manifests.py",
@@ -89,6 +91,7 @@
 06 = [
     "cli_parser.py",
     "compression_streams.py",
+    "gate_configs.py",
     "langs/_cpp_resolve.py",
     "langs/_engine_scan.py",
     "layers.py",
@@ -101,6 +104,7 @@
     "compression.py",
     "langs/registry.py",
     "sarif.py",
+    "test_integrity.py",
 ]
 08 = [
     "agent/doctor.py",

@@ -72,7 +72,7 @@ fn import_scopes_survive_binary_replay() {
 }
 
 #[test]
-fn cache_v2_keeps_directive_identity_sparse_lines_and_reproducer_support() {
+fn cache_v3_keeps_directive_identity_sparse_lines_and_reproducer_support() {
     let mut raw = DirectiveFact {
         kind: "skip".into(),
         rule: "goodfence-test-skip-added".into(),
@@ -97,4 +97,34 @@ fn cache_v2_keeps_directive_identity_sparse_lines_and_reproducer_support() {
         script(snapshot::LangDialect::Shell),
         script(snapshot::LangDialect::PowerShell)
     );
+}
+
+#[test]
+fn cache_v3_round_trips_nonempty_test_integrity_facts() {
+    let mut raw = b"def test_ok(x):\n    assert x == 1\n\ndef test_bad():\n    assert True\n".to_vec();
+    let src = PaddedSource::from_vec("tests/test_roundtrip.py", Python2, Test, &mut raw);
+    let mut facts = crate::python::extract_python_v2(&src).unwrap();
+    facts.test_integrity = crate::authority::test_integrity::analyze_bytes(
+        "tests/test_roundtrip.py",
+        src.data,
+        Python2,
+    );
+    assert_eq!(facts.test_integrity.active_tests, 1);
+    assert_eq!(facts.test_integrity.assert_calls, 1);
+    assert_eq!(facts.test_integrity.gutted.len(), 1);
+    assert_eq!(facts.test_integrity.active_names.len(), 2);
+    let (offsets, declarations) = crate::resolvers::lexical(&facts, src.data);
+    let entry = Entry {
+        digest: *blake3::hash(src.data).as_bytes(),
+        size: src.data.len() as u32,
+        facts,
+        offsets,
+        declarations,
+    };
+    let bytes = encode(&entry);
+    let replayed = decode(&bytes, Python2, Test).unwrap();
+    assert_eq!(replayed.facts.test_integrity, entry.facts.test_integrity);
+    for cut in 0..bytes.len() {
+        assert!(decode(&bytes[..cut], Python2, Test).is_none());
+    }
 }

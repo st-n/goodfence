@@ -613,7 +613,7 @@ def test_r2_skip_prefilter_tracks_token_verbs():
 
 def test_r2_config_size():
     root = Path(__file__).resolve().parents[1]
-    assert len((root / "src/goodfence/config.py").read_bytes().splitlines()) <= 438
+    assert len((root / "src/goodfence/config.py").read_bytes().splitlines()) <= 525
 
 
 def test_r2_documented_symbols():

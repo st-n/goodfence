@@ -13,7 +13,7 @@ use super::{
     findings::evaluate as evaluate_findings,
     lockfiles::{PERMISSIONS, compare as compare_lockfiles},
     policy::{Cargo, Cycle, FILES, Policy, Scan, TAG, date},
-    types::{DiffLines, ExtraSkips, Finding, Outcome},
+    types::{DiffLines, EvalExtras, Finding, Outcome},
 };
 
 pub(crate) fn is_bootstrap(base_data: &Sources, base_has_goodfence: bool) -> bool {
@@ -179,6 +179,31 @@ fn verify_bootstrap_consistency(proposal: &Policy, after: &Scan) -> Vec<Finding>
         f.anchor = "bootstrap\0suppressions".into();
         findings.push(f);
     }
+    let actual_tests: BTreeMap<String, (usize, usize)> = proposal
+        .baseline
+        .tests
+        .iter()
+        .map(|(k, v)| (k.clone(), (v.active_tests, v.assert_calls)))
+        .collect();
+    let expected_tests = super::test_integrity::measure_package_test_counts(after);
+    if actual_tests != expected_tests {
+        let fmt = |m: &BTreeMap<String, (usize, usize)>| {
+            m.iter()
+                .map(|(k, (a, b))| format!("{k}=({a}, {b})"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let mut f = Finding::new(
+            "bootstrap-inconsistent",
+            FILES[1],
+            "tests",
+            &fmt(&expected_tests),
+            &fmt(&actual_tests),
+            "bootstrap baseline [tests] does not match fresh `goodfence init`",
+        );
+        f.anchor = "bootstrap\0tests".into();
+        findings.push(f);
+    }
     findings
 }
 
@@ -216,7 +241,7 @@ pub(crate) fn evaluate(
     before: &Scan,
     after: &Scan,
     diff: DiffLines<'_>,
-    extra: Option<&ExtraSkips>,
+    extras: EvalExtras<'_>,
     day: &str,
 ) -> FenceResult<Option<Outcome>> {
     date(day)?;
@@ -232,6 +257,14 @@ pub(crate) fn evaluate(
 
     let mut findings = verify_bootstrap_consistency(proposal, after);
     let mut protected_notices = Vec::new();
+    let touched_vec: Vec<&String> = touched.iter().copied().collect();
+    super::test_integrity::evaluate_oracle_globs(
+        &super::policy::Config::default(),
+        &proposal.config,
+        &touched_vec,
+        &mut findings,
+        &mut protected_notices,
+    );
 
     let default_cargo = Cargo::default();
     let cargo_findings = compare_lockfiles(
@@ -265,6 +298,35 @@ pub(crate) fn evaluate(
         }
     }
     findings.extend(cargo_findings);
+    let touched_owned: BTreeSet<String> = touched.iter().map(|s| (*s).clone()).collect();
+    let eval_cfg = crate::gate_configs::GateEvalConfig {
+        workflows: proposal.config.ci.workflows,
+        scripts_json: proposal.config.ci.scripts_json,
+        makefiles: proposal.config.ci.makefiles,
+        config_slices: proposal.config.ci.config_slices,
+        required_commands: &proposal.config.ci.required_commands,
+        shell: &proposal.config.shell,
+        powershell: &proposal.config.powershell,
+        includes: &|p| proposal.config.includes(p),
+    };
+    let (ci_findings, ci_notices) = crate::gate_configs::evaluate_gate_configs(
+        &before.gate_configs,
+        &after.gate_configs,
+        &touched_owned,
+        &eval_cfg,
+    );
+    findings.extend(ci_findings.into_iter().map(|f| Finding {
+        severity: "HARD FAIL".into(),
+        rule: f.rule,
+        file: f.file,
+        line: f.line,
+        symbol: f.symbol,
+        expected: f.expected,
+        actual: f.actual,
+        detail: f.detail,
+        anchor: f.anchor,
+    }));
+    protected_notices.extend(ci_notices);
 
     if !proposal.config.rules().is_empty() {
         if proposal.config.wgsl() != &Wgsl::default() {
@@ -303,7 +365,7 @@ pub(crate) fn evaluate(
         day,
         Some(before),
         diff,
-        extra,
+        extras,
         true,
     );
     findings.extend(eval_findings);
@@ -318,4 +380,61 @@ pub(crate) fn evaluate(
     }
 
     Ok(Some(Outcome::finish(proposal, after, findings, waived, notices)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::authority::policy::TestFloor;
+    use crate::facts_types::{FileFacts, LangDialect};
+
+    #[test]
+    fn bootstrap_consistency_checks_test_floors() {
+        let mut scan = Scan::empty();
+        let ti = crate::authority::test_integrity::analyze_bytes(
+            "tests/test_a.py",
+            b"def test_ok(x):\n    assert x == 1\n",
+            LangDialect::Python2,
+        );
+        scan.files.push(FileFacts {
+            raw_path: "tests/test_a.py".into(),
+            content_sha256: String::new(),
+            dialect: LangDialect::Python2,
+            role: crate::facts_types::FileRole::Test,
+            decode_mode: "utf8".into(),
+            line_count: 2,
+            token_count: 0,
+            bodies: Vec::new(),
+            imports: Vec::new(),
+            directives: Vec::new(),
+            errors: Vec::new(),
+            test_integrity: ti,
+        });
+
+        let mut sources = BTreeMap::new();
+        sources.insert(
+            FILES[1].to_string(),
+            format!("schema = 1\ndetector = \"{TAG}\"\n[limits]\nwarn_lines = 1200\nhard_fail_lines = 2000\n").into_bytes(),
+        );
+        let mut proposal = Policy::load(&sources).unwrap();
+
+        // Missing [tests] table
+        let f_missing = verify_bootstrap_consistency(&proposal, &scan);
+        assert!(f_missing.iter().any(|f| f.rule == "goodfence-bootstrap-inconsistent" && f.symbol == "tests"));
+
+        // Understated (0, 0)
+        proposal.baseline.tests.insert("python:tests".into(), TestFloor { active_tests: 0, assert_calls: 0 });
+        let f_under = verify_bootstrap_consistency(&proposal, &scan);
+        assert!(f_under.iter().any(|f| f.rule == "goodfence-bootstrap-inconsistent" && f.symbol == "tests"));
+
+        // Overstated (2, 2)
+        proposal.baseline.tests.insert("python:tests".into(), TestFloor { active_tests: 2, assert_calls: 2 });
+        let f_over = verify_bootstrap_consistency(&proposal, &scan);
+        assert!(f_over.iter().any(|f| f.rule == "goodfence-bootstrap-inconsistent" && f.symbol == "tests"));
+
+        // Exact match (1, 1)
+        proposal.baseline.tests.insert("python:tests".into(), TestFloor { active_tests: 1, assert_calls: 1 });
+        let f_exact = verify_bootstrap_consistency(&proposal, &scan);
+        assert!(!f_exact.iter().any(|f| f.symbol == "tests"));
+    }
 }

@@ -10,13 +10,14 @@ use crate::facts_types::{
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-pub(super) struct Piece<'a> {
+pub(crate) struct Piece<'a> {
     pub raw: &'a str,
     pub line: u32,
     pub end: u32,
     pub column: usize,
     pub logical_start: bool,
     pub is_ident: bool,
+    pub is_str: bool,
 }
 
 fn collect_py_targets(

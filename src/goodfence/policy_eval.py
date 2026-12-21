@@ -2,21 +2,24 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 import datetime
+from pathlib import Path
 import re
 from typing import Any
 
 from goodfence.baseline import BASELINE_REL, WAIVERS_REL
 from goodfence.clones import evaluate_clones
-from goodfence.config_values import ConfigDiagnostic
+from goodfence.config_values import ConfigDiagnostic, matches_guard
 from goodfence.script_config import diff_scripts
 from goodfence.cycles import evaluate_cycles
 from goodfence.layer_config import LAYER_ALL_RULE_IDS, LAYER_RULE_STALE
 from goodfence.model import CloneFamily, CycleSummary, Finding, LayerKey, ScanSnapshot, _dedupe_findings
 from goodfence.policy_diff import (
     CONFIG_REL,
+    POLICY_FILE_SET,
     PolicyBundle,
     PolicyDiff,
     effective_fail_lines,
@@ -26,10 +29,20 @@ from goodfence.policy_diff import (
 from goodfence.ratchet import (
     Waiver,
     apply_waivers_tracked,
+    capture_lexed_head,
     evaluate_file_sizes,
     evaluate_scan_warnings,
     load_and_check_waivers,
     scan_diff_test_skips,
+)
+from goodfence.test_integrity import (
+    RULE_ORACLE_TOUCHED,
+    RULE_SURFACE_DROPPED,
+    RULE_UNEXECUTED,
+    collect_package_test_counts,
+    parse_junit_cases,
+    read_junit_safe_labeled,
+    scan_diff_test_integrity,
 )
 from goodfence.langs.registry import SCRIPT_SCANNERS
 from goodfence.script_ratchet import evaluate_scripts
@@ -148,6 +161,8 @@ def evaluate_snapshot_against_policy(
     base_sources: Mapping[str, str | bytes] | None = None,
     layer_rekeys: Mapping[LayerKey, LayerKey] | None = None,
     raw_diff_skips: Callable[[], tuple[Finding, ...]] | None = None,
+    junit_path: str | None = None, repo: Any = None, check_junit: bool = True,
+    junit_loader: Callable[[], tuple[str, bytes]] | None = None,
 ) -> tuple[list[Finding], list[str], list[Waiver]]:
     """Evaluates a scanned codebase snapshot against one PolicyBundle."""
     findings: list[Finding] = list(policy.errors)
@@ -215,10 +230,24 @@ def evaluate_snapshot_against_policy(
             hard_fail_lines=effective_fail_lines(policy),
         )
     )
-    raw_findings.extend(
-        raw_diff_skips() if raw_diff_skips is not None
-        else scan_diff_test_skips(added_lines, head_sources=head_sources, base_sources=base_sources)
-    )
+    if raw_diff_skips is not None:
+        raw_findings.extend(raw_diff_skips())
+    else:
+        with capture_lexed_head() as lexed:
+            raw_findings.extend(scan_diff_test_skips(added_lines, head_sources=head_sources, base_sources=base_sources))
+        raw_findings.extend(scan_diff_test_integrity(head_sources, base_sources, lexed_head=lexed))
+    bl_tests = policy.baseline_doc.get("tests") or {}
+    need_junit = check_junit and (junit_path is not None or policy.config.test_integrity.junit_enabled)
+    if bl_tests or need_junit:
+        pkg_counts, active_list = collect_package_test_counts(snap.files_by_lang)
+        raw_findings.extend(evaluate_test_floors(
+            pkg_counts, bl_tests, per_package_floor=policy.config.test_integrity.per_package_floor,
+        ))
+        if need_junit:
+            raw_findings.extend(evaluate_junit(
+                active_list, repo=repo, junit_path=junit_path, junit_enabled=policy.config.test_integrity.junit_enabled,
+                junit_loader=junit_loader,
+            ))
     raw_findings.extend(evaluate_scripts(snap, policy.config, added_lines, head_sources, base_sources, SCRIPT_SCANNERS))
     raw_findings.extend(evaluate_scan_warnings(snap))
     raw_findings.extend(policy_layer_findings(snap, policy, include_policy_state_findings, layer_rekeys))
@@ -288,7 +317,7 @@ def _self_check(snapshot, families, cycles, proposal, today):
     """Evaluate P as its own authority without any incoming diff or permission transport."""
     findings, _, _ = evaluate_snapshot_against_policy(
         snapshot, families, cycles, {}, proposal, base_policy=proposal,
-        as_of=today, head_sources={}, raw_diff_skips=tuple,
+        as_of=today, head_sources={}, raw_diff_skips=tuple, check_junit=False,
     )
     return [finding for finding in findings if finding.severity == "HARD FAIL"]
 
@@ -312,3 +341,165 @@ def _comparison_base(target, mapped, proposal):
         if proposal.baseline_doc.get(field, {}) == original:
             doc[field] = original
     return replace(mapped, baseline_doc=doc)
+
+
+def evaluate_test_floors(
+    pkg_counts: Mapping[str, tuple[int, int]],
+    baseline_tests: Mapping[str, Mapping[str, Any]] | None,
+    *,
+    per_package_floor: bool = True,
+) -> list[Finding]:
+    """Enforce monotonic `[tests.<pkg>]` floors when present in `baseline.toml`."""
+    if not per_package_floor or not baseline_tests:
+        return []
+    findings: list[Finding] = []
+    for pkg in sorted(baseline_tests):
+        floor = baseline_tests[pkg]
+        cur_active, cur_asserts = pkg_counts.get(pkg, (0, 0))
+        req_active, req_asserts = int(floor["active_tests"]), int(floor["assert_calls"])
+        if cur_active < req_active:
+            findings.append(Finding(
+                "HARD FAIL", RULE_SURFACE_DROPPED, BASELINE_REL, 1, f"tests.{pkg}.active_tests",
+                f">= {req_active}", str(cur_active), "active test count dropped below baseline floor",
+                anchor=f"tests\x00{pkg}\x00active_tests",
+            ))
+        if cur_asserts < req_asserts:
+            findings.append(Finding(
+                "HARD FAIL", RULE_SURFACE_DROPPED, BASELINE_REL, 1, f"tests.{pkg}.assert_calls",
+                f">= {req_asserts}", str(cur_asserts), "assertion call count dropped below baseline floor",
+                anchor=f"tests\x00{pkg}\x00assert_calls",
+            ))
+    return findings
+
+
+def _policy_link(f: Finding) -> bool:
+    return f.file in POLICY_FILE_SET and f.anchor.startswith("nonreg\x00") and (
+        f.actual == "symlink" or f.actual.startswith(("mode=120000 ", "mode=160000 ")))
+
+
+def _base_policy(bundle: PolicyBundle) -> PolicyBundle:
+    errors = tuple(f for f in bundle.errors if not _policy_link(f))
+    return replace(bundle, errors=errors) if errors != bundle.errors else bundle
+
+
+def evaluate_oracle_globs(
+    touched: set[str], target_globs: tuple[str, ...], proposed_globs: tuple[str, ...],
+) -> tuple[list[Finding], list[str]]:
+    """Evaluate target oracle partition independently before expanded proposed partition (case-folded guard match)."""
+    if not touched:
+        return [], []
+    partitions: list[tuple[str, ...]] = []
+    if target_globs:
+        partitions.append(target_globs)
+    if set(proposed_globs) - set(target_globs):
+        partitions.append(tuple(dict.fromkeys((*target_globs, *proposed_globs))))
+    mixed: list[Finding] = []
+    seen_mixed: set[str] = set()
+    notices: set[str] = set()
+    for globs in partitions:
+        hits = sorted(p for p in touched if matches_guard(p, globs))
+        if not hits:
+            continue
+        other = len(touched) - len(hits)
+        if other > 0:
+            for p in hits:
+                if p not in seen_mixed:
+                    seen_mixed.add(p)
+                    mixed.append(Finding(
+                        "HARD FAIL", RULE_ORACLE_TOUCHED, p, 1, "oracle-glob",
+                        "separate change containing only oracle/golden files", f"changed with {other} non-oracle path(s)",
+                        "paths matching `[tests.integrity] oracle_globs` cannot be combined with source edits",
+                        anchor=f"oracle\x00{p}",
+                    ))
+        else:
+            notices.update(f"[OWNER REVIEW REQUIRED] oracle path changed: {p}" for p in hits)
+    return mixed, ([] if mixed else sorted(notices))
+
+
+def _qual_segments(text: str) -> tuple[str, ...]:
+    return tuple(s for s in re.split(r"(?:::|[./\\])+", text) if s)
+
+
+def _junit_units(cases: Sequence[tuple[str, str]]) -> list[tuple[str, str, str, str, tuple[str, ...]]]:
+    units: list[tuple[str, str, str, str, tuple[str, ...]]] = []
+    seen_param: set[tuple[str, str]] = set()
+    for cls, raw_name in cases:
+        is_param = "[" in raw_name
+        base = raw_name.split("[", 1)[0].strip()
+        if is_param:
+            pkey = (cls, base)
+            if pkey in seen_param:
+                continue
+            seen_param.add(pkey)
+        if "::" in base:
+            prefix, leaf = base.rsplit("::", 1)
+        elif "." in base:
+            prefix, leaf = base.rsplit(".", 1)
+        else:
+            prefix, leaf = "", base
+        units.append((raw_name, base, leaf, cls, _qual_segments(cls) + _qual_segments(prefix)))
+    return units
+
+
+def evaluate_junit(
+    active_tests: Sequence[tuple[str, str, int]],
+    *,
+    repo: Path | None,
+    junit_path: str | None,
+    junit_enabled: bool,
+    junit_loader: Callable[[], tuple[str, bytes]] | None = None,
+) -> list[Finding]:
+    """Verify every declared active test in `P` appears in the executed JUnit XML report with identity & multiplicity."""
+    if junit_path is None:
+        return [Finding(
+            "HARD FAIL", RULE_UNEXECUTED, CONFIG_REL, 1, "junit", "--junit PATH report", "missing",
+            "[tests.integrity] junit_enabled = true requires --junit PATH", anchor="junit\x00missing",
+        )] if junit_enabled else []
+    if repo is None:
+        return [Finding(
+            "HARD FAIL", RULE_UNEXECUTED, junit_path, 1, "junit", "workspace root for --junit verification", "missing-repo",
+            "cannot verify --junit report without workspace root", anchor="junit\x00no-repo",
+        )]
+    jlabel, raw = junit_loader() if junit_loader is not None else read_junit_safe_labeled(repo, junit_path)
+    try:
+        cases = parse_junit_cases(raw)
+    except ValueError as exc:
+        return [Finding(
+            "HARD FAIL", RULE_UNEXECUTED, jlabel, 1, "junit", "valid JUnit XML report",
+            "invalid-junit-xml", str(exc), anchor="junit\x00invalid",
+        )]
+    units = _junit_units(cases)
+    if not units and (junit_enabled or not active_tests):
+        return [Finding(
+            "HARD FAIL", RULE_UNEXECUTED, jlabel, 1, "junit", ">= 1 executed test in JUnit report",
+            "0 executed tests", "JUnit XML report contains 0 executed tests", anchor="junit\x00empty",
+        )]
+    leaf_counts: Counter[str] = Counter(fn.rsplit(".", 1)[-1] for _, fn, _ in active_tests)
+    used = [False] * len(units)
+    matched = [False] * len(active_tests)
+    for idx, (rel, fn_name, _) in enumerate(active_tests):
+        stem = Path(rel).stem
+        exp_suite, exp_leaf = fn_name.rsplit(".", 1) if "." in fn_name else ("", fn_name)
+        es = tuple(exp_suite.split(".")) if exp_suite else ()
+        for u_idx, (raw_n, base, leaf, _, qsegs) in enumerate(units):
+            if used[u_idx] or not (raw_n == fn_name or base == fn_name or leaf == exp_leaf):
+                continue
+            if (es and (base == fn_name or any(qsegs[k:k + len(es)] == es for k in range(len(qsegs) - len(es) + 1)))) or (not es and stem in qsegs):
+                used[u_idx] = matched[idx] = True
+                break
+    for idx, (_, fn_name, _) in enumerate(active_tests):
+        if matched[idx] or "." in fn_name or leaf_counts[fn_name] > 1:
+            continue
+        for u_idx, (raw_n, base, leaf, _, qsegs) in enumerate(units):
+            if not used[u_idx] and not qsegs and (raw_n == fn_name or base == fn_name or leaf == fn_name):
+                used[u_idx] = matched[idx] = True
+                break
+    return [
+        Finding(
+            "HARD FAIL", RULE_UNEXECUTED, rel, line, f"{rel}::{fn_name}",
+            "executed in JUnit report", "missing from JUnit report",
+            "active test was not executed in JUnit XML report", anchor=f"junit\x00{rel}\x00{fn_name}",
+        )
+        for idx, (rel, fn_name, line) in enumerate(active_tests)
+        if not matched[idx]
+    ]

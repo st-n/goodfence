@@ -769,6 +769,168 @@ impl<'a> ShellAnalyzer<'a> {
             }
         }
     }
+
+    fn exec_commands(&mut self) -> Vec<(u32, Vec<String>, bool)> {
+        let mut out = Vec::new();
+        let mut stack = HashSet::new();
+        let top = self.lex_res.top_count.min(self.trees.len());
+        for idx in 0..top {
+            let root = Rc::clone(&self.trees[idx]);
+            self.walk_exec_group(&root, true, 0, &mut stack, &mut out);
+        }
+        out
+    }
+
+    fn walk_exec_group(
+        &mut self,
+        node: &Group,
+        uncond: bool,
+        depth: usize,
+        call_stack: &mut HashSet<String>,
+        out: &mut Vec<(u32, Vec<String>, bool)>,
+    ) -> bool {
+        if depth > 64 {
+            return false;
+        }
+        let empty_env = Env::new();
+        if node.open_tok == "if" {
+            let mut prior_true = false;
+            let mut all_false = true;
+            let mut i = 0;
+            while i < node.kinds.len() {
+                let k = node.kinds[i].as_str();
+                if k == "if" || k == "elif" {
+                    let has_then = i + 1 < node.kinds.len() && node.kinds[i + 1] == "then";
+                    if !prior_true {
+                        let seg = &node.segs[i];
+                        self.walk_exec_seg(seg, false, depth + 1, call_stack, out);
+                        let ct = seg.last().and_then(|last| Self::eval_ao(last, &empty_env).0);
+                        if has_then && ct != Some(false) {
+                            let br_uncond = uncond && ct == Some(true);
+                            self.walk_exec_seg(&node.segs[i + 1], br_uncond, depth + 1, call_stack, out);
+                        }
+                        if ct != Some(false) {
+                            all_false = false;
+                        }
+                        prior_true = ct == Some(true);
+                    }
+                    i += if has_then { 2 } else { 1 };
+                } else {
+                    if k != "else" || !prior_true {
+                        let br_uncond = uncond && k == "else" && all_false;
+                        self.walk_exec_seg(&node.segs[i], br_uncond, depth + 1, call_stack, out);
+                        prior_true = true;
+                    }
+                    i += 1;
+                }
+            }
+            return false;
+        }
+        if node.open_tok == "case" {
+            for seg in Self::reachable_segs(node, &empty_env) {
+                self.walk_exec_seg(seg, false, depth + 1, call_stack, out);
+            }
+            return false;
+        }
+        if matches!(node.open_tok.as_str(), "while" | "until" | "for" | "select") {
+            let rsegs = Self::reachable_segs(node, &empty_env);
+            if rsegs.is_empty()
+                || (matches!(node.open_tok.as_str(), "while" | "until") && rsegs.len() == 1 && node.segs.len() >= 2)
+            {
+                return false;
+            }
+            for seg in &node.segs {
+                self.walk_exec_seg(seg, false, depth + 1, call_stack, out);
+            }
+            return false;
+        }
+        let mut term = false;
+        for seg in &node.segs {
+            if self.walk_exec_seg(seg, uncond, depth + 1, call_stack, out) {
+                term = true;
+                break;
+            }
+        }
+        term
+    }
+
+    fn walk_exec_seg(
+        &mut self,
+        seg: &[Vec<AoItem>],
+        uncond: bool,
+        depth: usize,
+        call_stack: &mut HashSet<String>,
+        out: &mut Vec<(u32, Vec<String>, bool)>,
+    ) -> bool {
+        let empty_env = Env::new();
+        for ao in seg {
+            if ao.len() == 1
+                && ao[0].pipe.len() == 1
+                && let Node::Grp(g) = &ao[0].pipe[0]
+                && g.fn_info.is_some()
+            {
+                continue;
+            }
+            let bg = ao[0].op == "&";
+            let mut prev_const: Option<bool> = None;
+            let mut terminated = false;
+            for (s_idx, stage) in ao.iter().enumerate() {
+                if s_idx > 0 {
+                    if stage.op == "&&" && prev_const == Some(false) {
+                        break;
+                    }
+                    if stage.op == "||" && prev_const == Some(true) {
+                        break;
+                    }
+                }
+                let stage_uncond = uncond
+                    && !bg
+                    && (s_idx == 0 || stage.op == "&&" || (stage.op == "||" && prev_const == Some(false)));
+                for c in &stage.pipe {
+                    match c {
+                        Node::Grp(g) => {
+                            if !bg && stage.pipe.len() == 1 && g.open_tok != "(" {
+                                terminated |= self.walk_exec_group(g, stage_uncond, depth + 1, call_stack, out)
+                                    && ao.len() == 1;
+                            } else {
+                                self.walk_exec_group(g, stage_uncond, depth + 1, call_stack, out);
+                            }
+                        }
+                        Node::Cmd(cmd) => {
+                            if !cmd.words.is_empty() {
+                                let words: Vec<String> = cmd
+                                    .words
+                                    .iter()
+                                    .map(|w| if w.dyn_part { w.val.replace('\0', "$") } else { w.val.clone() })
+                                    .collect();
+                                out.push((cmd.line, words, stage_uncond));
+                            }
+                            for &sub_idx in &cmd.inline_subs {
+                                if sub_idx < self.trees.len() {
+                                    let sub_tree = Rc::clone(&self.trees[sub_idx]);
+                                    self.walk_exec_group(&sub_tree, stage_uncond, depth + 1, call_stack, out);
+                                }
+                            }
+                            let h = cmd_head(cmd);
+                            if !h.is_empty()
+                                && !call_stack.contains(h)
+                                && let Some(body) = self.fnbody.get(h).cloned()
+                            {
+                                call_stack.insert(h.to_owned());
+                                self.walk_exec_group(&body, stage_uncond, depth + 1, call_stack, out);
+                                call_stack.remove(h);
+                            }
+                        }
+                    }
+                }
+                prev_const = Self::eval_ao(std::slice::from_ref(stage), &empty_env).0;
+            }
+            if terminated || Self::is_uncond_term(ao) {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 pub fn analyze_bypasses(
@@ -779,4 +941,14 @@ pub fn analyze_bypasses(
     lex_fn: LexFn,
 ) -> Result<Vec<BypassHit>, ShellLimit> {
     ShellAnalyzer::new(lex_res, items_by_list, src, config, lex_fn)?.hits()
+}
+
+pub(crate) fn extract_exec_commands_from(
+    lex_res: &LexResult,
+    items_by_list: &[Vec<Item>],
+    src: &str,
+    config: &ScriptConfig,
+    lex_fn: LexFn,
+) -> Result<Vec<(u32, Vec<String>, bool)>, ShellLimit> {
+    Ok(ShellAnalyzer::new(lex_res, items_by_list, src, config, lex_fn)?.exec_commands())
 }

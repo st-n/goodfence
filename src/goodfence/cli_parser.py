@@ -59,6 +59,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_check.add_argument("--json", action="store_true", dest="as_json", help="Alias for --format json")
     p_check.add_argument("--output", default=None, help="Write output atomically to PATH (refuses symlinks/dirs)")
     p_check.add_argument("--lease", action=_OnceAction, default=None, metavar="PATH", help="Enforce an out-of-tree task-scope lease")
+    p_check.add_argument("--junit", action=_OnceAction, default=None, metavar="PATH", help="Verify active tests against a workspace JUnit XML report")
 
     p_lease = sub.add_parser("lease-check", allow_abbrev=False, help="Check worktree changes against an out-of-tree task-scope lease")
     p_lease.add_argument("--lease", required=True, action=_OnceAction, metavar="PATH", help="Out-of-tree task-scope lease TOML file")

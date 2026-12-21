@@ -26,9 +26,15 @@ FINGERPRINT_KEY = "goodfence/v1"
 _FINGERPRINT_PREFIX = "goodfence-fp/1"
 _SCRIPT_ERRORS = {
     "goodfence-gate-bypass-added": "Script masks a gate failure",
+    "goodfence-ci-gate-removed": "CI workflow, Makefile, or package.json removed a gate",
+    "goodfence-ci-required-missing": "Required CI command is not invoked by any active workflow step",
     "goodfence-script-suppression-widened": "Script lint suppression coverage increased",
     "goodfence-parse-limit": "Script could not be scanned completely",
     "goodfence-function-size-limit": "Script function exceeds its line limit",
+    "goodfence-test-gutted": "Test body is empty, tautological, or guarded by a constant-false branch",
+    "goodfence-test-surface-dropped": "Package active test or assertion count dropped below baseline floor",
+    "goodfence-test-oracle-touched": "Oracle or golden files changed alongside non-oracle edits",
+    "goodfence-test-unexecuted": "Declared active test was missing from JUnit execution report",
 }
 _ADVISORIES = {
     "goodfence-function-size-warn": "Script function approaches its line limit",

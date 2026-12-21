@@ -187,7 +187,7 @@ pub(crate) fn evaluate_commit(
                 changed: &changed,
                 added: &added,
             },
-            Some(&extra_skips),
+            authority::EvalExtras { skips: Some(&extra_skips), junit: None, enforce_junit: false },
             &today()?,
         )? {
             return Ok(outcome);

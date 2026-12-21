@@ -1,5 +1,5 @@
 use super::policy::*;
-use super::types::{DiffLines, ExtraSkips, Finding, Outcome, non_waivable};
+use super::types::{DiffLines, EvalExtras, Finding, Outcome, non_waivable};
 use crate::graph::clones::assign;
 use crate::{
     graph::{LayerKey, clones::Family, sha256},
@@ -13,6 +13,8 @@ impl Outcome {
         after: &Scan,
         day: &str,
         changed: &BTreeSet<String>,
+        junit: Option<(&str, &[u8])>,
+        enforce_junit: bool,
     ) -> crate::types::FenceResult<Self> {
         date(day)?;
         let empty = BTreeMap::new();
@@ -22,7 +24,7 @@ impl Outcome {
             day,
             None,
             DiffLines { changed, added: &empty },
-            None,
+            EvalExtras { skips: None, junit, enforce_junit },
             true,
         );
         let notes = vec!["[OWNER REVIEW REQUIRED] policy-only repair of invalid target policy".into()];
@@ -577,15 +579,20 @@ pub(super) fn evaluate(
     day: &str,
     base: Option<&Scan>,
     diff: DiffLines<'_>,
-    extra: Option<&ExtraSkips>,
+    extras: EvalExtras<'_>,
     state: bool,
 ) -> (Vec<Finding>, Vec<String>) {
     let mut out = vec![];
     let mut notes = vec![];
     structural(p, scan, &mut out, state);
     script_checks(p, scan, base, &mut out);
+    super::test_integrity::evaluate_test_floors(p, scan, &mut out);
     if let Some(before) = base {
-        super::skips::evaluate_skips(&p.config, scan, before, diff, extra, &mut out);
+        super::skips::evaluate_skips(&p.config, scan, before, diff, extras.skips, &mut out);
+        super::test_integrity::evaluate_diff_gutted(before, scan, extras.skips, diff.changed, &mut out);
+    }
+    if extras.enforce_junit {
+        super::test_integrity::evaluate_junit(p, scan, extras.junit, &mut out);
     }
     for (idx, w) in p.waivers.iter().enumerate() {
         let anchor = format!("{idx}\0{}", w.id);

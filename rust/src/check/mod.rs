@@ -37,6 +37,7 @@ pub struct CheckArgs {
     pub json: bool,
     pub no_cache: bool,
     pub workers: Option<usize>,
+    pub junit: Option<PathBuf>,
 }
 #[derive(Debug)]
 pub struct Checked {
@@ -46,13 +47,19 @@ pub struct Checked {
 }
 
 pub(super) fn extract(source: &PaddedSource<'_>) -> FenceResult<FileFacts> {
-    if source.dialect == D::Python2 {
-        let mut f = crate::python::extract_python_v2(source)?;
-        crate::python::active::bind_python(source.data, &mut f);
-        Ok(f)
+    let mut f = if source.dialect == D::Python2 {
+        let mut py = crate::python::extract_python_v2(source)?;
+        crate::python::active::bind_python(source.data, &mut py);
+        py
     } else {
-        crate::cfamily::extract::extract_bound(source)
-    }
+        crate::cfamily::extract::extract_bound(source)?
+    };
+    f.test_integrity = crate::authority::test_integrity::analyze_bytes(
+        source.raw_path,
+        source.data,
+        source.dialect,
+    );
+    Ok(f)
 }
 pub(super) fn workers(count: Option<usize>) -> FenceResult<rayon::ThreadPool> {
     let n = count.unwrap_or(2);
@@ -374,6 +381,11 @@ pub(super) fn reduce_with_offsets(
             .filter(|(p, _)| objects::cargo_lock(p))
             .map(|(p, bytes)| (p.clone(), bytes.clone()))
             .collect(),
+        gate_configs: data
+            .iter()
+            .filter(|(p, _)| crate::gate_configs::is_gate_config_path(p))
+            .map(|(p, bytes)| (p.clone(), bytes.clone()))
+            .collect(),
     })
 }
 
@@ -524,7 +536,15 @@ pub(super) fn evaluate(args: &CheckArgs) -> FenceResult<(Checked, Scan)> {
         }
         Err(err) => return Err(err),
     };
-    evaluate_inputs(input, Some(&args.root), &day, &pool, cache, args.ci)
+    let junit_loaded = match &args.junit {
+        Some(p) => {
+            let (label, bytes) = authority::test_integrity::read_junit_safe(&args.root, p)?;
+            Some((label, bytes))
+        }
+        None => None,
+    };
+    let junit_ref = junit_loaded.as_ref().map(|(s, b)| (s.as_str(), b.as_slice()));
+    evaluate_inputs(input, Some(&args.root), &day, &pool, cache, args.ci, junit_ref)
 }
 
 // Shared with object-only pre-push evaluation. No worktree reads below this boundary.
@@ -535,6 +555,7 @@ fn evaluate_inputs(
     pool: &rayon::ThreadPool,
     cache: Cache,
     ci: bool,
+    junit: Option<(&str, &[u8])>,
 ) -> FenceResult<(Checked, Scan)> {
     let hits = input.take_hits();
     let base = &input.base;
@@ -579,7 +600,7 @@ fn evaluate_inputs(
         if let Some(outcome) = authority::bootstrap::evaluate(
             &base.data, &proposal, before, &after,
             authority::DiffLines { changed: &changed, added: &added_lines },
-            Some(&extra_skips), day,
+            authority::EvalExtras { skips: Some(&extra_skips), junit, enforce_junit: true }, day,
         )? {
             let receipt_blake3 = receipt(&input, day, ci, [&proposal, &proposal]);
             return Ok((Checked { outcome, receipt_blake3, advisory: !ci }, after));
@@ -602,7 +623,7 @@ fn evaluate_inputs(
             }
             let [files] = project([(candidate, &proposal.config)], hits, pool, cache)?;
             let after = scan(files, candidate, &proposal)?;
-            let outcome = Outcome::repair(&proposal, &after, day, &changed)?;
+            let outcome = Outcome::repair(&proposal, &after, day, &changed, junit, true)?;
             let receipt_blake3 = receipt(&input, day, ci, [&proposal, &proposal]);
             return Ok((
                 Checked {
@@ -657,7 +678,7 @@ fn evaluate_inputs(
         (before, &after, protected.as_ref()),
         &mut added_lines,
     )?;
-    let outcome = authority::compare_with_skips(
+    let outcome = authority::compare_with_skips_and_junit(
         &target,
         &proposal,
         authority::CompareScans {
@@ -669,7 +690,7 @@ fn evaluate_inputs(
             changed: &changed,
             added: &added_lines,
         },
-        Some(&extra_skips),
+        authority::EvalExtras { skips: Some(&extra_skips), junit, enforce_junit: true },
         day,
     )?;
     let receipt_blake3 = receipt(&input, day, ci, [&target, &proposal]);
@@ -742,6 +763,7 @@ pub(crate) fn dispatch_with_cache_policy(argv: &[String], no_cache: bool) -> Fen
         json: false,
         no_cache,
         workers: None,
+        junit: None,
     };
     let mut tree = None;
     let mut with_check = false;
@@ -759,6 +781,7 @@ pub(crate) fn dispatch_with_cache_policy(argv: &[String], no_cache: bool) -> Fen
             "--target" => args.target = Some(value()?.into()),
             "--as-of" => args.as_of = Some(authority::date(value()?)?.into()),
             "--workers" => args.workers = Some(value()?.parse().map_err(|_| invalid("invalid workers"))?),
+            "--junit" if command == "check" && args.junit.is_none() => args.junit = Some(value()?.into()),
             "--ci" => args.ci = true,
             "--no-cache" => args.no_cache = true,
             "--json" if matches!(command, "check" | "rekey") && !format_set => {

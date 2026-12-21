@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections import Counter, deque
 from collections.abc import Callable, Mapping, Sequence
 import ast
+from contextlib import contextmanager
+import contextvars
 import io
 import re
 import tokenize
@@ -48,6 +50,20 @@ from goodfence.waivers import (
 
 _BARE_CR_RE = re.compile(r"\r(?!\n)")
 _LEXED_EXTS = PYTHON_EXTS | CSHARP_EXTS | MOBILE_EXTS | {".rs"} | JSTS_EXTS | CPP_EXTS
+_LEXED_CAPTURE: contextvars.ContextVar[dict[str, tuple[str, Sequence[Any], set[int] | None, list[_SkipHit]]] | None] = (
+    contextvars.ContextVar("_goodfence_lexed_capture", default=None)
+)
+
+
+@contextmanager
+def capture_lexed_head():
+    """Capture single-pass lexed tokens during `scan_diff_test_skips` without altering its call signature."""
+    buf: dict[str, tuple[str, Sequence[Any], set[int] | None, list[_SkipHit]]] = {}
+    tok = _LEXED_CAPTURE.set(buf)
+    try:
+        yield buf
+    finally:
+        _LEXED_CAPTURE.reset(tok)
 
 
 def merge_compression_warnings(
@@ -177,13 +193,19 @@ def _read_dotted_ident(
     return tuple(names), j
 
 
-_PY_FSTRING_MIDDLE = getattr(tokenize, "FSTRING_MIDDLE", None)
+_PY_FSTRING_STR = frozenset(t for t in (
+    getattr(tokenize, "FSTRING_START", None),
+    getattr(tokenize, "FSTRING_MIDDLE", None),
+    getattr(tokenize, "FSTRING_END", None),
+) if t is not None)
 
 
-def _scan_python_skips(src: str, *, active_out: list[frozenset[bytes]] | None = None) -> list[_SkipHit]:
+def _scan_python_skips(
+    src: str, *, active_out: list[frozenset[bytes]] | None = None, lex_out: list[Any] | None = None,
+) -> list[_SkipHit]:
     """Tokenizes Python source via `tokenize` (incl. 3.12+ f-strings) and matches structural skip forms."""
     src = src.removeprefix("\ufeff")
-    if active_out is None and tokenized_without_skip_names(src):
+    if active_out is None and lex_out is None and tokenized_without_skip_names(src):
         return []
     scan_src, phys_to_lf = normalize_bare_cr_with_map(src)
     toks: list[Tok] = []
@@ -193,7 +215,7 @@ def _scan_python_skips(src: str, *, active_out: list[frozenset[bytes]] | None = 
     lines = scan_src.split("\n") if feed != scan_src else None
     try:
         tokens = tokenize.generate_tokens(io.StringIO(feed).readline)
-        if active_out is None and scan_src.isascii() and not any(name in scan_src for name in _SKIP_NAMES):
+        if active_out is None and lex_out is None and scan_src.isascii() and not any(name in scan_src for name in _SKIP_NAMES):
             # Cache hits provide no proof that tokenize succeeded. Drain the
             # stream to preserve the fail-closed handling below.
             deque(tokens, maxlen=0)
@@ -205,7 +227,7 @@ def _scan_python_skips(src: str, *, active_out: list[frozenset[bytes]] | None = 
             if t.type in (tokenize.COMMENT, tokenize.NL, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING, tokenize.ENDMARKER):
                 continue
             raw = lines[t.start[0] - 1][t.start[1] : t.end[1]] if lines is not None and t.type == tokenize.NAME else t.string
-            if t.type == tokenize.STRING or (_PY_FSTRING_MIDDLE is not None and t.type == _PY_FSTRING_MIDDLE):
+            if t.type == tokenize.STRING or t.type in _PY_FSTRING_STR:
                 kind = "STR"
             elif t.type == tokenize.NAME and (lines is None or raw.isidentifier()):
                 kind = "IDENT"
@@ -372,6 +394,8 @@ def _scan_python_skips(src: str, *, active_out: list[frozenset[bytes]] | None = 
         i = end_idx + 1
     if active_out is not None:
         active_out.append(bindings.active_signatures(covered))
+    if lex_out is not None:
+        lex_out.append(("python", toks, line_starts))
     return hits
 
 
@@ -391,7 +415,9 @@ def _rust_attr_ignore_args(inner: list[RustToken]) -> list[RustToken] | None:
     return None
 
 
-def _scan_rust_skips(src: str, *, active_out: list[frozenset[bytes]] | None = None) -> list[_SkipHit]:
+def _scan_rust_skips(
+    src: str, *, active_out: list[frozenset[bytes]] | None = None, lex_out: list[Any] | None = None,
+) -> list[_SkipHit]:
     code = [t for t in lex_rust(src) if t.kind != "COMMENT" and not (t.kind == "OP" and t.raw in EXTRA_WS["rs"])]
     bindings = SkipBindings(code, "rust")
     hits: list[_SkipHit] = []
@@ -416,6 +442,8 @@ def _scan_rust_skips(src: str, *, active_out: list[frozenset[bytes]] | None = No
         i += 1
     if active_out is not None:
         active_out.append(bindings.active_signatures(covered))
+    if lex_out is not None:
+        lex_out.append(("rust", code, None))
     return hits
 
 
@@ -432,9 +460,10 @@ def _jsts_has_direct_reproducer(arg_toks: Sequence[Tok]) -> bool:
 
 
 def _scan_jsts_skips(
-    src: str, *, jsx: bool = False, typescript: bool = False, active_out: list[frozenset[bytes]] | None = None,
+    src: str, *, jsx: bool = False, typescript: bool = False,
+    active_out: list[frozenset[bytes]] | None = None, lex_out: list[Any] | None = None,
 ) -> list[_SkipHit]:
-    if active_out is None and not (_JSTS_SKIP_HINT.search(src) or ("[" in src and _JSTS_COMPUTED_ROOT.search(src))):
+    if active_out is None and lex_out is None and not (_JSTS_SKIP_HINT.search(src) or ("[" in src and _JSTS_COMPUTED_ROOT.search(src))):
         return []
     expressions: list[list[Tok]] = []
     code = [
@@ -445,6 +474,8 @@ def _scan_jsts_skips(
         )
         if t.kind != "COMMENT"
     ]
+    if lex_out is not None:
+        lex_out.append(("jsts", code, None))
     assertions = typescript and not jsx
     hits = _jsts_skip_tokens(code, expressions, typescript=typescript, assertions=assertions, active_out=active_out)
     for expression in expressions:
@@ -497,7 +528,9 @@ def _jsts_skip_tokens(
     return hits
 
 
-def _scan_csharp_skips(src: str, *, active_out: list[frozenset[bytes]] | None = None) -> list[_SkipHit]:
+def _scan_csharp_skips(
+    src: str, *, active_out: list[frozenset[bytes]] | None = None, lex_out: list[Any] | None = None,
+) -> list[_SkipHit]:
     code = [t for t in lex_cfamily(src, csharp_strings=True, preproc_lines=True) if t.kind not in ("COMMENT", "PREPROC")]
     bindings = SkipBindings(code, "csharp")
     hits: list[_SkipHit] = []
@@ -550,15 +583,16 @@ def _scan_csharp_skips(src: str, *, active_out: list[frozenset[bytes]] | None = 
         i += 1
     if active_out is not None:
         active_out.append(bindings.active_signatures(covered))
+    if lex_out is not None:
+        lex_out.append(("csharp", code, None))
     return hits
 
 
-def _scan_cpp_skips(src: str, *, dialect: str = "cpp", active_out: list[frozenset[bytes]] | None = None) -> list[_SkipHit]:
-    raw_code = [
-        t for t in lex_cfamily(src, cpp_raw_strings=(dialect != "c"), preproc_lines=True)
-        if t.kind not in ("COMMENT", "PREPROC")
-    ]
-    code = join_cpp_splices(raw_code, src)
+def _scan_cpp_skips(
+    src: str, *, dialect: str = "cpp", active_out: list[frozenset[bytes]] | None = None, lex_out: list[Any] | None = None,
+) -> list[_SkipHit]:
+    all_toks = [t for t in lex_cfamily(src, cpp_raw_strings=(dialect != "c"), preproc_lines=True) if t.kind != "COMMENT"]
+    code = join_cpp_splices([t for t in all_toks if t.kind != "PREPROC"], src)
     bindings = SkipBindings(code, "cpp")
     hits: list[_SkipHit] = []
     covered: list[tuple[int, str]] = []
@@ -601,6 +635,8 @@ def _scan_cpp_skips(src: str, *, dialect: str = "cpp", active_out: list[frozense
         i += 1
     if active_out is not None:
         active_out.append(bindings.active_signatures(covered))
+    if lex_out is not None:
+        lex_out.append(("cpp", join_cpp_splices(all_toks, src), None))
     return hits
 
 
@@ -622,7 +658,7 @@ def _match_swift_xctskip(code: Sequence[Tok], i: int, mob_canon: Callable[[str],
 
 
 def _scan_swift_kotlin_skips(
-    src: str, *, is_swift: bool, active_out: list[frozenset[bytes]] | None = None,
+    src: str, *, is_swift: bool, active_out: list[frozenset[bytes]] | None = None, lex_out: list[Any] | None = None,
 ) -> list[_SkipHit]:
     lang = "swift" if is_swift else "kotlin"
     mob_canon = lambda s: canon_ident(s, lang)
@@ -697,30 +733,33 @@ def _scan_swift_kotlin_skips(
         i += 1
     if active_out is not None:
         active_out.append(bindings.active_signatures(covered))
+    if lex_out is not None:
+        lex_out.append((lang, code, None))
     return hits
 
 
 def _lex_file_skips(
-    ext: str, src: str, *, rel: str, active_out: list[frozenset[bytes]] | None = None,
+    ext: str, src: str, *, rel: str, active_out: list[frozenset[bytes]] | None = None, lex_out: list[Any] | None = None,
 ) -> list[_SkipHit]:
     if ext in PYTHON_EXTS:
-        return _scan_python_skips(src, active_out=active_out)
+        return _scan_python_skips(src, active_out=active_out, lex_out=lex_out)
     if ext == ".rs":
-        return _scan_rust_skips(src, active_out=active_out)
+        return _scan_rust_skips(src, active_out=active_out, lex_out=lex_out)
     if ext in JSTS_EXTS:
-        return _scan_jsts_skips(src, jsx=ext in JSX_EXTS, typescript=ext in TYPESCRIPT_EXTS, active_out=active_out)
+        return _scan_jsts_skips(src, jsx=ext in JSX_EXTS, typescript=ext in TYPESCRIPT_EXTS, active_out=active_out, lex_out=lex_out)
     if ext in CSHARP_EXTS:
-        return _scan_csharp_skips(src, active_out=active_out)
+        return _scan_csharp_skips(src, active_out=active_out, lex_out=lex_out)
     if ext in CPP_EXTS:
-        return _scan_cpp_skips(src, dialect=cpp_dialect(rel), active_out=active_out)
+        return _scan_cpp_skips(src, dialect=cpp_dialect(rel), active_out=active_out, lex_out=lex_out)
     if ext in MOBILE_EXTS:
-        return _scan_swift_kotlin_skips(src, is_swift=ext == ".swift", active_out=active_out)
+        return _scan_swift_kotlin_skips(src, is_swift=ext == ".swift", active_out=active_out, lex_out=lex_out)
     return []
 
 
 def _decode_skip_hits(
     rel: str, ext: str, raw: str | bytes, lexed: bool, *,
     scan: bool = True, keep_exempt: bool = False, active_out: list[frozenset[bytes]] | None = None,
+    lex_out: list[Any] | None = None,
 ) -> tuple[str | None, list[_SkipHit]]:
     bad = False
     if isinstance(raw, bytes):
@@ -741,7 +780,7 @@ def _decode_skip_hits(
             "Python unsupported coding cookie", None,
             "non-UTF-8 coding cookie cannot be verified for test skips", False, supports_reproducer=False,
         )]
-    hits = _lex_file_skips(ext, src, rel=rel, active_out=active_out)
+    hits = _lex_file_skips(ext, src, rel=rel, active_out=active_out, lex_out=lex_out)
     return src, [h for h in hits if not h.exempt or (keep_exempt and h.group_members)]
 
 
@@ -750,8 +789,11 @@ def scan_diff_test_skips(
     *,
     head_sources: Mapping[str, str | bytes] | None = None,
     base_sources: Mapping[str, str | bytes] | None = None,
+    lexed_head: dict[str, tuple[str, Sequence[Any], set[int] | None, list[_SkipHit]]] | None = None,
 ) -> list[Finding]:
     """Checks changed files for bare CRs and enforces symmetric diff + multiset test-skip ratchets."""
+    if lexed_head is None:
+        lexed_head = _LEXED_CAPTURE.get()
     findings: list[Finding] = []
     sources = head_sources or {}
     meta = base_sources.get("\x00meta") if base_sources is not None else None
@@ -780,10 +822,13 @@ def scan_diff_test_skips(
         raw_head = sources.get(rel); added_nums = {ln for ln, _ in added_lines}
         scan_skips = bool(added_nums) or (base_sources is not None and raw_head is not None and raw_head != base_sources.get(rel))
         ext = Path(rel).suffix.lower(); lexed = ext in _LEXED_EXTS
+        lex_buf: list[Any] | None = [] if (lexed_head is not None and lexed and raw_head is not None and scan_skips) else None
         src, hits = _decode_skip_hits(
             rel, ext, _synthesize_source(added_lines) if raw_head is None else raw_head, lexed,
-            scan=scan_skips, keep_exempt=base_sources is not None,
+            scan=scan_skips, keep_exempt=base_sources is not None, lex_out=lex_buf,
         )
+        if lex_buf and lexed_head is not None:
+            lexed_head[rel] = (*lex_buf[0], hits)
         if src is None: continue
         if (lexed or "\x00" not in src) and _BARE_CR_RE.search(src):
             findings.append(Finding(

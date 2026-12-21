@@ -32,7 +32,7 @@ def parse_baseline_toml(txt: str) -> tuple[dict[str, Any] | None, list[CloneFami
         return None, None, f"malformed {BASELINE_REL}: {exc}"
     if not isinstance(doc, dict):
         return None, None, f"{BASELINE_REL}: root must be a table"
-    if unknown := set(doc) - {"schema", "detector", "limits", "clone_family", "cycles", "suppressions", "layer_edge"}:
+    if unknown := set(doc) - {"schema", "detector", "limits", "clone_family", "cycles", "suppressions", "layer_edge", "tests"}:
         return None, None, f"{BASELINE_REL}: unknown root field {min(unknown)!r}"
     schema = doc.get("schema")
     detector = doc.get("detector")
@@ -99,6 +99,18 @@ def parse_baseline_toml(txt: str) -> tuple[dict[str, Any] | None, list[CloneFami
         except ValueError as exc:
             return None, None, str(exc)
 
+    tests_tbl = doc.get("tests")
+    if tests_tbl is not None:
+        if not isinstance(tests_tbl, dict):
+            return None, None, f"{BASELINE_REL}: [tests] must be a table"
+        for pkg, entry in tests_tbl.items():
+            if not isinstance(entry, dict):
+                return None, None, f"{BASELINE_REL}: invalid tests.{pkg}"
+            if unknown := set(entry) - {"active_tests", "assert_calls"}:
+                return None, None, f"{BASELINE_REL}: unknown tests.{pkg} field {min(unknown)!r}"
+            if not _is_non_neg_int(entry.get("active_tests")) or not _is_non_neg_int(entry.get("assert_calls")):
+                return None, None, f"{BASELINE_REL}: invalid tests.{pkg}"
+
     return doc, families, None
 
 
@@ -126,10 +138,15 @@ def migrate_baseline_text(
             ent["cyclic"] = list(entry["cyclic"])
         cycles[pkg] = ent
     supps = {pkg: int(v) for pkg, v in sorted((doc.get("suppressions") or {}).items())}
+    tests_map = {
+        pkg: {"active_tests": int(e["active_tests"]), "assert_calls": int(e["assert_calls"])}
+        for pkg, e in sorted((doc.get("tests") or {}).items())
+    }
     detector, families = remeasured or (doc["detector"], families)
     out = format_baseline_toml(
         families, cycles, supps, warn_lines=warn_lines, hard_fail_lines=hard_fail_lines, detector=detector,
         layer_edges=parse_layer_edges(doc["layer_edge"]) if "layer_edge" in doc else (),
+        tests=tests_map,
     )
     if doc.get("layer_edge") and "\r\n" in txt and "\n" not in txt.replace("\r\n", ""):
         out = out.replace("\n", "\r\n")
@@ -195,6 +212,7 @@ def format_baseline_toml(
     hard_fail_lines: int = DEFAULT_FAIL_LINES,
     detector: str = DETECTOR_VERSION,
     layer_edges: Iterable[LayerKey] = (),
+    tests: dict[str, dict[str, int]] | None = None,
 ) -> str:
     """Formats deterministic `.goodfence/baseline.toml`; `detector` is the unit `families` were measured in."""
     lines = [
@@ -236,6 +254,15 @@ def format_baseline_toml(
     for pkg in sorted(suppressions):
         lines.append(f"{toml_str(pkg)} = {suppressions[pkg]}")
     lines.append("")
+    if tests:
+        for pkg in sorted(tests):
+            entry = tests[pkg]
+            lines.extend([
+                f"[tests.{toml_str(pkg)}]",
+                f"active_tests = {int(entry['active_tests'])}",
+                f"assert_calls = {int(entry['assert_calls'])}",
+                "",
+            ])
     layer_rows = format_layer_edges(layer_edges)
     return "\n".join(lines).rstrip() + "\n" + ("\n" + layer_rows if layer_rows else "")
 
@@ -392,6 +419,26 @@ def tighten_baseline(
     return new_fams, cyc_out, supps_out
 
 
+def tighten_test_floors(
+    old_tests: dict[str, Any], cur_tests: dict[str, tuple[int, int]],
+) -> dict[str, dict[str, int]]:
+    """Monotonically raises `[tests.<pkg>]` floors — NEVER lowers any floor."""
+    out: dict[str, dict[str, int]] = {}
+    for pkg in sorted(set(old_tests) | set(cur_tests)):
+        prev = old_tests.get(pkg)
+        cur = cur_tests.get(pkg)
+        if prev is not None and cur is not None:
+            out[pkg] = {
+                "active_tests": max(int(prev["active_tests"]), cur[0]),
+                "assert_calls": max(int(prev["assert_calls"]), cur[1]),
+            }
+        elif prev is not None:
+            out[pkg] = {"active_tests": int(prev["active_tests"]), "assert_calls": int(prev["assert_calls"])}
+        elif cur is not None and (cur[0] > 0 or cur[1] > 0):
+            out[pkg] = {"active_tests": cur[0], "assert_calls": cur[1]}
+    return out
+
+
 def write_init_files(
     repo: Path,
     families: list[CloneFamily],
@@ -403,6 +450,7 @@ def write_init_files(
     hard_fail_lines: int = DEFAULT_FAIL_LINES,
     detector: str = DETECTOR_VERSION,
     layer_edges: Iterable[LayerKey] = (),
+    tests: dict[str, dict[str, int]] | None = None,
 ) -> None:
     """Writes `.goodfence/baseline.toml`, `.goodfence/variants.toml`, and `.goodfence/waivers.toml` via symlink-safe I/O."""
     safe_write_repo_file(
@@ -416,6 +464,7 @@ def write_init_files(
             hard_fail_lines=hard_fail_lines,
             detector=detector,
             layer_edges=layer_edges,
+            tests=tests,
         ),
         mode=0o644,
         exclusive=not force,

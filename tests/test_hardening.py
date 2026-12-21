@@ -449,7 +449,7 @@ def test_git_c_quoted_paths_unquoted_and_unparseable_header_fails_closed(monkeyp
         for rel in quoted_names:
             p = root / rel
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+            p.write_text("def test_ok():\n    val = 1\n    assert val == 1\n", encoding="utf-8")
         git_commit_all(root, "clean quoted filenames")
         rc_clean_ci, data_clean_ci = run_check_json(root, "--ci", "--target", "main", capsys=capsys)
         assert rc_clean_ci == 0, f"Clean quoted paths should pass --ci: {data_clean_ci}"

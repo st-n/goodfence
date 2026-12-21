@@ -1,12 +1,28 @@
 #![forbid(unsafe_code)]
 //! Python skip-directive scope binding and active test signature computation.
 
-use super::index::{Piece, index_python, locate_python_skip, python_skip_mode};
+use super::index::{index_python, locate_python_skip, python_skip_mode};
 use crate::cfamily::brace_replay::canon_ident;
 use crate::facts_types::{
     FileFacts, FileRole, LangDialect::Python2, PaddedSource, snapshot::DirectiveFact,
 };
 use std::borrow::Cow;
+
+pub(crate) use super::index::Piece;
+
+pub(crate) fn decode_python_text(raw: &[u8]) -> String {
+    let text = super::decode::decode_cookie(raw)
+        .map(|(_, s)| s)
+        .unwrap_or_else(|| String::from_utf8_lossy(raw));
+    text.strip_prefix('\u{feff}')
+        .unwrap_or(&text)
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+}
+
+pub(crate) fn python_pieces(src: &str) -> Vec<Piece<'_>> {
+    pieces(src)
+}
 
 // The raw Python extractor owns skip recognition. Only for those hits, index
 // named suites and locate full token spans in the decoded source. Brackets,
@@ -95,6 +111,7 @@ fn pieces(src: &str) -> Vec<Piece<'_>> {
                     column,
                     logical_start: false,
                     is_ident: false,
+                    is_str: true,
                 });
             }
             if hit_delim {
@@ -108,6 +125,7 @@ fn pieces(src: &str) -> Vec<Piece<'_>> {
                         column: i - bol,
                         logical_start: false,
                         is_ident: false,
+                        is_str: true,
                     });
                     i = qend;
                 }
@@ -119,6 +137,7 @@ fn pieces(src: &str) -> Vec<Piece<'_>> {
                     column: i - bol,
                     logical_start: false,
                     is_ident: false,
+                    is_str: false,
                 });
                 i += 1;
                 if stack.len() < 200 {
@@ -132,6 +151,7 @@ fn pieces(src: &str) -> Vec<Piece<'_>> {
                     column: i - bol,
                     logical_start: false,
                     is_ident: false,
+                    is_str: false,
                 });
                 i += 1;
                 stack.pop();
@@ -186,6 +206,7 @@ fn pieces(src: &str) -> Vec<Piece<'_>> {
                         column,
                         logical_start: false,
                         is_ident: false,
+                        is_str: false,
                     });
                     i += 1;
                     stack.pop();
@@ -199,6 +220,7 @@ fn pieces(src: &str) -> Vec<Piece<'_>> {
                         column,
                         logical_start: false,
                         is_ident: false,
+                        is_str: false,
                     });
                     i += 1;
                     let parent = stack
@@ -252,6 +274,7 @@ fn pieces(src: &str) -> Vec<Piece<'_>> {
                     column,
                     logical_start: is_ls,
                     is_ident: false,
+                    is_str: true,
                 });
                 if stack.len() < 200 {
                     stack.push(FFrame::FStr {
@@ -288,6 +311,7 @@ fn pieces(src: &str) -> Vec<Piece<'_>> {
                 column,
                 logical_start: is_ls,
                 is_ident: false,
+                is_str: true,
             });
             continue;
         }
@@ -318,6 +342,7 @@ fn pieces(src: &str) -> Vec<Piece<'_>> {
             column,
             logical_start: is_ls,
             is_ident,
+            is_str: false,
         });
     }
     out

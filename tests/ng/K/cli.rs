@@ -607,8 +607,8 @@ fn symmetric_skip_ratchet_ci_and_warm_cache_parity() {
         ),
         (
             "n3-move",
-            "import pytest\n\n\n@pytest.mark.skip\ndef test_ui():\n    assert True\n\n\ndef test_pay():\n    assert 1 == 1\n",
-            "import pytest\n\n\ndef test_ui():\n    assert True\n\n\n@pytest.mark.skip\ndef test_pay():\n    assert 1 == 2\n",
+            "import pytest\n\n\n@pytest.mark.skip\ndef test_ui():\n    assert ui_ok()\n\n\ndef test_pay():\n    assert 1 == 1\n",
+            "import pytest\n\n\ndef test_ui():\n    assert ui_ok()\n\n\n@pytest.mark.skip\ndef test_pay():\n    assert 1 == 2\n",
             1,
             Some((8u64, "Python pytest/unittest skip")),
         ),
@@ -761,4 +761,40 @@ fn i2_58_facts_x4_omits_exempt_skips_and_script_bare_cr() {
         let row: serde_json::Value = serde_json::from_str(line).unwrap();
         assert_eq!(row["skips"].as_array().unwrap().len(), 0, "unexpected skips in facts/1: {line}");
     }
+}
+
+#[test]
+fn cache_v3_warm_vs_cold_test_integrity_replay() {
+    let repo = Repo::new("cache-v3-ti-replay");
+    repo.write(
+        ".goodfence/baseline.toml",
+        "schema = 1\ndetector = \"goodfence/2\"\n\n[tests.\"python:tests\"]\nactive_tests = 2\nassert_calls = 2\n",
+    );
+    repo.write(
+        "tests/test_app.py",
+        "def test_one(x):\n    assert x == 1\n\ndef test_two(y):\n    assert y == 2\n",
+    );
+    repo.commit_loose();
+    repo.git(&["checkout", "-qb", "cand"]);
+    // Gut test_two with unconditional return -> triggers BOTH goodfence-test-gutted AND goodfence-test-surface-dropped
+    repo.write(
+        "tests/test_app.py",
+        "def test_one(x):\n    assert x == 1\n\ndef test_two(y):\n    return\n    assert y == 2\n",
+    );
+    repo.commit_loose();
+    let cold_nc = repo.cli(&["check", "--target", "main", "--json", "--no-cache"], 1);
+    let warm_1 = repo.cli(CHECK, 1);
+    let warm_2 = repo.cli(CHECK, 1);
+    assert_eq!(warm_1, cold_nc, "first warm check != --no-cache");
+    assert_eq!(warm_2, cold_nc, "second warm check != --no-cache");
+    assert!(repo.dir().join("facts.idx").is_file(), "expected v3 facts.idx on disk");
+    let body: serde_json::Value = serde_json::from_slice(&warm_2).unwrap();
+    let rules: Vec<&str> = body["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| f["rule"].as_str())
+        .collect();
+    assert!(rules.contains(&"goodfence-test-gutted"), "{rules:?}");
+    assert!(rules.contains(&"goodfence-test-surface-dropped"), "{rules:?}");
 }

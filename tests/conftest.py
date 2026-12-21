@@ -30,7 +30,7 @@ _ALLOWED_EXE = frozenset({"git", "uv", "bash", "sh", "env", "script", "python", 
                           *(f"python3.{n}" for n in range(11, 15))})
 _DENIED_EXE = frozenset({"codex", "claude", "gemini", "agy", "gh", "curl", "wget", "npm", "node"})
 _LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
-_KEEP_ENV = frozenset({"GOODFENCE_STATE_DIR", "GOODFENCE_TRIPWIRE", "GOODFENCE_TEST_OFFLINE"})
+_KEEP_ENV = frozenset({"GOODFENCE_STATE_DIR", "GOODFENCE_TRIPWIRE", "GOODFENCE_TEST_OFFLINE", "GOODFENCE_NATIVE_BIN"})
 _PROVIDER_KEYS = frozenset({"OPENAI_API_KEY", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"})
 _STATE = SimpleNamespace(mode="fail", armed=0, hits={}, temps=(), python=os.path.realpath(sys.executable), sentinel=())
 TripwireError = type("TripwireError", (BaseException,), {"__doc__": "BaseException: `except Exception` can't swallow it."})
@@ -167,6 +167,20 @@ def _session_hermetic_home(tmp_path_factory: pytest.TempPathFactory):
             mp.setenv(key, os.environ.get(key) or os.path.join(_REAL_HOME, directory))
         _set_home(mp, tmp_path_factory.mktemp("session_home"))
         yield
+
+
+@pytest.fixture(scope="session")
+def native_binary(tmp_path_factory: pytest.TempPathFactory) -> Path | None:
+    """Stage the native Rust binary when built or pointed to by GOODFENCE_NATIVE_BIN; None in Python-only CI."""
+    from tests._kit import find_native_binary
+
+    found = find_native_binary()
+    if found is None:
+        return None
+    dst = tmp_path_factory.mktemp("gf-native-bin") / found.name
+    shutil.copy2(found, dst)
+    dst.chmod(0o755)
+    return dst
 
 
 @pytest.fixture(scope="session")
