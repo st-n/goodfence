@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import tomllib
 
 import pytest
 
@@ -548,8 +549,15 @@ def test_python_rust_parity_on_real_goodfence_files(tmp_path: Path, rust_exe: Pa
         "src/demo.py": "def f(x):\n    return x + 1\n",
     }
     _seed_team_repo(repo, base_files, extra_cfg='[ci.required]\nrequired_commands = ["pytest", "cargo test", "goodfence"]\n')
+    current_version = tomllib.loads(base_files["pyproject.toml"])["project"]["version"]
+    major, minor, patch = current_version.split(".")
+    next_version = f"{major}.{minor}.{int(patch) + 1}"
+    bumped_pyproject = base_files["pyproject.toml"].replace(
+        f'version = "{current_version}"', f'version = "{next_version}"', 1,
+    )
+    assert bumped_pyproject != base_files["pyproject.toml"]
     _write_and_commit(repo, {
-        "pyproject.toml": base_files["pyproject.toml"].replace('version = "0.14.2"', 'version = "0.14.3"'),
+        "pyproject.toml": bumped_pyproject,
         "src/demo.py": "def f(x):\n    return x + 2\n",
     })
     rows, notices = _run_both(repo, rust_exe)

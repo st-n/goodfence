@@ -236,6 +236,15 @@ def test_every_builtin_rule_id_is_a_real_literal_in_the_shipped_source():
     assert bug_report.COMMANDS >= {"check", "upgrade", "bug-report", "hook", "skills"}
 
 
+def test_v016_rule_ids_accepted_by_bug_report_cli(capsys):
+    v016_rules = ("test-gutted", "test-surface-dropped", "test-oracle-touched", "test-unexecuted",
+                  "ci-gate-removed", "ci-required-missing")
+    for rule in v016_rules:
+        assert cli_main(["bug-report", "--command", "check", "--exit-code", "1", "--rule", rule]) == 0
+        out = capsys.readouterr().out
+        assert f'"{rule}"' in out
+
+
 @pytest.mark.parametrize(("argv", "echoed"), [(["--rule", "goodfence-not-built-in"], "not-built-in"), (["--rule", "../x"], "../x"),
                                               (["--exit-code", "256"], "256"), (["--exit-code", "-1"], "-1"),
                                               (["--repro", "/nonexistent-goodfence-repro"], "nonexistent"), (["--bogus"], None)])
