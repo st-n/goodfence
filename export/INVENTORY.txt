@@ -42,6 +42,8 @@ goodfence/cpp_import.py
 goodfence/cycles.py
 goodfence/engine_config.py
 goodfence/facts.py
+goodfence/gate_configs.py
+goodfence/gate_slices.py
 goodfence/git_diff_parse.py
 goodfence/git_io.py
 goodfence/git_records.py
@@ -117,10 +119,12 @@ goodfence/script_ratchet.py
 goodfence/source_io.py
 goodfence/suppressions.py
 goodfence/terminal.py
+goodfence/test_integrity.py
 goodfence/ue.py
 goodfence/unity_import.py
 goodfence/upgrade.py
 goodfence/waivers.py
+goodfence/yaml_subset.py
 
 [sdist]
 goodfence-<VERSION>/.gitignore
@@ -187,6 +191,8 @@ goodfence-<VERSION>/src/goodfence/cpp_import.py
 goodfence-<VERSION>/src/goodfence/cycles.py
 goodfence-<VERSION>/src/goodfence/engine_config.py
 goodfence-<VERSION>/src/goodfence/facts.py
+goodfence-<VERSION>/src/goodfence/gate_configs.py
+goodfence-<VERSION>/src/goodfence/gate_slices.py
 goodfence-<VERSION>/src/goodfence/git_diff_parse.py
 goodfence-<VERSION>/src/goodfence/git_io.py
 goodfence-<VERSION>/src/goodfence/git_records.py
@@ -262,10 +268,12 @@ goodfence-<VERSION>/src/goodfence/script_ratchet.py
 goodfence-<VERSION>/src/goodfence/source_io.py
 goodfence-<VERSION>/src/goodfence/suppressions.py
 goodfence-<VERSION>/src/goodfence/terminal.py
+goodfence-<VERSION>/src/goodfence/test_integrity.py
 goodfence-<VERSION>/src/goodfence/ue.py
 goodfence-<VERSION>/src/goodfence/unity_import.py
 goodfence-<VERSION>/src/goodfence/upgrade.py
 goodfence-<VERSION>/src/goodfence/waivers.py
+goodfence-<VERSION>/src/goodfence/yaml_subset.py
 goodfence-<VERSION>/tests/__init__.py
 goodfence-<VERSION>/tests/_kit.py
 goodfence-<VERSION>/tests/conftest.py
@@ -379,6 +387,7 @@ goodfence-<VERSION>/tests/test_cpp_policy.py
 goodfence-<VERSION>/tests/test_cpp_scan.py
 goodfence-<VERSION>/tests/test_detector_migration.py
 goodfence-<VERSION>/tests/test_export_verifier.py
+goodfence-<VERSION>/tests/test_gate_configs.py
 goodfence-<VERSION>/tests/test_gf091_r2_fixes.py
 goodfence-<VERSION>/tests/test_gf091_s00_architecture_and_contracts.py
 goodfence-<VERSION>/tests/test_gf091_s01_authority.py
@@ -428,4 +437,5 @@ goodfence-<VERSION>/tests/test_safe_launch_safeio_hooks.py
 goodfence-<VERSION>/tests/test_sarif.py
 goodfence-<VERSION>/tests/test_scoreboard_check_contract.py
 goodfence-<VERSION>/tests/test_skip_lexer_and_parser_fixes.py
+goodfence-<VERSION>/tests/test_test_integrity.py
 goodfence-<VERSION>/tests/test_upgrade_and_bug_report.py
