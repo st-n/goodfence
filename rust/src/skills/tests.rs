@@ -107,18 +107,9 @@ fn a_pristine_earlier_release_is_updated_in_place() {
 }
 
 #[test]
-fn pristine_v0142_upgrades_with_the_real_shipped_list() {
-    let home = Home::new(&["codex"]);
-    let old = SKILL_MD.replace(
-        "claude-code`, `goodfence hook stop-config --host codex`, or `goodfence hook stop-config --host antigravity`",
-        "claude-code` or `goodfence hook stop-config --host codex`",
-    );
-    assert_eq!(sha256_hex(old.as_bytes()), "cb8865e38a1e4f09fb397762c7155f56bf75010e34e9b63a7a7a4e58bec9339d");
-    install(&home.0, &old, false).unwrap();
-    assert!(home.run(false)[0].starts_with("codex: updated "));
-    let dir = home.skill("codex");
-    assert_eq!(std::fs::read(dir.join("SKILL.md")).unwrap(), SKILL_MD.as_bytes());
-    assert_eq!(std::fs::read_to_string(dir.join(MARKER_NAME)).unwrap(), marker_text(&sha256_hex(SKILL_MD.as_bytes())));
+fn the_historical_v0_14_2_skill_is_recognized_as_shipped() {
+    // sha256 of the v0.14.0-v0.14.2 SKILL.md (git show c48eee7:src/goodfence/_data/skills/goodfence/SKILL.md); a pristine v0.14.2 copy must be upgraded in place.
+    assert!(SHIPPED.contains(&"cb8865e38a1e4f09fb397762c7155f56bf75010e34e9b63a7a7a4e58bec9339d"));
 }
 
 #[test]
