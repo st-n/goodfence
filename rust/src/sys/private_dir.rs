@@ -148,13 +148,18 @@ fn bind_dir(path: &Path, descend: impl Fn(&SafeDirHandle, &str) -> FenceResult<S
 pub(crate) enum StateLock<'a> {
     #[cfg(unix)]
     Directory(&'a SafeDirHandle),
-    File { _file: std::fs::File, _dir: &'a SafeDirHandle },
+    File { file: std::fs::File, _dir: &'a SafeDirHandle },
 }
 
-#[cfg(unix)]
 impl Drop for StateLock<'_> {
     fn drop(&mut self) {
-        if let Self::Directory(dir) = self { dir.funlock(); }
+        match self {
+            #[cfg(unix)]
+            Self::Directory(dir) => dir.funlock(),
+            Self::File { file, .. } => {
+                let _ = file.unlock();
+            }
+        }
     }
 }
 
@@ -184,7 +189,7 @@ impl SafeDirHandle {
         #[cfg(windows)]
         let lock = self.open_lock_file(".lock")?;
         match lock.try_lock() {
-            Ok(()) => Ok(Some(StateLock::File { _file: lock, _dir: self })),
+            Ok(()) => Ok(Some(StateLock::File { file: lock, _dir: self })),
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(e)) => Err(FenceError::new(ErrorKind::IoRefusal, "goodfence-state-lock", e.to_string())),
         }
@@ -210,4 +215,70 @@ pub(crate) fn verify_lease_parent(dir: &SafeDirHandle) -> FenceResult<()> {
 #[cfg(unix)]
 pub(crate) fn verify_lease_file_handle(file: &SafeFileHandle) -> FenceResult<()> {
     lease_permissions(&fstat_fd(file.fd)?, 0o100_000)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::DirBuilderExt;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct TempPrivateDir {
+        path: PathBuf,
+        dir: SafeDirHandle,
+    }
+
+    impl TempPrivateDir {
+        fn new(label: &str) -> Self {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            loop {
+                let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+                let path = std::env::temp_dir().join(format!("gf-{label}-{}-{seq}", std::process::id()));
+                match std::fs::DirBuilder::new().mode(0o700).create(&path) {
+                    Ok(()) => {
+                        let dir = open_private_dir(&path).expect("open private temp dir");
+                        return Self { path, dir };
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => panic!("cannot create {}: {e}", path.display()),
+                }
+            }
+        }
+    }
+
+    impl Drop for TempPrivateDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    #[test]
+    fn dropping_file_state_lock_unlocks_shared_open_file_description() {
+        let temp = TempPrivateDir::new("state-lock");
+        let lock = temp
+            .dir
+            .try_private_lock()
+            .expect("first try_private_lock")
+            .expect("first lock should succeed");
+        // Duplicate the fd to share the same open file description, simulating a
+        // fork()ed child that temporarily inherits the fd before exec().
+        let dup_fd = match &lock {
+            StateLock::File { file, .. } => file.try_clone().expect("clone lock fd"),
+            StateLock::Directory(_) => panic!("expected StateLock::File from try_private_lock"),
+        };
+        assert!(temp.dir.try_private_lock().expect("contended try_private_lock").is_none());
+
+        drop(lock);
+
+        // Even with dup_fd still alive (referencing the same open file description),
+        // Drop must call unlock() so a new lock succeeds immediately.
+        let second = temp.dir.try_private_lock().expect("reacquire after drop");
+        assert!(
+            second.is_some(),
+            "StateLock::File drop must release flock even while a cloned fd stays open"
+        );
+        drop(second);
+        drop(dup_fd);
+    }
 }
