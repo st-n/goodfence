@@ -16,11 +16,15 @@ goodfence/agent/attach.py
 goodfence/agent/doctor.py
 goodfence/agent/drift.py
 goodfence/agent/hook.py
+goodfence/agent/hostcfg.py
+goodfence/agent/hosts.py
+goodfence/agent/jsonsplice.py
 goodfence/agent/launch.py
 goodfence/agent/next_steps.py
 goodfence/agent/prepush.py
 goodfence/agent/prepush_refs.py
 goodfence/agent/safeio.py
+goodfence/agent/setup.py
 goodfence/agent/skills.py
 goodfence/baseline.py
 goodfence/blob_facts.py
@@ -153,7 +157,9 @@ goodfence-<VERSION>/export/INVENTORY.txt
 goodfence-<VERSION>/pyproject.toml
 goodfence-<VERSION>/scripts/architecture.toml
 goodfence-<VERSION>/scripts/check_architecture.py
+goodfence-<VERSION>/scripts/gen_hosts.py
 goodfence-<VERSION>/scripts/gen_sbom.py
+goodfence-<VERSION>/scripts/hosts.toml
 goodfence-<VERSION>/scripts/loc_limits.toml
 goodfence-<VERSION>/scripts/release.py
 goodfence-<VERSION>/scripts/verify_export.py
@@ -165,11 +171,15 @@ goodfence-<VERSION>/src/goodfence/agent/attach.py
 goodfence-<VERSION>/src/goodfence/agent/doctor.py
 goodfence-<VERSION>/src/goodfence/agent/drift.py
 goodfence-<VERSION>/src/goodfence/agent/hook.py
+goodfence-<VERSION>/src/goodfence/agent/hostcfg.py
+goodfence-<VERSION>/src/goodfence/agent/hosts.py
+goodfence-<VERSION>/src/goodfence/agent/jsonsplice.py
 goodfence-<VERSION>/src/goodfence/agent/launch.py
 goodfence-<VERSION>/src/goodfence/agent/next_steps.py
 goodfence-<VERSION>/src/goodfence/agent/prepush.py
 goodfence-<VERSION>/src/goodfence/agent/prepush_refs.py
 goodfence-<VERSION>/src/goodfence/agent/safeio.py
+goodfence-<VERSION>/src/goodfence/agent/setup.py
 goodfence-<VERSION>/src/goodfence/agent/skills.py
 goodfence-<VERSION>/src/goodfence/baseline.py
 goodfence-<VERSION>/src/goodfence/blob_facts.py
@@ -340,6 +350,8 @@ goodfence-<VERSION>/tests/ng/T/test_stable_exe.rs
 goodfence-<VERSION>/tests/ng/T/test_stop_gate_and_authority.rs
 goodfence-<VERSION>/tests/ng/T/test_stop_pairing.rs
 goodfence-<VERSION>/tests/ng/T/test_supervisor.rs
+goodfence-<VERSION>/tests/ng/T/test_v017_hosts_and_setup.rs
+goodfence-<VERSION>/tests/ng/T/v017_splice_vectors.json
 goodfence-<VERSION>/tests/ng/Y/native.rs
 goodfence-<VERSION>/tests/ng/Y/oracle.rs
 goodfence-<VERSION>/tests/ng/Y/test_python_v2_parity.py
@@ -439,3 +451,6 @@ goodfence-<VERSION>/tests/test_scoreboard_check_contract.py
 goodfence-<VERSION>/tests/test_skip_lexer_and_parser_fixes.py
 goodfence-<VERSION>/tests/test_test_integrity.py
 goodfence-<VERSION>/tests/test_upgrade_and_bug_report.py
+goodfence-<VERSION>/tests/test_v017_e2e_installed.py
+goodfence-<VERSION>/tests/test_v017_hosts_and_splice.py
+goodfence-<VERSION>/tests/test_v017_setup_and_t2.py
