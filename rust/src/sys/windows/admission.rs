@@ -6,8 +6,11 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 // 23 backoffs between 24 attempts. A stalled queue and retry sleeps share this
-// allowance. Completed turns can offset at most one more allowance per write.
+// allowance. Completed turns can offset up to three additional allowances per
+// write so 16-writer bursts survive NTFS/Defender spikes without loosening the
+// single-allowance stall deadline.
 pub(super) const ALLOWANCE: Duration = Duration::from_millis(2 + 4 + 8 + 16 + 19 * 32);
+const PROGRESS_EXTRA: Duration = Duration::from_millis(3 * (2 + 4 + 8 + 16 + 19 * 32));
 
 pub(super) fn backoff(attempt: u32, left: &mut Duration) -> Option<Duration> {
     if attempt >= 23 || left.is_zero() {
@@ -104,7 +107,7 @@ impl Destination {
     pub(super) fn new(volume: u128, directory: u128, name: &str) -> Self {
         Self {
             key: Arc::new(Key(volume, directory, name.to_ascii_lowercase())),
-            extra: ALLOWANCE,
+            extra: PROGRESS_EXTRA,
         }
     }
 
@@ -351,5 +354,24 @@ mod tests {
         let mut expired = expired.waiting.unwrap();
         expired.advance(at(639));
         assert_eq!(expired.until, at(638));
+    }
+
+    #[test]
+    fn destination_progress_cap_tolerates_slow_advancing_queue_without_loosening_stall() {
+        let dest = Destination::new(13, 4, "slow-queue");
+        assert_eq!(dest.extra, 3 * ALLOWANCE);
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        // Without any advancing turn, the initial stall deadline stays 1 * ALLOWANCE.
+        let stalled = Wait::new(start, ALLOWANCE, dest.extra);
+        assert_eq!(stalled.until, start + ALLOWANCE);
+        // With 15 predecessors taking 150 ms each (2,250 ms total), progress keeps advancing up to 4 * ALLOWANCE.
+        let mut advancing = Wait::new(start, ALLOWANCE, dest.extra);
+        for writer in 1..=15 {
+            let now = at(150 * writer);
+            assert!(now < advancing.until);
+            advancing.advance(now);
+        }
+        assert_eq!(advancing.until, start + 4 * ALLOWANCE);
     }
 }

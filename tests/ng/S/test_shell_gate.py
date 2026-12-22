@@ -198,9 +198,15 @@ def _line_events(buf: bytes) -> int:
 
 def _cpu_seconds(buf: bytes) -> float:
     gc.collect()
-    start = time.process_time()
-    _scan_clean(buf)
-    return max(time.process_time() - start, 1e-6)
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        start = time.process_time()
+        _scan_clean(buf)
+        return max(time.process_time() - start, 1e-6)
+    finally:
+        if was_enabled:
+            gc.enable()
 
 
 @pytest.mark.parametrize("name", _LINEARITY_UNITS)
