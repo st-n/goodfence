@@ -14,15 +14,15 @@
 
 - Python: `uv sync && uv run --locked pytest -v` (`-n auto` supported).
 - Rust: `cargo test --manifest-path rust/Cargo.toml --locked` (CI also runs `--features failpoints`; never in releases).
-- Architecture: `python3 -B scripts/check_architecture.py --check` (`src/goodfence/` < 1,000 lines; `scripts/verify_export.py` <= 360 lines, no `goodfence` imports).
-- Gate: `goodfence check --root . --target origin/main` or `goodfence check --ci --target <base>` (explicit `--target`, full history).
+- Architecture: `python3 -B scripts/check_architecture.py --check` (`src/goodfence/` < 1,000 lines; `scripts/verify_export.py` <= 360 guidance / 400 enforced, no `goodfence` imports).
+- Gate: `goodfence check --root . --target <base>` or `goodfence check --ci --target <base>` (protected PR base with merge base, full history).
 - Export: `uv build --out-dir dist && python3 -I -S scripts/verify_export.py --wheel dist/goodfence-*.whl --sdist dist/goodfence-*.tar.gz --inventory export/INVENTORY.txt`.
 - Notices (on `rust/Cargo.lock` or `rust/deny.toml` edits): `(cd rust && cargo fetch --locked) && python3 -I -B packaging/native/gen_notices.py --root . --check`.
 
 ## Parity
 
 - Python and Rust engines must agree on severity class and exit codes.
-- Differential check: `cargo build --manifest-path rust/Cargo.toml --locked --bin goodfence`, then `uv run --locked --no-sync pytest -v tests/ng/O tests/ng/Y tests/ng/F` (> 0 tests, 0 failures, 0 skips).
+- Differential check (`python3.14` required): `cargo build --manifest-path rust/Cargo.toml --locked --bin goodfence`, `uv run --locked --no-sync pytest -v tests/ng/O tests/ng/Y tests/ng/F` (> 0 tests, 0 failures, 0 skips), and oracle `python3.14 -I -S tests/ng/Y/test_python_v2_parity.py`.
 - Python CLI is the final authority in protected CI.
 
 ## Policy and packaging
@@ -30,7 +30,7 @@
 - Tightening may ride with code. Loosening (exclusions, limits, waivers, languages, `[tests.integrity]`, `[ci]`, `[lockfiles.cargo]`) lands in a standalone owner-reviewed policy PR first (`goodfence-policy-mixed`).
 - Guarded archive edits (`export/INVENTORY.txt`, `.github/workflows/*.yml`, `scripts/verify_export.py`) land before matching code/docs/tests PRs; never squash together.
 - Keep `uv.lock` and `rust/Cargo.lock` pinned and honor `rust/deny.toml`. Do not add `AGENTS.md` or `CLAUDE.md` to `pyproject.toml` `sdist.include`.
-- Tests run hermetically under `tests/conftest.py` (no network egress or host config writes).
+- Tests use `tests/conftest.py` tripwire: no host config writes; non-loopback blocked except `built_dist` `uv build` Hatchling fetch (`GOODFENCE_TEST_OFFLINE=1` sets `UV_OFFLINE=1`).
 
 ## Docs
 
