@@ -377,9 +377,6 @@ jobs:
     name: Native differential parity
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    # Non-blocking for this first change. Remove in a second change after 5 consecutive green runs
-    # on main and one planted mismatch that turns the job red (v0.14.0 spec P2.4).
-    continue-on-error: true
     permissions:
       contents: read
     env:
@@ -464,3 +461,49 @@ jobs:
           print(f"native facts/1 corpus: file_count={header['file_count']}")
           PY
           PYTHONPATH="$PWD/src" python3.14 -P -m goodfence facts --jsonl --root . --compare "$NATIVE_FACTS" --ignore-python-version
+
+      - name: Verify planted-mismatch negative control fails closed
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          NATIVE_FACTS="$RUNNER_TEMP/native-facts.jsonl"
+          PLANTED_FACTS="$RUNNER_TEMP/native-facts-planted.jsonl"
+          PYTHONPATH="$PWD/src" python3.14 -P - "$NATIVE_FACTS" "$PLANTED_FACTS" <<'PY'
+          import json, os, subprocess, sys
+          from pathlib import Path
+
+          native_path, planted_path = Path(sys.argv[1]), Path(sys.argv[2])
+          lines = [ln for ln in native_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+          assert len(lines) > 1, "native facts stream must contain header and at least one file record"
+          rows = [json.loads(ln) for ln in lines]
+          target_row = rows[1]
+          assert target_row.get("record") == "file", f"expected file record at index 1, got {target_row.get('record')!r}"
+          assert type(target_row.get("line_count")) is int, f"expected int line_count, got {target_row.get('line_count')!r}"
+          target_path = target_row["path"]
+          target_row["line_count"] = target_row["line_count"] + 1
+          planted_text = "\n".join(
+              json.dumps(r, sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
+              for r in rows
+          ) + "\n"
+          try:
+              planted_path.write_text(planted_text, encoding="utf-8", newline="\n")
+              env = dict(os.environ, PYTHONPATH=str(Path.cwd() / "src"), PYTHONDONTWRITEBYTECODE="1")
+              proc = subprocess.run(
+                  [
+                      sys.executable, "-P", "-m", "goodfence", "facts", "--jsonl",
+                      "--root", ".", "--compare", str(planted_path), "--ignore-python-version",
+                  ],
+                  capture_output=True, text=True, env=env, check=False,
+              )
+              expected = f"file:{target_path}:line_count"
+              if proc.returncode != 1 or "MISMATCH" not in proc.stderr or expected not in proc.stderr:
+                  raise SystemExit(
+                      f"planted-mismatch control failed: rc={proc.returncode} expected={expected!r} "
+                      f"stderr={proc.stderr!r} stdout={proc.stdout!r}"
+                  )
+              print(f"planted-mismatch control passed: rc=1 detected={expected}")
+          finally:
+              planted_path.unlink(missing_ok=True)
+          PY
