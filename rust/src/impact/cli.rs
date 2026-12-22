@@ -49,9 +49,12 @@ fn grant() -> FenceResult<i32> {
     let cwd = std::env::current_dir().map_err(|e| refuse("goodfence-impact-cwd", &e.to_string()))?;
     if state::env_veto() || state::repo_veto(&cwd) { return Err(refuse("goodfence-impact-veto", VETOED)); }
     let dir = state::open_state(None, true)?;
-    let _lock = dir.state_lock_until(Instant::now() + WAIT)?;
+    let lock_deadline = Instant::now() + WAIT;
+    let _lock = dir.state_lock_until(lock_deadline)?;
     if state::repo_veto(&cwd) { return Err(refuse("goodfence-impact-veto", VETOED)); }  // A late veto wins under the lock.
-    if state::read_private(&dir, ENABLED, 2)?.as_deref() != Some(b"1\n") { sys::atomic_write_private(&dir, ENABLED, b"1\n")?; }
+    if state::read_private(&dir, ENABLED, 2)?.as_deref() != Some(b"1\n") {
+        sys::atomic_write_private_with(&dir, ENABLED, b"1\n", sys::WriteBudget::Until(lock_deadline))?;
+    }
     println!("{}", ENABLE_COPY.join("\n"));
     Ok(0)
 }

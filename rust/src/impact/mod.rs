@@ -55,16 +55,18 @@ pub fn attribute<'a>(hard_fails: impl IntoIterator<Item = (&'a str, &'a str)>) -
     })
 }
 
-/// Run `work` on a worker and wait at most `limit`; a stalled filesystem or lock cannot delay the caller.
-fn bounded(limit: Duration, work: impl FnOnce() + Send + 'static) {
+/// The caller and worker share one deadline, including thread startup.
+fn bounded(deadline: Instant, work: impl FnOnce(Instant) + Send + 'static) {
     let (done, wait) = mpsc::channel::<()>();
-    if std::thread::Builder::new().spawn(move || { work(); let _ = done.send(()); }).is_ok() {
-        let _ = wait.recv_timeout(limit);
+    if std::thread::Builder::new().spawn(move || { work(deadline); let _ = done.send(()); }).is_ok() {
+        let _ = wait.recv_timeout(deadline.saturating_duration_since(Instant::now()));
     }
 }
 
-fn record(root: PathBuf, pick: (&'static str, &'static str), event: &'static str, limit: Duration) {
-    bounded(limit, move || { let _ = state::bump(&root, pick.1, pick.0, event, counts::current_month()); });
+fn record(root: PathBuf, pick: (&'static str, &'static str), event: &'static str, deadline: Instant) {
+    bounded(deadline, move |deadline| {
+        let _ = state::bump_until(&root, pick.1, pick.0, event, counts::current_month(), deadline);
+    });
 }
 
 /// Called after a failing native `check` has written its output. With nothing attributable, in CI, under
@@ -75,7 +77,7 @@ pub fn observe_check(root: &Path, ci: bool, findings: &[Finding]) {
     if ci || state::env_veto() { return; }
     let Some(consent) = state::consent_file() else { return };
     if !state::exists_nofollow(&consent) { return; }
-    record(std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf()), pick, "blocked", Duration::from_secs(1));
+    record(std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf()), pick, "blocked", Instant::now() + Duration::from_secs(1));
 }
 
 /// Stop-hook eligibility prepared alongside the checker. Only a finished `true` counts; the child checker
@@ -112,8 +114,8 @@ impl Ready {
         debug_assert!(EVENTS.contains(&event));
         let Some([rule, lang]) = pick.filter(|_| self.ok.load(Ordering::SeqCst) == Self::OK) else { return };
         let (Some(rule), Some(lang)) = (RULES.iter().find(|r| *r == rule), LANGS.iter().find(|l| *l == lang)) else { return };
-        let limit = deadline.saturating_duration_since(Instant::now()).min(Duration::from_secs(1));
-        record(self.root.clone(), (rule, lang), event, limit);
+        let deadline = deadline.min(Instant::now() + Duration::from_secs(1));
+        record(self.root.clone(), (rule, lang), event, deadline);
     }
 }
 

@@ -1,3 +1,4 @@
+use super::budget::WriteBudget;
 use crate::custody::{metadata, paths};
 use crate::types::{CanonicalRootKey, DirEntryMeta, ErrorKind, FenceError, FenceResult, FileIdentity};
 use std::{fs::File, io::Write, os::windows::{fs::OpenOptionsExt, io::{AsRawHandle, FromRawHandle}}};
@@ -313,11 +314,11 @@ impl Rename {
     }
 
     fn publish(&self, file: &File, check: impl Fn() -> FenceResult<()>,
-        mut private: Option<admission::Destination>) -> FenceResult<Option<admission::Turn>> {
+        mut private: Option<admission::Destination>, budget: WriteBudget) -> FenceResult<Option<admission::Turn>> {
         let size = (offset_of!(Rename, name) + self.bytes as usize).max(size_of::<FILE_RENAME_INFORMATION>());
         let mut iosb = IO_STATUS_BLOCK::default();
         let mut attempt = 0;
-        let mut left = admission::ALLOWANCE;
+        let mut schedule = admission::Schedule::new(budget, std::time::Instant::now());
         let mut last = None;
         loop {
             // A sharing violation may have delayed us long enough for a
@@ -327,7 +328,7 @@ impl Rename {
             trace::mark("attempt", attempt as u64);
             let turn = match &mut private {
                 None => None,
-                Some(dest) => Some(dest.enter(&mut left).ok_or_else(|| {
+                Some(dest) => Some(dest.enter(&mut schedule).ok_or_else(|| {
                     let status = last.map_or_else(|| "none".to_owned(), |s| format!("0x{s:08x}"));
                     fe(ErrorKind::IoRefusal, "goodfence-rename-wait", format!("publication wait expired, last rename: {status}"))
                 })?),
@@ -338,8 +339,12 @@ impl Rename {
             // retry. FileNameLength counts bytes, excluding any terminator.
             // Class 10 has the same layout. Our sole flag (1) occupies
             // its ReplaceIfExists byte and leaves the padding zero.
-            let mut rename = |class| unsafe { NtSetInformationFile(file.as_raw_handle(), &mut iosb,
-                std::ptr::from_ref(self).cast(), size as u32, class) };
+            let mut rename = |class| {
+                #[cfg(test)]
+                if !tests::SHARING_FOR.get().is_zero() { return STATUS_SHARING_VIOLATION; }
+                unsafe { NtSetInformationFile(file.as_raw_handle(), &mut iosb,
+                    std::ptr::from_ref(self).cast(), size as u32, class) }
+            };
             #[cfg(test)]
             trace::mark("rename", 0);
             let st = with_legacy_info(rename(FileRenameInformationEx), || rename(FileRenameInformation));
@@ -347,35 +352,45 @@ impl Rename {
             trace::mark("status", st as u32 as u64);
             if st >= 0 { return Ok(turn); }
             drop(turn);
-            if matches!(st, STATUS_ACCESS_DENIED | STATUS_SHARING_VIOLATION | STATUS_OBJECT_NAME_NOT_FOUND)
-                && let Some(delay) = admission::backoff(attempt, &mut left) {
-                last = Some(st as u32);
+            if matches!(st, STATUS_ACCESS_DENIED | STATUS_SHARING_VIOLATION | STATUS_OBJECT_NAME_NOT_FOUND) {
                 #[cfg(test)]
                 if let Some(pause) = tests::BEFORE_RETRY.take() { pause(); }
-                #[cfg(test)]
-                trace::mark("retry", trace::ns(delay));
-                std::thread::sleep(delay);
-                attempt += 1;
-            } else {
-                return Err(fe(ErrorKind::IoRefusal, "goodfence-rename", format!("0x{:08x}", st as u32)));
+                if let Some(delay) = schedule.backoff(attempt, std::time::Instant::now()) {
+                    last = Some(st as u32);
+                    #[cfg(test)]
+                    {
+                        trace::mark("retry", trace::ns(delay));
+                        tests::SHARING_FOR.set(tests::SHARING_FOR.get().saturating_sub(delay));
+                    }
+                    std::thread::sleep(delay);
+                    attempt += 1;
+                    continue;
+                }
             }
+            return Err(fe(ErrorKind::IoRefusal, "goodfence-rename", format!("0x{:08x}", st as u32)));
         }
     }
 }
 
-pub fn atomic_write_private(dir: &SafeDirHandle, name: &str, data: &[u8]) -> FenceResult<()> {
-    atomic_write(dir, name, data, Some(PRIVATE_FILE), || Ok(()))
+pub(crate) fn atomic_write_checked_with(
+    dir: &SafeDirHandle, name: &str, data: &[u8], budget: WriteBudget,
+    check: impl Fn() -> FenceResult<()>,
+) -> FenceResult<()> {
+    atomic_write(dir, name, data, Some(PRIVATE_FILE), budget, check)
 }
 
-pub(crate) fn atomic_write_private_checked(dir: &SafeDirHandle, name: &str, data: &[u8], check: impl Fn() -> FenceResult<()>) -> FenceResult<()> {
-    atomic_write(dir, name, data, Some(PRIVATE_FILE), check)
+pub(crate) fn atomic_write_profile_with(
+    dir: &SafeDirHandle, name: &str, data: &[u8], budget: WriteBudget,
+    check: impl Fn() -> FenceResult<()>,
+) -> FenceResult<()> {
+    atomic_write(dir, name, data, None, budget, check)
 }
 
-pub(crate) fn atomic_write_profile(dir: &SafeDirHandle, name: &str, data: &[u8], check: impl Fn() -> FenceResult<()>) -> FenceResult<()> {
-    atomic_write(dir, name, data, None, check)
-}
-
-fn atomic_write(dir: &SafeDirHandle, name: &str, data: &[u8], sddl: Option<&'static str>, check: impl Fn() -> FenceResult<()>) -> FenceResult<()> {
+fn atomic_write(
+    dir: &SafeDirHandle, name: &str, data: &[u8],
+    sddl: Option<&'static str>, budget: WriteBudget,
+    check: impl Fn() -> FenceResult<()>,
+) -> FenceResult<()> {
     let target = Rename::new(dir, name)?;
     let private = if sddl.is_some() {
         let id = dir.dir_identity()?;
@@ -394,7 +409,7 @@ fn atomic_write(dir: &SafeDirHandle, name: &str, data: &[u8], sddl: Option<&'sta
         .map_err(|e| fe(ErrorKind::IoRefusal, "goodfence-tmp-write", e.to_string()))
         .and_then(|()| {
             crate::failpoints::hit("atomic_write_before_rename");
-            turn = target.publish(&file, check, private)?;
+            turn = target.publish(&file, check, private, budget)?;
             Ok(())
         });
     #[cfg(test)]

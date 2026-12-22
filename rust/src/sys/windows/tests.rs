@@ -1,4 +1,5 @@
 use super::*;
+use crate::sys::{atomic_write_private, atomic_write_private_with};
 
 #[test]
 fn system_owned_profile_accepts_full_control_for_process_user() {
@@ -102,7 +103,7 @@ fn readers_can_open_a_published_file_before_the_writer_closes() {
         let mut writer = unsafe { File::from_raw_handle(h) };
         writer.write_all(b"complete").unwrap();
         writer.sync_all().unwrap();
-        Rename::new(&dir, "published").unwrap().publish(&writer, || Ok(()), None).unwrap();
+        Rename::new(&dir, "published").unwrap().publish(&writer, || Ok(()), None, WriteBudget::Legacy).unwrap();
         let (reader, _) = dir.open_child_file("published", None).unwrap();
         assert_eq!(reader.read_all_bounded(8).unwrap().0, b"complete");
         drop(writer);
@@ -113,6 +114,8 @@ fn readers_can_open_a_published_file_before_the_writer_closes() {
 // Dedicated worker threads keep the rendezvous local to this test.
 use std::{cell::Cell, sync::mpsc, time::Duration};
 thread_local! {
+    // Count scheduled sleep so a slow runner cannot turn a Legacy failure into success.
+    pub(super) static SHARING_FOR: Cell<Duration> = const { Cell::new(Duration::ZERO) };
     pub(super) static ATTEMPTS: Cell<usize> = const { Cell::new(0) };
     pub(super) static BEFORE_CLOSE: Cell<Option<Box<dyn FnOnce()>>> = const { Cell::new(None) };
     pub(super) static BEFORE_RETRY: Cell<Option<Box<dyn FnOnce()>>> = const { Cell::new(None) };
@@ -225,6 +228,105 @@ fn a_denied_attempt_releases_its_turn_before_backoff() {
     assert!(ATTEMPTS.get() >= 3);
     assert_eq!(std::fs::read(target).unwrap(), b"retried");
     assert_eq!(std::fs::read_dir(&path).unwrap().count(), 1);
+    drop(dir);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn only_patient_waits_out_a_900ms_close() {
+    let path = std::env::temp_dir().join(crate::sys::temp::next_temp_name());
+    std::fs::create_dir(&path).unwrap();
+    let dir = SafeDirHandle::open_root(&path).unwrap();
+    for budget in [WriteBudget::Legacy, WriteBudget::Patient] {
+        let (waiting, queued) = mpsc::channel();
+        let (published, ready) = mpsc::channel();
+        let root = path.as_path();
+        let result = std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let holder = SafeDirHandle::open_root(root).unwrap();
+                BEFORE_CLOSE.set(Some(Box::new(move || {
+                    published.send(()).unwrap();
+                    queued.recv_timeout(Duration::from_secs(15)).unwrap();
+                    std::thread::sleep(Duration::from_millis(900));
+                })));
+                atomic_write_private(&holder, "slow", b"holder").unwrap();
+            });
+            ready.recv_timeout(Duration::from_secs(15)).unwrap();
+            WAITING.set(Some(waiting));
+            atomic_write_private_with(&dir, "slow", b"waiter", budget)
+        });
+        let contents = std::fs::read(path.join("slow")).unwrap();
+        if matches!(budget, WriteBudget::Legacy) {
+            assert_eq!(result.unwrap_err().code, "goodfence-rename-wait");
+            assert_eq!(contents, b"holder");
+        } else {
+            result.unwrap();
+            assert_eq!(contents, b"waiter");
+        }
+    }
+    drop(dir);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn patient_retries_through_900ms_of_sharing_violations() {
+    let path = std::env::temp_dir().join(crate::sys::temp::next_temp_name());
+    std::fs::create_dir(&path).unwrap();
+    let dir = SafeDirHandle::open_root(&path).unwrap();
+    let publish = |budget| {
+        ATTEMPTS.set(0);
+        SHARING_FOR.set(Duration::from_millis(900));
+        let result = atomic_write_private_with(&dir, "busy", b"done", budget);
+        SHARING_FOR.take();
+        result
+    };
+    let expired = publish(WriteBudget::Until(std::time::Instant::now())).unwrap_err();
+    assert_eq!(ATTEMPTS.get(), 1);
+    assert_eq!(expired.code, "goodfence-rename");
+    assert_eq!(expired.message, format!("0x{:08x}", STATUS_SHARING_VIOLATION as u32));
+    let failure = publish(WriteBudget::Legacy).unwrap_err();
+    assert_eq!(failure.code, "goodfence-rename");
+    assert_eq!(failure.message, format!("0x{:08x}", STATUS_SHARING_VIOLATION as u32));
+    assert_eq!(ATTEMPTS.get(), 24);
+    assert_eq!(std::fs::read_dir(&path).unwrap().count(), 0);
+    publish(WriteBudget::Patient).unwrap();
+    // 30 + 28 * 32 = 926 ms across 32 sleeps before the first possible success.
+    assert!(ATTEMPTS.get() >= 33);
+    assert_eq!(std::fs::read(path.join("busy")).unwrap(), b"done");
+    drop(dir);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+#[ignore = "reproducer: cargo test patient_close_soak -- --ignored"]
+fn patient_close_soak() {
+    let path = std::env::temp_dir().join(crate::sys::temp::next_temp_name());
+    std::fs::create_dir(&path).unwrap();
+    let dir = SafeDirHandle::open_root(&path).unwrap();
+    for seed in [17_u64, 41, 73] {
+        let dir = &dir;
+        let start = std::sync::Barrier::new(16);
+        std::thread::scope(|scope| {
+            for writer in 0..16 {
+                let start = &start;
+                scope.spawn(move || {
+                    let mut rng = seed * 16 + writer;
+                    start.wait();
+                    for turn in 0..1_000 {
+                        rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+                        if (rng >> 32) % 20 == 0 {
+                            let delay = Duration::from_millis(480 + (rng & 0xffff) % 421);
+                            BEFORE_CLOSE.set(Some(Box::new(move || std::thread::sleep(delay))));
+                        }
+                        atomic_write_private_with(dir, "shared", b"complete", WriteBudget::Patient)
+                            .unwrap_or_else(|e| panic!("seed {seed}, writer {writer}, turn {turn}: {e:?}"));
+                    }
+                });
+            }
+        });
+        assert_eq!(std::fs::read(path.join("shared")).unwrap(), b"complete");
+        assert_eq!(std::fs::read_dir(&path).unwrap().count(), 1);
+    }
     drop(dir);
     std::fs::remove_dir_all(path).unwrap();
 }
