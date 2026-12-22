@@ -55,11 +55,11 @@ brew install st-n/tap/goodfence
 To verify the wheel before installing, sign in with `gh auth login` using GitHub CLI 2.102 or later. The following commands require internet access and install the wheel only after GitHub verifies its build provenance.
 
 ```bash gf:norun=needs-published-release
-gh release download v0.16.0 --repo st-n/goodfence --pattern 'goodfence-*.whl' --pattern SHA256SUMS.txt &&
-  gh attestation verify goodfence-0.16.0-py3-none-any.whl --repo st-n/goodfence \
+gh release download v0.17.0 --repo st-n/goodfence --pattern 'goodfence-*.whl' --pattern SHA256SUMS.txt &&
+  gh attestation verify goodfence-0.17.0-py3-none-any.whl --repo st-n/goodfence \
     --signer-workflow st-n/goodfence/.github/workflows/release.yml \
-    --source-ref refs/tags/v0.16.0 &&
-  uv tool install ./goodfence-0.16.0-py3-none-any.whl
+    --source-ref refs/tags/v0.17.0 &&
+  uv tool install ./goodfence-0.17.0-py3-none-any.whl
 ```
 
 Try it in a disposable clone with full history and no existing `.goodfence/` policy (replace `origin/main` if your default branch has another name). Nothing is committed or pushed:
@@ -80,12 +80,12 @@ Use `goodfence.exe` for checks and hooks. The [command comparison](docs/HOOKS.md
 Sign in with `gh auth login` using GitHub CLI 2.102 or later. Download the signed executable, the archive, license files and checksums.
 
 ```powershell gf:norun=needs-published-release
-gh release download v0.16.0 --repo st-n/goodfence --dir goodfence-0.16.0 `
+gh release download v0.17.0 --repo st-n/goodfence --dir goodfence-0.17.0 `
   --pattern goodfence.exe --pattern 'goodfence-*-win-x64.zip' --pattern SHA256SUMS-win.txt `
   --pattern LICENSE --pattern THIRD_PARTY_NOTICES.md --pattern COPYRIGHT-library.html
 ```
 
-[Verify the signature, attestations and checksums](SECURITY.md#windows) in `goodfence-0.16.0`. In PowerShell, open that verified directory and run `$env:Path = "$($PWD.Path);$env:Path"` to add it for this session. Switch to the root of a full clone with `origin/main` in the same terminal. Confirm `(Get-Command goodfence.exe).Source` points to the verified file. Windows Defender can take a few seconds on first launch.
+[Verify the signature, attestations and checksums](SECURITY.md#windows) in `goodfence-0.17.0`. In PowerShell, open that verified directory and run `$env:Path = "$($PWD.Path);$env:Path"` to add it for this session. Switch to the root of a full clone with `origin/main` in the same terminal. Confirm `(Get-Command goodfence.exe).Source` points to the verified file. Windows Defender can take a few seconds on first launch.
 
 ```powershell gf:winrun
 goodfence.exe check --ci --target origin/main
@@ -110,9 +110,9 @@ Open a pull request and merge it after review. From then on, run `goodfence chec
 
 ### Recommended setup for coding agents
 
-1. Preview `goodfence skills install --dry-run` with the Python CLI. Run `goodfence skills install` to install the bundled skill.
-2. Print your [Stop hook configuration](docs/HOOKS.md#agent-stop-hook) with `goodfence hook stop-config --host codex`. Substitute `claude-code` or `antigravity` for other hosts. Merge the JSON into the settings file listed for your host.
-3. Run `goodfence doctor` with the Python CLI to check the settings. Trigger a real Stop event to confirm the host invokes the hook. For Git checks, see [pre-push setup](docs/HOOKS.md#git-pre-push-hook).
+1. Preview `goodfence setup` (read-only plan showing detected hosts, target paths, diff, and `plan-sha256`), or preview skill links directly with `goodfence skills install --dry-run`. Run `goodfence setup --apply` (interactive `[y/N]`, or `--accept-plan <sha256>` in non-TTY shells) to configure verified Tier 1 hooks (`claude-code`, `codex`, `antigravity`) and skills, or use `goodfence skills install` alone.
+2. To configure manually, print your [Stop hook configuration](docs/HOOKS.md#agent-stop-hook) with `goodfence hook stop-config --host codex` (or any supported hook host) and merge the JSON into the settings file listed for your host.
+3. Run `goodfence hook test --host <id>` to exercise the literal configured command in an isolated temporary repository, then run `goodfence doctor` (`--install` checks packaged resources only) and trigger a real Stop event. For Git checks, see [pre-push setup](docs/HOOKS.md#git-pre-push-hook).
 
 [Local impact tracking](docs/IMPACT.md) is optional and off by default. Ask the user before enabling it. Only an interactive user can run `goodfence impact --enable-local`.
 
@@ -185,7 +185,7 @@ List a language under `[cycles] gate` to turn `warns` into `fails`. The first si
 
 ## Verify a release
 
-The optional verified install in the Quickstart checks online that our release workflow built the wheel from the `v0.16.0` tag. PyPI distributions carry the same wheel and source-archive bytes listed in `SHA256SUMS.txt`, together with PEP 740 attestations from the same Trusted Publisher workflow (you can compare a `pip download` against the attested `SHA256SUMS.txt`). To verify checksums locally (`SHA256SUMS.txt` covers the wheel, sdist and SBOM; `SHA256SUMS-native.txt` covers the `linux-x64`, `linux-arm64` and `macos-arm64` native archives), pass only the checksum file that lists the asset(s) you downloaded:
+The optional verified install in the Quickstart checks online that our release workflow built the wheel from the `v0.17.0` tag. PyPI distributions carry the same wheel and source-archive bytes listed in `SHA256SUMS.txt`, together with PEP 740 attestations from the same Trusted Publisher workflow (you can compare a `pip download` against the attested `SHA256SUMS.txt`). To verify checksums locally (`SHA256SUMS.txt` covers the wheel, sdist and SBOM; `SHA256SUMS-native.txt` covers the `linux-x64`, `linux-arm64` and `macos-arm64` native archives), pass only the checksum file that lists the asset(s) you downloaded:
 
 ```bash gf:norun=needs-published-release
 # Linux (Python wheel/sdist/SBOM, or replace with SHA256SUMS-native.txt for Unix native archives)

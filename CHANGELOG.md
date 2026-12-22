@@ -2,6 +2,15 @@
 
 All notable changes to `goodfence` are documented in this file.
 
+## [0.17.0] - 2026-12-21
+
+- **Declarative 13-host adapter registry (`scripts/hosts.toml`, Python + Rust parity).** Generated `src/goodfence/agent/hosts.py` (Rank 00) and `rust/src/hosts.rs` from `scripts/hosts.toml` via `scripts/gen_hosts.py --check`, covering Tier 1 (`claude-code`, `codex`, `antigravity` shared CLI/IDE/App) and Tier 2 (`gemini-cli` with `30000` ms timeout, `cursor`, `vscode-copilot`, `windsurf`, `t3code` passthrough, `cline`, `roo`, `opencode`, `zed`, `aider`) across six wire protocols (`stop_exit2`, `agy_continue`, `after_agent_deny`, `cursor_followup`, `agent_stop_block`, `cascade_post`).
+- **Consent-gated `goodfence setup`, byte-level `jsonsplice`, and `goodfence hook test`.** Added read-only-by-default `goodfence setup` (`--plan` default, interactive TTY `[y/N]` or non-TTY `--accept-plan <sha256>`, `--apply`, `--remove`, `--rollback`), byte-level strict-JSON span splicing (`agent/jsonsplice.py` / `rust/src/jsonsplice.rs`) preserving non-Goodfence bytes and failing closed on malformed/ambiguous configs, strict `follow_leaf=False` / single-link / `0600` / Windows `PRIVATE_FILE` custody, private backups and journals in `<state_dir>/host-backups/`, Stop-Line `R2` auto-write guard (Tier 1 user scope only), and `goodfence hook test --host <id>` literal-command transport verification in an isolated temp repository.
+- **Termination Backstop `T2` (`R_MAX = 32`).** Added a repo-level cycle re-arm cap stored in sibling `<state_dir>/hook-rearms/<repo_sha256>.json` (closed schema `{"schema":1,"rearms":0..=33}\n`, reset only on a validated attached-repo clean verdict) to bound repeated re-arm cycles across sessions.
+- **Multi-IDE skills, `doctor --install`, and Windows native parity.** Expanded `skills install` to support Antigravity (`~/.gemini/config/skills/goodfence` plus legacy `~/.gemini/antigravity/skills/goodfence` detection), Codex (`~/.agents/skills/goodfence` plus legacy `~/.codex/skills/goodfence` detection), and `opencode` (`~/.config/opencode/skills/goodfence`); added native parity for `setup`, `hook test`, and `doctor --install`; and added Windows `goodfence.exe` `commandWindows` support for Codex plus integrated skills setup.
+- **Tier A/B/C E2E verification pyramid & architecture expansion.** Added installed-artifact contract tests (`tests/test_v017_e2e_installed.py`), loopback mock-LLM `bwrap --unshare-net` real-CLI harness and Windows E2E script (`tools/e2e/`), opt-in Spot VM dry-run Terraform harness (`infra/gcp/e2e/`), and schema-drift canary (`tools/e2e/schema_canary.py`). Expanded the runtime rank table from 116 to 120 Python modules across 16 ranks.
+- **Version.** `0.17.0`.
+
 ## [0.16.0] - 2026-12-20
 
 *`v0.15.0` was never published; `v0.16.0` ships all work since `v0.14.2`, including the unreleased `v0.15.0` Windows custody, CI, and Stop ergonomics wave.*

@@ -6,13 +6,32 @@ Hooks give local feedback before code reaches CI. You can use an agent Stop hook
 
 The Python wheel bundles a versioned `SKILL.md`. Install the skill once per machine to teach agents how to run goodfence and preserve `.goodfence/` policy. Installing the wheel alone leaves agent settings unchanged.
 
-Preview the skill links and routing hints for Claude Code, Codex and Gemini or Antigravity CLI. Antigravity App and IDE use separate skill directories.
+Preview the skill links and routing hints across supported hosts: Claude Code (`~/.claude/skills/goodfence`), Codex (`~/.agents/skills/goodfence`, with legacy `~/.codex/skills/goodfence` detection), Antigravity (`~/.gemini/config/skills/goodfence` shared by CLI, App, and IDE, with legacy `~/.gemini/antigravity/skills/goodfence` detection), Gemini CLI (`~/.gemini/skills/goodfence`), and OpenCode (`~/.config/opencode/skills/goodfence` when `~/.config/opencode` exists). On POSIX, `skills install` creates versioned symlinks and updates managed routing snippets (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`). On Windows, native `goodfence.exe` copies `SKILL.md` only (with a version marker) and does not edit managed routing snippets.
 
 ```bash gf:run=trial
 goodfence skills install --dry-run
 ```
 
 Preview with `--dry-run`, then run `goodfence skills install` to apply. Existing unrelated skills are preserved.
+
+## Guided setup (`goodfence setup`) and transport check (`goodfence hook test`)
+
+**Added in `v0.17.0`.** `goodfence setup` previews and reversibly applies Goodfence's host integration using the declarative registry in `scripts/hosts.toml` (generated into both Python and native Rust). It defaults to a read-only plan showing detected hosts, enforcement classes, target paths, unified diffs, and a deterministic `plan-sha256`, creating zero files or state directories:
+
+```bash gf:norun=needs-build-tools
+# Read-only plan (default; add --json for structured output)
+goodfence setup [--host <id>] [--scope user|project] [--shell <shell>]
+
+# Mutating operations (mutually exclusive; add --plan to preview remove/rollback)
+goodfence setup --apply    [--host <id>] [--scope user|project] [--accept-plan <sha256>]
+goodfence setup --remove   [--host <id>] [--scope user|project] [--accept-plan <sha256>]
+goodfence setup --rollback [--host <id>] [--scope user|project] [--accept-plan <sha256>]
+```
+
+- **Consent gate:** On an interactive TTY, mutating verbs prompt `[y/N]`. Non-TTY invocations refuse with exit `2` unless `--accept-plan <64-lowercase-hex>` matches the recomputed plan digest (there is no `--yes` flag). `--accept-plan` enforces plan consistency (compare-and-swap), not human identity.
+- **Auto-write boundary:** User-scope JSON splicing runs only for verified Tier 1 hosts (`claude-code`, `codex`, `antigravity`). Tier 2 hook configurations remain print-only, and project-scope writes never embed machine-specific absolute interpreter paths (opt-in project rules files only).
+- **Private backups and byte preservation:** Strict JSON span splicing preserves all non-Goodfence bytes verbatim and refuses malformed, commented, duplicate-key, oversized (`> 1 MiB`), deep (`> 64`), symlinked, multiply linked, or ambiguous configs. Pre-images and journals live privately under `<state_dir>/host-backups/` (`0600` / Windows `PRIVATE_FILE`), never beside host settings files. `--rollback` restores exact pre-image bytes (or unlinks when originally absent) only when the current file matches `post_sha256`.
+- **Transport verification (`goodfence hook test`):** `goodfence hook test --host <id> [--preview] [--shell <shell>]` reads the literal serialized command from the host's config file (or generated preview with `--preview`), validates it against Goodfence's trusted grammar and verified executable identity, exercises clean → planted `pytest.skip` → host-native block (`goodfence-test-skip-added`) → fix → allow inside an isolated temporary Git repository, and prints `<id> transport-tested`.
 
 ## Opt-in local impact tracking (`goodfence impact`)
 
@@ -29,15 +48,25 @@ Run `goodfence impact --disable-local` to stop counting while keeping existing t
 
 The Stop hook runs `goodfence check` when a coding agent finishes a turn. If `HARD FAIL` findings remain, it asks the agent to fix them before stopping.
 
-`goodfence hook stop-config --host <host>` prints the entry to add; it never edits your agent settings. Merge it into the host's settings file:
+`goodfence hook stop-config --host <host>` prints the entry to add; it never edits your agent settings. The full 13-host registry (`scripts/hosts.toml`, `v0.17.0+`) classifies each host as `gate` (can block Stop), `nudge` (follow-up/continue prompt), `advisory` (rules/observer only), or `passthrough` (delegates to provider hooks):
 
-| `--host` | Agent | Settings file | Shape |
-|---|---|---|---|
-| `claude-code` | Claude Code | `~/.claude/settings.json` | `hooks.Stop[].hooks[]` |
-| `codex` | Codex | `~/.codex/hooks.json` | `hooks.Stop[].hooks[]` |
-| `antigravity` | Antigravity CLI | `~/.gemini/config/hooks.json` | a named hook (`goodfence-stop`) with a flat `Stop` list |
+| Tier | `--host` | Class | Wire protocol | Default `setup --apply` (user scope) | Config path (POSIX; Win `%USERPROFILE%`) | Timeout | Skill / rules roots |
+|---:|---|---|---|---|---|---|---|
+| 1 | `claude-code` | `gate` | `stop_exit2` | JSON splice + skill + snippet | `$CLAUDE_CONFIG_DIR/settings.json` (`~/.claude/settings.json`) | `30 s` | `~/.claude/skills/goodfence`, `~/.claude/CLAUDE.md` |
+| 1 | `codex` | `gate` | `stop_exit2` | JSON splice (`commandWindows` on Win) + skill + snippet | `$CODEX_HOME/hooks.json` (`~/.codex/hooks.json`) | `30 s` | `~/.agents/skills/goodfence` (+ legacy `~/.codex/skills/goodfence`), `~/.codex/AGENTS.md` |
+| 1 | `antigravity` | `nudge` | `agy_continue` | JSON splice + skill (shared CLI + IDE/App) | `~/.gemini/config/hooks.json` (`goodfence-stop.Stop[]`) | `30 s` | `~/.gemini/config/skills/goodfence` (+ legacy `~/.gemini/antigravity/skills/goodfence`) |
+| 2 | `gemini-cli` | `gate` | `after_agent_deny` | User skill + snippet; hook print-only | `~/.gemini/settings.json` (`hooks.AfterAgent[].hooks[]`) | `30000 ms` | `~/.gemini/skills/goodfence`, `~/.gemini/GEMINI.md` |
+| 2 | `cursor` | `nudge` | `cursor_followup` | Hook print-only (project rules opt-in) | `~/.cursor/hooks.json` (`version: 1`, `hooks.stop[]`) | `30 s` | `.cursor/rules/goodfence.mdc` (project) |
+| 2 | `vscode-copilot` | `gate` | `agent_stop_block` | Hook print-only (project rules opt-in) | `~/.copilot/hooks/goodfence.json` (`version: 1`, `hooks.agentStop[]`) | `30 s` | `.github/copilot-instructions.md` (project) |
+| 2 | `windsurf` | `advisory` | `cascade_post` | Hook print-only (project rules opt-in) | `~/.codeium/windsurf/hooks.json` (`post_cascade_response`) | `—` | `.windsurf/rules/goodfence.md` (project) |
+| 2 | `t3code` | `passthrough` | `delegate` | Read-only detect (never mutated) | `$T3CODE_HOME` / `~/.t3/userdata/settings.json` | `—` | Inherits Claude Code / Codex |
+| 2 | `cline` | `advisory` | `none` | Rules print/project opt-in + `pre-push` | — | `—` | `.clinerules/goodfence.md` (project) |
+| 2 | `roo` | `advisory` | `none` | Rules print/project opt-in + `pre-push` | — | `—` | `.roo/rules/goodfence.md` (project) |
+| 2 | `opencode` | `advisory` | `none` | User skill if `~/.config/opencode` exists; plugin print-only | `~/.config/opencode/opencode.json` | `—` | `~/.config/opencode/skills/goodfence` |
+| 2 | `zed` | `advisory` | `none` | Rules print/project opt-in + `pre-push` | — | `—` | `.rules` (project) |
+| 2 | `aider` | `advisory` | `none` | `lint-cmd` print-only + `pre-push` | — | `—` | `CONVENTIONS.md` (project) |
 
-Run `goodfence doctor` with the Python CLI. The `stop-hooks:` row checks the user settings above. Trigger a real Stop event to confirm that the host runs the command.
+On Windows, native `goodfence.exe` emits `commandWindows` for `codex` and copies `SKILL.md` only (no managed routing snippets), whereas POSIX `setup` and `skills install` manage versioned symlinks and snippets. Run `goodfence doctor` with the Python CLI (or `goodfence doctor --install` on either engine for cwd-independent packaged-resource checks). The `stop-hooks:` row checks the user settings above. Trigger a real Stop event (or run `goodfence hook test --host <id>`) to confirm that the host runs the command.
 
 | Result | What to do |
 |---|---|
@@ -45,7 +74,7 @@ Run `goodfence doctor` with the Python CLI. The `stop-hooks:` row checks the use
 | `WARN` with a missing host | Generate that host’s entry below and merge it into the existing settings. |
 | `WARN` for symlinked settings | Inspect the linked file yourself. Doctor skips symlinks. |
 
-Doctor reads a bounded amount of each file. These warnings leave its exit code unchanged. A bare `~/.gemini` directory identifies Gemini CLI, which has no Stop hook here. Antigravity CLI uses `~/.gemini/config`.
+Doctor reads a bounded amount of each file. These warnings leave its exit code unchanged. A bare `~/.gemini` directory identifies Gemini CLI (`--host gemini-cli`, `AfterAgent`, `30000 ms` timeout, print-only during `setup`); Antigravity CLI, App, and IDE share `~/.gemini/config`.
 
 A valid entry runs `goodfence`, `goodfence-native` or the Python module followed by `hook stop`. Every `--host` must match the settings file. Claude accepts `claude` or `claude-code`. Antigravity requires `--host antigravity` for its output format. Disabled entries and commands that only mention goodfence do not count.
 
@@ -128,7 +157,7 @@ The native binary prints the same entries with its own path in place of `<python
 ### Stop hook limits and behavior
 
 - **Time budget:** `20 s` default wall-clock budget for discovery, stdin read, checker execution and state update (`timeout: 30` in host config reserves `10 s` for process-group cleanup and halt delivery). <!-- gf:limit -->
-- **Loop caps:** blocks at most `3` times on the same findings digest and `6` times in total per turn before issuing a terminal halt requesting owner intervention. <!-- gf:limit -->
+- **Loop caps and Termination Backstop `T2`:** blocks at most `3` times on the same findings digest and `6` times in total per turn before issuing a terminal halt requesting owner intervention. Across turns and sessions on the same repository, Termination Backstop `T2` caps fresh correction cycle re-arms at `R_MAX = 32` in sibling `<state_dir>/hook-rearms/<repo_sha256>.json` (closed schema `{"schema":1,"rearms":0..=33}\n`, failing closed on corrupt/exhausted state and resetting only on a validated attached-repo clean verdict). <!-- gf:limit -->
 - **Payload and state caps:** `1 MiB` maximum stdin payload and `1 MiB` maximum session state file, stored outside the repository and Git administration directories. <!-- gf:limit -->
 - **Host transport exit code:** direct `goodfence hook stop` exits `2` on denial or error. With `--host claude-code` or `--host codex`, a terminal halt writes `{"continue": false, "stopReason": "..."}` to stdout and exits `0` so the host stops the turn cleanly instead of treating the response as a hook crash.
 - **Antigravity transport (`--host antigravity`):** Antigravity reads strict JSON on stdout and treats a non-zero exit as "allow", so this transport always exits `0` with exactly one line of at most `4096` bytes (a long reason is cut at a character). <!-- gf:limit --> A correction block writes `{"decision":"continue","reason":"<findings>"}`. **It fails open on any host-side refusal:** a clean check, an unattached repository, a malformed payload (not strict UTF-8 JSON, a lone surrogate, or a non-boolean `continuationActive`) and a terminal halt (loop cap, checker or authority error) write `{}` and let the agent stop; a refusal logs its cause to stderr, and a closed or broken stderr never costs the record. Zone B CI (`goodfence check --ci`) stays the authority. `continuationActive` is passed on as `stop_hook_active`: `false` on the same `conversationId` is a new turn and re-arms the loop caps, `true` continues the current cycle, and an absent field resets nothing. One deadline covers the stdin read (at most `2 s` of it), discovery, the checker and the state update, so `--timeout` (positive whole seconds; `--deadline-ms` is also accepted by the native binary) is the whole budget. Only a stop with `terminationReason` `NO_TOOL_CALL` (or none) is checked: `USER_CANCELED`, `ERROR` and `MAX_INVOCATIONS` are never blocked. Antigravity runs hooks from the directory of `hooks.json`, so the repository is `--repo` (`--root` is also accepted by the native binary) when given, otherwise the payload's `cwd`, then `workspacePaths[0]` (absolute paths only), then the current directory. `conversationId` keys the loop caps. If the record cannot be written, it exits `2`.
@@ -207,20 +236,21 @@ allow_orphan_refs = ["refs/heads/gh-pages"]
 
 | Behavior | Python CLI (`goodfence`) | Windows binary (`goodfence.exe`) |
 |---|---|---|
-| Available commands | All commands | `check`, `facts --jsonl`, `rekey --preview`, `lease-check`, `hook`, `upgrade`, local `impact` admin flags (`--enable-local`, `--disable-local`, `--reset-local`), and Windows `skills install` (`SKILL.md` only) |
+| Available commands | All commands | `check`, `facts --jsonl`, `rekey --preview`, `lease-check`, `hook` (incl. `test`), `setup`, `doctor --install`, `upgrade`, local `impact` admin flags (`--enable-local`, `--disable-local`, `--reset-local`), and Windows `skills install` (`SKILL.md` only) |
 | Both branches changed one file | Uses `git merge-tree` | Uses built-in Myers three-way merge; exits `2` on conflicting or complex merges it declines, and may occasionally accept a repetitive merge differently from Git (Python-engine CI is authoritative) |
 | Invalid lease file | Exits `1` | Exits `2` |
 | `[layers.cpp]`, `hlsl`, `gdshader`, `mode = "local"`, `--format sarif` | Supported | Exits `2` |
 | JSON flag on `lease-check` | `--json` | `--format json` |
 | Repository & timeout flags on `hook stop` | `--repo`, `--timeout` (seconds) | `--repo` or `--root`, `--timeout` (positive whole seconds) or `--deadline-ms` (ms) (`v0.16.0+`) |
 | JUnit execution evidence on `check` | `--junit PATH` | `--junit PATH` (`v0.16.0+`) |
+| Host setup, transport test & install check | `setup`, `hook test`, `doctor --install` | `setup`, `hook test`, `doctor --install` (`v0.17.0+`) |
 | Manual pre-push check | `hook pre-push --head` | `hook pre-push --head` |
 
 ## Windows setup
 
 Start with the [Windows download and verification steps](../README.md#windows). Create the team policy once with the Python CLI. Native `init` and `attach` are unavailable in this release. See the [comparison above](#python-and-goodfenceexe-differences) for the supported commands. Other commands print `goodfence-unsupported-native:` and exit `2`.
 
-**Released v0.16.0.** Use a private local directory; safe Unicode paths are supported. With `--shell`, choose the shell the host uses to start the hook. For example, `goodfence.exe hook stop-config --host codex --shell pwsh` prints the PowerShell 7 configuration. If a path is rejected, move the verified files to a suitable directory, confirm the executable path, and regenerate the entry. Test a Stop event before relying on it.
+**Released v0.17.0.** Use a private local directory; safe Unicode paths are supported. With `--shell`, choose the shell the host uses to start the hook. For example, `goodfence.exe hook stop-config --host codex --shell pwsh` prints the PowerShell 7 configuration. If a path is rejected, move the verified files to a suitable directory, confirm the executable path, and regenerate the entry. Test a Stop event before relying on it.
 
 | Host launcher | Value for `--shell` |
 |---|---|
@@ -234,6 +264,6 @@ If the host uses `cmd /c` without `/s` and the installation path contains `&`, `
 ## Removing a hook and security limits
 
 - **Remove `pre-push`:** delete `.git/hooks/pre-push` (or remove the hook script from your configured `core.hooksPath`).
-- **Remove Stop:** delete the `goodfence hook stop` entry from your Claude Code, Codex, or Antigravity (`~/.gemini/config/hooks.json`, `goodfence-stop`) hook settings.
+- **Remove Stop:** run `goodfence setup --remove` (or `--rollback` to restore exact backup pre-images from `<state_dir>/host-backups/`), or manually delete the `goodfence hook stop` entry from your host's hook settings (e.g., `~/.claude/settings.json`, `~/.codex/hooks.json`, or `~/.gemini/config/hooks.json` `goodfence-stop`).
 
 Local hooks run under your workstation user account. Anyone or any process with the same user privileges can bypass Git hooks (`git push --no-verify`), edit hook settings, or alter local state files. Hooks provide fast local guardrails; protected CI running `goodfence check --ci --target <ref>` on the hosting service is the enforcement boundary. See the [threat model](THREAT_MODEL.md#3-goodfence-hook-stop).

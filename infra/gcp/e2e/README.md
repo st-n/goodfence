@@ -25,7 +25,7 @@ Spot VMs may be reclaimed by Compute Engine before completion:
 3. Treat any test assertion failure (non-preemption exit) as fatal immediately — do not retry real failures.
 
 ## Dry-Run Validation (Zero Cloud Calls)
-```bash
+```bash gf:norun=maintainer-only
 bash -n infra/gcp/e2e/run_gcp_spot_e2e.sh
 bash infra/gcp/e2e/run_gcp_spot_e2e.sh --os linux-x64 --dry-run
 bash infra/gcp/e2e/run_gcp_spot_e2e.sh --os linux-arm64 --dry-run
