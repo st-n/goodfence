@@ -76,5 +76,5 @@ include = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "tools/qual/tests"]
 python_files = ["test_*.py"]
