@@ -14,7 +14,8 @@ mod unix;
 mod windows;
 #[cfg(unix)]
 pub(crate) use unix::{
-    PosixStatInfo, atomic_write_profile, current_euid, lstat_posix, verify_private_file_handle, verify_private_leaf, verify_private_state_dir,
+    PosixStatInfo, atomic_write_private_checked, atomic_write_profile, current_euid, lstat_posix,
+    verify_private_file_handle, verify_private_leaf, verify_private_state_dir,
 };
 #[cfg(unix)]
 pub use unix::{SafeDirHandle, SafeFileHandle, atomic_write_private};
@@ -22,8 +23,8 @@ pub use unix::{SafeDirHandle, SafeFileHandle, atomic_write_private};
 pub use windows::{SafeDirHandle, SafeFileHandle, atomic_write_private};
 #[cfg(windows)]
 pub(crate) use windows::{
-    atomic_write_profile, inspect_win_acl_handle, inspect_win_acl_path, verify_lease_file_handle, verify_private_file_handle,
-    verify_private_state_dir,
+    atomic_write_private_checked, atomic_write_profile, inspect_win_acl_handle, inspect_win_acl_path,
+    verify_lease_file_handle, verify_private_file_handle, verify_private_state_dir,
 };
 #[cfg(windows)]
 pub(crate) use windows::verify_private_file_handle as verify_private_leaf;

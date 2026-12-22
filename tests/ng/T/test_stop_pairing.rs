@@ -49,6 +49,33 @@ fn a_clear_without_a_counted_denial_never_pairs() {
 }
 
 #[test]
+fn clean_resets_preserve_absent_and_empty_session_files() {
+    let tmp = TempDirGuard::new("clean_session");
+    let s = store(&tmp);
+    let path = s.dir_path().join(SessionStore::session_file_name("s"));
+    let reset = || s.reset_session("s", Instant::now() + SOON);
+    for _ in 0..2 {
+        assert_eq!(reset().unwrap(), None);
+        assert!(!path.try_exists().unwrap());
+    }
+    block(&s, "s", "d", false, None);
+    reset().unwrap();
+    assert_eq!(session_text(&s, "s").trim(), "{}");
+    std::fs::File::options().write(true).open(&path).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+    let modified = path.metadata().unwrap().modified().unwrap();
+    for _ in 0..2 {
+        assert_eq!(reset().unwrap(), None);
+        assert_eq!(path.metadata().unwrap().modified().unwrap(), modified);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(reset().unwrap_err().kind, crate::types::ErrorKind::UnsafeAcl);
+    }
+}
+
+#[test]
 fn terminal_halts_end_the_cycle_without_a_pairable_denial() {
     let tmp = TempDirGuard::new("pair_halt");
     let s = store(&tmp);

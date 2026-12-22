@@ -3,6 +3,7 @@
 00 = [
     "__init__.py",
     "agent/__init__.py",
+    "agent/hosts.py",
     "agent/launch.py",
     "agent/prepush_refs.py",
     "cache_fields.py",
@@ -22,6 +23,7 @@
     "yaml_subset.py",
 ]
 01 = [
+    "agent/jsonsplice.py",
     "agent/next_steps.py",
     "blob_facts.py",
     "cache_ir.py",
@@ -89,6 +91,7 @@
     "waivers.py",
 ]
 06 = [
+    "agent/hostcfg.py",
     "cli_parser.py",
     "compression_streams.py",
     "gate_configs.py",
@@ -114,6 +117,7 @@
     "ue.py",
 ]
 09 = [
+    "agent/setup.py",
     "bug_report.py",
     "impact.py",
     "policy_changes.py",

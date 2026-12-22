@@ -11,6 +11,7 @@ mod test_stop_gate_and_authority;
 mod test_stable_exe;
 mod test_stop_pairing;
 mod test_supervisor;
+mod test_v017_hosts_and_setup;
 
 use crate::stop::CheckerRunner;
 use crate::supervisor::{

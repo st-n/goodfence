@@ -10,11 +10,28 @@ struct Home(PathBuf);
 impl Home {
     fn new(clients: &[&str]) -> Self {
         let dir = std::env::temp_dir().canonicalize().unwrap().join(format!("gf-skills-{}-{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
-        for c in clients { std::fs::create_dir_all(dir.join(format!(".{c}"))).unwrap(); }
+        for c in clients {
+            let rel = match *c {
+                "antigravity" => ".gemini/config",
+                "opencode" => ".config/opencode",
+                other => {
+                    std::fs::create_dir_all(dir.join(format!(".{other}"))).unwrap();
+                    continue;
+                }
+            };
+            std::fs::create_dir_all(dir.join(rel)).unwrap();
+        }
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
     }
-    fn skill(&self, client: &str) -> PathBuf { self.0.join(format!(".{client}/skills/goodfence")) }
+    fn skill(&self, client: &str) -> PathBuf {
+        match client {
+            "codex" => self.0.join(".agents/skills/goodfence"),
+            "antigravity" => self.0.join(".gemini/config/skills/goodfence"),
+            "opencode" => self.0.join(".config/opencode/skills/goodfence"),
+            other => self.0.join(format!(".{other}/skills/goodfence")),
+        }
+    }
     fn run(&self, dry: bool) -> Vec<String> { install(&self.0, SKILL_MD, dry).unwrap() }
 }
 
@@ -126,7 +143,7 @@ fn links_and_other_entries_are_preserved_never_followed() {
     std::fs::create_dir_all(&outside).unwrap();
     std::fs::create_dir_all(home.0.join(".claude/skills")).unwrap();
     std::os::unix::fs::symlink(&outside, home.skill("claude")).unwrap();
-    std::fs::create_dir_all(home.0.join(".codex/skills")).unwrap();
+    std::fs::create_dir_all(home.0.join(".agents/skills")).unwrap();
     std::fs::write(home.skill("codex"), "a file where the directory goes").unwrap();
     std::fs::create_dir_all(home.skill("gemini")).unwrap();
     std::os::unix::fs::symlink(outside.join("target.md"), home.skill("gemini").join("SKILL.md")).unwrap();
@@ -145,7 +162,8 @@ fn a_symlinked_or_foreign_skills_parent_is_preserved_never_written_through() {
     let outside = home.0.join("elsewhere");
     std::fs::create_dir_all(&outside).unwrap();
     std::os::unix::fs::symlink(&outside, home.0.join(".claude/skills")).unwrap();
-    std::fs::write(home.0.join(".codex/skills"), "a file where the directory goes").unwrap();
+    std::fs::create_dir_all(home.0.join(".agents")).unwrap();
+    std::fs::write(home.0.join(".agents/skills"), "a file where the directory goes").unwrap();
     for dry in [true, false] {
         let lines = home.run(dry);
         let skipped: Vec<_> = lines.iter().filter(|l| l.starts_with("[skip] ")).collect();
@@ -154,7 +172,7 @@ fn a_symlinked_or_foreign_skills_parent_is_preserved_never_written_through() {
         assert!(lines.iter().any(|l| l.contains("gemini: ") && !l.starts_with("[skip]")), "a plain `skills/` parent is still served: {lines:?}");
     }
     assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "nothing was written through the link");
-    assert_eq!(std::fs::read_to_string(home.0.join(".codex/skills")).unwrap(), "a file where the directory goes");
+    assert_eq!(std::fs::read_to_string(home.0.join(".agents/skills")).unwrap(), "a file where the directory goes");
     assert!(home.skill("gemini").join(SKILL_NAME).symlink_metadata().unwrap().is_file());
 }
 

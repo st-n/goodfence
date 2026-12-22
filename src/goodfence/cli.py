@@ -26,12 +26,20 @@ def __getattr__(name):
 
 
 def _dispatch_hook(args):
-    from goodfence.agent.hook import run_hook_stop, stop_transport
+    if args.hook_cmd == "test":
+        from goodfence.agent.setup import run_hook_test
+        return run_hook_test(args)
     if args.hook_cmd == "stop-config":
-        from goodfence.agent.attach import stop_config
-        print(stop_config(args.host))
-        return 0
+        from goodfence.agent.hostcfg import stop_config
+        from goodfence.terminal import safe_display_text
+        try:
+            print(stop_config(args.host, args.shell))
+            return 0
+        except (OSError, ValueError) as exc:
+            print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
+            return 2
     if args.hook_cmd == "stop":
+        from goodfence.agent.hook import run_hook_stop, stop_transport
         if args.host:
             return stop_transport(args.host, repo=args.repo, timeout_s=args.timeout)
         return run_hook_stop(repo=args.repo, timeout_s=args.timeout)

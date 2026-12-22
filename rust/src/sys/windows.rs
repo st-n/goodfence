@@ -367,6 +367,10 @@ pub fn atomic_write_private(dir: &SafeDirHandle, name: &str, data: &[u8]) -> Fen
     atomic_write(dir, name, data, Some(PRIVATE_FILE), || Ok(()))
 }
 
+pub(crate) fn atomic_write_private_checked(dir: &SafeDirHandle, name: &str, data: &[u8], check: impl Fn() -> FenceResult<()>) -> FenceResult<()> {
+    atomic_write(dir, name, data, Some(PRIVATE_FILE), check)
+}
+
 pub(crate) fn atomic_write_profile(dir: &SafeDirHandle, name: &str, data: &[u8], check: impl Fn() -> FenceResult<()>) -> FenceResult<()> {
     atomic_write(dir, name, data, None, check)
 }

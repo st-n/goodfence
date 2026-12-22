@@ -127,8 +127,9 @@ def test_team_bytes_modes_and_index(team, monkeypatch, change):
 
 
 def test_unwritable_or_corrupt_session_never_allows_clean_verdict(team, monkeypatch, capsys):
-    monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **k: verdict())
-    assert hook.run_hook_stop(repo=team, payload={}) == 0
+    seed = iter((verdict("clone-seed"),))
+    monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **k: next(seed, verdict()))
+    assert (hook.run_hook_stop(repo=team, payload={}), hook.run_hook_stop(repo=team, payload={})) == (2, 0)
     state, = Path(os.environ["GOODFENCE_STATE_DIR"]).glob("hook-state/*/*.json")
     state.write_text("{")
     assert hook.run_hook_stop(repo=team, payload={}) == 2
@@ -141,7 +142,6 @@ def test_unwritable_or_corrupt_session_never_allows_clean_verdict(team, monkeypa
         assert_halt(team, "claude-code", capsys)
     finally:
         state.parent.chmod(0o700)
-
 
 def test_total_correction_limit_and_session_isolation(team, monkeypatch, capsys):
     reasons = iter(f"clone-{i}" for i in range(10))

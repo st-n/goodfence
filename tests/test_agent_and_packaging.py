@@ -39,7 +39,7 @@ def test_skills_install_dry_run_and_idempotent(tmp_path: Path) -> None:
     assert actions
     assert (fake_home / ".claude" / "skills" / "goodfence").is_symlink()
     assert (fake_home / ".codex" / "skills" / "goodfence").is_symlink()
-    assert not (fake_home / ".agents").exists(), "Codex must NOT install into ~/.agents/skills"
+    assert (fake_home / ".agents/skills/goodfence").is_symlink()
     assert (fake_home / ".gemini" / "skills" / "goodfence").is_symlink()
     assert ((fake_home / ".claude" / "skills" / "goodfence") / "SKILL.md").is_file()
 
@@ -363,7 +363,7 @@ def test_skill_link_drift_is_classified_without_following_or_touching_links(tmp_
 
     home = tmp_path / "home"
     for client in ("claude", "codex", "gemini"):
-        (home / f".{client}" / "skills").mkdir(parents=True)
+        link_path(home, client).parent.mkdir(parents=True)
     managed = managed_root(home)
     for version in (__version__, "0.0.1"):
         (managed / version).mkdir(parents=True)
@@ -470,6 +470,7 @@ def test_doctor_stop_hooks_refuse_unsafe_settings_read_only(tmp_path: Path, dama
 
 
 @pytest.mark.parametrize("host, doc", [
+    ("claude-code", {"hooks": {"Stop": [{"hooks": [{"command": "/usr/bin/python3 -I -m goodfence hook stop --host claude"}]}]}}),
     ("antigravity", {"goodfence-stop": {"enabled": False, "Stop": [{"command": "goodfence hook stop --host antigravity"}]}}),
     ("antigravity", {"goodfence-stop": {"enabled": "yes", "Stop": [{"command": "goodfence hook stop --host antigravity"}]}}),
     ("antigravity", {"goodfence-stop": {"Stop": [{"command": "/opt/goodfence hook stop --host claude-code"}]}}),
@@ -496,7 +497,6 @@ def test_doctor_stop_hooks_need_an_enabled_goodfence_stop_for_the_host(tmp_path:
 @pytest.mark.parametrize("host, command", [
     ("antigravity", "/opt/goodfence/bin/goodfence-native hook stop --host antigravity"),
     ("antigravity", "'/opt/my tools/python3' -I -m goodfence hook stop --host=antigravity"),
-    ("claude-code", "/usr/bin/python3 -I -m goodfence hook stop --host claude"),
     ("claude-code", "uvx goodfence hook stop"),
     ("codex", '"C:\\Program Files\\goodfence\\goodfence.exe" hook stop --host codex'),
 ])

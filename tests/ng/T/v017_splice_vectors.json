@@ -1,0 +1,176 @@
+{
+  "schema": 1,
+  "splice_apply": [
+    {
+      "id": "claude_missing_file",
+      "host": "claude-code",
+      "command": "/usr/local/bin/goodfence hook stop --host claude-code",
+      "input": null,
+      "expected": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"/usr/local/bin/goodfence hook stop --host claude-code\",\"timeout\":30}]}]}}\n"
+    },
+    {
+      "id": "claude_empty_object",
+      "host": "claude-code",
+      "command": "/usr/local/bin/goodfence hook stop --host claude-code",
+      "input": "{}\n",
+      "expected": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"/usr/local/bin/goodfence hook stop --host claude-code\",\"timeout\":30}]}]}}\n"
+    },
+    {
+      "id": "claude_preserve_floats_and_crlf",
+      "host": "claude-code",
+      "command": "/usr/local/bin/goodfence hook stop --host claude-code",
+      "input": "{\r\n  \"big\": 1E400,\r\n  \"prec\": 1.10,\r\n  \"sci\": 1e2,\r\n  \"negz\": -0\r\n}\r\n",
+      "expected": "{\r\n  \"big\": 1E400,\r\n  \"prec\": 1.10,\r\n  \"sci\": 1e2,\r\n  \"negz\": -0,\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"/usr/local/bin/goodfence hook stop --host claude-code\",\"timeout\":30}]}]}\r\n}\r\n"
+    },
+    {
+      "id": "claude_existing_empty_hooks",
+      "host": "claude-code",
+      "command": "/usr/local/bin/goodfence hook stop --host claude-code",
+      "input": "{\"hooks\": {}}\n",
+      "expected": "{\"hooks\": {\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"/usr/local/bin/goodfence hook stop --host claude-code\",\"timeout\":30}]}]}}\n"
+    },
+    {
+      "id": "claude_existing_empty_stop_array",
+      "host": "claude-code",
+      "command": "/usr/local/bin/goodfence hook stop --host claude-code",
+      "input": "{\"hooks\": {\"Stop\": []}}\n",
+      "expected": "{\"hooks\": {\"Stop\": [{\"hooks\":[{\"type\":\"command\",\"command\":\"/usr/local/bin/goodfence hook stop --host claude-code\",\"timeout\":30}]}]}}\n"
+    },
+    {
+      "id": "claude_append_beside_foreign_matcher",
+      "host": "claude-code",
+      "command": "/usr/local/bin/goodfence hook stop --host claude-code",
+      "input": "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"echo goodfence hook stop --host claude-code\"}]}]}}\n",
+      "expected": "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"echo goodfence hook stop --host claude-code\"}]},{\"hooks\":[{\"type\":\"command\",\"command\":\"/usr/local/bin/goodfence hook stop --host claude-code\",\"timeout\":30}]}]}}\n"
+    },
+    {
+      "id": "claude_upgrade_in_place",
+      "host": "claude-code",
+      "command": "/opt/goodfence/bin/goodfence hook stop --host claude-code",
+      "input": "{\"keep\": 1.10, \"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"/old/goodfence hook stop --host claude-code\", \"timeout\": 30}]}]}}\n",
+      "expected": "{\"keep\": 1.10, \"hooks\": {\"Stop\": [{\"hooks\": [{\"type\":\"command\",\"command\":\"/opt/goodfence/bin/goodfence hook stop --host claude-code\",\"timeout\":30}]}]}}\n"
+    },
+    {
+      "id": "claude_idempotent_noop",
+      "host": "claude-code",
+      "command": "/opt/goodfence/bin/goodfence hook stop --host claude-code",
+      "input": "{\"keep\": 1.10, \"hooks\": {\"Stop\": [{\"hooks\": [{\"type\":\"command\",\"command\":\"/opt/goodfence/bin/goodfence hook stop --host claude-code\",\"timeout\":30}]}]}}\n",
+      "expected": "{\"keep\": 1.10, \"hooks\": {\"Stop\": [{\"hooks\": [{\"type\":\"command\",\"command\":\"/opt/goodfence/bin/goodfence hook stop --host claude-code\",\"timeout\":30}]}]}}\n"
+    },
+    {
+      "id": "antigravity_insert_into_populated",
+      "host": "antigravity",
+      "command": "/usr/local/bin/goodfence hook stop --host antigravity",
+      "input": "{\"other\": {\"Stop\": [{\"type\": \"command\", \"command\": \"true\"}]}}\n",
+      "expected": "{\"other\": {\"Stop\": [{\"type\": \"command\", \"command\": \"true\"}]},\"goodfence-stop\":{\"Stop\":[{\"type\":\"command\",\"command\":\"/usr/local/bin/goodfence hook stop --host antigravity\",\"timeout\":30}]}}\n"
+    },
+    {
+      "id": "antigravity_upgrade_in_place",
+      "host": "antigravity",
+      "command": "/new/goodfence hook stop --host antigravity",
+      "input": "{\"goodfence-stop\": {\"Stop\": [{\"type\": \"command\", \"command\": \"/old/goodfence hook stop --host antigravity\", \"timeout\": 30}]}}\n",
+      "expected": "{\"goodfence-stop\": {\"Stop\": [{\"type\":\"command\",\"command\":\"/new/goodfence hook stop --host antigravity\",\"timeout\":30}]}}\n"
+    },
+    {
+      "id": "codex_insert_with_windows_cmd",
+      "host": "codex",
+      "command": "/usr/local/bin/goodfence hook stop --host codex",
+      "command_windows": "\"C:\\Program Files\\goodfence.exe\" hook stop --host codex",
+      "input": "{}\n",
+      "expected": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"/usr/local/bin/goodfence hook stop --host codex\",\"commandWindows\":\"\\\"C:\\\\Program Files\\\\goodfence.exe\\\" hook stop --host codex\",\"timeout\":30}]}]}}\n"
+    },
+    {
+      "id": "codex_empty_object_crlf_ws",
+      "host": "codex",
+      "command": "/usr/local/bin/goodfence hook stop --host codex",
+      "input": "{\r\n}\r\n",
+      "expected": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"/usr/local/bin/goodfence hook stop --host codex\",\"timeout\":30}]}]}\r\n}\r\n"
+    },
+    {
+      "id": "codex_upgrade_existing_timeout_flag_in_place",
+      "host": "codex",
+      "command": "/usr/local/bin/goodfence hook stop --host codex",
+      "input": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"/old/goodfence hook stop --host codex --timeout 20\",\"timeout\":30}]}]}}\n",
+      "expected": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"/usr/local/bin/goodfence hook stop --host codex\",\"timeout\":30}]}]}}\n"
+    }
+  ],
+  "splice_remove": [
+    {
+      "id": "claude_remove_sole_group",
+      "host": "claude-code",
+      "input": "{\"keep\": 1.10, \"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"/opt/goodfence/bin/goodfence hook stop --host claude-code\", \"timeout\": 30}]}]}}\n",
+      "expected": "{\"keep\": 1.10, \"hooks\": {\"Stop\": []}}\n"
+    },
+    {
+      "id": "claude_remove_second_group",
+      "host": "claude-code",
+      "input": "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"true\"}]},{\"hooks\":[{\"type\":\"command\",\"command\":\"/opt/goodfence/bin/goodfence hook stop --host claude-code\",\"timeout\":30}]}]}}\n",
+      "expected": "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"true\"}]}]}}\n"
+    },
+    {
+      "id": "claude_remove_first_group",
+      "host": "claude-code",
+      "input": "{\"hooks\": {\"Stop\": [{\"hooks\":[{\"type\":\"command\",\"command\":\"/opt/goodfence/bin/goodfence hook stop --host claude-code\",\"timeout\":30}]},{\"hooks\": [{\"type\": \"command\", \"command\": \"true\"}]}]}}\n",
+      "expected": "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"true\"}]}]}}\n"
+    },
+    {
+      "id": "codex_remove_first_preserves_trailing_ws",
+      "host": "codex",
+      "input": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"command\":\"goodfence hook stop\"}]},\r\n  {\"hooks\":[]}]}}\n",
+      "expected": "{\"hooks\":{\"Stop\":[\r\n  {\"hooks\":[]}]}}\n"
+    },
+    {
+      "id": "claude_remove_absent_noop",
+      "host": "claude-code",
+      "input": "{\"keep\": 1E400}\n",
+      "expected": "{\"keep\": 1E400}\n"
+    },
+    {
+      "id": "antigravity_remove_sole_handler",
+      "host": "antigravity",
+      "input": "{\"goodfence-stop\": {\"Stop\": [{\"type\": \"command\", \"command\": \"/opt/goodfence/bin/goodfence hook stop --host antigravity\", \"timeout\": 30}]}}\n",
+      "expected": "{\"goodfence-stop\": {\"Stop\": []}}\n"
+    }
+  ],
+  "splice_refuse": [
+    { "id": "empty_file", "host": "claude-code", "input": "", "reason": "invalid-json" },
+    { "id": "whitespace_only", "host": "claude-code", "input": "   \n\t ", "reason": "invalid-json" },
+    { "id": "utf8_bom", "host": "claude-code", "input_hex": "efbbbf7b7d0a", "reason": "bom" },
+    { "id": "jsonc_line_comment", "host": "claude-code", "input": "{\n// comment\n}\n", "reason": "invalid-json" },
+    { "id": "jsonc_block_comment", "host": "claude-code", "input": "{/* comment */}\n", "reason": "invalid-json" },
+    { "id": "trailing_comma", "host": "claude-code", "input": "{\"a\": 1,}\n", "reason": "invalid-json" },
+    { "id": "trailing_garbage", "host": "claude-code", "input": "{} []\n", "reason": "invalid-json" },
+    { "id": "duplicate_key_plain", "host": "claude-code", "input": "{\"a\": 1, \"a\": 2}\n", "reason": "duplicate-key" },
+    { "id": "duplicate_key_escaped", "host": "claude-code", "input": "{\"a\": 1, \"\\u0061\": 2}\n", "reason": "duplicate-key" },
+    { "id": "non_object_root", "host": "claude-code", "input": "[]\n", "reason": "wrong-type" },
+    { "id": "hooks_wrong_type", "host": "claude-code", "input": "{\"hooks\": []}\n", "reason": "wrong-type" },
+    { "id": "stop_wrong_type", "host": "claude-code", "input": "{\"hooks\": {\"Stop\": {}}}\n", "reason": "wrong-type" },
+    { "id": "non_object_group_entry", "host": "claude-code", "input": "{\"hooks\": {\"Stop\": [42]}}\n", "reason": "wrong-type" },
+    { "id": "two_owned_entries", "host": "claude-code", "input": "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"goodfence hook stop --host claude-code\"}]}, {\"hooks\": [{\"type\": \"command\", \"command\": \"goodfence hook stop --host claude-code\"}]}]}}\n", "reason": "ambiguous-owned" },
+    { "id": "root_disabled_owned", "host": "claude-code", "input": "{\"enabled\": false, \"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"goodfence hook stop --host claude-code\"}]}]}}\n", "reason": "disabled-owned" },
+    { "id": "handler_disabled_true", "host": "claude-code", "input": "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"goodfence hook stop --host claude-code\", \"disabled\": true}]}]}}\n", "reason": "disabled-owned" },
+    { "id": "handler_enabled_true_extra", "host": "claude-code", "input": "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"goodfence hook stop --host claude-code\", \"enabled\": true}]}]}}\n", "reason": "extra-fields" },
+    { "id": "handler_non_numeric_timeout", "host": "claude-code", "input": "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"goodfence hook stop --host claude-code\", \"timeout\": \"bad\"}]}]}}\n", "reason": "extra-fields" },
+    { "id": "antigravity_disabled_owned", "host": "antigravity", "input": "{\"goodfence-stop\": {\"enabled\": false, \"Stop\": [{\"type\": \"command\", \"command\": \"goodfence hook stop --host antigravity\"}]}}\n", "reason": "disabled-owned" },
+    { "id": "antigravity_disabled_empty", "host": "antigravity", "input": "{\"goodfence-stop\": {\"enabled\": false, \"Stop\": []}}\n", "reason": "disabled-owned" },
+    { "id": "mixed_handler_group_with_extra_field", "host": "claude-code", "input": "{\"hooks\": {\"Stop\": [{\"matcher\": \"*\", \"hooks\": [{\"type\": \"command\", \"command\": \"goodfence hook stop --host claude-code\", \"custom\": 1}]}]}}\n", "reason": "extra-fields" }
+  ],
+  "ownership_commands": [
+    { "host": "claude-code", "command": "goodfence hook stop --host claude-code", "expected": true },
+    { "host": "claude-code", "command": "goodfence hook stop --host claude", "expected": false },
+    { "host": "claude-code", "command": "goodfence hook stop", "expected": true },
+    { "host": "claude-code", "command": "goodfence hook stop --host claude-code --timeout 20", "expected": true },
+    { "host": "claude-code", "command": "goodfence hook stop --host claude-code --bogus", "expected": false },
+    { "host": "claude-code", "command": "env FOO=$(id) goodfence hook stop --host claude-code", "expected": false },
+    { "host": "claude-code", "command": "pythonista -m goodfence hook stop --host claude-code", "expected": false },
+    { "host": "claude-code", "command": "echo goodfence hook stop --host claude-code", "expected": false },
+    { "host": "codex", "command": "& 'C:\\Program Files\\goodfence.exe' hook stop --host codex", "expected": true },
+    { "host": "codex", "command": "\"C:\\Program Files\\goodfence.exe\" hook stop --host codex", "expected": true },
+    { "host": "codex", "command": "'/opt/goodfence/bin/goodfence' hook stop --host codex", "expected": true },
+    { "host": "codex", "command": "& 'C:\\Program Files\\O''Brien\\goodfence.exe' hook stop --host codex", "expected": true },
+    { "host": "antigravity", "command": "/usr/bin/python3 -I -m goodfence hook stop --host antigravity", "expected": true },
+    { "host": "antigravity", "command": "/usr/bin/python3 -I -m goodfence hook stop", "expected": false },
+    { "host": "gemini-cli", "command": "goodfence hook stop --host gemini-cli", "expected": true },
+    { "host": "gemini-cli", "command": "goodfence hook stop --host antigravity", "expected": false }
+  ]
+}

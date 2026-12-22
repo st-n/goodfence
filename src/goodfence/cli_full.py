@@ -705,6 +705,9 @@ def _dispatch(argv: list[str], hook_dispatch) -> int:
 
         return cpp_import.run_cpp_import(args)
     args = parser.parse_args(argv)
+    if args.command == "setup":
+        from goodfence.agent.setup import run_setup_cli
+        return run_setup_cli(args)
     if args.command == "attach":
         from goodfence.agent.attach import run_attach_cli
         return run_attach_cli(repo=args.repo, target=args.target, mode=args.mode, pre_push=args.pre_push)

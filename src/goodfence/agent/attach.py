@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
 import subprocess
 import sys
 from pathlib import Path
 
+from goodfence.agent.hostcfg import _hook_interpreter as _hook_interpreter, stop_config as stop_config
 from goodfence.agent.launch import build_safe_python_env, run_bounded
 from goodfence.agent.next_steps import with_next_steps
 from goodfence.agent.prepush_refs import hook_environment_warning, managed_python, python_template
@@ -22,7 +22,6 @@ from goodfence.agent.safeio import (
     validate_git_admin_paths,
 )
 from goodfence.baseline import BASELINE_REL
-from goodfence.cli_parser import DEFAULT_STOP_TIMEOUT_S
 from goodfence.config import CONFIG_REL, format_config, parse_config
 from goodfence.git_io import (
     discover_git_toplevel, git_hooks_path, git_revision_snapshot, is_default_hooks_path,
@@ -70,36 +69,6 @@ def _write_worktree_marker(admin: GitAdminPaths, *, mode: str, target: str) -> P
     payload = json.dumps({"schema": 1, "mode": mode, "target": target}, indent=2, sort_keys=True) + "\n"
     return safe_write_repo_file(admin.worktree_git_dir, MARKER_REL, payload,
                                 mode=0o644, root_identity=admin.identity)
-
-
-def _hook_interpreter() -> tuple[str | None, str]:
-    if not sys.executable:
-        return None, "no Python interpreter"
-    exe = os.path.abspath(sys.executable)
-    parts = tuple(part.lower() for part in Path(exe).parts)
-    if safe_display_text(exe) != exe or any(
-        part.startswith(("archive-v", "environments-v")) or
-        (part in ("uv", "pipx") and (".cache" in parts or "caches" in parts))
-        for part in parts
-    ):
-        return None, "Python interpreter is ephemeral or its pathname is unsafe"
-    try:
-        proc = run_bounded(
-            [exe, "-B", "-E", "-P", "-c", "import goodfence"], cwd="/", env=build_safe_python_env(),
-            stdout_limit=8192, timeout_s=10,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None, "Python interpreter could not be started"
-    return (exe, "") if proc.returncode == 0 else (None, "Python cannot import goodfence with -E -P")
-
-
-def stop_config(host: str) -> str:
-    """Print-ready host configuration. Never edit the user's agent settings."""
-    command = shlex.join([os.path.abspath(sys.executable), "-I", "-m", "goodfence", "hook", "stop", "--host", host])
-    hook = {"type": "command", "command": command, "timeout": DEFAULT_STOP_TIMEOUT_S + 10}
-    if host == "antigravity":  # ~/.gemini/config/hooks.json: a named hook with a flat Stop handler list
-        return json.dumps({"goodfence-stop": {"Stop": [hook]}})
-    return json.dumps({"hooks": {"Stop": [{"hooks": [hook]}]}})
 
 
 def _install_pre_push_hook(repo: Path, admin: GitAdminPaths) -> str:

@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from goodfence import __version__
+from goodfence.agent.drift import CLIENTS, detected, host_path, managed_root, skill_paths
 from goodfence.agent.next_steps import print_next_steps
 from goodfence.sarif import safe_display_text
 from goodfence.agent.safeio import (
@@ -20,7 +21,7 @@ from goodfence.agent.safeio import (
     resolve_owner_safe_path,
     safe_read_home_file,
     safe_rmw_home_file,
-    safe_write_output_file,
+    safe_rmw_home_file_strict,
 )
 
 BEGIN_MARKER = "<!-- goodfence:begin -->"
@@ -31,11 +32,6 @@ MANAGED_SNIPPET = (
     "Goodfence is installed (`goodfence doctor`). Load the `goodfence` skill before judging code quality "
     "or gating a branch. Never edit `.goodfence/` or add waivers to pass a check; ask the owner.\n"
     f"{END_MARKER}"
-)
-
-_SNIPPET_RE = re.compile(
-    rf"{re.escape(BEGIN_MARKER)}[\s\S]*?{re.escape(END_MARKER)}",
-    re.MULTILINE,
 )
 
 
@@ -59,20 +55,25 @@ def materialize_skill_dir(
         safe_read_home_file(cand / "SKILL.md", follow_leaf=False)
         return cand
 
-    dest_dir = home_dir / ".config" / "goodfence" / "skills" / __version__
+    dest_dir = managed_root(home_dir) / __version__
     skill_text = read_bundled_skill_text()
     if not dry_run:
-        safe_write_output_file(dest_dir / "SKILL.md", skill_text, mode=0o644)
+        def install(current):
+            if current is not None and current != skill_text.encode():
+                raise UnsafePathError("preserving edited managed SKILL.md")
+            return skill_text.encode()
+
+        safe_rmw_home_file_strict(dest_dir / "SKILL.md", install)
     return resolve_owner_safe_path(dest_dir, create_parents=not dry_run)
 
 
 def _apply_managed_snippet(existing: str) -> tuple[str, str]:
     eol = "\r\n" if "\r\n" in existing else "\n"
     snippet = MANAGED_SNIPPET.replace("\n", eol)
-    if _SNIPPET_RE.search(existing):
-        updated = _SNIPPET_RE.sub(snippet, existing, count=1)
-        action = "unchanged" if updated == existing else "updated"
-        return updated, action
+    if BEGIN_MARKER in existing or END_MARKER in existing:
+        if existing.count(BEGIN_MARKER) == existing.count(END_MARKER) == 1 and snippet in existing:
+            return existing, "unchanged"
+        return existing, "edited snippet preserved"
     if not existing:
         return f"{snippet}{eol}", "inserted"
     if existing.endswith(eol + eol):
@@ -145,24 +146,17 @@ def install_skills(
     """Copies bundled skill to `~/.config/goodfence/skills/<version>/`, links into client roots, and upserts snippets."""
     home = (home_dir or Path.home()).resolve()
     skill_src = materialize_skill_dir(home, explicit_source=source_dir, dry_run=dry_run)
-    managed = resolve_owner_safe_path(home / ".config" / "goodfence" / "skills")
-
-    clients: list[tuple[str, Path, Path, Path | None]] = [
-        ("claude", home / ".claude", home / ".claude" / "skills", home / ".claude" / "CLAUDE.md"),
-        ("codex", home / ".codex", home / ".codex" / "skills", home / ".codex" / "AGENTS.md"),
-        ("gemini", home / ".gemini", home / ".gemini" / "skills", home / ".gemini" / "GEMINI.md"),
-    ]
+    managed = resolve_owner_safe_path(managed_root(home))
+    clients = []
+    for name, spec in CLIENTS.items():
+        if detected(home, spec):
+            snippet = host_path(home, spec, spec.snippet_rel) if spec.snippet_rel else None
+            for link in skill_paths(home, spec):
+                clients.append((name, link.parent, snippet))
+                snippet = None
 
     actions: list[str] = []
-    for name, client_root, skills_root, snippet_file in clients:
-        try:
-            resolved_client = resolve_owner_safe_path(client_root, create_parents=False)
-        except UnsafePathError as exc:
-            actions.append(f"[skip] {name}: {exc}")
-            continue
-        if not resolved_client.is_dir():
-            continue
-
+    for name, skills_root, snippet_file in clients:
         try:
             with open_home_directory(skills_root, create=not dry_run) as (directory, fd):
                 if dry_run:

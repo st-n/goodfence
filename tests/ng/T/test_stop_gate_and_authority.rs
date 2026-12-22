@@ -725,7 +725,8 @@ fn windows_junction_swap_cannot_redirect_custody_or_skill_publication() {
     assert!(tmp.path.join("bound/.lock").is_file());
 
     fs::create_dir(tmp.path.join(".codex")).unwrap();
-    link(r".codex\skills");
+    fs::create_dir(tmp.path.join(".agents")).unwrap();
+    link(r".agents\skills");
     link(".claude");
     fs::create_dir(tmp.path.join(".gemini")).unwrap();
     for dry in [true, false] {
@@ -762,9 +763,9 @@ fn windows_mkdir_checks_the_bound_parent_acl_after_rename() {
 fn skills_inherit_profile_grants_but_state_publication_remains_private() {
     use crate::sys;
     let tmp = TempDirGuard::new("profile_acl");
-    let client = tmp.path.join(".codex");
+    let client = tmp.path.join(".claude");
     std::fs::create_dir(&client).unwrap();
-    let grant = super::run_tool("icacls.exe", &[".codex", "/grant", "*S-1-5-11:(OI)(CI)(R)"], &tmp.path);
+    let grant = super::run_tool("icacls.exe", &[".claude", "/grant", "*S-1-5-11:(OI)(CI)(R)"], &tmp.path);
     assert_eq!(grant.exit_code, Some(0), "{grant:?}");
     crate::skills::install(&tmp.path, "profile", false).unwrap();
     let skills = sys::open_profile_dir(&client.join("skills")).unwrap();

@@ -259,6 +259,9 @@ fn supervise_until(
             Ok(taken) => taken,
             Err(e) => return fail_outcome(e.message, child_pid, report_digest, Some(sess), None),
         };
+        if let Err(e) = update_session(deadline, || store.reset_rearms(deadline)) {
+            return fail_outcome(e.message, child_pid, report_digest, Some(sess), None);
+        }
         if let Some(ready) = ready.as_ref().filter(|_| sess != "default" && !payload.explicit_new_turn) {
             ready.observe(deadline, taken.as_ref(), "fixed"); // A new turn discards the prior attribution instead.
         }
@@ -275,7 +278,24 @@ fn supervise_until(
         Ok(c) => c,
         Err(e) => return fail_outcome(e.message, child_pid, report_digest, Some(sess), None),
     };
-    if let Some(ready) = &ready { ready.observe(deadline, ready.seed(hard()).as_ref(), "blocked"); }
+    let advisory_cascade = args
+        .host
+        .as_deref()
+        .and_then(crate::hosts::get_host)
+        .is_some_and(|spec| spec.wire_protocol == crate::hosts::WireProtocol::CascadePost);
+    if !advisory_cascade {
+        let fresh_cycle = payload.explicit_new_turn || counts.total_blocks == 1;
+        let rearms = match update_session(deadline, || store.observe_rearm(fresh_cycle, deadline)) {
+            Ok(r) => r,
+            Err(e) => return fail_outcome(e.message, child_pid, report_digest, Some(sess), Some(counts)),
+        };
+        if let Some(ready) = &ready { ready.observe(deadline, ready.seed(hard()).as_ref(), "blocked"); }
+        if rearms > super::state::MAX_REARMS_PER_REPO {
+            return fail_outcome("Stop re-arm limit reached", child_pid, report_digest, Some(sess), Some(counts));
+        }
+    } else if let Some(ready) = &ready {
+        ready.observe(deadline, ready.seed(hard()).as_ref(), "blocked");
+    }
     if counts.identical_blocks > MAX_IDENTICAL_BLOCKS_PER_SESSION || counts.total_blocks > MAX_TOTAL_BLOCKS_PER_CYCLE {
         let primary = checked.verdict.hard_fails.iter().find(|f| crate::authority::non_waivable(&f.rule))
             .or_else(|| checked.verdict.hard_fails.first()).map(|f| f.rule.as_str()).unwrap_or("unknown");

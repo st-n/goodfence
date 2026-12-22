@@ -6,10 +6,8 @@ import argparse
 from pathlib import Path
 
 from goodfence import __version__
+from goodfence.agent.hosts import CONFIG_HOST_IDS, DEFAULT_STOP_TIMEOUT_S, HOST_BY_ID, TRANSPORT_HOST_IDS
 from goodfence.baseline import DETECTOR_VERSION
-
-# Shared checker deadline for the gate and both host configurations.
-DEFAULT_STOP_TIMEOUT_S = 20
 
 
 class _OnceAction(argparse.Action):
@@ -67,21 +65,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_lease.add_argument("--json", action="store_true", dest="as_json", help="Emit machine-readable JSON verdict")
 
     importer = sub.add_parser("cpp-import", allow_abbrev=False, help="Propose offline C/C++ layer policy")
-    importer.add_argument("--root", metavar="DIR", type=Path, default=Path("."))
     importer.add_argument("--db", metavar="FILE", action="append", default=[], help="Compilation database")
     importer.add_argument("--colcon", metavar="DIR", action="append", default=[], help="Package build directory")
     importer.add_argument("--map-prefix", metavar="ABS=REL", action="append", default=[])
     importer.add_argument("--scope", metavar="SELECTOR", action="append", default=[])
     importer.add_argument("--unreal", action="store_true", help="Generate Unreal module boundaries")
-    action = importer.add_mutually_exclusive_group()
-    action.add_argument("--write", action="store_true", help="Append compatible tables interactively")
-    action.add_argument("--verify", action="store_true", help="Compare with policy at HEAD without writing")
-
     unity = sub.add_parser("unity-import", allow_abbrev=False, help="Propose offline Unity assembly policy")
-    unity.add_argument("--root", metavar="DIR", type=Path, default=Path("."))
-    action = unity.add_mutually_exclusive_group()
-    action.add_argument("--write", action="store_true", help="Append compatible tables interactively")
-    action.add_argument("--verify", action="store_true", help="Verify managed policy at HEAD")
+    for cmd in (importer, unity):
+        cmd.add_argument("--root", metavar="DIR", type=Path, default=Path("."))
+        action = cmd.add_mutually_exclusive_group()
+        action.add_argument("--write", action="store_true", help="Append compatible tables interactively")
+        action.add_argument("--verify", action="store_true", help="Compare with policy at HEAD without writing")
 
     p_accept = sub.add_parser("accept", help="Monotonically tighten .goodfence/baseline.toml")
     p_accept.add_argument("--target", default=None, help="Protected git target ref for layer debt rekeys")
@@ -163,8 +157,22 @@ def build_parser() -> argparse.ArgumentParser:
     hook_sub = p_hook.add_subparsers(dest="hook_cmd", required=True)
     p_stop = hook_sub.add_parser("stop", help="Agent Stop hook (20s budget)")
     config = hook_sub.add_parser("stop-config", help="Print host Stop hook configuration as JSON")
-    for cmd in (p_stop, config):
-        cmd.add_argument("--host", choices=("claude-code", "codex", "antigravity"), required=cmd is config)
+    test = hook_sub.add_parser("test", help="Exercise a Stop command in an isolated repository")
+    test.add_argument("--preview", action="store_true", help="Test generated configuration instead of installed")
+    setup = sub.add_parser("setup", allow_abbrev=False, help="Preview or install agent integration")
+    setup.add_argument("--host", choices=HOST_BY_ID, action=_OnceAction)
+    setup.add_argument("--scope", choices=("user", "project"), default="user")
+    setup.add_argument("--plan", action="store_true", help="Preview only, including for remove or rollback")
+    setup.add_argument("--accept-plan", action=_OnceAction, metavar="SHA256")
+    setup.add_argument("--json", action="store_true")
+    ops = setup.add_mutually_exclusive_group()
+    for operation in ("apply", "remove", "rollback"):
+        ops.add_argument("--" + operation, dest="operation", action="store_const", const=operation)
+    for cmd in (config, test, setup):
+        cmd.add_argument("--shell", choices=("cmd", "powershell", "pwsh", "git-bash"))
+    for cmd in (config, test):
+        cmd.add_argument("--host", choices=CONFIG_HOST_IDS, required=True)
+    p_stop.add_argument("--host", choices=TRANSPORT_HOST_IDS)
     p_stop.add_argument("--repo", type=Path, default=None, help="Repository path (default: .)")
     p_stop.add_argument("--timeout", type=int, default=DEFAULT_STOP_TIMEOUT_S, help="Timeout budget in seconds")
     p_pp = hook_sub.add_parser("pre-push", help="Git pre-push hook (exits 0 silently on unattached worktrees)")

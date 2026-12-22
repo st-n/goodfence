@@ -43,7 +43,7 @@ The list below collects the known misses and accepted boundaries in this release
 | External directory, leaf and output custody | `src/goodfence/lease.py:342` (`open_external_parent`), `:366` (`read_external_lease`), `:430` (`open_leased_output`) |
 | Lease Git isolation, admin verification and quiescence checks | `src/goodfence/lease_git.py:323` (`_inspect_repo_admin`), `:423` (`_resolve_git_config`), `:751` (`open_lease_session`) |
 | Strict NUL Git record decoding and binary index validation | `src/goodfence/git_records.py:79` (`decode_name_status`), `:97` (`decode_untracked`), `:136` (`decode_tree`), `:153` (`decode_raw_numstat`), `:209` (`validate_git_index`) |
-| Atomic replacement pre-publish hook | `src/goodfence/agent/safeio.py:297` (`_replace_at`) |
+| Atomic replacement pre-publish hook | `src/goodfence/agent/safeio.py:273` (`_replace_at`) |
 | Cargo policy parsing and diffing | `src/goodfence/lockfile_config.py:50` (`parse_cargo_policy`), `:77` (`diff_cargo_policy`) |
 | Bounded Cargo.lock v4 parser and comparator | `src/goodfence/lockfile_cargo.py:338` (`parse_cargo_lock`), `:543` (`compare_cargo_locks`) |
 | Bounded snapshot preflight and worktree checkpoints | `src/goodfence/lockfile_snapshot.py:206` (`read_cargo_pairs`) |
@@ -74,7 +74,7 @@ Evidence includes `test_0110_contracts.py`, `test_0110_lease.py`, `test_0110_lea
 | Offline input reduction | `src/goodfence/compdb.py:543` (`import_db`) |
 | Descriptor inventory and drift | `src/goodfence/ue.py:331` (`propose_unreal`), `:389` (`verify_unreal`) |
 | Append-only comparison and command boundary | `src/goodfence/cpp_import.py:131` (`_merge`), `:267` (`run_cpp_import`) |
-| Locked replacement | `src/goodfence/agent/safeio.py:359` (`safe_rmw_repo_file`) |
+| Locked replacement | `src/goodfence/agent/safeio.py:338` (`safe_rmw_repo_file`) |
 | Target reads and advisory results | `src/goodfence/compression.py:177` (`_targets`), `:242` (`evaluate_compression`) |
 
 Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_0100_authority.py`, `test_0100_unity_import.py` and `test_gf091_s09_integration.py`.
@@ -171,19 +171,19 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 
 | Control | Anchor |
 |---|---|
-| `20 s` overall budget with up to `3` identical or `6` total correction requests per turn <!-- gf:limit --> | `src/goodfence/cli_parser.py:12` (`DEFAULT_STOP_TIMEOUT_S`), `src/goodfence/agent/hook.py:37-38` |
-| Host timeout reserves `10 s` to kill the checker process group, reap it and deliver a halt <!-- gf:limit --> | `src/goodfence/agent/attach.py:96` (`stop_config`) |
+| `20 s` overall budget with up to `3` identical or `6` total correction requests per turn <!-- gf:limit --> | `src/goodfence/cli_parser.py:9` (`DEFAULT_STOP_TIMEOUT_S`), `src/goodfence/agent/hook.py:37-38` |
+| Host timeout reserves `10 s` to kill the checker process group, reap it and deliver a halt <!-- gf:limit --> | `src/goodfence/agent/attach.py:11` (`stop_config`) |
 | `1 MiB` payload and state caps <!-- gf:limit --> | `src/goodfence/agent/hook.py:42-43` |
-| One deadline for discovery, input, checker and state; the Antigravity transport starts it before reading stdin (at most `2 s` of it), so a custom `--timeout` is never spent twice <!-- gf:limit --> | `src/goodfence/agent/hook.py:424` (`_supervise`), `src/goodfence/agent/hook.py:378` (`_antigravity`) |
-| Attachment checked before stdin is read; the Antigravity transport must first read its payload (same `1 MiB` cap and deadline) to learn the workspace, because Antigravity runs hooks from the directory of `hooks.json` | `src/goodfence/agent/hook.py:74` (`_check_worktree_attachment`), `src/goodfence/agent/hook.py:378` (`_antigravity`) |
-| Cap enforcement on the recorded digest and total counts | `src/goodfence/agent/hook.py:194` (`_record_block_counts`) |
-| Stop binds the team marker and verifies policy presence, modes and bytes against HEAD, index and protected target before and after checking | `src/goodfence/agent/hook.py:249` (`_team_authority`) |
-| Private per-session counters locked and atomically replaced outside worktrees and Git administration | `src/goodfence/agent/safeio.py:347` (`mutate_private_state`) |
-| Gate refusal remains exit `2` at the cap and on errors; only a host adapter may exit `0`, after flushing one complete record: `continue=false` for Claude Code and Codex; for Antigravity, which fails open on any non-zero exit, `decision=continue` for a correction block and `{}` (stop allowed, cause on stderr) for a pass or a terminal halt | `src/goodfence/agent/hook.py:366` (`stop_transport`), `src/goodfence/agent/hook.py:378` (`_antigravity`) |
-| **Antigravity fails open.** Antigravity treats a non-zero exit or unparsable stdout as "allow", so this transport cannot refuse a stop: a malformed payload (including a non-boolean `continuationActive`, non-UTF-8 input or a lone surrogate), an infrastructure or authority refusal and the loop cap all write `{}` and log the cause to stderr (a closed or broken stderr never costs the record). The local hook only asks the agent to keep fixing; Zone B CI on the protected target remains the authority | `src/goodfence/agent/hook.py:378` (`_antigravity`), `rust/src/stop/adapter.rs` (`antigravity_with`) |
-| Antigravity's `continuationActive` is forwarded as `stop_hook_active`, so `false` on the same `conversationId` starts a new turn and re-arms the loop caps; absent stays absent (no reset) | `src/goodfence/agent/hook.py:378` (`_antigravity`), `rust/src/stop/adapter.rs` (`parse_antigravity_payload`) |
-| Claude Code and Codex halt records fit in `4096` ASCII bytes including the newline. Truncation preserves complete JSON escapes and UTF-16 surrogate pairs. <!-- gf:limit --> | `src/goodfence/agent/hook.py:413` (`_bounded_record`), `rust/src/stop/adapter.rs` (`format_halt_json`) |
-| One Antigravity record of at most `4096` bytes, its reason cut at a character, written completely <!-- gf:limit --> | `src/goodfence/agent/hook.py:382` (`_antigravity_record`), `rust/src/stop/adapter.rs` (`antigravity_record`) |
+| One deadline for discovery, input, checker and state; the Antigravity transport starts it before reading stdin (at most `2 s` of it), so a custom `--timeout` is never spent twice <!-- gf:limit --> | `src/goodfence/agent/hook.py:510` (`_supervise`), `src/goodfence/agent/hook.py:472` (`_json_record`) |
+| Attachment checked before stdin is read; the Antigravity transport must first read its payload (same `1 MiB` cap and deadline) to learn the workspace, because Antigravity runs hooks from the directory of `hooks.json` | `src/goodfence/agent/hook.py:75` (`_check_worktree_attachment`), `src/goodfence/agent/hook.py:472` (`_json_record`) |
+| Cap enforcement on the recorded digest and total counts | `src/goodfence/agent/hook.py:219` (`_record_block_counts`) |
+| Stop binds the team marker and verifies policy presence, modes and bytes against HEAD, index and protected target before and after checking | `src/goodfence/agent/hook.py:285` (`_team_authority`) |
+| Private per-session counters locked and atomically replaced outside worktrees and Git administration | `src/goodfence/agent/safeio.py:326` (`mutate_private_state`) |
+| Gate refusal remains exit `2` at the cap and on errors; only a host adapter may exit `0`, after flushing one complete record: `continue=false` for Claude Code and Codex; for Antigravity, which fails open on any non-zero exit, `decision=continue` for a correction block and `{}` (stop allowed, cause on stderr) for a pass or a terminal halt | `src/goodfence/agent/hook.py:402` (`stop_transport`), `src/goodfence/agent/hook.py:472` (`_json_record`) |
+| **Antigravity fails open.** Antigravity treats a non-zero exit or unparsable stdout as "allow", so this transport cannot refuse a stop: a malformed payload (including a non-boolean `continuationActive`, non-UTF-8 input or a lone surrogate), an infrastructure or authority refusal and the loop cap all write `{}` and log the cause to stderr (a closed or broken stderr never costs the record). The local hook only asks the agent to keep fixing; Zone B CI on the protected target remains the authority | `src/goodfence/agent/hook.py:472` (`_json_record`), `rust/src/stop/adapter.rs` (`antigravity_with`) |
+| Antigravity's `continuationActive` is forwarded as `stop_hook_active`, so `false` on the same `conversationId` starts a new turn and re-arms the loop caps; absent stays absent (no reset) | `src/goodfence/agent/hook.py:429` (`_wire_payload`), `rust/src/stop/adapter.rs` (`parse_antigravity_payload`) |
+| Claude Code and Codex halt records fit in `4096` ASCII bytes including the newline. Truncation preserves complete JSON escapes and UTF-16 surrogate pairs. <!-- gf:limit --> | `src/goodfence/agent/hook.py:499` (`_bounded_record`), `rust/src/stop/adapter.rs` (`format_halt_json`) |
+| One Antigravity record of at most `4096` bytes, its reason cut at a character, written completely <!-- gf:limit --> | `src/goodfence/agent/hook.py:472` (`_json_record`), `rust/src/stop/adapter.rs` (`antigravity_record`) |
 | Pre-push checks Git objects for the proposed refs within a `120 s` deadline <!-- gf:limit --> | `src/goodfence/agent/prepush.py:648` (`run_hook_pre_push`) |
 | `PYTHON*` scrubbed except `PYTHONDONTWRITEBYTECODE` | `src/goodfence/agent/launch.py:18` (`build_safe_python_env`) |
 | `python -P -m goodfence`, no `sys.path` edits | `src/goodfence/agent/launch.py:28` (`build_safe_cmd`) |
@@ -262,7 +262,7 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 | `CI` or `GOODFENCE_NO_LOCAL_METRICS` vetoes local counts | `src/goodfence/impact.py:295-296` (`env_veto`) |
 | `.goodfence-no-local-metrics` marker in the worktree or HEAD vetoes | `src/goodfence/impact.py:50`, `:298` (`repo_veto`) |
 | `--enable-local` needs an interactive TTY | `src/goodfence/impact.py:396` |
-| State resolved outside worktrees; never inside the checked root | `src/goodfence/agent/safeio.py:167` (`state_dir_path`), `src/goodfence/impact.py:315` (`_open`) |
+| State resolved outside worktrees; never inside the checked root | `src/goodfence/agent/safeio.py:143` (`state_dir_path`), `src/goodfence/impact.py:315` (`_open`) |
 | Anonymous card is bucketed and at most `128` bytes | `src/goodfence/impact.py:449-456` (`card`) |
 | Every export failure prints one fixed line with no paths | `src/goodfence/impact.py:54` (`CARD_FAIL`), `:510`, `:529` |
 

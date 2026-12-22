@@ -1,0 +1,281 @@
+# Canonical Goodfence v0.17.0 Host Adapter Registry.
+# Source of truth for `src/goodfence/agent/hosts.py` and `rust/src/hosts.rs`.
+# Regenerate with: `python3 -I -B scripts/gen_hosts.py`
+# Verify parity with: `python3 -I -B scripts/gen_hosts.py --check`
+
+schema = 1
+default_stop_timeout_s = 20
+host_kill_tree_margin_s = 10
+
+[[host]]
+id = "claude-code"
+tier = 1
+enforcement_class = "gate"
+wire_protocol = "stop_exit2"
+config_shape = "nested_hooks_stop"
+auto_splice_user = true
+verified = true
+env_home_var = "CLAUDE_CONFIG_DIR"
+detect_dir = ".claude"
+config_rel = ".claude/settings.json"
+event_name = "Stop"
+timeout_value = 30
+timeout_unit = "s"
+supports_command_windows = false
+skill_client = "claude"
+skill_rel = ".claude/skills/goodfence"
+legacy_skill_rels = []
+snippet_rel = ".claude/CLAUDE.md"
+project_rules_rel = ""
+
+[[host]]
+id = "codex"
+tier = 1
+enforcement_class = "gate"
+wire_protocol = "stop_exit2"
+config_shape = "nested_hooks_stop"
+auto_splice_user = true
+verified = true
+env_home_var = "CODEX_HOME"
+detect_dir = ".codex"
+config_rel = ".codex/hooks.json"
+event_name = "Stop"
+timeout_value = 30
+timeout_unit = "s"
+supports_command_windows = true
+skill_client = "codex"
+skill_rel = ".agents/skills/goodfence"
+legacy_skill_rels = [".codex/skills/goodfence"]
+snippet_rel = ".codex/AGENTS.md"
+project_rules_rel = ""
+
+[[host]]
+id = "antigravity"
+tier = 1
+enforcement_class = "nudge"
+wire_protocol = "agy_continue"
+config_shape = "named_flat_stop"
+auto_splice_user = true
+verified = true
+env_home_var = ""
+detect_dir = ".gemini/config"
+config_rel = ".gemini/config/hooks.json"
+event_name = "Stop"
+timeout_value = 30
+timeout_unit = "s"
+supports_command_windows = false
+skill_client = "antigravity"
+skill_rel = ".gemini/config/skills/goodfence"
+legacy_skill_rels = [".gemini/antigravity/skills/goodfence"]
+snippet_rel = ""
+project_rules_rel = ""
+
+[[host]]
+id = "gemini-cli"
+tier = 2
+enforcement_class = "gate"
+wire_protocol = "after_agent_deny"
+config_shape = "nested_hooks_after_agent"
+auto_splice_user = false
+verified = false
+env_home_var = ""
+detect_dir = ".gemini"
+config_rel = ".gemini/settings.json"
+event_name = "AfterAgent"
+timeout_value = 30000
+timeout_unit = "ms"
+supports_command_windows = false
+skill_client = "gemini"
+skill_rel = ".gemini/skills/goodfence"
+legacy_skill_rels = []
+snippet_rel = ".gemini/GEMINI.md"
+project_rules_rel = ""
+
+[[host]]
+id = "cursor"
+tier = 2
+enforcement_class = "nudge"
+wire_protocol = "cursor_followup"
+config_shape = "versioned_flat_stop"
+auto_splice_user = false
+verified = false
+env_home_var = ""
+detect_dir = ".cursor"
+config_rel = ".cursor/hooks.json"
+event_name = "stop"
+timeout_value = 30
+timeout_unit = "s"
+supports_command_windows = false
+skill_client = ""
+skill_rel = ""
+legacy_skill_rels = []
+snippet_rel = ""
+project_rules_rel = ".cursor/rules/goodfence.mdc"
+
+[[host]]
+id = "vscode-copilot"
+tier = 2
+enforcement_class = "gate"
+wire_protocol = "agent_stop_block"
+config_shape = "versioned_agent_stop"
+auto_splice_user = false
+verified = false
+env_home_var = ""
+detect_dir = ".copilot"
+config_rel = ".copilot/hooks/goodfence.json"
+event_name = "agentStop"
+timeout_value = 30
+timeout_unit = "s"
+supports_command_windows = false
+skill_client = ""
+skill_rel = ""
+legacy_skill_rels = []
+snippet_rel = ""
+project_rules_rel = ".github/copilot-instructions.md"
+
+[[host]]
+id = "windsurf"
+tier = 2
+enforcement_class = "advisory"
+wire_protocol = "cascade_post"
+config_shape = "cascade_post_response"
+auto_splice_user = false
+verified = false
+env_home_var = ""
+detect_dir = ".codeium/windsurf"
+config_rel = ".codeium/windsurf/hooks.json"
+event_name = "post_cascade_response"
+timeout_value = 0
+timeout_unit = "none"
+supports_command_windows = false
+skill_client = ""
+skill_rel = ""
+legacy_skill_rels = []
+snippet_rel = ""
+project_rules_rel = ".windsurf/rules/goodfence.md"
+
+[[host]]
+id = "t3code"
+tier = 2
+enforcement_class = "passthrough"
+wire_protocol = "delegate"
+config_shape = "none"
+auto_splice_user = false
+verified = false
+env_home_var = "T3CODE_HOME"
+detect_dir = ".t3"
+config_rel = ".t3/userdata/settings.json"
+event_name = ""
+timeout_value = 0
+timeout_unit = "none"
+supports_command_windows = false
+skill_client = ""
+skill_rel = ""
+legacy_skill_rels = []
+snippet_rel = ""
+project_rules_rel = ""
+
+[[host]]
+id = "cline"
+tier = 2
+enforcement_class = "advisory"
+wire_protocol = "none"
+config_shape = "none"
+auto_splice_user = false
+verified = false
+env_home_var = ""
+detect_dir = ""
+config_rel = ""
+event_name = ""
+timeout_value = 0
+timeout_unit = "none"
+supports_command_windows = false
+skill_client = ""
+skill_rel = ""
+legacy_skill_rels = []
+snippet_rel = ""
+project_rules_rel = ".clinerules/goodfence.md"
+
+[[host]]
+id = "roo"
+tier = 2
+enforcement_class = "advisory"
+wire_protocol = "none"
+config_shape = "none"
+auto_splice_user = false
+verified = false
+env_home_var = ""
+detect_dir = ""
+config_rel = ""
+event_name = ""
+timeout_value = 0
+timeout_unit = "none"
+supports_command_windows = false
+skill_client = ""
+skill_rel = ""
+legacy_skill_rels = []
+snippet_rel = ""
+project_rules_rel = ".roo/rules/goodfence.md"
+
+[[host]]
+id = "opencode"
+tier = 2
+enforcement_class = "advisory"
+wire_protocol = "none"
+config_shape = "none"
+auto_splice_user = false
+verified = false
+env_home_var = ""
+detect_dir = ".config/opencode"
+config_rel = ".config/opencode/opencode.json"
+event_name = ""
+timeout_value = 0
+timeout_unit = "none"
+supports_command_windows = false
+skill_client = "opencode"
+skill_rel = ".config/opencode/skills/goodfence"
+legacy_skill_rels = []
+snippet_rel = ""
+project_rules_rel = ""
+
+[[host]]
+id = "zed"
+tier = 2
+enforcement_class = "advisory"
+wire_protocol = "none"
+config_shape = "none"
+auto_splice_user = false
+verified = false
+env_home_var = ""
+detect_dir = ".config/zed"
+config_rel = ""
+event_name = ""
+timeout_value = 0
+timeout_unit = "none"
+supports_command_windows = false
+skill_client = ""
+skill_rel = ""
+legacy_skill_rels = []
+snippet_rel = ""
+project_rules_rel = ".rules"
+
+[[host]]
+id = "aider"
+tier = 2
+enforcement_class = "advisory"
+wire_protocol = "none"
+config_shape = "none"
+auto_splice_user = false
+verified = false
+env_home_var = ""
+detect_dir = ""
+config_rel = ""
+event_name = ""
+timeout_value = 0
+timeout_unit = "none"
+supports_command_windows = false
+skill_client = ""
+skill_rel = ""
+legacy_skill_rels = []
+snippet_rel = ""
+project_rules_rel = "CONVENTIONS.md"

@@ -9,6 +9,7 @@ import errno
 import fcntl
 import hashlib
 import os
+import re
 import secrets
 import select
 import stat
@@ -17,39 +18,14 @@ import time
 from pathlib import Path
 
 from goodfence.source_io import (
-    LayerInputReadError,
-    UnsafePathError,
-    _DIR_FLAGS,
-    _FileId,
-    _READ_FLAGS,
-    _ReadMap,
-    _check_listing_dir,
-    _child_dir,
-    _identity,
-    _layer_listing,
-    _legacy_stat,
-    _path_handle,
-    _read_at,
-    _record_worktree_identity,
-    _record_worktree_path,
-    _source_identity,
-    _split_safe_rel,
-    _trusted,
-    sticky_temp,
-    _verify_sources,
-    _worktree_checks,
-    _worktree_reads,
-    _worktree_walk,
-    layer_worktree_stat,
-    list_nongit_layer_paths,
-    open_dir_nofollow,
-    private_leaf,
-    read_layer_worktree_bytes,
-    read_worktree_source_bytes,
-    safe_read_repo_file,
-    track_layer_listing,
-    track_worktree_reads,
-    verify_worktree_reads,
+    LayerInputReadError, UnsafePathError,
+    _DIR_FLAGS, _FileId, _READ_FLAGS, _ReadMap,
+    _check_listing_dir, _child_dir, _identity, _layer_listing, _legacy_stat, _path_handle, _read_at,
+    _record_worktree_identity, _record_worktree_path, _source_identity, _split_safe_rel, _trusted,
+    _verify_sources, _worktree_checks, _worktree_reads, _worktree_walk,
+    layer_worktree_stat, list_nongit_layer_paths, open_dir_nofollow, private_leaf,
+    read_layer_worktree_bytes, read_worktree_source_bytes, safe_read_repo_file, sticky_temp,
+    track_layer_listing, track_worktree_reads, verify_worktree_reads,
 )
 
 
@@ -242,7 +218,7 @@ def ensure_state_dir(*subdirs: str, repo: Path | None = None) -> Path:
     return ensure_state_dir_identity(*subdirs, repo=repo)[0]
 
 
-def read_state_file(subdir: str, name: str, *, repo: Path) -> bytes:
+def read_state_file(subdir: str, name: str, *, repo: Path | None = None) -> bytes:
     _, fd = _open_state_dir((subdir,), create=False, repo=repo)
     try:
         return _read_at(fd, name, 1024**2, private=True)[0]
@@ -321,6 +297,7 @@ def _locked_rmw_at(
     dir_fd: int, target: Path, lock_key: str, transform: Callable[[str], str], *,
     default_mode: int, deadline: float | None = None, max_bytes: int = 32 * 1024**2,
     repo: Path | None = None, enforce_mode: bool = False, lock_parent: bool = False, private: bool = False,
+    after_commit: Callable[[], None] | None = None,
 ) -> tuple[Path, bool]:
     """Private mode reads owner-only single-link files, passes None for a missing target and fsyncs the directory."""
     try:
@@ -333,18 +310,20 @@ def _locked_rmw_at(
                 existing, mode = (None if private else ""), None
             updated = transform(existing)
             target_mode = default_mode if enforce_mode or private or mode is None else mode
-            if updated == existing and mode == target_mode:
-                return target, False
-            data = updated.encode("utf-8")
-            if len(data) > max_bytes:
-                raise UnsafePathError(f"updated file exceeds {max_bytes} bytes: {target}")
-            _replace_at(dir_fd, target.name, data, target_mode, fsync_dir=private)
-            return target, True
+            changed = updated != existing or (not private and mode != target_mode)
+            if changed:
+                data = updated.encode("utf-8")
+                if len(data) > max_bytes:
+                    raise UnsafePathError(f"updated file exceeds {max_bytes} bytes: {target}")
+                _replace_at(dir_fd, target.name, data, target_mode, fsync_dir=private)
+            if after_commit is not None:
+                after_commit()  # Still under the lock, including for an already-current file.
+            return target, changed
     finally:
         os.close(dir_fd)
 
 
-def mutate_private_state(root, name, identity, transform, *, deadline, max_bytes):
+def mutate_private_state(root, name, identity, transform, *, deadline, max_bytes, after_commit=None):
     """Serialize a session update on its private directory, including durable replacement."""
     if _split_safe_rel(name) != [name]:
         raise UnsafePathError("invalid session state name")
@@ -353,7 +332,7 @@ def mutate_private_state(root, name, identity, transform, *, deadline, max_bytes
         os.close(fd)
         raise UnsafePathError("session directory lost privacy")
     _locked_rmw_at(fd, root / name, name, transform, default_mode=0o600, deadline=deadline,
-                   max_bytes=max_bytes, lock_parent=True, private=True)
+                   max_bytes=max_bytes, lock_parent=True, private=True, after_commit=after_commit)
 
 
 def safe_rmw_repo_file(
@@ -498,8 +477,8 @@ def safe_rmw_home_file(
 
 
 @contextmanager
-def open_home_directory(path: Path, *, create: bool = False):
-    resolved, fd = _path_handle(path, directory=True, create=create)
+def open_home_directory(path: Path, *, create: bool = False, follow_links: bool = True):
+    resolved, fd = _path_handle(path, directory=True, create=create, follow_links=follow_links)
     try:
         yield resolved, fd
     finally:
@@ -531,3 +510,91 @@ def read_stdin_bounded(deadline: float, *, limit: int = 1024**2, wait_s: float =
             break
         raw.extend(chunk)
     return bytes(raw)
+
+
+def _is_upg_group(uid: int, gid: int) -> bool:
+    """Require matching Linux NSS records and exactly one matching local account."""
+    if uid == 0 or not sys.platform.startswith("linux"):
+        return False
+    try:
+        import grp
+        import pwd
+
+        pw, gr = pwd.getpwuid(uid), grp.getgrgid(gid)
+        owner = pw.pw_name
+        if (not owner or pw.pw_uid != uid or pw.pw_gid != gid or gr.gr_gid != gid
+                or gr.gr_name != owner or any(member != owner for member in gr.gr_mem)):
+            return False
+        found = False
+        for line in Path("/etc/passwd").read_bytes().decode("utf-8").split("\n"):
+            if not line or line.startswith("#"):
+                continue
+            name, _, user, group, _, _, _ = line.split(":")
+            if not name or not all(re.fullmatch(r"[+]?[0-9]+", n) for n in (user, group)):
+                return False
+            u, g = int(user), int(group)
+            if max(u, g) > 0xffffffff:
+                return False
+            if name == owner or u == uid or g == gid:
+                if found or (name, u, g) != (owner, uid, gid):
+                    return False
+                found = True
+        return found
+    except (ImportError, KeyError, OSError, OverflowError, ValueError):
+        return False
+
+
+def _read_home_strict_at(fd: int, name: str, limit: int) -> bytes:
+    # owned=True requires the effective uid, a regular file and no world write.
+    raw, st = _read_at(fd, name, limit, owned=True)
+    if st.st_nlink != 1:
+        raise UnsafePathError(f"refusing multiply linked file: {name}")
+    if st.st_mode & 0o020 and (st.st_uid == 0 or not _is_upg_group(st.st_uid, st.st_gid)):
+        raise UnsafePathError(f"refusing group-writable file: {name}")
+    return raw
+
+
+def safe_read_home_file_strict(path: Path, *, limit: int = 1024**2) -> bytes:
+    with open_home_directory(path.parent, follow_links=False) as (_, fd):
+        return _read_home_strict_at(fd, path.name, limit)
+
+
+def safe_rmw_home_file_strict(
+    path: Path, transform: Callable[[bytes | None], bytes | None], *,
+    expected_pre_sha256: str | None = None, limit: int = 1024**2,
+) -> tuple[Path, bool]:
+    """Private byte RMW. None denotes absence/removal, an empty expected hash requires absence."""
+    target, fd = _path_handle(path, directory=False, create=True, mode=0o700, follow_leaf=False,
+                              follow_links=False)
+
+    def read():
+        try:
+            return _read_home_strict_at(fd, target.name, limit)
+        except FileNotFoundError:
+            return None
+
+    try:
+        with locked_path(f"home:{target}"):
+            before = read()
+            digest = "" if before is None else hashlib.sha256(before).hexdigest()
+            if expected_pre_sha256 is not None and expected_pre_sha256 != digest:
+                raise UnsafePathError(f"pre-image mismatch: {target}")
+            after = transform(before)
+            if before == after:
+                return target, False
+
+            def check():
+                if read() != before or _identity(os.fstat(fd)) != _identity(target.parent.lstat()):
+                    raise UnsafePathError(f"changed during update: {target}")
+
+            if after is None:
+                check()
+                os.unlink(target.name, dir_fd=fd)
+                os.fsync(fd)
+            elif len(after) > limit:
+                raise UnsafePathError(f"updated file exceeds {limit} bytes: {target}")
+            else:
+                _replace_at(fd, target.name, after, 0o600, fsync_dir=True, before_replace=check)
+            return target, True
+    finally:
+        os.close(fd)

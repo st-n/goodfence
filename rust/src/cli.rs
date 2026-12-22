@@ -31,6 +31,17 @@ pub fn dispatch(args: &[String]) -> i32 {
     if args[0] == "upgrade" {
         return crate::upgrade::run(&args[1..], VERSION);
     }
+    if args[0] == "setup" {
+        return crate::setup::run_setup(&args[1..]);
+    }
+    if args[0] == "doctor"
+        && matches!(
+            args.get(1..).map(|rest| rest.iter().map(String::as_str).collect::<Vec<_>>()),
+            Some(ref r) if r.as_slice() == ["--install"] || r.as_slice() == ["--install", "--json"] || r.as_slice() == ["--json", "--install"]
+        )
+    {
+        return crate::setup::run_doctor_install(&args[1..]);
+    }
     if args[0] == "lease-check" {
         return dispatch_lease_check(&args[1..]);
     }
@@ -77,10 +88,12 @@ fn dispatch_hook(args: &[String]) -> FenceResult<i32> {
     let mut it = args.iter().map(String::as_str);
     let command = it
         .next()
-        .ok_or_else(|| invalid("expected stop or stop-config"))?;
+        .ok_or_else(|| invalid("expected stop, stop-config, or test"))?;
+    if command == "test" {
+        return crate::setup::run_hook_test(&args[1..]);
+    }
     let mut no_cache = cache_veto();
     let mut aliases = Vec::new();
-    #[cfg(windows)]
     let mut shell = None;
     let mut opts = stop::StopArgs {
         root: ".".into(),
@@ -103,10 +116,13 @@ fn dispatch_hook(args: &[String]) -> FenceResult<i32> {
             return Err(invalid(format!("missing value for {flag}")));
         }
         match flag {
-            #[cfg(windows)]
             "--shell" if command == "stop-config" && shell.is_none() => shell = Some(value),
             "--host" if opts.host.is_none() => {
-                opts.host = Some(stop::adapter::validate_config_host(value)?.into());
+                opts.host = Some(if command == "stop" {
+                    stop::adapter::validate_transport_host(value)?.into()
+                } else {
+                    stop::adapter::validate_config_host(value)?.into()
+                });
             }
             _ if command == "stop" => aliases.extend([flag, value]),
             _ => return Err(invalid(format!("unsupported hook argument {flag}"))),
@@ -127,15 +143,21 @@ fn dispatch_hook(args: &[String]) -> FenceResult<i32> {
                 .host
                 .as_deref()
                 .ok_or_else(|| invalid("missing --host"))?;
-            #[cfg(windows)]
             if let Some(shell) = shell {
-                println!("{}", stop::adapter::windows_stop_config(host, shell)?);
+                println!(
+                    "{}",
+                    stop::adapter::stop_config_for_exe_with_shell(
+                        host,
+                        &crate::supervisor::verified_current_exe()?,
+                        Some(shell)
+                    )?
+                );
                 return Ok(0);
             }
             println!("{}", stop::stop_config(host)?);
             Ok(0)
         }
-        _ => Err(invalid("expected stop or stop-config")),
+        _ => Err(invalid("expected stop, stop-config, or test")),
     }
 }
 
