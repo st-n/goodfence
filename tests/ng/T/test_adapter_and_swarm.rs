@@ -540,14 +540,14 @@ fn t5_qa_m3_1_sixteen_way_concurrent_stop_swarm_same_and_disjoint_sessions() {
         assert_eq!(r["report_digest"].as_str().map(str::len), Some(64));
         let sess_name = format!("disjoint-sess-{i}");
         let sfile = repo_state_dir.join(crate::stop::SessionStore::session_file_name(&sess_name));
-        let metadata = std::fs::metadata(&sfile).unwrap_or_else(|e| panic!("{sess_name}: {e}, receipt {r}"));
-        assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
-        let st: Value = serde_json::from_slice(&std::fs::read(&sfile).unwrap()).unwrap();
         if i % 2 == 0 {
             assert_eq!(r["gate_exit"].as_i64(), Some(0));
             assert_eq!(r["transport_exit"].as_i64(), Some(0));
-            assert_eq!(st, json!({}));
+            assert!(!sfile.try_exists().unwrap(), "unexpected state for {sess_name}: {r}");
         } else {
+            let metadata = std::fs::metadata(&sfile).unwrap_or_else(|e| panic!("{sess_name}: {e}, receipt {r}"));
+            assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
+            let st: Value = serde_json::from_slice(&std::fs::read(&sfile).unwrap()).unwrap();
             assert_eq!(r["gate_exit"].as_i64(), Some(2));
             assert_eq!(r["transport_exit"].as_i64(), Some(2));
             assert_eq!(st["total_blocks"].as_u64(), Some(1));

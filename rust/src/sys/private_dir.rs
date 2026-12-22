@@ -84,6 +84,78 @@ impl SafeDirHandle {
         Ok(client)
     }
 
+    fn step_profile_client(&self, name: &str, create: bool) -> FenceResult<Self> {
+        paths::validate_single_component(name)?;
+        match self.lookup_child(name)? {
+            Some(entry) if entry.kind == crate::types::EntryKind::Dir => self.open_profile_client(name),
+            Some(_) => Err(FenceError::new(
+                ErrorKind::CustodyEscape,
+                "goodfence-profile-dir",
+                "expected a plain directory",
+            )),
+            None if create => {
+                let dir = self.ensure_profile_dir(name)?;
+                #[cfg(unix)]
+                super::unix::verify_root_owner(&fstat_fd(dir.fd)?)?;
+                Ok(dir)
+            }
+            None => self.open_profile_client(name),
+        }
+    }
+
+    /// Walk a multi-segment relative client path without following links, verifying plain directories and Unix ownership.
+    pub(crate) fn open_profile_client_rel(&self, parts: &[&str]) -> FenceResult<Self> {
+        let Some((&first, rest)) = parts.split_first() else {
+            return Err(refused());
+        };
+        let mut cur = self.step_profile_client(first, false)?;
+        for &part in rest {
+            cur = cur.step_profile_client(part, false)?;
+        }
+        Ok(cur)
+    }
+
+    /// Walk a multi-segment relative client path, returning `Ok(None)` if any segment does not exist yet.
+    pub(crate) fn try_open_profile_client_rel(&self, parts: &[&str]) -> FenceResult<Option<Self>> {
+        let Some((&first, rest)) = parts.split_first() else {
+            return Err(refused());
+        };
+        let step = |parent: &Self, name: &str| -> FenceResult<Option<Self>> {
+            paths::validate_single_component(name)?;
+            match parent.lookup_child(name)? {
+                None => Ok(None),
+                Some(entry) if entry.kind == crate::types::EntryKind::Dir => parent.open_profile_client(name).map(Some),
+                Some(_) => Err(FenceError::new(
+                    ErrorKind::CustodyEscape,
+                    "goodfence-profile-dir",
+                    "expected a plain directory",
+                )),
+            }
+        };
+        let Some(mut cur) = step(self, first)? else {
+            return Ok(None);
+        };
+        for &part in rest {
+            let Some(next) = step(&cur, part)? else {
+                return Ok(None);
+            };
+            cur = next;
+        }
+        Ok(Some(cur))
+    }
+
+    /// Walk and create missing segments of a multi-segment relative client path without following links.
+    pub(crate) fn ensure_profile_client_rel(&self, parts: &[&str]) -> FenceResult<Self> {
+        let Some((&first, rest)) = parts.split_first() else {
+            return Err(refused());
+        };
+        let mut cur = self.step_profile_client(first, true)?;
+        for &part in rest {
+            cur = cur.step_profile_client(part, true)?;
+        }
+        Ok(cur)
+    }
+
     pub(crate) fn create_private_child(&self, name: &str) -> FenceResult<Self> {
         paths::validate_single_component(name)?;
         private(child(self, name, true)?)

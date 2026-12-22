@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 use std::{thread, time::{Duration, Instant}};
 
 pub const MAX_STATE_BYTES: u64 = 1024 * 1024;
+pub const MAX_REARMS_PER_REPO: u64 = 32;
+pub const REARM_EXHAUSTED_CAP: u64 = MAX_REARMS_PER_REPO + 1;
 
 fn err(kind: ErrorKind, code: &'static str, msg: impl Into<String>) -> FenceError {
     FenceError::new(kind, code, msg)
@@ -117,13 +119,73 @@ impl SessionData {
     }
 }
 
+fn parse_rearms(raw: &[u8]) -> FenceResult<u64> {
+    let Value::Object(map) = parse_strict_json(raw)? else {
+        return Err(err(ErrorKind::IoRefusal, "goodfence-rearms-corrupt", "invalid rearms state"));
+    };
+    if map.len() != 2 || map.get("schema").and_then(Value::as_u64) != Some(1) {
+        return Err(err(ErrorKind::IoRefusal, "goodfence-rearms-corrupt", "invalid rearms schema"));
+    }
+    let Some(rearms) = map.get("rearms").and_then(Value::as_u64) else {
+        return Err(err(ErrorKind::IoRefusal, "goodfence-rearms-corrupt", "invalid rearms count"));
+    };
+    if rearms > REARM_EXHAUSTED_CAP {
+        return Err(err(ErrorKind::IoRefusal, "goodfence-rearms-corrupt", "rearms count out of range"));
+    }
+    Ok(rearms)
+}
+
+fn acquire_lock_file(dir: &SafeDirHandle, dir_path: &Path, lock_name: &str, deadline: Instant) -> FenceResult<std::fs::File> {
+    #[cfg(windows)]
+    let lock_file = {
+        let _ = dir_path;
+        dir.open_session_lock(lock_name)?
+    };
+    #[cfg(unix)]
+    let lock_file = {
+        let _ = dir;
+        let lock_path = dir_path.join(lock_name);
+        let mut opts = OpenOptions::new();
+        opts.read(true).write(true).create(true);
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+        let lock_file = opts.open(&lock_path)
+            .map_err(|e| err(ErrorKind::IoRefusal, "goodfence-state-lock-open", format!("cannot open state lock: {e}")))?;
+        use std::os::unix::fs::MetadataExt;
+        let m = lock_file.metadata().map_err(|e| err(ErrorKind::IoRefusal, "goodfence-state-lock-stat", e.to_string()))?;
+        if !m.is_file() || m.uid() != sys::current_euid() || (m.mode() & 0o077) != 0 {
+            return Err(err(ErrorKind::UnsafeAcl, "goodfence-state-lock-acl", "unsafe state lock file"));
+        }
+        lock_file
+    };
+    let jitter = u64::from(std::process::id() % 5) + 1;
+    loop {
+        match lock_file.try_lock() {
+            Ok(()) => return Ok(lock_file),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                let now = Instant::now();
+                if now >= deadline {
+                    return Err(err(ErrorKind::IoRefusal, "goodfence-state-lock-timeout", "timed out acquiring state lock"));
+                }
+                thread::sleep(Duration::from_millis(jitter).min(deadline.saturating_duration_since(now)));
+            }
+            Err(std::fs::TryLockError::Error(e)) => {
+                return Err(err(ErrorKind::IoRefusal, "goodfence-state-lock", format!("state lock failed: {e}")));
+            }
+        }
+    }
+}
+
 pub struct SessionStore {
     dir: SafeDirHandle,
     dir_path: PathBuf,
+    rearms_dir: SafeDirHandle,
+    rearms_dir_path: PathBuf,
+    repo_hash: String,
 }
 
 impl SessionStore {
-    /// Open or create the repo-scoped private `0700` session directory outside any Git root.
+    /// Open or create the repo-scoped private `0700` session directory and sibling `hook-rearms` backstop directory outside any Git root.
     pub(crate) fn open_with_base(admin: &Admin, override_base: Option<&Path>) -> FenceResult<Self> {
         let base = match override_base {
             Some(p) => { validate_state_base_path(p)?; p.to_path_buf() }
@@ -140,6 +202,11 @@ impl SessionStore {
         let hook_state_dir = base_dir.create_private_child("hook-state")?;
         verify_owner_private_dir(&hook_state_dir, &hook_state_path)?;
 
+        let hook_rearms_path = canon_base.join("hook-rearms");
+        let hook_rearms_dir = base_dir.create_private_child("hook-rearms")?;
+        custody::assert_confined(&hook_rearms_dir.canonical_root_key()?, &admin.forbidden)?;
+        verify_owner_private_dir(&hook_rearms_dir, &hook_rearms_path)?;
+
         #[cfg(unix)]
         let repo_hash = { use std::os::unix::ffi::OsStrExt; sha256_hex(admin.root.path().as_os_str().as_bytes()) };
         #[cfg(not(unix))]
@@ -149,13 +216,20 @@ impl SessionStore {
         let repo_dir = hook_state_dir.create_private_child(&repo_hash)?;
         custody::assert_confined(&repo_dir.canonical_root_key()?, &admin.forbidden)?;
         verify_owner_private_dir(&repo_dir, &repo_dir_path)?;
-        Ok(Self { dir: repo_dir, dir_path: repo_dir_path })
+        Ok(Self {
+            dir: repo_dir,
+            dir_path: repo_dir_path,
+            rearms_dir: hook_rearms_dir,
+            rearms_dir_path: hook_rearms_path,
+            repo_hash,
+        })
     }
 
     pub fn dir_path(&self) -> &Path { &self.dir_path }
+    pub fn rearms_file_path(&self) -> PathBuf { self.rearms_dir_path.join(format!("{}.json", self.repo_hash)) }
     pub fn session_file_name(session_id: &str) -> String { format!("{}.json", sha256_hex(session_id.as_bytes())) }
 
-    fn mutate_locked<T>(&self, session_id: &str, deadline: Instant, f: impl FnOnce(&mut SessionData) -> T) -> FenceResult<T> {
+    fn mutate_locked<T>(&self, session_id: &str, deadline: Instant, f: impl FnOnce(&mut SessionData) -> (bool, T)) -> FenceResult<T> {
         verify_owner_private_dir(&self.dir, &self.dir_path)?;
         // Python (`safeio._locked_rmw_at`) serializes on the directory descriptor, so Unix takes that lock first.
         // A fresh descriptor keeps it distinct from other threads' locks. `<hash>.lock` below still serializes
@@ -168,40 +242,8 @@ impl SessionStore {
             dir_lock = lock_dir.state_lock_until(deadline)?;
         }
         let state_name = Self::session_file_name(session_id);
-        #[cfg(windows)]
-        let lock_file = self.dir.open_session_lock(&format!("{}.lock", sha256_hex(session_id.as_bytes())))?;
-        #[cfg(unix)]
-        let lock_file = {
-            let lock_path = self.dir_path.join(&state_name).with_extension("lock");
-            let mut opts = OpenOptions::new();
-            opts.read(true).write(true).create(true);
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
-            let lock_file = opts.open(&lock_path)
-                .map_err(|e| err(ErrorKind::IoRefusal, "goodfence-state-lock-open", format!("cannot open state lock: {e}")))?;
-            use std::os::unix::fs::MetadataExt;
-            let m = lock_file.metadata().map_err(|e| err(ErrorKind::IoRefusal, "goodfence-state-lock-stat", e.to_string()))?;
-            if !m.is_file() || m.uid() != sys::current_euid() || (m.mode() & 0o077) != 0 {
-                return Err(err(ErrorKind::UnsafeAcl, "goodfence-state-lock-acl", "unsafe state lock file"));
-            }
-            lock_file
-        };
-        let jitter = u64::from(std::process::id() % 5) + 1;
-        loop {
-            match lock_file.try_lock() {
-                Ok(()) => break,
-                Err(std::fs::TryLockError::WouldBlock) => {
-                    let now = Instant::now();
-                    if now >= deadline {
-                        return Err(err(ErrorKind::IoRefusal, "goodfence-state-lock-timeout", "timed out acquiring state lock"));
-                    }
-                    thread::sleep(Duration::from_millis(jitter).min(deadline.saturating_duration_since(now)));
-                }
-                Err(std::fs::TryLockError::Error(e)) => {
-                    return Err(err(ErrorKind::IoRefusal, "goodfence-state-lock", format!("state lock failed: {e}")));
-                }
-            }
-        }
+        let lock_name = format!("{}.lock", sha256_hex(session_id.as_bytes()));
+        let lock_file = acquire_lock_file(&self.dir, &self.dir_path, &lock_name, deadline)?;
         let outcome = (|| -> FenceResult<T> {
             verify_owner_private_dir(&self.dir, &self.dir_path)?;
             let mut data = match git::entry(&self.dir, &state_name)? {
@@ -211,14 +253,77 @@ impl SessionStore {
                 }
                 Some(_) => return Err(err(ErrorKind::UnsafeAcl, "goodfence-state-nonfile", "session state is not a file")),
             };
-            let res = f(&mut data);
-            sys::atomic_write_private(&self.dir, &state_name, &data.to_json_bytes()?)?;
+            let (changed, res) = f(&mut data);
+            if changed {
+                sys::atomic_write_private(&self.dir, &state_name, &data.to_json_bytes()?)?;
+            }
             Ok(res)
         })();
         let _ = lock_file.unlock();
         #[cfg(unix)]
         drop(dir_lock);
         outcome
+    }
+
+    fn mutate_rearms_locked<T>(&self, deadline: Instant, f: impl FnOnce(u64) -> (Option<u64>, T)) -> FenceResult<T> {
+        verify_owner_private_dir(&self.rearms_dir, &self.rearms_dir_path)?;
+        #[cfg(unix)]
+        let (lock_dir, dir_lock);
+        #[cfg(unix)]
+        {
+            lock_dir = self.rearms_dir.reopen()?;
+            dir_lock = lock_dir.state_lock_until(deadline)?;
+        }
+        let rearms_name = format!("{}.json", self.repo_hash);
+        let lock_name = format!("{}.lock", self.repo_hash);
+        let lock_file = acquire_lock_file(&self.rearms_dir, &self.rearms_dir_path, &lock_name, deadline)?;
+        let outcome = (|| -> FenceResult<T> {
+            verify_owner_private_dir(&self.rearms_dir, &self.rearms_dir_path)?;
+            let current = match git::entry(&self.rearms_dir, &rearms_name)? {
+                None => 0,
+                Some(meta) if meta.kind == EntryKind::File => {
+                    self.rearms_dir.verify_single_link(&rearms_name, &meta.identity)?;
+                    parse_rearms(&custody::acl::read_private(&self.rearms_dir, &rearms_name, MAX_STATE_BYTES)?)?
+                }
+                Some(_) => {
+                    return Err(err(
+                        ErrorKind::UnsafeAcl,
+                        "goodfence-rearms-nonfile",
+                        "rearms state is not a file",
+                    ));
+                }
+            };
+            let (next, res) = f(current);
+            if let Some(n) = next {
+                let body = format!("{{\"schema\":1,\"rearms\":{n}}}\n");
+                sys::atomic_write_private(&self.rearms_dir, &rearms_name, body.as_bytes())?;
+            }
+            Ok(res)
+        })();
+        let _ = lock_file.unlock();
+        #[cfg(unix)]
+        drop(dir_lock);
+        outcome
+    }
+
+    /// Observe (and charge +1 if `fresh_cycle`) the repo-wide T2 termination backstop counter (`R_MAX = 32`).
+    pub fn observe_rearm(&self, fresh_cycle: bool, deadline: Instant) -> FenceResult<u64> {
+        self.mutate_rearms_locked(deadline, |current| {
+            if fresh_cycle {
+                let next = current.saturating_add(1).min(REARM_EXHAUSTED_CAP);
+                (Some(next), next)
+            } else {
+                (None, current)
+            }
+        })
+    }
+
+    /// Reset repo-wide T2 rearms counter on a validated attached-repo clean verdict.
+    /// Still validates any existing rearms file so corruption fails closed.
+    pub fn reset_rearms(&self, deadline: Instant) -> FenceResult<()> {
+        self.mutate_rearms_locked(deadline, |current| {
+            if current > 0 { (Some(0), ()) } else { (None, ()) }
+        })
     }
 
     /// Count one denial. `seed` is the first attribution of a cycle: stored only when none exists, and never on a
@@ -239,18 +344,18 @@ impl SessionStore {
             } else if sess.impact.is_none() {
                 sess.impact = seed;
             }
-            BlockCounts { identical_blocks: identical, total_blocks: total }
+            (true, BlockCounts { identical_blocks: identical, total_blocks: total })
         })
     }
 
     /// Clear the session after a clean pass. The stored seed comes back only if a denial was actually counted.
     pub fn reset_session(&self, session_id: &str, deadline: Instant) -> FenceResult<Option<[String; 2]>> {
         self.mutate_locked(session_id, deadline, |sess| {
-            let taken = if sess.total_blocks > 0 { sess.impact.take() } else { None };
-            sess.blocks.clear();
-            sess.total_blocks = 0;
-            sess.impact = None;
-            taken
+            if sess.total_blocks == 0 && sess.impact.is_none() {
+                return (false, None);
+            }
+            let previous = std::mem::take(sess);
+            (true, previous.impact.filter(|_| previous.total_blocks > 0))
         })
     }
 }

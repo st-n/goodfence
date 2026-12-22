@@ -8,18 +8,17 @@ Hook settings are read bounded and never through a symlinked leaf; nothing here 
 from __future__ import annotations
 
 import errno
-import json
 import os
 import re
-import shlex
 import stat
 from pathlib import Path
-from typing import Any
 
 from goodfence import __version__
-from goodfence.agent.safeio import safe_read_home_file
+from goodfence.agent.hosts import HOSTS, HOST_BY_ID, HostSpec, resolve_config_path, resolve_host_root
+from goodfence.agent.jsonsplice import owned_command, runs_goodfence_stop as runs_goodfence_stop
+from goodfence.agent.safeio import safe_read_home_file_strict
 
-CLIENTS = ("claude", "codex", "gemini")
+CLIENTS = {h.skill_client: h for h in HOSTS if h.skill_client}
 CURRENT, STALE, BROKEN, FOREIGN = "current", "stale", "broken", "foreign"
 _VERSION_DIR = re.compile(r"[0-9]+(?:\.[0-9]+)+(?:[a-z]+[0-9]+)?")
 
@@ -29,8 +28,38 @@ def managed_root(home: Path) -> Path:
     return home / ".config" / "goodfence" / "skills"
 
 
+def host_path(home: Path, spec: HostSpec, rel: str) -> Path:
+    if spec.env_home_var and rel.startswith(spec.detect_dir + "/"):
+        return resolve_host_root(home, spec) / Path(rel).relative_to(spec.detect_dir)
+    return home / rel
+
+
 def link_path(home: Path, client: str) -> Path:
-    return home / f".{client}" / "skills" / "goodfence"
+    spec = CLIENTS[client]
+    return host_path(home, spec, spec.skill_rel)
+
+
+def skill_paths(home: Path, spec: HostSpec, *, creating_host: bool = False) -> list[Path]:
+    paths = [link_path(home, spec.skill_client)]
+    for rel in spec.legacy_skill_rels:
+        path = host_path(home, spec, rel)
+        if path.parent.parent.is_dir() or (creating_host and path.parent.parent == resolve_host_root(home, spec)):
+            paths.append(path)
+    return paths
+
+
+def detected(home: Path, spec: HostSpec) -> bool:
+    root = resolve_host_root(home, spec)
+    if spec.id == "antigravity" and (home / ".gemini/antigravity").is_dir():
+        return True
+    if spec.id == "t3code":
+        override = os.environ.get(spec.env_home_var, "").strip()
+        return resolve_config_path(home, spec).is_file() or (os.path.isabs(override) and root.is_dir())
+    if spec.id == "vscode-copilot" and (home / ".vscode").is_dir():
+        return True
+    if spec.id == "windsurf" and (home / ".windsurf").is_dir():
+        return True
+    return root.is_dir() if root else (home / ("." + spec.id)).is_dir()
 
 
 def _target(link: Path) -> Path | None:
@@ -41,6 +70,12 @@ def _target(link: Path) -> Path | None:
         return Path(os.path.abspath(link.parent / os.readlink(link)))
     except OSError:
         return None
+
+
+def skill_in_use(home: Path, source: Path, removing: set[Path]) -> bool:
+    """Keep a shared version directory while another host still points at it."""
+    return any(link not in removing and _target(link) == source
+               for spec in CLIENTS.values() for link in skill_paths(home, spec))
 
 
 def classify(link: Path, home: Path, version: str = __version__) -> tuple[str, str] | None:
@@ -63,78 +98,33 @@ def classify(link: Path, home: Path, version: str = __version__) -> tuple[str, s
 
 def scan_skill_links(home: Path, version: str = __version__) -> dict[str, tuple[str, str]]:
     """Per client with an entry: its `(state, version_folder)`. Clients without a link are omitted."""
-    found = {client: classify(link_path(home, client), home, version) for client in CLIENTS}
-    return {client: state for client, state in found.items() if state is not None}
+    found = {}
+    for client, spec in CLIENTS.items():
+        for path in skill_paths(home, spec):
+            if state := classify(path, home, version):
+                name = client if client not in found else f"{client} (legacy)"
+                found[name] = state
+    return found
 
 
-# Per `--host`: the directory that marks the harness installed and the file holding its Stop hooks.
-# `~/.gemini` alone is Gemini CLI; only Antigravity CLI has `~/.gemini/config`.
-STOP_HOOK_FILES = {
-    "claude-code": (".claude", ".claude/settings.json"),
-    "codex": (".codex", ".codex/hooks.json"),
-    "antigravity": (".gemini/config", ".gemini/config/hooks.json"),
-}
-# The `--host` values a host's file may name. Antigravity fails open on any other record, so it must name itself.
-_HOSTS = {"claude-code": ("claude-code", "claude", None), "codex": ("codex", None), "antigravity": ("antigravity",)}
+STOP_HOOK_FILES = {h.id: (h.detect_dir, h.config_rel) for h in HOSTS if h.config_shape != "none"}
 CONFIGURED, MISSING, SYMLINKED = "configured", "missing", "symlinked"
-_MAX_HOOK_SETTINGS = 1024**2
-
-
-def _stop_handlers(host: str, doc: Any) -> list[Any]:
-    """Claude Code and Codex nest `hooks.Stop[].hooks[]`; Antigravity names each hook with a flat `Stop` list
-    and skips a named hook that is not enabled."""
-    if not isinstance(doc, dict):
-        return []
-    if host == "antigravity":
-        lists = [hook.get("Stop") for hook in doc.values() if isinstance(hook, dict) and hook.get("enabled", True) is True]
-        return [h for handlers in lists if isinstance(handlers, list) for h in handlers]
-    hooks = doc.get("hooks")
-    groups = hooks.get("Stop") if isinstance(hooks, dict) else None
-    groups = groups if isinstance(groups, list) else []
-    return [h for g in groups if isinstance(g, dict) and isinstance(g.get("hooks"), list) for h in g["hooks"]]
-
-
-def _is_goodfence_prefix(prefix: list[str]) -> bool:
-    def prog(w: str) -> str: return w.replace("\\", "/").rpartition("/")[2].lower().removesuffix(".exe")
-    i = 1 if prefix and prog(prefix[0]) == "env" else 0
-    while i < len(prefix) and "=" in prefix[i] and not prefix[i].startswith(("=", "-")): i += 1
-    cmd = prefix[i:]
-    p0 = prog(cmd[0]) if cmd else ""
-    return ((len(cmd) == 1 and p0 in {"goodfence", "goodfence-native"})
-            or (len(cmd) == 2 and p0 == "uvx" and cmd[1] == "goodfence")
-            or (len(cmd) >= 3 and (p0 == "py" or p0.startswith("python")) and cmd[-2:] == ["-m", "goodfence"] and all(len(a) > 1 and a[0] == "-" and set(a[1:]) <= set("BISEsuOq") for a in cmd[1:-2])))
-
-
-def runs_goodfence_stop(command: Any, host: str) -> bool:
-    """Whether `command` executes `<goodfence> hook stop` for `host` with matching `--host`."""
-    try:
-        words = shlex.split(command) if isinstance(command, str) else []
-    except ValueError:
-        return False
-    starts = [i for i in range(1, len(words) - 1) if words[i:i + 2] == ["hook", "stop"] and _is_goodfence_prefix(words[:i])]
-    if not starts:
-        return False
-    rest = words[starts[0] + 2:]
-    named = [rest[i + 1] if i + 1 < len(rest) else "" for i, w in enumerate(rest) if w == "--host"]
-    named += [w.partition("=")[2] for w in rest if w.startswith("--host=")]
-    return all(h in _HOSTS[host] for h in named or [None])
 
 
 def stop_hook_state(home: Path, host: str) -> str:
-    """`configured` when an enabled Stop handler runs goodfence for `host`, `missing`, `symlinked` (a dotfile
-    manager's link is never followed, so it cannot be verified) or why the file was not read."""
+    """Read without following the settings leaf or exposing its contents."""
     try:
-        doc = json.loads(safe_read_home_file(home / STOP_HOOK_FILES[host][1], follow_leaf=False, limit=_MAX_HOOK_SETTINGS))
+        path = resolve_config_path(home, HOST_BY_ID[host])
+        raw = safe_read_home_file_strict(path)
+        return CONFIGURED if owned_command(raw, host) else MISSING
     except FileNotFoundError:
         return MISSING
-    except (ValueError, RecursionError):
-        return "invalid JSON"
+    except ValueError as exc:
+        return "invalid JSON" if str(exc) in ("invalid-json", "duplicate-key", "bom", "depth-limit") else MISSING
     except OSError as exc:
         return SYMLINKED if exc.errno == errno.ELOOP else "unreadable"
-    return CONFIGURED if any(isinstance(h, dict) and runs_goodfence_stop(h.get("command"), host) for h in _stop_handlers(host, doc)) else MISSING
 
 
 def scan_stop_hooks(home: Path) -> dict[str, str]:
-    """Per harness whose marker directory exists under `home`: its `stop_hook_state`. Others are omitted."""
-    return {host: stop_hook_state(home, host) for host, (folder, _) in STOP_HOOK_FILES.items()
-            if os.path.isdir(home / folder)}
+    return {host: stop_hook_state(home, host) for host in STOP_HOOK_FILES
+            if detected(home, HOST_BY_ID[host]) and (host != "gemini-cli" or (home / ".gemini/settings.json").exists())}

@@ -8,7 +8,8 @@ import importlib.resources
 from pathlib import Path
 
 from goodfence import __version__
-from goodfence.agent.drift import CONFIGURED, MISSING, SYMLINKED, scan_skill_links, scan_stop_hooks
+from goodfence.agent.drift import CONFIGURED, MISSING, SYMLINKED, detected, scan_skill_links, scan_stop_hooks
+from goodfence.agent.hosts import HOSTS
 from goodfence.agent.next_steps import display_name
 from goodfence.agent.prepush_refs import doctor_hooks_row, origin_head_warning
 from goodfence.baseline import BASELINE_REL, WAIVERS_REL
@@ -88,6 +89,15 @@ def run_doctor(
         old = ", ".join(f"{name} {folder}" for name, folder in stale.items())
         rows.append(("WARN", f"skills: stale link ({old}; this is {__version__}); run `goodfence skills install`"))
     rows.append(_stop_hooks_row(home))
+    hosts = [h for h in HOSTS if detected(home, h)]
+    if hosts:
+        labels = [f"{h.id} ({h.enforcement_class})" for h in hosts]
+        if (home / ".gemini/antigravity").is_dir():
+            labels.append("Antigravity IDE/App (shared CLI hooks)")
+        if any(h.id == "t3code" for h in hosts):
+            providers = [h.id for h in hosts if h.id in ("claude-code", "codex")]
+            labels.append("t3code providers: " + (", ".join(providers) or "none detected"))
+        rows.append(("OK", "hosts: " + ", ".join(labels)))
 
     # 4. Optional repo checks (skipped in --install mode)
     if not install_only:

@@ -269,15 +269,34 @@ fn spawn_bounded_reader<R: Read + Send + 'static>(
 
 /// Execute an isolated child process tree under a single wall-clock deadline with guaranteed kill-tree + reap.
 pub fn run_child_with_deadline(spec: &ChildSpec, deadline: Instant) -> FenceResult<ChildRawOutput> {
+    run_child_with_stdin_and_deadline(spec, None, deadline)
+}
+
+/// Execute an isolated child process tree with optional bounded stdin bytes under a single wall-clock deadline.
+pub fn run_child_with_stdin_and_deadline(
+    spec: &ChildSpec,
+    stdin_bytes: Option<&[u8]>,
+    deadline: Instant,
+) -> FenceResult<ChildRawOutput> {
     let start = Instant::now();
     if start >= deadline {
         return Err(io_err("goodfence-stop-timeout", "Stop deadline exceeded before spawn"));
     }
     let reap_margin = (deadline.saturating_duration_since(start) / 10).min(Duration::from_millis(40));
     let kill_at = deadline.checked_sub(reap_margin).unwrap_or(deadline);
+    let stdin_stdio = if stdin_bytes.is_some() { Stdio::piped() } else { Stdio::null() };
     let mut guard = spawn_isolated_exec(
-        &spec.exe, &spec.args, &spec.cwd, &spec.env_overrides, Stdio::null(), Stdio::piped(), Stdio::piped(),
+        &spec.exe, &spec.args, &spec.cwd, &spec.env_overrides, stdin_stdio, Stdio::piped(), Stdio::piped(),
     )?;
+    if let Some(payload) = stdin_bytes {
+        let mut stdin_pipe = guard.child_mut().stdin.take().ok_or_else(|| io_err("goodfence-pipe", "missing child stdin"))?;
+        let owned = payload.to_vec();
+        thread::spawn(move || {
+            use std::io::Write;
+            let _ = stdin_pipe.write_all(&owned);
+            let _ = stdin_pipe.flush();
+        });
+    }
     let child_pid = guard.pid();
     let stdout_pipe = guard.child_mut().stdout.take().ok_or_else(|| io_err("goodfence-pipe", "missing child stdout"))?;
     let stderr_pipe = guard.child_mut().stderr.take().ok_or_else(|| io_err("goodfence-pipe", "missing child stderr"))?;

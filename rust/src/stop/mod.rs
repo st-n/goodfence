@@ -17,7 +17,7 @@ pub use gate::{
     MAX_TOTAL_BLOCKS_PER_CYCLE, SelfExecChecker, StopArgs, StopOutcome, parse_hook_payload,
     supervise_stop, supervise_stop_with_state_base,
 };
-pub use state::{BlockCounts, SessionStore};
+pub use state::{BlockCounts, MAX_REARMS_PER_REPO, SessionStore};
 
 use crate::types::FenceResult;
 
@@ -26,11 +26,11 @@ pub fn run_hook_stop(args: &StopArgs) -> FenceResult<i32> {
     run_hook_stop_from_cli(args, true, false)
 }
 
-/// `root_explicit == false` lets the Antigravity transport take the workspace from its payload (`--root` absent).
+/// `root_explicit == false` lets JSON host transports take the workspace from their payload (`--root` absent).
 pub(crate) fn run_hook_stop_from_cli(args: &StopArgs, root_explicit: bool, no_cache: bool) -> FenceResult<i32> {
-    match args.host.as_deref().map(adapter::validate_transport_host).transpose()? {
-        Some("antigravity") => Ok(adapter::antigravity(args, root_explicit, no_cache)),
-        host => Ok(adapter::deliver(gate::run_worker(args, no_cache), host.is_some())),
+    match args.host.as_deref() {
+        Some(host) => adapter::run_host_transport(host, args, root_explicit, no_cache),
+        None => Ok(adapter::deliver(gate::run_worker(args, no_cache), false)),
     }
 }
 

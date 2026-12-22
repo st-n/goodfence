@@ -23,12 +23,15 @@ collect_ignore = (
     if os.name == "nt"
     else []
 )
-_GUARDED = (".config/goodfence", ".local/state/goodfence", ".gitconfig", ".config/git", ".ssh", ".codex", ".claude", ".gemini")
+_GUARDED = (".config/goodfence", ".local/state/goodfence", ".gitconfig", ".config/git", ".ssh", ".codex", ".claude",
+            ".gemini", ".agents", ".cursor", ".vscode", ".copilot", ".windsurf", ".codeium", ".cline",
+            ".roo", ".opencode", ".config/opencode", ".zed", ".config/zed", ".aider", ".t3")
 _SENTINEL = _GUARDED[:4]  # Paths goodfence could write; agent homes and `.ssh` churn under concurrent sessions.
 _GUARD_ROOTS = tuple({os.path.join(fn(_REAL_HOME), p) for p in _GUARDED for fn in (os.path.abspath, os.path.realpath)})
 _ALLOWED_EXE = frozenset({"git", "uv", "bash", "sh", "env", "script", "python", "python3", "openssl", "sleep",
                           *(f"python3.{n}" for n in range(11, 15))})
-_DENIED_EXE = frozenset({"codex", "claude", "gemini", "agy", "gh", "curl", "wget", "npm", "node"})
+_DENIED_EXE = frozenset({"codex", "claude", "gemini", "agy", "gh", "curl", "wget", "npm", "node",
+                         "cursor", "code", "windsurf", "opencode", "aider", "cline", "t3code"})
 _LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
 _KEEP_ENV = frozenset({"GOODFENCE_STATE_DIR", "GOODFENCE_TRIPWIRE", "GOODFENCE_TEST_OFFLINE", "GOODFENCE_NATIVE_BIN"})
 _PROVIDER_KEYS = frozenset({"OPENAI_API_KEY", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"})
@@ -134,8 +137,10 @@ def pytest_configure(config: pytest.Config) -> None:
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     problems = [f"{msg} (x{n})" for msg, n in sorted(_STATE.hits.items())]
-    if _snapshot() != _STATE.sentinel:
-        problems.append(f"goodfence-tripwire: real-home sentinel changed: {_SENTINEL} under {_REAL_HOME}")
+    current = _snapshot()
+    if current != _STATE.sentinel:
+        changed = sorted({row[0] for row in set(current) ^ set(_STATE.sentinel)})
+        problems.append(f"goodfence-tripwire: real-home sentinel changed: {_SENTINEL} under {_REAL_HOME}: {changed[:5]}")
     for line in problems:
         print(f"\nTRIPWIRE {_STATE.mode.upper()}: {line}", file=sys.stderr)
     if problems and _STATE.mode != "report":
@@ -151,6 +156,8 @@ def tripwire():
 
 
 def _set_home(mp: pytest.MonkeyPatch, home: Path) -> None:
+    for key in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "T3CODE_HOME"):
+        mp.delenv(key, raising=False)
     mp.setenv("HOME", str(home))
     mp.setenv("XDG_STATE_HOME", str(home / ".local/state"))
     mp.setenv("XDG_CONFIG_HOME", str(home / ".config"))

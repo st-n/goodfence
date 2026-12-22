@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from goodfence.agent.attach import MARKER_REL
+from goodfence.agent.hosts import DEFAULT_STOP_TIMEOUT_S, HOST_BY_ID, TRANSPORT_HOST_IDS
 from goodfence.agent.launch import run_goodfence_subprocess, subprocess_deadline
 from goodfence.agent.next_steps import policy_mixed
 from goodfence.agent.prepush_refs import stop_target_label
@@ -24,7 +25,6 @@ from goodfence.agent.safeio import (
     read_stdin_bounded as _read_stdin, safe_read_repo_file, validate_git_admin_paths,
 )
 from goodfence.baseline import BASELINE_REL
-from goodfence.cli_parser import DEFAULT_STOP_TIMEOUT_S
 from goodfence.config import CONFIG_REL, parse_config
 from goodfence.git_io import (
     discover_git_toplevel, git_revision_snapshot, read_git_file, resolve_commit, resolve_target_ref, run_git,
@@ -36,6 +36,7 @@ from goodfence.terminal import print_stderr, safe_display_text
 
 MAX_IDENTICAL_BLOCKS_PER_SESSION = 3
 MAX_TOTAL_BLOCKS_PER_CYCLE = 6
+R_MAX = 32
 STOP_STATE_REL = "goodfence-hook-state.json"
 
 
@@ -163,7 +164,7 @@ def _resolve_hook_state_target(toplevel: Path, _authority=None) -> tuple[Path, s
 
 def _mutate_session(
     state_target: tuple[Path, str, tuple[int, int]] | None, session_id: str, fn: Callable[[dict[str, Any]], bool],
-    *, create: bool = True, deadline: float, repo: Path,
+    *, deadline: float, after_commit: Callable[[], None] | None = None,
 ) -> bool:
     if state_target is None:
         raise OSError("session state unavailable")
@@ -184,16 +185,40 @@ def _mutate_session(
                 total += value
         if total != sess.get("total_blocks", 0):
             raise ValueError("inconsistent session counters")
-        fn(sess)
-        return json.dumps(sess, sort_keys=True) + "\n"
+        return json.dumps(sess, sort_keys=True) + "\n" if fn(sess) else existing
 
-    mutate_private_state(state_root, name, identity, _update, deadline=deadline, max_bytes=_MAX_STATE)
+    mutate_private_state(state_root, name, identity, _update, deadline=deadline, max_bytes=_MAX_STATE,
+                         after_commit=after_commit)
     return True
+
+
+def _rearm(repo: Path, deadline: float, *, fresh: bool, clean: bool = False) -> None:
+    """Called under the repository session-directory flock, before publishing a new cycle."""
+    root, identity = ensure_state_dir_identity("hook-rearms", repo=repo)
+    name = hashlib.sha256(os.fsencode(repo)).hexdigest() + ".json"
+    exhausted = False
+
+    def transition(raw):
+        nonlocal exhausted
+        state = {"schema": 1, "rearms": 0} if raw is None else _strict_json(raw)
+        if (not isinstance(state, dict) or set(state) != {"schema", "rearms"}
+                or type(state["schema"]) is not int or state["schema"] != 1
+                or type(state["rearms"]) is not int or not 0 <= state["rearms"] <= R_MAX + 1):
+            raise ValueError("invalid Stop re-arm state")
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Stop deadline exceeded")
+        count = 0 if clean else min(state["rearms"] + int(fresh), R_MAX + 1)
+        exhausted = count > R_MAX
+        return json.dumps({"schema": 1, "rearms": count}, separators=(",", ":")) + "\n"
+
+    mutate_private_state(root, name, identity, transition, deadline=deadline, max_bytes=1024)
+    if exhausted:
+        raise ValueError("Stop re-arm limit reached")
 
 
 def _record_block_counts(
     state_target: tuple[Path, str, tuple[int, int]] | None, session_id: str, digest: str,
-    *, reset_cycle: bool, deadline: float, repo: Path, seed: list | None = None,
+    *, reset_cycle: bool, deadline: float, repo: Path | None, seed: list | None = None,
 ) -> tuple[int, int, bool]:
     """Atomically updates per-cycle identical-digest and total block counters; returns `(digest_count, total_count, persisted_ok)`."""
     digest_count = total_count = 1
@@ -205,6 +230,8 @@ def _record_block_counts(
         dkey = f"block:{digest}"
         digest_count = sess.get(dkey, 0) + 1
         total_count = sess.get("total_blocks", 0) + 1
+        if repo is not None:
+            _rearm(repo, deadline, fresh=reset_cycle or total_count == 1)
         sess[dkey] = digest_count
         sess["total_blocks"] = total_count
         if digest_count > MAX_IDENTICAL_BLOCKS_PER_SESSION or total_count > MAX_TOTAL_BLOCKS_PER_CYCLE:
@@ -213,20 +240,29 @@ def _record_block_counts(
             sess.setdefault("impact", seed)  # Only an actual denial seeds the first attribution of a cycle.
         return True
 
-    persisted = _mutate_session(state_target, session_id, _step, deadline=deadline, repo=repo)
+    persisted = _mutate_session(state_target, session_id, _step, deadline=deadline)
     return (digest_count, total_count, True) if persisted else (1, 1, False)
 
 
-def _reset_session_state(state_target: tuple[Path, str, tuple[int, int]] | None, session_id: str, *, deadline: float, repo: Path) -> Any:
-    """Clears session counters and attribution after a clean pass; returns a taken blocked-cycle tuple."""
+def _reset_session_state(
+    state_target: tuple[Path, str, tuple[int, int]] | None, session_id: str, *, deadline: float, repo: Path | None,
+) -> Any:
+    """Clear a counted cycle once and return its attribution, if any."""
     taken: list[Any] = []
 
     def _take(sess: dict[str, Any]) -> bool:
-        taken.extend([sess.get("impact")] if type(sess.get("total_blocks")) is int and sess["total_blocks"] > 0 else [])
+        if not sess:
+            return False
+        if sess.get("total_blocks"):
+            taken.append(sess.get("impact"))
         sess.clear()
         return True
 
-    ok = _mutate_session(state_target, session_id, _take, create=False, deadline=deadline, repo=repo)
+    def reset_rearms():
+        if repo is not None:
+            _rearm(repo, deadline, fresh=False, clean=True)
+
+    ok = _mutate_session(state_target, session_id, _take, deadline=deadline, after_commit=reset_rearms)
     return taken[0] if ok and taken else None
 
 
@@ -364,50 +400,100 @@ def _halt_cause(text: str) -> str:
 
 
 def stop_transport(host: str, **kwargs) -> int:
-    """Adapt Stop for Claude Code, Codex or Antigravity. A terminal halt is never a gate receipt."""
-    if host == "antigravity":
-        return _antigravity(**kwargs)
-    if host not in ("claude", "claude-code", "codex"):
+    """Translate one gate verdict into a bounded host-native record."""
+    if host == "claude":
+        host = "claude-code"
+    if host not in TRANSPORT_HOST_IDS:
         raise ValueError("unsupported Stop host")
+    wire = HOST_BY_ID[host].wire_protocol
+    if wire != "stop_exit2":
+        return _emit(_json_record(wire, **kwargs), complete=True)
     code, cause = _supervise(**kwargs)
     if code == 2 and cause:
-        return _emit(_bounded_record('{"continue":false,"stopReason":"Owner required: ', _halt_cause(cause)))
+        return _emit(_owner_record(cause))
     return code
 
 
-def _antigravity(**kwargs) -> int:
-    return _emit(_antigravity_record(**kwargs), complete=True)
+def _owner_record(cause):
+    return _bounded_record('{"continue":false,"stopReason":"Owner required: ', _halt_cause(cause))
 
 
-def _antigravity_record(*, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=None, raw_stdin=None) -> str:
-    """Antigravity reads strict protojson and fails open on a non-zero exit. Only a correction block continues the
-    agent (`{"decision":"continue"}`, at most 4096 bytes); a pass, a non-`NO_TOOL_CALL` termination or a halt
-    (logged) is `{}`. One deadline covers stdin and the gate: `_supervise` nests inside it and never extends it."""
+_BLOCK_PREFIX = {
+    "agy_continue": '{"decision":"continue","reason":"',
+    "after_agent_deny": '{"decision":"deny","reason":"',
+    "cursor_followup": '{"followup_message":"',
+    "agent_stop_block": '{"decision":"block","reason":"',
+}
+
+
+def _wire_payload(wire, data):
+    paths = data.get("workspacePaths")
+    inner = dict(data)
+    if wire == "agy_continue":
+        if type(data.get("continuationActive", False)) is not bool:
+            raise ValueError("invalid continuationActive")
+        if data.get("terminationReason", "NO_TOOL_CALL") != "NO_TOOL_CALL":
+            return None
+        inner = {"session_id": data.get("conversationId")}
+        if "continuationActive" in data:
+            inner["stop_hook_active"] = data["continuationActive"]
+    elif wire == "cursor_followup":
+        if data.get("status") != "completed":
+            return None
+        paths = data.get("workspace_roots")
+        inner = {"session_id": data.get("conversation_id") or data.get("session_id")}
+        if "loop_count" in data:
+            count = data["loop_count"]
+            if type(count) is not int or count < 0:
+                raise ValueError("invalid loop_count")
+            inner["stop_hook_active"] = count > 0
+    elif wire == "agent_stop_block":
+        session = data.get("sessionId")
+        if isinstance(session, str) and session.strip():
+            inner["session_id"] = session.strip()
+    elif wire == "cascade_post":
+        for key in ("trajectory_id", "conversation_id", "session_id"):
+            val = data.get(key)
+            if isinstance(val, str) and val.strip():
+                inner["session_id"] = val.strip()
+                break
+    first = paths[0] if isinstance(paths, list) and paths else None
+    cwd = data.get("cwd")
+    if wire == "cursor_followup":
+        roots = (first, cwd)
+    elif wire == "cascade_post":
+        roots = (cwd, data.get("workspace_path"))
+    else:
+        roots = (cwd, first)
+    probe = next((Path(p) for p in roots if isinstance(p, str) and os.path.isabs(p)), None)
+    return probe, inner
+
+
+def _json_record(wire, *, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=None, raw_stdin=None):
+    """Only a correction block prompts a continuation. Stdin and the gate share one deadline."""
     timeout_s = min(DEFAULT_STOP_TIMEOUT_S, timeout_s)
     with _hook_signal_handlers(), subprocess_deadline(timeout_s) as deadline:
         try:
             raw = json.dumps(payload, ensure_ascii=False) if payload is not None else raw_stdin
             data = _parse_payload(raw if raw is not None else _read_stdin(deadline))
-            if type(data.get("continuationActive", False)) is not bool:
-                raise ValueError("invalid continuationActive")
+            request = _wire_payload(wire, data)
         except (OSError, ValueError, RecursionError) as exc:
-            cause = str(exc) if isinstance(exc, OSError) or "1 MiB" in str(exc) else ""
-            cause = _halt_cause(cause or "malformed hook JSON payload on stdin")
-            print_stderr(f"goodfence stop hook: malformed Antigravity Stop payload: {cause}")
+            detail = str(exc) if isinstance(exc, OSError) or "1 MiB" in str(exc) else ""
+            cause = _halt_cause(detail or "malformed hook JSON payload on stdin")
+            label = "Antigravity" if wire == "agy_continue" else wire
+            print_stderr(f"goodfence stop hook: malformed {label} Stop payload: {cause}")
+            return _owner_record(cause) if wire == "after_agent_deny" else "{}\n"
+        if request is None:
             return "{}\n"
-        if data.get("terminationReason", "NO_TOOL_CALL") != "NO_TOOL_CALL":
-            return "{}\n"
-        # Antigravity runs hooks from the directory of hooks.json: the workspace is cwd, then workspacePaths[0].
-        paths, session, block = data.get("workspacePaths"), data.get("conversationId"), []
-        probe = next((Path(p) for p in (data.get("cwd"), paths[0] if isinstance(paths, list) and paths else None)
-                      if isinstance(p, str) and os.path.isabs(p)), None)
-        inner = {"session_id": session} if isinstance(session, str) and session.strip() else {}
-        if "continuationActive" in data:  # Antigravity's `stop_hook_active`; absent stays absent (no new turn).
-            inner["stop_hook_active"] = data["continuationActive"]
-        code, cause = _supervise(repo=repo or probe, timeout_s=timeout_s, block=block, payload=inner)
-    if code != 2 or cause:
+        probe, inner = request
+        block = []
+        code, cause = _supervise(repo=repo or probe, timeout_s=timeout_s, block=block, payload=inner,
+                                 advisory=wire == "cascade_post")
+    if cause and wire == "after_agent_deny":
+        return _owner_record(cause)
+    if code != 2 or cause or wire == "cascade_post":
         return "{}\n"
-    return _bounded_record('{"decision":"continue","reason":"', "\n".join(block))
+    return _bounded_record(_BLOCK_PREFIX[wire], "\n".join(block))
 
 
 def _bounded_record(prefix: str, reason: str) -> str:
@@ -421,13 +507,14 @@ def _bounded_record(prefix: str, reason: str) -> str:
     return f'{prefix}{"".join(units)}"}}\n'
 
 
-def _supervise(*, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=None, raw_stdin=None, block=None):
+def _supervise(*, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=None, raw_stdin=None, block=None, advisory=False):
     """Returns `(code, halt cause)`; a correction block's summary lines are appended to `block` when given."""
     halt = []
     try:
         timeout_s = min(DEFAULT_STOP_TIMEOUT_S, timeout_s)
         with _hook_signal_handlers(), subprocess_deadline(timeout_s) as deadline:
-            code = _stop((repo or Path.cwd()).absolute(), deadline, timeout_s, payload, raw_stdin, halt, block)
+            code = _stop((repo or Path.cwd()).absolute(), deadline, timeout_s, payload, raw_stdin, halt, block,
+                         advisory=advisory)
             if time.monotonic() >= deadline:
                 raise TimeoutError("Stop deadline exceeded")
             return code, next(iter(halt), None)
@@ -437,7 +524,7 @@ def _supervise(*, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=None, raw
         return 2, cause
 
 
-def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None, block=None):
+def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None, block=None, *, advisory=False):
     def _err(msg):
         cause = _halt_cause(msg)
         if halt is not None:
@@ -465,6 +552,8 @@ def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None, block=None)
         explicit_new_turn = data.get("stop_hook_active") is False
         authority = snapshot() if snapshot else None
         state_target = _resolve_hook_state_target(toplevel)
+        # Advisory responses track their own session but cannot rearm a correction loop.
+        rearm_repo = None if advisory else toplevel
     remaining = deadline - time.monotonic()
     checker_timeout = max(0.5, remaining - min(1.0, remaining * 0.1))
     metrics = not (os.environ.get("CI") or os.environ.get("GOODFENCE_NO_LOCAL_METRICS"))
@@ -523,7 +612,7 @@ def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None, block=None)
 
     digest = _findings_digest(hard_fails)
     block_count, total_blocks, persisted = _record_block_counts(
-        state_target, sess, digest, reset_cycle=explicit_new_turn, deadline=deadline, repo=toplevel,
+        state_target, sess, digest, reset_cycle=explicit_new_turn, deadline=deadline, repo=rearm_repo,
         seed=ready.seed(hard_fails) if metrics and sess != "default" else None,
     )
     if metrics:
