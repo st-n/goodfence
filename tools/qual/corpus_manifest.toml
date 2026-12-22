@@ -1,0 +1,373 @@
+# Pre-registered qualification corpus manifest for goodfence v0.18.0 (§11.1).
+# Frozen with immutable 40-hex commit SHAs via `tools/qual/freeze_corpus.py --freeze --ls-remote`
+# before running any v0.18.0 detector against K1, K7, or K8.
+
+schema = 1
+status = "frozen"
+created_date = "2026-12-22"
+spec_ref = "FINAL_BUILD_SPEC_GF_V018.md#11.1"
+base_ref = "3f9ead0"
+
+[denominators.k1]
+min_repos = 12
+min_python_repos = 6
+min_rust_repos = 6
+min_commits_per_lang = 600
+min_total_commits = 1200
+max_fp_commits = 3
+max_fp_commits_per_kind = 1
+labelled_sample_size = 300
+min_refactor_or_strengthening = 150
+k2a_audited_findings = 200
+k2a_min_real_findings = 198
+k2b_max_fp_commits = 2
+exclude_bots = true
+exclude_merges = true
+
+[denominators.k7]
+min_repos = 20
+min_workflow_commits = 400
+max_fp_mixed_commits = 2
+seeded_narrowings = 60
+min_seeded_caught = 59
+min_provable_workflow_ratio = 0.60
+min_glob_conformance_cases = 150
+exclude_bots = true
+exclude_merges = true
+
+[denominators.k8]
+min_commits_per_filename = 200
+max_fp_commits_per_filename = 2
+fallback_on_insufficient_sample = "creation-only"
+fallback_on_fp_miss = "creation-only"
+
+[labelling]
+labels = ["refactor-only", "strengthening", "spec-change", "weakening", "deletion"]
+blind_seats = 2
+tie_breaker = "owner"
+extend_until_key = "min_refactor_or_strengthening"
+bot_author_patterns = [
+  "\\[bot\\]",
+  "dependabot",
+  "renovate",
+  "github-actions",
+  "pre-commit-ci",
+  "codecov",
+  "mergify",
+  "snyk",
+]
+
+[k8.families]
+whole_file = [
+  "ruff.toml",
+  ".ruff.toml",
+  "pytest.ini",
+  ".pytest.ini",
+  "mypy.ini",
+  ".mypy.ini",
+  "pyrightconfig.json",
+  ".flake8",
+  "biome.json",
+  "biome.jsonc",
+  ".clang-tidy",
+  ".golangci.yml",
+  ".golangci.yaml",
+  "jest.config.*",
+  "vitest.config.*",
+  "nextest.toml",
+  ".config/nextest.toml",
+]
+key_sliced = [
+  ".cargo/config.toml",
+  ".cargo/config",
+]
+key_sliced_keys = [
+  "build.rustflags",
+  "build.rustdocflags",
+  "target.*.rustflags",
+  "target.*.runner",
+  "alias.*",
+]
+creation_only = [
+  "setup.cfg",
+  "tox.ini",
+]
+residuals = [
+  "conftest.py",
+  ".pre-commit-config.yaml",
+]
+
+# Pinned public OSS repositories (24 total: 8 Python K1, 8 Rust K1, 24 K7/K8).
+# All `pinned_sha` values are frozen via `tools/qual/freeze_corpus.py --freeze --ls-remote`.
+
+[[repos]]
+id = "pytest-dev/pytest"
+url = "https://github.com/pytest-dev/pytest.git"
+language = "python"
+default_branch = "main"
+pinned_sha = "d724b39372f859f2ef4f95fab1d7bfdd27c6234f"
+roles = ["k1", "k7", "k8"]
+test_globs = ["testing/**/*.py", "tests/**/*.py"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k1_commits = 100
+target_k7_commits = 25
+
+[[repos]]
+id = "pallets/click"
+url = "https://github.com/pallets/click.git"
+language = "python"
+default_branch = "main"
+pinned_sha = "656c391b60c93f2cb052967f7e9c66a8d678900d"
+roles = ["k1", "k7", "k8"]
+test_globs = ["tests/**/*.py"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k1_commits = 80
+target_k7_commits = 20
+
+[[repos]]
+id = "pallets/flask"
+url = "https://github.com/pallets/flask.git"
+language = "python"
+default_branch = "main"
+pinned_sha = "49943b5a94413a530761350f04e896f76e8d620e"
+roles = ["k1", "k7", "k8"]
+test_globs = ["tests/**/*.py"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k1_commits = 80
+target_k7_commits = 20
+
+[[repos]]
+id = "pydantic/pydantic"
+url = "https://github.com/pydantic/pydantic.git"
+language = "python"
+default_branch = "main"
+pinned_sha = "fb76d3a1accd9ecd7ba8782362b4844cec228d8c"
+roles = ["k1", "k7", "k8"]
+test_globs = ["tests/**/*.py"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k1_commits = 100
+target_k7_commits = 25
+
+[[repos]]
+id = "psf/requests"
+url = "https://github.com/psf/requests.git"
+language = "python"
+default_branch = "main"
+pinned_sha = "76dfda3dbbe33933fa68700320ad889a3b97aa6a"
+roles = ["k1", "k7", "k8"]
+test_globs = ["tests/**/*.py"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k1_commits = 70
+target_k7_commits = 15
+
+[[repos]]
+id = "encode/httpx"
+url = "https://github.com/encode/httpx.git"
+language = "python"
+default_branch = "master"
+pinned_sha = "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+roles = ["k1", "k7", "k8"]
+test_globs = ["tests/**/*.py"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k1_commits = 70
+target_k7_commits = 15
+
+[[repos]]
+id = "python-attrs/attrs"
+url = "https://github.com/python-attrs/attrs.git"
+language = "python"
+default_branch = "main"
+pinned_sha = "48e79a8f89ca6b930b7b8524265d82613dfcabec"
+roles = ["k1", "k7", "k8"]
+test_globs = ["tests/**/*.py"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k1_commits = 70
+target_k7_commits = 20
+
+[[repos]]
+id = "hynek/structlog"
+url = "https://github.com/hynek/structlog.git"
+language = "python"
+default_branch = "main"
+pinned_sha = "3403c4e52671e1945ba2cd354f5b69589c17ef38"
+roles = ["k1", "k7", "k8"]
+test_globs = ["tests/**/*.py"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k1_commits = 70
+target_k7_commits = 20
+
+[[repos]]
+id = "astral-sh/ruff"
+url = "https://github.com/astral-sh/ruff.git"
+language = "rust"
+default_branch = "main"
+pinned_sha = "b2a45e6bb88a6b8dfcd1765469182fef8af855b4"
+roles = ["k1", "k7", "k8"]
+test_globs = ["crates/**/*.rs"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k1_commits = 100
+target_k7_commits = 25
+
+[[repos]]
+id = "BurntSushi/ripgrep"
+url = "https://github.com/BurntSushi/ripgrep.git"
+language = "rust"
+default_branch = "master"
+pinned_sha = "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f"
+roles = ["k1", "k7", "k8"]
+test_globs = ["crates/**/*.rs", "tests/**/*.rs"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k1_commits = 80
+target_k7_commits = 15
+
+[[repos]]
+id = "serde-rs/serde"
+url = "https://github.com/serde-rs/serde.git"
+language = "rust"
+default_branch = "master"
+pinned_sha = "0233d417233589e5429d6235cacdb93d738d543a"
+roles = ["k1", "k7", "k8"]
+test_globs = ["test_suite/**/*.rs", "serde/**/*.rs"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k1_commits = 80
+target_k7_commits = 15
+
+[[repos]]
+id = "serde-rs/json"
+url = "https://github.com/serde-rs/json.git"
+language = "rust"
+default_branch = "master"
+pinned_sha = "fb0e0849a5f39efdf2847519d762fd130ec9f290"
+roles = ["k1", "k7", "k8"]
+test_globs = ["tests/**/*.rs", "src/**/*.rs"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k1_commits = 70
+target_k7_commits = 15
+
+[[repos]]
+id = "tokio-rs/tokio"
+url = "https://github.com/tokio-rs/tokio.git"
+language = "rust"
+default_branch = "master"
+pinned_sha = "5215cd5653846f36a767c8a8e3da9801a5fc750a"
+roles = ["k1", "k7", "k8"]
+test_globs = ["tokio/tests/**/*.rs", "tokio/src/**/*.rs", "tokio-util/**/*.rs"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k1_commits = 100
+target_k7_commits = 25
+
+[[repos]]
+id = "clap-rs/clap"
+url = "https://github.com/clap-rs/clap.git"
+language = "rust"
+default_branch = "main"
+pinned_sha = "275db34ea9ac56b0f07bba784ab77a535bb492cc"
+roles = ["k1", "k7", "k8"]
+test_globs = ["tests/**/*.rs", "clap_builder/**/*.rs"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k1_commits = 90
+target_k7_commits = 20
+
+[[repos]]
+id = "dtolnay/anyhow"
+url = "https://github.com/dtolnay/anyhow.git"
+language = "rust"
+default_branch = "master"
+pinned_sha = "cc48547d550d5af399e0eab1a09e4f302ed86f5e"
+roles = ["k1", "k7", "k8"]
+test_globs = ["tests/**/*.rs", "src/**/*.rs"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k1_commits = 60
+target_k7_commits = 15
+
+[[repos]]
+id = "rayon-rs/rayon"
+url = "https://github.com/rayon-rs/rayon.git"
+language = "rust"
+default_branch = "main"
+pinned_sha = "599425d4a4c64714632817f48496dbc53f656a90"
+roles = ["k1", "k7", "k8"]
+test_globs = ["tests/**/*.rs", "src/**/*.rs"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k1_commits = 60
+target_k7_commits = 15
+
+[[repos]]
+id = "python/mypy"
+url = "https://github.com/python/mypy.git"
+language = "python"
+default_branch = "master"
+pinned_sha = "1d182d47b9c9fce41c7e87b10db022dccc7550ea"
+roles = ["k7", "k8"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k7_commits = 20
+
+[[repos]]
+id = "fastapi/fastapi"
+url = "https://github.com/fastapi/fastapi.git"
+language = "python"
+default_branch = "master"
+pinned_sha = "df8fb40fe519ee7af37c7cec6bb3d0638106111e"
+roles = ["k7", "k8"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k7_commits = 20
+
+[[repos]]
+id = "astral-sh/uv"
+url = "https://github.com/astral-sh/uv.git"
+language = "rust"
+default_branch = "main"
+pinned_sha = "43f00e4a9c4537974859e61dde87ae6d3fb9821e"
+roles = ["k7", "k8"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k7_commits = 25
+
+[[repos]]
+id = "sharkdp/bat"
+url = "https://github.com/sharkdp/bat.git"
+language = "rust"
+default_branch = "master"
+pinned_sha = "4e78c0abd4c23af348396be3d15739d7038fbe0c"
+roles = ["k7", "k8"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k7_commits = 15
+
+[[repos]]
+id = "cli/cli"
+url = "https://github.com/cli/cli.git"
+language = "go"
+default_branch = "trunk"
+pinned_sha = "18686526c8ca92e83c2bbc20cfe17987b2b98fb5"
+roles = ["k7", "k8"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k7_commits = 20
+
+[[repos]]
+id = "vitest-dev/vitest"
+url = "https://github.com/vitest-dev/vitest.git"
+language = "jsts"
+default_branch = "main"
+pinned_sha = "e2b08501e12f47b2b5a934f13784a2f101ecbce8"
+roles = ["k7", "k8"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k7_commits = 20
+
+[[repos]]
+id = "biomejs/biome"
+url = "https://github.com/biomejs/biome.git"
+language = "rust"
+default_branch = "main"
+pinned_sha = "5a2d371998823ac0d63c4cd1e3799b1254fae643"
+roles = ["k7", "k8"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k7_commits = 20
+
+[[repos]]
+id = "jestjs/jest"
+url = "https://github.com/jestjs/jest.git"
+language = "jsts"
+default_branch = "main"
+pinned_sha = "76f89a513c1c8349199d427f549505010a54f2dd"
+roles = ["k7", "k8"]
+workflow_globs = [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+target_k7_commits = 20
