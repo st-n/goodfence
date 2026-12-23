@@ -103,7 +103,7 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 
 | Control | Anchor |
 |---|---|
-| Check entry point | `src/goodfence/cli_full.py:277` (`cmd_check`) |
+| Check entry point | `src/goodfence/cli_full.py:284` (`cmd_check`) |
 | Snapshot evaluation against the loaded policy | `src/goodfence/policy_eval.py:149` (`evaluate_snapshot_against_policy`) |
 | Per-worktree pin over policy paths, SHA-256 and mode | `src/goodfence/policy_pins.py:27` (`PIN_REL`), `:55` (`snapshot_worktree_policy_pin`) |
 | Pin verification before policy use | `src/goodfence/bootstrap.py:91` (`_verify_policy_snapshot`) |
@@ -188,7 +188,7 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 | One Antigravity record of at most `4096` bytes, with whole findings only, written completely <!-- gf:limit --> | `src/goodfence/agent/hook.py:349` (`_json_record`), `rust/src/stop/adapter.rs` (`antigravity_record`) |
 | Termination Backstop `T2`: `R_MAX = 32` repo-level cycle re-arms stored in sibling `<state_dir>/hook-rearms/<repo_sha256>.json` with closed schema `{"schema":1,"rearms":0..=33}\n`, failing closed on corrupt/unknown/out-of-range state and resetting only on a validated attached-repo clean verdict <!-- gf:limit --> | `src/goodfence/agent/session_state.py:17` (`R_MAX`), `src/goodfence/agent/session_state.py:72` (`_rearm`), `rust/src/stop/state.rs` (`MAX_REARMS_PER_REPO`, `observe_rearm`, `reset_rearms`) |
 | Strict-JSON byte-span splicing (`out = in[:i] + ins + in[j:]`) preserves all non-Goodfence bytes verbatim and fails closed on invalid UTF-8, BOM, unpaired surrogates, JSONC comments, trailing commas/data, duplicate keys, empty files, non-object roots, wrong container types, depth `> 64`, size `> 1 MiB`, ambiguous ownership (`>= 2` entries), owned-but-disabled entries, and mixed handler groups <!-- gf:limit --> | `src/goodfence/agent/jsonsplice.py:52` (`runs_goodfence_stop`), `src/goodfence/agent/jsonsplice.py:300` (`splice_apply`), `src/goodfence/agent/jsonsplice.py:327` (`splice_remove`) |
-| Hook-config custody enforces `follow_leaf=False`, single-link (`nlink == 1`), `0600` POSIX permissions / Windows `PRIVATE_FILE` (`D:P(A;;FA;;;OW)`) DACL, and CAS pre-image checks before replacing | `src/goodfence/agent/safeio.py:562` (`safe_rmw_home_file_strict`), `rust/src/sys/unix.rs` (`atomic_write_checked_with`), `rust/src/sys/windows.rs` (`PRIVATE_FILE`, `atomic_write_checked_with`) |
+| Hook-config custody enforces `follow_leaf=False`, single-link (`nlink == 1`), `0600` POSIX permissions / Windows `PRIVATE_FILE` (`D:P(A;;FA;;;OW)`) DACL, and CAS pre-image checks before replacing | `src/goodfence/agent/safeio.py:559` (`safe_rmw_home_file_strict`), `rust/src/sys/unix.rs` (`atomic_write_checked_with`), `rust/src/sys/windows.rs` (`PRIVATE_FILE`, `atomic_write_checked_with`) |
 | Consent-gated `setup`: interactive TTY prompts `[y/N]`, non-TTY refuses without matching `--accept-plan <sha256>` (enforces plan consistency/CAS, **not** human identity); private pre-image backups and journals live outside host config dirs under `<state_dir>/host-backups/` | `src/goodfence/agent/setup.py:148` (`run_setup_cli`), `src/goodfence/agent/hostcfg.py:200` (`plan_setup`), `src/goodfence/agent/hostcfg.py:273` (`_backup`), `src/goodfence/agent/hostcfg.py:283` (`apply_plan`), `src/goodfence/agent/hostcfg.py:320` (`rollback_setup`) |
 | Transport check re-reads the literal serialized command, verifies grammar and executable identity, and probes in an isolated temporary Git repository | `src/goodfence/agent/setup.py:229` (`run_hook_test`) |
 | Pre-push checks Git objects for the proposed refs within a `120 s` deadline <!-- gf:limit --> | `src/goodfence/agent/prepush.py:648` (`run_hook_pre_push`) |
@@ -224,8 +224,8 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 |---|---|
 | `goodfence-pack/2` schema and deterministic digest | `src/goodfence/review/pack.py:28`, `:166` (`compute_pack_digest`), `:643` (`build_evidence_pack`) |
 | `secrets/4` choke point with redacted HMAC diagnostics | `src/goodfence/review/secrets.py:21`, `:503` (`clear`) |
-| Owner-safe path walk rejecting world-writable dirs, foreign UIDs, and leaf symlinks | `src/goodfence/review/storage.py:16` (`_check_trust`), `:121` (`open_storage_dir`) |
-| `--out` confined outside Git worktree/admin roots and owned by effective UID | `src/goodfence/review/storage.py:152` (`validate_out_dir`), `src/goodfence/review/offline.py:69` (`validate_out_dir`) |
+| Owner-safe path walk rejecting world-writable dirs, foreign UIDs, and leaf symlinks | `src/goodfence/review/storage.py:16` (`_check_trust`), `:149` (`open_storage_dir`) |
+| `--out` confined outside Git worktree/admin roots and owned by effective UID | `src/goodfence/review/storage.py:180` (`validate_out_dir`), `src/goodfence/review/offline.py:69` (`validate_out_dir`) |
 | Guarded execution with secret/omitted refusal exit `3` and signal-safe write rollback | `src/goodfence/review/offline.py:104` (`run_guarded`), `:124` (`_write_pack_to_dir_fd`), `:173` (`run_offline_pack`) |
 | Untrusted-data review prompt and strict `goodfence-review/1` grammar/citation verifier (`verify_report` is a library helper, not invoked by the CLI) | `src/goodfence/review/contract.py:27`, `:156` (`build_review_prompt`), `:228` (`verify_report`) |
 

@@ -42,6 +42,34 @@ def _outside_git(
         raise error_cls(f"`{path}` must lie strictly outside git repository/admin paths")
 
 
+def follow_links(path: Path, *, foreign: bool = True) -> tuple[Path, list[Path]]:
+    """Resolve `path` like the kernel and name the symlinks on the way, but leave a final `/proc/PID/fd/N` alone."""
+    path, links = Path.cwd() / path, []
+    while link := next((p for p in (*reversed(path.parents), path)
+                        if p.is_symlink() and not (p == path and p.is_relative_to("/proc"))), None):
+        if len(links) == 40 or not foreign and link.lstat().st_uid not in (0, os.geteuid()):
+            raise PermissionError(f"too many symlinks or a foreign-owned one: {link}")
+        links.append(Path(os.path.abspath(link)))
+        path = link.parent / os.readlink(link) / path.relative_to(link)
+    return Path(os.path.abspath(path)), links
+
+
+def write_in_place(path: Path, text: str) -> None:
+    """Write like `open(path, "w")`, but fail if a symlink has appeared in the resolved `path`."""
+    flags = getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    fd = os.open("/", flags)
+    try:
+        for name in path.parts[1:-1]:
+            parent, fd = fd, os.open(name, flags, dir_fd=fd)
+            os.close(parent)
+        nofollow = 0 if path.is_relative_to("/proc") else os.O_NOFOLLOW
+        with open(path.name, "w", encoding="utf-8", newline="\n",
+                  opener=lambda name, mode: os.open(name, mode | nofollow, 0o666, dir_fd=fd)) as out:
+            out.write(text)
+    finally:
+        os.close(fd)
+
+
 @contextmanager
 def _walk(
     path: Path,

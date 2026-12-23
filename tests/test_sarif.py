@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 from hashlib import sha256
+import os
 from pathlib import Path
+import stat
 
 import pytest
 
-from goodfence import __version__, cli_full
+from goodfence import __version__, cli_full, facts, sarif
 from goodfence.baseline import BASELINE_REL
 from goodfence.cli import main as cli_main
 from goodfence.clones import detect_clones, evaluate_clones
@@ -294,6 +296,199 @@ def test_output_symlink_refused_fatal_sarif_emitted_and_text_json_unchanged(tmp_
     # Conflicting `--json --format sarif` -> exit 2
     assert cli_main(["check", "--root", str(repo), "--target", "HEAD", "--json", "--format", "sarif"]) == 2
     capsys.readouterr()
+
+
+REPORT_COMMANDS = pytest.mark.parametrize(
+    "command", (["check", "--format", "sarif"], ["facts", "--jsonl"]), ids=("check", "facts"))
+PLAIN_GIT = pytest.mark.parametrize("git", (True, False), ids=("git", "no-git"))
+SOURCES = {"pkg/clean.py": "def ok():\n    return 1\n", "plain/keep.txt": "x\n"}
+
+
+def _project_with_links(tmp_path: Path, *, git: bool = True) -> tuple[Path, Path]:
+    """A project whose own links lead to a folder of the caller; returns both."""
+    repo, outside = tmp_path / "repo", tmp_path / "outside"
+    git_init_and_commit(repo, SOURCES, "init")
+    assert cli_main(["init", "--root", str(repo)]) == 0
+    outside.mkdir()
+    (outside / "report").write_text("KEEP ME\n", encoding="utf-8")
+    for name, target in (
+        ("reports", "../outside"), ("absolute", str(outside)), ("chain", "plain/hop"), ("plain/hop", "../../outside"),
+        ("inner", ".git"), ("nowhere", "../outside/missing"), ("leaf", "../outside/report"), ("new-leaf", "../outside/new"),
+    ):
+        (repo / name).symlink_to(target)
+    git_commit_all(repo, "links")
+    if not git:
+        (repo / ".git").rename(tmp_path / "removed-git-folder")
+    return repo, outside
+
+
+def _report(command: list[str], root, output, *, git: bool = True) -> int:
+    target = ["--target", "HEAD"] if git and command[0] == "check" else []
+    return cli_main([*command, "--root", str(root), *target, "--output", str(output)])
+
+
+def _assert_untouched(outside: Path, capsys) -> None:
+    assert "ERROR: refusing" in capsys.readouterr().err
+    assert [p.name for p in outside.iterdir()] == ["report"]
+    assert (outside / "report").read_text(encoding="utf-8") == "KEEP ME\n"
+
+
+@REPORT_COMMANDS
+@PLAIN_GIT
+@pytest.mark.parametrize("output", (
+    "reports/report", "reports/new/report", "absolute/report", "chain/report", "nowhere/report", "leaf", "new-leaf",
+    "plain/../reports/report", "{repo}/reports/report", "{repo}/leaf", "{tmp}/alias/reports/report", "{tmp}/shortcut/report",
+))
+def test_report_refuses_a_link_of_the_project(tmp_path: Path, capsys, monkeypatch, command, git, output) -> None:
+    repo, outside = _project_with_links(tmp_path, git=git)
+    (tmp_path / "alias").symlink_to(repo)
+    (tmp_path / "shortcut").symlink_to(repo / "reports")
+    monkeypatch.chdir(repo)
+    assert _report(command, ".", output.format(repo=repo, tmp=tmp_path), git=git) == 2
+    _assert_untouched(outside, capsys)
+
+
+@REPORT_COMMANDS
+@pytest.mark.parametrize("root", ("{repo}/pkg", "{tmp}/alias", "{tmp}/alias/pkg", "{repo}/linked-root", "{repo}/missing",
+                                  "{repo}/missing/below", "{repo}/plain/keep.txt"))
+def test_report_project_reaches_from_the_root_to_its_worktree(tmp_path: Path, capsys, command, root) -> None:
+    """Also when `--root` is a subfolder, comes through a link, is a link of the repository, a file or does not exist."""
+    repo, outside = _project_with_links(tmp_path)
+    (tmp_path / "alias").symlink_to(repo)
+    (tmp_path / "elsewhere").mkdir()
+    (repo / "linked-root").symlink_to("../elsewhere")
+    assert _report(command, root.format(repo=repo, tmp=tmp_path), repo / "reports/report") == 2
+    if command[0] == "check" or not root.endswith(("missing", "below", "keep.txt")):
+        _assert_untouched(outside, capsys)
+    assert (outside / "report").read_text(encoding="utf-8") == "KEEP ME\n"
+
+
+@REPORT_COMMANDS
+@pytest.mark.parametrize("nested", ("submodule", "worktree", "worktree-in-worktree", "submodule-in-worktree"))
+def test_report_refuses_a_link_of_the_outer_project(tmp_path: Path, capsys, command, nested) -> None:
+    repo, outside = _project_with_links(tmp_path)
+    if nested.endswith("-in-worktree"):
+        git_run(repo, "worktree", "add", "-q", "--detach", str(tmp_path / "tree"))
+        repo = tmp_path / "tree"
+    inner = repo / "inner-project"
+    if nested.startswith("worktree"):
+        git_run(repo, "worktree", "add", "-q", "--detach", str(inner))
+    else:
+        git_init_and_commit(tmp_path / "library", SOURCES, "init")
+        git_run(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(tmp_path / "library"), "inner-project")
+    assert (inner / ".git").is_file()
+    assert _report(command, inner, repo / "reports/report") == 2
+    _assert_untouched(outside, capsys)
+
+
+@REPORT_COMMANDS
+@PLAIN_GIT
+@pytest.mark.parametrize("output", (
+    "plain/out", "{repo}/plain/out", "{tmp}/outside/out", "{tmp}/linked-home/out", "{tmp}/linked-home/repo/plain/out",
+    "../results/out",
+))
+def test_report_follows_a_folder_link_of_the_caller(tmp_path: Path, capsys, monkeypatch, command, git, output) -> None:
+    """A linked home or temp folder (`/var` on macOS) belongs to the caller, also on the way into the project."""
+    repo, outside = _project_with_links(tmp_path, git=git)
+    (tmp_path / "linked-home").symlink_to(tmp_path)
+    (tmp_path / "results").symlink_to(outside)
+    monkeypatch.chdir(repo)
+    path = Path(output.format(repo=repo, tmp=tmp_path))
+    assert _report(command, ".", path, git=git) == 0, capsys.readouterr().err
+    assert path.read_bytes().startswith(b"{")
+
+
+@REPORT_COMMANDS
+@pytest.mark.parametrize("project", ("beside", "below", "linked-worktree", "beside-shared-folder"))
+def test_report_follows_links_of_an_unrelated_repository(tmp_path: Path, capsys, command, project) -> None:
+    """A home folder under version control is not the checked project, wherever that one lies."""
+    home, disk = tmp_path / "user", tmp_path / "disk"
+    git_init_and_commit(home, {"profile": "x\n"}, "init")
+    disk.mkdir()
+    (home / "reports").symlink_to(disk)
+    if project == "beside-shared-folder":
+        home.chmod(0o1777)
+    repo = home / "src/repo" if project == "below" else tmp_path / "repo"
+    git_init_and_commit(repo, SOURCES, "init")
+    assert cli_main(["init", "--root", str(repo)]) == 0
+    git_commit_all(repo, "policy")
+    if project == "linked-worktree":
+        git_run(repo, "worktree", "add", "-q", "--detach", str(home / "tree"))
+        repo = home / "tree"
+    assert _report(command, repo, home / "reports/out") == 0, capsys.readouterr().err
+    assert (disk / "out").read_bytes().startswith(b"{")
+
+
+@pytest.mark.parametrize("root", ("missing", "missing/below", "a-file"))
+def test_error_report_for_an_unusable_root_follows_links_of_the_caller(tmp_path: Path, capsys, root) -> None:
+    """No project was found, so the folder above the wrong `--root` is not one either."""
+    (tmp_path / "a-file").write_text("x\n", encoding="utf-8")
+    (tmp_path / "disk").mkdir()
+    (tmp_path / "results").symlink_to(tmp_path / "disk")
+    assert _report(["check", "--format", "sarif"], tmp_path / root, tmp_path / "results/out", git=False) == 2
+    report = json.loads((tmp_path / "disk/out").read_text(encoding="utf-8"))
+    assert report["runs"][0]["invocations"][0]["executionSuccessful"] is False
+
+
+@REPORT_COMMANDS
+def test_report_refuses_a_link_in_a_bare_repository(tmp_path: Path, capsys, command) -> None:
+    repo, outside = _project_with_links(tmp_path)
+    git_run(tmp_path, "clone", "-q", "--bare", str(repo), "bare")
+    (tmp_path / "bare/reports").symlink_to(outside)
+    assert _report(command, tmp_path / "bare", tmp_path / "bare/reports/report") == 2
+    assert (outside / "report").read_text(encoding="utf-8") == "KEEP ME\n"
+    assert "ERROR: " in capsys.readouterr().err
+
+
+@REPORT_COMMANDS
+def test_report_fails_when_a_folder_becomes_a_link_after_the_check(tmp_path: Path, capsys, monkeypatch, command) -> None:
+    repo, outside = _project_with_links(tmp_path)
+    module, name = (sarif, "safe_write_output_file") if command[0] == "check" else (facts, "write_in_place")
+    write = getattr(module, name)
+
+    def swap(path, content):
+        (repo / "plain").rename(repo / "moved")
+        (repo / "plain").symlink_to(outside)
+        return write(path, content)
+
+    monkeypatch.setattr(module, name, swap)
+    assert _report(command, repo, repo / "plain/report") == 2
+    assert "ERROR: " in capsys.readouterr().err
+    assert (outside / "report").read_text(encoding="utf-8") == "KEEP ME\n"
+    assert not (repo / "moved/report").exists()
+
+
+@pytest.mark.parametrize(("command", "new"), ((["check", "--format", "sarif"], 0o644), (["facts", "--jsonl"], 0o600)),
+                         ids=("check", "facts"))
+def test_report_keeps_the_rights_of_the_previous_release(tmp_path: Path, command, new) -> None:
+    """`facts` leaves a new file to the umask, `check` always made it readable; an existing file keeps its mode."""
+    repo, outside = _project_with_links(tmp_path)
+    (outside / "report").chmod(0o640)
+    umask = os.umask(0o077)
+    try:
+        for name in ("report", "new"):
+            assert _report(command, repo, outside / name) == 0
+        # `check` has always created missing folders, `facts` never.
+        assert _report(command, repo, outside / "made/out") == (0 if command[0] == "check" else 2)
+    finally:
+        os.umask(umask)
+    assert [stat.S_IMODE((outside / name).stat().st_mode) for name in ("report", "new")] == [0o640, new]
+
+
+def test_facts_still_writes_to_what_the_caller_names(tmp_path: Path, capfd, monkeypatch) -> None:
+    """Without the project's links nothing changes: own link, descriptor, device, second name, long name, missing folder."""
+    repo, outside = _project_with_links(tmp_path)
+    capfd.readouterr()
+    (tmp_path / "latest").symlink_to(outside / "dated")
+    os.link(outside / "report", outside / "second-name")
+    for output in (tmp_path / "latest", outside / "report", outside / ("n" * 240), "/dev/stdout", "/dev/null"):
+        assert _report(["facts", "--jsonl"], repo, output) == 0, output
+    expected = (outside / "dated").read_text(encoding="utf-8")
+    assert expected.startswith("{") and (tmp_path / "latest").is_symlink()
+    assert (outside / "second-name").read_text(encoding="utf-8") == expected
+    assert capfd.readouterr().out == expected
+    assert _report(["facts", "--jsonl"], repo, outside / "missing/out") == 2
+    assert not (outside / "missing").exists()
 
 
 def test_waiver_source_row_identity_posix_uri_encoding_and_missing_root_fatal_sarif(

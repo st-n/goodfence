@@ -69,6 +69,7 @@ from goodfence.sarif import (
     _emit_report,
     _layer_report,
     _publish_output as _publish_output,
+    report_path,
     safe_display_text,
 )
 from goodfence.terminal import _require_interactive_tty
@@ -251,7 +252,13 @@ def cmd_migrate(repo: Path, cli_langs: str | None = None, *, detector: str | Non
 def _with_check_binding(repo, lease_path, output_path, lease_session, run):
     """Bind any leased output before validation can publish an error."""
     if lease_path is None and lease_session is None:
-        return run(Path(output_path) if output_path is not None else None, {})
+        if output_path is not None:
+            try:
+                output_path = Path(os.path.abspath(output_path))
+                output_path = report_path(output_path.parent, Path(repo), foreign=False) / output_path.name
+            except (OSError, ValueError) as exc:
+                return _emit_error(str(exc), exit_code=2)
+        return run(output_path, {})
     from contextlib import nullcontext
     from goodfence.lease_git import open_lease_session
 

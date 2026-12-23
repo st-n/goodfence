@@ -446,8 +446,9 @@ def resolve_owner_safe_path(
     return resolved
 
 
-def _write_path(path: Path, content: bytes | str, mode: int, *, follow_leaf: bool) -> Path:
-    target, fd = _path_handle(path, directory=False, create=True, follow_leaf=follow_leaf)
+def safe_write_output_file(file_path: Path, content: bytes | str, *, mode: int = 0o644) -> Path:
+    """Replace the file atomically; a symlink anywhere in the path is refused."""
+    target, fd = _path_handle(file_path, directory=False, create=True, follow_links=False)
     try:
         existing = _check_regular_or_absent_in_dir(fd, target.name)
         data = content.encode("utf-8") if isinstance(content, str) else content
@@ -455,10 +456,6 @@ def _write_path(path: Path, content: bytes | str, mode: int, *, follow_leaf: boo
     finally:
         os.close(fd)
     return target
-
-
-def safe_write_output_file(file_path: Path, content: bytes | str, *, mode: int = 0o644) -> Path:
-    return _write_path(file_path, content, mode, follow_leaf=False)
 
 
 def safe_read_home_file(path: Path, *, follow_leaf: bool = True, limit: int = 1024**2) -> bytes:

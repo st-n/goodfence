@@ -55,7 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_check.add_argument("--as-of", default=None, help="Override YYYY-MM-DD date for waiver expiry checks")
     p_check.add_argument("--format", choices=("text", "json", "sarif"), dest="fmt", default=None, help="Output format (default: text)")
     p_check.add_argument("--json", action="store_true", dest="as_json", help="Alias for --format json")
-    p_check.add_argument("--output", default=None, help="Write output atomically to PATH (refuses symlinks/dirs)")
+    p_check.add_argument("--output", default=None, help="Write output atomically to PATH (refuses symlinks of the checked project, and any symlink or directory in place of the file)")
     p_check.add_argument("--lease", action=_OnceAction, default=None, metavar="PATH", help="Enforce an out-of-tree task-scope lease")
     p_check.add_argument("--junit", action=_OnceAction, default=None, metavar="PATH", help="Verify active tests against a workspace JUnit XML report")
 
