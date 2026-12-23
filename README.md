@@ -71,6 +71,8 @@ goodfence check --target origin/main
 
 `goodfence check: OK` means the check found no blocking regression under the active policy (warnings and waived findings may remain). Skip a test or paste a large function twice, and run the check again.
 
+`check --ci` does not work with this trial, whatever its message says about `goodfence init`. It needs a [team policy](#adopt-it-as-a-team) on the target branch.
+
 ### Windows
 
 **The Windows x64 binary needs a committed team policy.** If your repository has no `.goodfence/` yet, [set it up once](#adopt-it-as-a-team) with the Python CLI on Linux, macOS or WSL.
@@ -110,7 +112,9 @@ On Windows, download and verify the new files as above. If your hook runs a down
 
 If you installed the agent skill, run `goodfence skills install` after the update.
 
-If you use a Stop hook, run the program named in your hook entry with `--version` and check that it prints `0.18.0`. `goodfence --version` and `doctor` do not prove this. Only `0.18.x` gets [security fixes](SECURITY.md#supported-versions).
+If you use a Stop hook, run the program named in your hook entry with `--version` and check that it prints `0.18.0`. `goodfence --version` and `doctor` do not prove this. Then run `hook test --host <id>` with that same program, because the Python and the native program each refuse an entry of the other. Only `0.18.x` gets [security fixes](SECURITY.md#supported-versions).
+
+Change your own scripts if they look for [exit code `2` of `goodfence hook stop`](docs/HOOKS.md#read-the-answer-in-your-own-script) or call [`goodfence review`](docs/REVIEW.md#moving-from-v0170).
 
 ### Adopt it as a team
 
