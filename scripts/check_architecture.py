@@ -51,6 +51,15 @@ def manifest(root):
     if sha256(json.dumps(limits, sort_keys=True).encode()).hexdigest() != LOC_HASH:
         raise ValueError("stale LOC ceiling table")
     ranks = {p: int(r) for r, group in arch["ranks"].items() for p in group}
+    retired_raw = arch.get("retired", {})
+    if not isinstance(retired_raw, dict):
+        raise ValueError("[retired] must be a table of rank -> module list")
+    retired = {p: int(r) for r, group in retired_raw.items() for p in group}
+    if not set(retired.values()) <= set(range(16)):
+        raise ValueError("invalid rank in [retired]")
+    if overlap := ranks.keys() & retired.keys():
+        raise ValueError(f"retired modules still in [ranks]: {sorted(overlap)}")
+    limits["retired"] = retired
     limits["test_suites"] = {p: limits["test_suite_max"][k] for k, p in arch["test_suites"].items()}
     return ranks, arch["defense"], pending, limits
 
@@ -74,8 +83,9 @@ def generate(ranks, defense):
 def sources(root, ranks, pending, limits):
     runtime = root / SRC
     present = {p.relative_to(runtime).as_posix() for p in runtime.rglob("*.py")}
-    missing = ranks.keys() - present
-    extra = present - ranks.keys()
+    expected = ranks.keys() | limits.get("retired", {}).keys()
+    missing = expected - present
+    extra = present - expected
     if missing or extra:
         raise ValueError(f"missing runtime {sorted(missing)}, unlisted runtime {sorted(extra)}")
     paths = {SRC + p for p in present}
@@ -166,7 +176,8 @@ def parents(path):
         yield (parent / "__init__.py").as_posix()
 
 
-def graph(files, ranks, defense):
+def graph(files, ranks, defense, retired=None):
+    all_ranks = {**ranks, **(retired or {})}
     modules = {}
     initializers = {}
     for path in files:
@@ -209,13 +220,13 @@ def graph(files, ranks, defense):
     for src, dst in sorted(explicit | implicit):
         deps[src].add(dst)
         if (src, dst) in explicit:
-            if ranks[dst] >= ranks[src]:
+            if all_ranks[dst] >= all_ranks[src]:
                 errors.append(f"rank inversion {src} -> {dst}")
             for rule, (a, b) in defense.items():
                 if fnmatchcase(SRC + src, a) and fnmatchcase(SRC + dst, b):
                     errors.append(f"{rule}: {src} -> {dst}")
         if (src, dst) in implicit:
-            if ranks[dst] != 0 or (src in initializers and dst not in set(parents(src))):
+            if all_ranks[dst] != 0 or (src in initializers and dst not in set(parents(src))):
                 errors.append(f"implicit initializer rank {src} -> {dst}")
     try:
         tuple(TopologicalSorter(deps).static_order())
@@ -239,7 +250,7 @@ def main():
         print(section, end="")
         return
     files, runtime, repo = sources(ROOT, ranks, pending, limits)
-    edges = graph(files, ranks, defense)
+    edges = graph(files, ranks, defense, limits["retired"])
     config = (ROOT / ".goodfence/config.toml").read_bytes().decode("utf-8")
     wanted = tomllib.loads(section)["layers"]["forbid"]
     actual = tomllib.loads(config)["layers"]["forbid"]

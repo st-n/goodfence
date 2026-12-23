@@ -276,3 +276,71 @@ def test_gate_negative_controls(copy_tree, mutation, diagnostic):
     result = run_gate("--check", script=scripts / SCRIPT.name)
     assert result.returncode == 1 and diagnostic in result.stderr, result
     assert "Traceback" not in result.stderr
+
+
+def test_retired_table_accepts_disk_presence_and_skips_rule_emission(copy_tree):
+    import hashlib
+    import tomllib
+
+    scripts = copy_tree / "scripts"
+    arch_path = scripts / "architecture.toml"
+    gate_path = scripts / SCRIPT.name
+    gf_dir = copy_tree / ".goodfence"
+    gf_dir.mkdir()
+    retired_by_rank = {
+        "00": ["review/http_child.py"],
+        "01": ["review/arbitration_contract.py", "review/egress_policy.py"],
+        "09": ["review/providers.py"],
+        "10": ["review/runner.py"],
+        "11": ["review/arbitrate.py"],
+    }
+    retired_all = {p for ps in retired_by_rank.values() for p in ps}
+    text = arch_path.read_text("utf-8")
+    for mod in sorted(retired_all):
+        text = text.replace(f'    "{mod}",\n', "")
+    retired_lines = ["\n[retired]"]
+    for rank, mods in retired_by_rank.items():
+        retired_lines.append(f"{rank} = {json.dumps(mods)}")
+    text = text + "\n".join(retired_lines) + "\n"
+    arch_path.write_text(text, encoding="utf-8")
+
+    # Changing [retired] without updating RANK_HASH must fail closed.
+    stale = run_gate("--check", script=gate_path)
+    assert stale.returncode == 1 and "stale rank" in stale.stderr
+
+    # Update RANK_HASH in the temp checker and regenerate policy.
+    parsed = tomllib.loads(text)
+    new_hash = hashlib.sha256(json.dumps(parsed, sort_keys=True).encode()).hexdigest()
+    gate_path.write_text(gate_path.read_text("utf-8").replace(gate.RANK_HASH, new_hash), encoding="utf-8")
+    gen = run_gate("--generate", script=gate_path)
+    assert gen.returncode == 0, gen.stderr
+    for mod in retired_all:
+        assert f"src/goodfence/{mod}" not in gen.stdout
+    (gf_dir / "config.toml").write_text('languages = "auto"\n\n' + gen.stdout, encoding="utf-8")
+
+    # With all six retired files still on disk, --check passes cleanly.
+    ok = run_gate("--check", script=gate_path)
+    assert ok.returncode == 0, ok.stderr
+    assert "0 inversions, 0 cycles, 0 LOC violations" in ok.stdout
+
+    # Rank inversion inside a retired module is still caught while on disk.
+    runner_file = copy_tree / gate.SRC / "review/runner.py"
+    orig_runner = runner_file.read_bytes()
+    runner_file.write_bytes(orig_runner + b"\nimport goodfence.cli\n")
+    inv = run_gate("--check", script=gate_path)
+    assert inv.returncode == 1 and "rank inversion review/runner.py -> cli.py" in inv.stderr
+    runner_file.write_bytes(orig_runner)
+
+    # Deleting a file still listed in [retired] fails with missing runtime.
+    runner_file.unlink()
+    missing = run_gate("--check", script=gate_path)
+    assert missing.returncode == 1 and "missing runtime ['review/runner.py']" in missing.stderr
+    runner_file.write_bytes(orig_runner)
+
+    # Listing a module in both [ranks] and [retired] is rejected.
+    dup_text = text.replace('00 = [\n', '00 = [\n    "review/http_child.py",\n', 1)
+    arch_path.write_text(dup_text, encoding="utf-8")
+    dup_hash = hashlib.sha256(json.dumps(tomllib.loads(dup_text), sort_keys=True).encode()).hexdigest()
+    gate_path.write_text(gate_path.read_text("utf-8").replace(new_hash, dup_hash), encoding="utf-8")
+    overlap = run_gate("--check", script=gate_path)
+    assert overlap.returncode == 1 and "retired modules still in [ranks]" in overlap.stderr
