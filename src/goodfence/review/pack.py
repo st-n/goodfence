@@ -779,28 +779,3 @@ def build_evidence_pack(
         base_oid, head_oid, compute_pack_digest(files), manifest, files,
         any(e["required"] for e in manifest["entries"]), tuple(omitted), tuple(non_text),
     )
-
-
-def materialize_pack(pack: EvidencePack, dest_dir: Path) -> None:
-    """Writes all cleared files of `pack` into a private `0700` directory using `O_NOFOLLOW | O_EXCL`."""
-    dest_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chmod(dest_dir, 0o700)
-    b_dir = dest_dir / "b"
-    if any(rel.startswith("b/") for rel in pack.files):
-        os.mkdir(b_dir, 0o700)
-    o_flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC
-    d_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-    for rel in sorted(pack.files):
-        parts = rel.split("/")
-        if len(parts) == 1:
-            parent_path, fname = dest_dir, parts[0]
-        elif len(parts) == 2 and parts[0] == "b":
-            parent_path, fname = b_dir, parts[1]
-        else:
-            raise ValueError(f"unexpected pack member path: {rel!r}")
-        pfd = os.open(str(parent_path), d_flags)
-        try:
-            with os.fdopen(os.open(fname, o_flags, 0o400, dir_fd=pfd), "wb") as fh:
-                fh.write(pack.files[rel].data)
-        finally:
-            os.close(pfd)

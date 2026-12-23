@@ -88,19 +88,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep_format.add_argument("--json", action="store_true", dest="as_json")
     p_rep_format.add_argument("--layer-baseline", action="store_true", help="Export candidate layer baseline rows")
 
-    p_rev = sub.add_parser("review", help="Build offline Evidence Pack v2 (`review pack`) or run blind review")
-    p_rev.add_argument("--with", dest="with_providers", default=None,
-                       help="Comma-separated provider names from ~/.config/goodfence/providers.toml")
+    p_rev = sub.add_parser("review", help="Build offline Evidence Pack v2 (`review pack`)",
+                           description="Use `goodfence review pack [--dry-run]` (`review --dry-run` compatibility alias).")
     p_rev.add_argument("--target", "--base", dest="target", default=None, help="Protected git target ref")
     p_rev.add_argument("--out", type=Path, default=None, help="Output directory strictly outside git repo/admin dirs")
-    p_rev.add_argument("--timeout", type=float, default=120.0,
-                       help="Per-provider wall-clock deadline in seconds (default: 120)")
-    p_rev.add_argument("--dry-run", action="store_true",
-                       help="Seal pack, scan secrets, verify budget, print digest, send nothing")
-
+    p_rev.add_argument("--dry-run", action="store_true", help="Alias for `review pack --dry-run` (seal, scan, print digest)")
     p_rev.add_argument("--include-context", action="store_true", help="Include unchanged context in the evidence pack")
-    p_rev.add_argument("--arbitrate", metavar="PROVIDER", default=None, help="Advisory Round 2: adjudicate the --with findings")
-    p_rev.add_argument("--allow-self-arbitration", action="store_true", help="Allow an adjudicator that is also a reviewer")
     sub.add_parser("allowlist-hash", help="Read fixture bytes from stdin and print review allowlist entries")
 
     p_mig = sub.add_parser("migrate",

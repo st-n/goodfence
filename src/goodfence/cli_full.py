@@ -74,12 +74,12 @@ from goodfence.sarif import (
 from goodfence.terminal import _require_interactive_tty
 
 
-def run_review_cli(*args, **kwargs):
-    if kwargs.get("dry_run") and not any(kwargs.get(k) for k in ("with_providers", "policy_path", "providers_path")):
-        from goodfence.review.offline import run_review_dry_run
-        return run_review_dry_run(*args, **kwargs)
-    from goodfence.review.runner import run_review_cli as run
-    return run(*args, **kwargs)
+def run_review_cli(repo: Path, *, target_ref: str | None = None, out_dir: Path | None = None,
+                   dry_run: bool = False, include_context: bool = False) -> int:
+    if not dry_run:
+        return _emit_error("`goodfence review` requires `review pack` (or `--dry-run` alias)", exit_code=2)
+    from goodfence.review.offline import run_review_dry_run
+    return run_review_dry_run(repo, target_ref=target_ref, out_dir=out_dir, include_context=include_context)
 
 
 def fixture_allowlist(data):
@@ -790,23 +790,10 @@ def _dispatch(argv: list[str], hook_dispatch) -> int:
         except ValueError as exc:
             return _emit_error(str(exc), exit_code=2, as_json=args.as_json)
     if args.command == "review":
-        review = dict(
-            with_providers=args.with_providers,
-            target_ref=args.target,
-            out_dir=args.out,
-            timeout_s=args.timeout,
-            dry_run=args.dry_run,
-            include_context=args.include_context,
+        return run_review_cli(
+            repo, target_ref=args.target, out_dir=args.out,
+            dry_run=args.dry_run, include_context=args.include_context,
         )
-        if args.arbitrate is not None:
-            from goodfence.review.arbitrate import run_arbitrated_review_cli
-
-            return run_arbitrated_review_cli(
-                repo, arbitrate=args.arbitrate, allow_self_arbitration=args.allow_self_arbitration, **review,
-            )
-        if args.allow_self_arbitration:
-            return _emit_error("--allow-self-arbitration requires --arbitrate", exit_code=2)
-        return run_review_cli(repo, **review)
     if args.command == "waive":
         return cmd_waive(
             repo,

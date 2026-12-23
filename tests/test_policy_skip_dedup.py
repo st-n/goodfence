@@ -900,7 +900,7 @@ def test_i3_d_globs_and_windows_guard():
     conftest_src = (Path(__file__).parent / "conftest.py").read_text(encoding="utf-8")
     assert "except ImportError:\n    pwd = None" in conftest_src
     assert 'if os.name == "nt"' in conftest_src
-    for name in ("test_cache_concurrency.py", "test_gf091_s05_cache.py", "test_impact_local.py", "test_review_appsec_egress.py"):
+    for name in ("test_cache_concurrency.py", "test_gf091_s05_cache.py", "test_impact_local.py", "test_review_offline.py"):
         assert name in conftest_src
 
 

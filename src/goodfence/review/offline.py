@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from contextlib import contextmanager, suppress
-import math
 import os
 from pathlib import Path
 import signal
@@ -178,13 +177,10 @@ def run_offline_pack(
     include_context: bool = False,
     allowlist_path: Path | None = None,
     header: str | None = None,
-    timeout_s: float | None = None,
 ) -> int:
     """Seal an offline Evidence Pack v2, screen secrets, validate `--out`, and optionally materialize."""
 
     def _run(signals: RunSignals) -> int:
-        if timeout_s is not None and (not math.isfinite(timeout_s) or timeout_s <= 0):
-            raise UserConfigError("--timeout must be a finite number > 0")
         allowlist = load_allowlist(allowlist_path)
         roots, error = resolve_git_worktree_paths(repo.resolve())
         if error is not None:
@@ -237,18 +233,10 @@ def run_review_dry_run(
     *,
     target_ref: str | None = None,
     out_dir: Path | None = None,
-    timeout_s: float = 120.0,
-    dry_run: bool = True,
     include_context: bool = False,
     allowlist_path: Path | None = None,
-    with_providers: str | None = None,
-    providers_path: Path | None = None,
-    policy_path: Path | None = None,
-    base_env: Mapping[str, str] | None = None,
-    python_exe: str | None = None,
 ) -> int:
-    """Compatibility alias for `goodfence review --dry-run` (routes to offline pack without networked imports)."""
-    _ = (dry_run, with_providers, providers_path, policy_path, base_env, python_exe)
+    """Compatibility alias for `goodfence review --dry-run` (routes to offline pack)."""
     return run_offline_pack(
         repo,
         target_ref=target_ref,
@@ -257,7 +245,6 @@ def run_review_dry_run(
         include_context=include_context,
         allowlist_path=allowlist_path,
         header="goodfence review --dry-run: OK",
-        timeout_s=timeout_s,
     )
 
 

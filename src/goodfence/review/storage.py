@@ -55,7 +55,6 @@ def _walk(
     group_ok: bool = False,
     forbidden_roots: Sequence[Path] = (),
     error_cls: type[PermissionError] = PermissionError,
-    check_trust=_check_trust,
 ):
     """Yield the held FD and traversed path. A link target must exist."""
     path = Path(os.path.abspath(path))
@@ -66,7 +65,7 @@ def _walk(
     dirs = [os.open(root, _DIR_FLAGS)]
     hops = 0
     try:
-        check_trust(os.fstat(dirs[-1]), root, uids, sticky=sticky, group_ok=group_ok, error_cls=error_cls)
+        _check_trust(os.fstat(dirs[-1]), root, uids, sticky=sticky, group_ok=group_ok, error_cls=error_cls)
         while pending:
             part, from_link = pending.popleft()
             if part == "..":
@@ -93,7 +92,7 @@ def _walk(
                 if stat.S_ISLNK(st.st_mode):
                     if not follow or (not pending and not follow_leaf):
                         raise error_cls(f"refusing symlink at `{candidate}`")
-                    check_trust(st, candidate, uids, error_cls=error_cls)
+                    _check_trust(st, candidate, uids, error_cls=error_cls)
                     hops += 1
                     if hops > 16:
                         raise error_cls(f"too many symlink hops resolving `{path}`")
@@ -112,7 +111,7 @@ def _walk(
             fd = os.open(part, flags, dir_fd=dirs[-1])
             dirs.append(fd)
             current = candidate
-            check_trust(os.fstat(fd), current, uids, sticky=sticky, group_ok=group_ok, error_cls=error_cls)
+            _check_trust(os.fstat(fd), current, uids, sticky=sticky, group_ok=group_ok, error_cls=error_cls)
         yield dirs[-1], current
     finally:
         for fd in reversed(dirs):
@@ -125,7 +124,6 @@ def open_storage_dir(
     *,
     create: bool,
     error_cls: type[PermissionError] = PermissionError,
-    check_trust=_check_trust,
 ):
     """Walk owner-safe storage, including system sticky temp ancestors and UPG 0775 dirs."""
     return _walk(
@@ -137,7 +135,6 @@ def open_storage_dir(
         group_ok=True,
         forbidden_roots=roots,
         error_cls=error_cls,
-        check_trust=check_trust,
     )
 
 
