@@ -16,7 +16,6 @@
     "model.py",
     "review/__init__.py",
     "review/contract.py",
-    "review/http_child.py",
     "review/secrets.py",
     "review/storage.py",
     "source_io.py",
@@ -39,8 +38,6 @@
     "langs/_shell_lex.py",
     "layer_config.py",
     "lockfile_config.py",
-    "review/arbitration_contract.py",
-    "review/egress_policy.py",
     "script_config.py",
     "suppressions.py",
 ]
@@ -130,18 +127,15 @@
     "policy_pins.py",
     "policy_rename.py",
     "review/offline.py",
-    "review/providers.py",
 ]
 10 = [
     "import_session.py",
     "policy.py",
-    "review/runner.py",
 ]
 11 = [
     "bootstrap.py",
     "cpp_import.py",
     "facts.py",
-    "review/arbitrate.py",
     "unity_import.py",
 ]
 12 = [

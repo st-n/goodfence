@@ -18,8 +18,8 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 SRC = "src/goodfence/"
 # Pin the semantic tables independently of comments, whitespace and S10 activation.
-RANK_HASH = "9597929b247ef03ae1607bf976bf2ca91043284c8f5a6c95dce78c13f52d9e54"
-LOC_HASH = "4915e454af361654e44f8f48673c6299f996d6bc97f6bf937e2c3a985a62857f"
+RANK_HASH = "5fb216f631610b9bf9d9daf76589ef0c7eb01b113c01327414024542563d2f0e"
+LOC_HASH = "d2b1b32313fd9c74aca70856e8a95e93dcefaf63309a4e10af28854aef6805bf"
 CACHE_API = {
     "__future__": {"annotations"},
     "hashlib": {"sha256"},

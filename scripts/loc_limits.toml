@@ -47,11 +47,8 @@ existing_tests = [
     "tests/test_ratchet_and_cli.py",
     "tests/test_release_supply_chain.py",
     "tests/test_review_appsec_data.py",
-    "tests/test_review_appsec_egress.py",
     "tests/test_review_contract.py",
     "tests/test_review_pack.py",
-    "tests/test_review_providers.py",
-    "tests/test_review_runner.py",
     "tests/test_review_secrets.py",
     "tests/test_safe_launch_safeio_hooks.py",
     "tests/test_sarif.py",
@@ -165,15 +162,9 @@ O = 600
 "policy_rename.py" = 562
 "ratchet.py" = 900
 "review/__init__.py" = 23
-"review/arbitrate.py" = 520
-"review/arbitration_contract.py" = 420
 "review/contract.py" = 381
-"review/egress_policy.py" = 238
-"review/http_child.py" = 275
 "review/offline.py" = 320
 "review/pack.py" = 820
-"review/providers.py" = 792
-"review/runner.py" = 527
 "review/secrets.py" = 596
 "review/storage.py" = 210
 "sarif.py" = 510

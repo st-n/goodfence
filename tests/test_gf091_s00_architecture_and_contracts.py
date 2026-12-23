@@ -159,7 +159,7 @@ def inventory():
     retired = limits["retired"]
     assert set(ranks.values()) == set(range(16))
     assert (set(ranks) | set(retired)) == set(limits["runtime"])
-    assert len(ranks) + len(retired) == len(limits["runtime"]) == 126
+    assert len(ranks) + len(retired) == len(limits["runtime"]) == 120
     assert len(defense) == 5
     files, _, _ = gate.sources(ROOT, ranks, pending, limits)
     return ranks, defense, files, retired
@@ -291,11 +291,8 @@ def test_retired_table_accepts_disk_presence_and_skips_rule_emission(copy_tree):
     gf_dir = copy_tree / ".goodfence"
     gf_dir.mkdir()
     retired_by_rank = {
-        "00": ["review/http_child.py"],
-        "01": ["review/arbitration_contract.py", "review/egress_policy.py"],
-        "09": ["review/providers.py"],
-        "10": ["review/runner.py"],
-        "11": ["review/arbitrate.py"],
+        "00": ["review/storage.py"],
+        "09": ["review/offline.py"],
     }
     retired_all = {p for ps in retired_by_rank.values() for p in ps}
     base_text = re.sub(r"(?ms)\n?^\[retired\]\n.*?(?=^\[|\Z)", "", arch_path.read_text("utf-8"))
@@ -307,7 +304,7 @@ def test_retired_table_accepts_disk_presence_and_skips_rule_emission(copy_tree):
     text = base_text.rstrip() + "\n" + "\n".join(retired_lines) + "\n"
 
     # Changing [retired] without updating RANK_HASH must fail closed (even if base already has [retired]).
-    stale_text = text.replace('10 = ["review/runner.py"]', '12 = ["review/runner.py"]')
+    stale_text = text.replace('09 = ["review/offline.py"]', '10 = ["review/offline.py"]')
     arch_path.write_text(stale_text, encoding="utf-8")
     stale = run_gate("--check", script=gate_path)
     assert stale.returncode == 1 and "stale rank" in stale.stderr
@@ -333,35 +330,35 @@ def test_retired_table_accepts_disk_presence_and_skips_rule_emission(copy_tree):
         assert f"src/goodfence/{mod}" not in gen.stdout
     (gf_dir / "config.toml").write_text('languages = "auto"\n\n' + gen.stdout, encoding="utf-8")
 
-    # With all six retired files still on disk, --check passes cleanly.
+    # With retired files still on disk, --check passes cleanly.
     ok = run_gate("--check", script=gate_path)
     assert ok.returncode == 0, ok.stderr
     assert "0 inversions, 0 cycles, 0 LOC violations" in ok.stdout
 
     # Rank inversion inside a retired module is still caught while on disk.
-    runner_file = copy_tree / gate.SRC / "review/runner.py"
-    orig_runner = runner_file.read_bytes()
-    runner_file.write_bytes(orig_runner + b"\nimport goodfence.cli\n")
+    offline_file = copy_tree / gate.SRC / "review/offline.py"
+    orig_offline = offline_file.read_bytes()
+    offline_file.write_bytes(orig_offline + b"\nimport goodfence.cli\n")
     inv = run_gate("--check", script=gate_path)
-    assert inv.returncode == 1 and "rank inversion review/runner.py -> cli.py" in inv.stderr
-    runner_file.write_bytes(orig_runner)
+    assert inv.returncode == 1 and "rank inversion review/offline.py -> cli.py" in inv.stderr
+    offline_file.write_bytes(orig_offline)
 
     # Deleting a file still listed in [retired] fails with missing runtime.
-    runner_file.unlink()
+    offline_file.unlink()
     missing = run_gate("--check", script=gate_path)
-    assert missing.returncode == 1 and "missing runtime ['review/runner.py']" in missing.stderr
-    runner_file.write_bytes(orig_runner)
+    assert missing.returncode == 1 and "missing runtime ['review/offline.py']" in missing.stderr
+    offline_file.write_bytes(orig_offline)
 
     # Listing a module in both [ranks] and [retired] is rejected.
-    overlap = _pin_and_check(text.replace('00 = [\n', '00 = [\n    "review/http_child.py",\n', 1))
+    overlap = _pin_and_check(text.replace('00 = [\n', '00 = [\n    "review/storage.py",\n', 1))
     assert overlap.returncode == 1 and "retired modules still in [ranks]" in overlap.stderr
 
     # Non-canonical rank keys, non-list groups, and intra-table duplicates fail closed cleanly.
     for mutated, expected in (
-        (text.replace('10 = ["review/runner.py"]', '1_0 = ["review/runner.py"]'), "invalid rank '1_0' in [retired]"),
-        (text.replace('00 = ["review/http_child.py"]', '00 = "review/http_child.py"'), "[retired].00 must be a list"),
-        (text.replace('00 = ["review/http_child.py"]', '00 = 5'), "[retired].00 must be a list"),
-        (text + '12 = ["review/arbitrate.py"]\n', "duplicate module 'review/arbitrate.py' in [retired]"),
+        (text.replace('09 = ["review/offline.py"]', '0_9 = ["review/offline.py"]'), "invalid rank '0_9' in [retired]"),
+        (text.replace('00 = ["review/storage.py"]', '00 = "review/storage.py"'), "[retired].00 must be a list"),
+        (text.replace('00 = ["review/storage.py"]', '00 = 5'), "[retired].00 must be a list"),
+        (text + '12 = ["review/offline.py"]\n', "duplicate module 'review/offline.py' in [retired]"),
         (text.replace('01 = [\n', '01 = [\n    "terminal.py",\n', 1), "duplicate module 'terminal.py' in [ranks]"),
     ):
         bad = _pin_and_check(mutated)
