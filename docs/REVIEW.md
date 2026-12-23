@@ -21,9 +21,10 @@ Without `--out`, the command prints the summary and writes nothing. Add `--inclu
 | File | Content |
 |---|---|
 | `MANIFEST.json` | Base and head commit, every entry with its status, and the sizes |
-| `patch` | The diff from the merge base to `HEAD` |
-| `b/0001.base`, `b/0001.head`, … | Each changed file before and after the change |
+| `patch` | The diff of the text files from the merge base to `HEAD`. There is none if it does not fit into the pack, or if a path changed from a file to a folder or back |
+| `b/0001.base`, `b/0001.head`, … | Each changed text file before and after the change. A binary file has none |
 
+- **For scripts.** Also with exit code `0`, a script must check whether there is a patch (`patch` in `MANIFEST.json` is `null` if not) and read `non_text`, the list of changed files without a body.
 - **Committed changes only.** The pack covers the merge base with `--target` up to `HEAD`. Uncommitted edits are not in it.
 - **Same input, same pack.** The command prints `pack_sha256`. The same commits and options give the same digest.
 - **Limits.** At most `2 MiB` and `400` files per pack. At most `8 MiB` are checked for secrets. <!-- gf:limit -->
