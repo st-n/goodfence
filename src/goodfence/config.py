@@ -8,7 +8,7 @@ from pathlib import Path
 from goodfence.agent.prepush_refs import load_toml
 
 from goodfence.config_sections import (
-    ALLOWED_TEST_INTEGRITY_KEYS, DEFAULT_CI_CONFIG, CiConfig, TestIntegrityConfig,
+    DEFAULT_CI_CONFIG, CiConfig, TestIntegrityConfig,
     _format_unknown_key_error, _parse_test_integrity, _str_tuple, _valid_repo_glob,
     diff_ci, format_ci, format_test_integrity, parse_ci,
 )

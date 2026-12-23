@@ -31,7 +31,7 @@ def verify_activation():
 def test_activation_bytes():
     verify_activation()
     assert arch.RANK_HASH == "3b8e589c073de111b5623f0fac58e862a163bd29c6006fd4ee068ace30e3ce4d"
-    assert arch.LOC_HASH == "74fa8d1c2ea4062784671b9046c7d5d4fd574d76d5db519957b64b82b5f5a40b"
+    assert arch.LOC_HASH == "13e38b3c18fb5945133da2d5fa639cbe1124af5459cd6a3417fcd25e00e3c2a1"
     ranks, defense, pending, limits = arch.manifest(ROOT)
     files, runtime, repo = arch.sources(ROOT, ranks, pending, limits)
     assert runtime <= 950 and repo < 1000

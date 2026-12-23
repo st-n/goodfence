@@ -1,4 +1,4 @@
-"""Workflow records shared by gate analysis and evaluation."""
+"""Workflow step and analysis records for gate_configs."""
 
 from __future__ import annotations
 

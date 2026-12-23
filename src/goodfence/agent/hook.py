@@ -25,7 +25,7 @@ from goodfence.agent.safeio import (
     read_stdin_bounded as _read_stdin, safe_read_repo_file, validate_git_admin_paths,
 )
 from goodfence.agent.session_state import (
-    MAX_IDENTICAL_BLOCKS_PER_SESSION, MAX_TOTAL_BLOCKS_PER_CYCLE, R_MAX, STOP_STATE_REL,
+    MAX_IDENTICAL_BLOCKS_PER_SESSION, MAX_TOTAL_BLOCKS_PER_CYCLE, STOP_STATE_REL,
     _record_block_counts, _reset_session_state, _resolve_hook_state_target, _strict_json,
 )
 from goodfence.baseline import BASELINE_REL
