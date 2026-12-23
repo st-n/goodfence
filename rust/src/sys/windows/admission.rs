@@ -702,6 +702,47 @@ mod tests {
         ));
     }
 
+    // Releases extend a deadline in the table while its writer is blocked in enter.
+    // A late thread cannot fail the refusal. The grant tolerates a five second stall.
+    #[test]
+    fn a_blocked_writer_outlasts_its_first_deadline_and_keeps_its_balance() {
+        let pause = Duration::from_millis(50);
+        let patience = Duration::from_secs(10);
+        let dest = || Destination::new(14, 10, "blocked");
+        let blocked = move |mut schedule: Schedule| {
+            let granted = dest().enter(&mut schedule).is_some();
+            (granted, schedule.left, Instant::now())
+        };
+        let held = dest().enter(&mut legacy(ALLOWANCE)).unwrap();
+        let extend = |by| {
+            let mut entries = TURNS.lock().unwrap_or_else(|e| e.into_inner());
+            let waits = entries.iter_mut().filter(|e| e.key == held.0);
+            let wait = waits.filter_map(|e| e.waiting.as_mut()).next()?;
+            wait.until += by;
+            Some(wait.until)
+        };
+        let (start, mut until) = (Instant::now(), None);
+        let peer = std::thread::spawn(move || blocked(legacy(pause)));
+        while !peer.is_finished() {
+            until = until.or_else(|| extend(pause));
+            // Wake it between the two deadlines. It must go back to waiting.
+            CHANGED.notify_all();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let (granted, _, now) = peer.join().unwrap();
+        assert!(!granted && now >= until.unwrap_or(start + pause), "refused early");
+
+        let extra = patience;
+        let peer = std::thread::spawn(move || blocked(Schedule { extra, ..legacy(patience) }));
+        while extend(Duration::ZERO).is_none() && !peer.is_finished() {}
+        std::thread::sleep(pause);
+        let released = Instant::now();
+        drop(held);
+        let (granted, left, now) = peer.join().unwrap();
+        assert!(granted && left > patience / 2, "not granted on release");
+        assert!(left >= released + patience - now, "the extension was lost");
+    }
+
     #[test]
     fn a_live_turn_cannot_be_registered_twice() {
         let mut writer = Destination::new(7, 8, "nested");
