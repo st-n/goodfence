@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import ast
+from concurrent.futures import ThreadPoolExecutor
+import errno
 from importlib.util import resolve_name
 import io
 import os
 from pathlib import Path
+import signal
 import stat
 import subprocess
 import sys
@@ -321,3 +324,172 @@ def test_storage_open_storage_dir_and_run_guarded_unit_contracts(tmp_path: Path,
     assert "ERROR:" in capsys.readouterr().err
     with pytest.raises(TypeError):
         offline.run_review_dry_run(tmp_path, misspelled_kwarg=True)
+
+
+def test_storage_world_writable_dir_and_foreign_owner_uid_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ported storage trust controls: world-writable dirs, non-root sticky, foreign UID, and symlink leaf via `..`."""
+    # 1. World-writable directory (non-sticky 0o777) rejected as ancestor and as target.
+    ww_parent = tmp_path / "ww_parent"
+    ww_parent.mkdir(mode=0o700)
+    ww_child = ww_parent / "out"
+    ww_parent.chmod(0o777)
+    try:
+        with pytest.raises(PermissionError, match="untrusted owner or permissions"):
+            with storage.open_storage_dir(ww_child, (), create=True):
+                pass
+        assert not ww_child.exists()
+    finally:
+        ww_parent.chmod(0o700)
+
+    ww_target = tmp_path / "ww_target"
+    ww_target.mkdir(mode=0o700)
+    ww_target.chmod(0o777)
+    try:
+        with pytest.raises(PermissionError, match="untrusted owner or permissions"):
+            with storage.open_storage_dir(ww_target, (), create=False):
+                pass
+        # Non-root sticky world-writable (0o1777 owned by current non-root user) is still rejected.
+        if os.geteuid() != 0:
+            ww_target.chmod(0o1777)
+            with pytest.raises(PermissionError, match="untrusted owner or permissions"):
+                with storage.open_storage_dir(ww_target, (), create=False):
+                    pass
+    finally:
+        ww_target.chmod(0o700)
+
+    # 2. Foreign-owner UID on ancestor or target rejected by _check_trust.
+    foreign_dir = tmp_path / "foreign_dir"
+    foreign_dir.mkdir(mode=0o700)
+    real_fstat = os.fstat
+    target_ino = foreign_dir.stat().st_ino
+
+    def _foreign_fstat(fd: int):
+        st = real_fstat(fd)
+        if st.st_ino == target_ino:
+            fields = list(st)
+            fields[4] = 42424
+            return os.stat_result(fields)
+        return st
+
+    with monkeypatch.context() as patch:
+        patch.setattr(storage.os, "fstat", _foreign_fstat)
+        with pytest.raises(PermissionError, match="untrusted owner or permissions"):
+            with storage.open_storage_dir(foreign_dir / "nested", (), create=True):
+                pass
+    assert not (foreign_dir / "nested").exists()
+
+    # 3. Symlink leaf reached via `child/..` traversal is still refused.
+    alias = tmp_path / "alias"
+    real_target = tmp_path / "real_target"
+    (real_target / "child").mkdir(parents=True)
+    alias.symlink_to(real_target, target_is_directory=True)
+    with pytest.raises(PermissionError, match="refusing symlink"):
+        with storage.open_storage_dir(alias / "child" / "..", (), create=False):
+            pytest.fail("followed a storage leaf symlink via ..")
+
+
+def test_validate_out_dir_owner_check_and_relative_escape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`validate_out_dir` rejects non-current-UID (e.g. root-owned) `--out` and escapes control chars."""
+    root_owned = tmp_path / "root_owned_out"
+    root_owned.mkdir(mode=0o755)
+    target_ino = root_owned.stat().st_ino
+    real_fstat = os.fstat
+
+    def _root_fstat(fd: int):
+        st = real_fstat(fd)
+        if st.st_ino == target_ino:
+            fields = list(st)
+            fields[4] = 0  # Passes _walk (uids includes 0) but must fail validate_out_dir owner check.
+            return os.stat_result(fields)
+        return st
+
+    if os.geteuid() != 0:
+        with monkeypatch.context() as patch:
+            patch.setattr(storage.os, "fstat", _root_fstat)
+            with pytest.raises(UserConfigError, match="not owned by current user"):
+                offline.validate_out_dir(root_owned, (), create=False)
+
+    # Relative --out outside repo succeeds with escaped terminal display; inside repo fails escaped.
+    repo = _make_golden_repo(tmp_path / "rel_repo")
+    monkeypatch.chdir(repo)
+    name = "pack-\x1b\u202e"
+    outside = Path("..") / name
+    assert cli_main(["review", "pack", "--root", ".", "--target", "main", "--out", str(outside)]) == 0
+    stdout = capsys.readouterr().out
+    assert (outside / "MANIFEST.json").is_file()
+    assert r"../pack-\x1b\u202e" in stdout and "\x1b" not in stdout and "\u202e" not in stdout
+    assert cli_main(["review", "pack", "--root", ".", "--target", "main", "--out", name]) == 2
+    stderr = capsys.readouterr().err
+    assert r"pack-\x1b\u202e" in stderr and "\x1b" not in stderr and "\u202e" not in stderr
+
+
+@pytest.mark.parametrize("failure", ["file-open", "file-sync", "dir-sync", "signal"])
+def test_interrupted_pack_write_cleans_up_partial_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str,
+) -> None:
+    """Interrupted or failing `_write_pack_to_dir_fd` cleans up every partial member and allows clean retry."""
+    repo = _make_golden_repo(tmp_path / "repo")
+    out = tmp_path / "out_cleanup"
+    real_open = os.open
+    real_fsync = os.fsync
+    file_opens = 0
+
+    def _fail_eio(*_a, **_kw):
+        raise OSError(errno.EIO, "injected write failure")
+
+    with monkeypatch.context() as patch:
+        if failure == "file-open":
+            def _open_fail(path, flags, *args, **kwargs):
+                nonlocal file_opens
+                if flags == offline._PACK_FILE_FLAGS:
+                    file_opens += 1
+                    if file_opens == 2:
+                        _fail_eio()
+                return real_open(path, flags, *args, **kwargs)
+            patch.setattr(offline.os, "open", _open_fail)
+        elif failure == "file-sync":
+            syncs = 0
+            def _fsync_file_fail(fd: int):
+                nonlocal syncs
+                if not stat.S_ISDIR(os.fstat(fd).st_mode):
+                    syncs += 1
+                    if syncs == 2:
+                        _fail_eio()
+                return real_fsync(fd)
+            patch.setattr(offline.os, "fsync", _fsync_file_fail)
+        elif failure == "dir-sync":
+            def _fsync_dir_fail(fd: int):
+                if stat.S_ISDIR(os.fstat(fd).st_mode):
+                    _fail_eio()
+                return real_fsync(fd)
+            patch.setattr(offline.os, "fsync", _fsync_dir_fail)
+        elif failure == "signal":
+            def _fsync_sig(fd: int):
+                if stat.S_ISDIR(os.fstat(fd).st_mode):
+                    signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+                return real_fsync(fd)
+            patch.setattr(offline.os, "fsync", _fsync_sig)
+
+        rc = offline.run_offline_pack(repo, target_ref="main", out_dir=out)
+        assert rc == (128 + signal.SIGTERM if failure == "signal" else 2)
+
+    # All partially created files and `b/` must be rolled back completely.
+    assert out.is_dir() and list(out.iterdir()) == []
+    # Retry into the cleaned directory succeeds cleanly.
+    assert offline.run_offline_pack(repo, target_ref="main", out_dir=out) == 0
+    assert (out / "MANIFEST.json").is_file() and (out / "b").is_dir()
+
+
+def test_review_signals_thread_safe_and_preserves_sig_ign(tmp_path: Path) -> None:
+    """Worker threads run offline pack cleanly and ignored SIGHUP stays ignored."""
+    repo = _make_golden_repo(tmp_path / "repo")
+    with ThreadPoolExecutor(1) as pool:
+        assert pool.submit(offline.run_offline_pack, repo, target_ref="main", dry_run=True).result() == 0
+    previous = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        with offline._review_signals():
+            assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGHUP, previous)
