@@ -18,6 +18,7 @@
     "review/contract.py",
     "review/http_child.py",
     "review/secrets.py",
+    "review/storage.py",
     "source_io.py",
     "terminal.py",
     "yaml_subset.py",
@@ -128,6 +129,7 @@
     "policy_eval.py",
     "policy_pins.py",
     "policy_rename.py",
+    "review/offline.py",
     "review/providers.py",
 ]
 10 = [
