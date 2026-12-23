@@ -165,7 +165,7 @@ def build_parser() -> argparse.ArgumentParser:
         cmd.add_argument("--shell", choices=("cmd", "powershell", "pwsh", "git-bash"))
     for cmd in (config, test):
         cmd.add_argument("--host", choices=CONFIG_HOST_IDS, required=True)
-    p_stop.add_argument("--host", choices=TRANSPORT_HOST_IDS)
+    p_stop.add_argument("--host", choices=(*TRANSPORT_HOST_IDS, "claude"))  # An older name of claude-code.
     p_stop.add_argument("--repo", type=Path, default=None, help="Repository path (default: .)")
     p_stop.add_argument("--timeout", type=int, default=DEFAULT_STOP_TIMEOUT_S, help="Timeout budget in seconds")
     p_pp = hook_sub.add_parser("pre-push", help="Git pre-push hook (exits 0 silently on unattached worktrees)")
