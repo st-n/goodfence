@@ -93,6 +93,11 @@ fn encode_ascii_json_string_bounded(s: &str, max_bytes: usize) -> String {
     out
 }
 
+/// Whether `text` leaves room in every host's record for the envelope and the line that counts the other findings.
+pub(super) fn fits_a_record(text: &str) -> bool {
+    encode_ascii_json_string_bounded(text, usize::MAX).len() < MAX_HALT_BYTES - 100
+}
+
 fn format_bounded_record(prefix: &str, suffix: &str, text: &str) -> String {
     let budget = MAX_HALT_BYTES - prefix.len() - suffix.len();
     format!("{prefix}{}{suffix}", encode_ascii_json_string_bounded(text, budget))

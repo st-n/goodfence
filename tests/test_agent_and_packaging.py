@@ -650,9 +650,9 @@ def test_antigravity_record_is_at_most_4096_bytes(team, monkeypatch, capsys):
     capsys.readouterr()
     assert hook.stop_transport("antigravity", payload={"cwd": str(team)}) == 0
     out, err = capsys.readouterr()
-    assert out.isascii() and 4000 < len(out.encode()) <= 4096 and out.endswith("}\n")
+    assert out.isascii() and 3500 < len(out.encode()) <= 4096 and out.endswith("}\n")
     reason = json.loads(out)["reason"]
-    assert reason and err.startswith(reason) and len(reason) < len(err)
+    assert err == reason + "\n" and reason.endswith(" more; run `goodfence check` for full output)")
 
 
 def test_antigravity_broken_stderr_still_delivers_the_block(team, monkeypatch, capsys):

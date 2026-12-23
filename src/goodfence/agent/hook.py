@@ -504,12 +504,12 @@ def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt, block, *, adviso
         f"(block {block_count}/{MAX_IDENTICAL_BLOCKS_PER_SESSION}, total {total_blocks}/{MAX_TOTAL_BLOCKS_PER_CYCLE}):"
     )
     for f in hard_fails[:17]:
-        loc = f"{f.get('file', '?')}:{f.get('line', 1)}"
-        block.append(safe_display_text(
-            f"  - [{f.get('rule', '?')}] {loc} {f.get('symbol', '')}: {f.get('expected', '')} -> {f.get('actual', '')}"
-        ))
-    if len(hard_fails) > 17:
-        block.append(f"  ... ({len(hard_fails) - 17} more; run `goodfence check` for full output)")
+        line = safe_display_text(f"  - [{f.get('rule', '?')}] {f.get('file', '?')}:{f.get('line', 1)} {f.get('symbol', '')}: "
+                                 f"{f.get('expected', '')} -> {f.get('actual', '')}")
+        if len(json.dumps("\n".join((*block, line)))) < _MAX_RECORD - 100:  # Keeps room for the envelope and the last line.
+            block.append(line)
+    if rest := len(hard_fails) + 1 - len(block):
+        block.append(f"  ... ({rest} more; run `goodfence check` for full output)")
     return 2
 
 
