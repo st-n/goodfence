@@ -211,6 +211,38 @@ fn stalled_private_winner_times_out_its_peer_without_touching_the_target() {
 }
 
 #[test]
+fn a_stalled_winner_outlasts_fifteen_peers_that_each_wait_in_full() {
+    let path = std::env::temp_dir().join(crate::sys::temp::next_temp_name());
+    std::fs::create_dir(&path).unwrap();
+    let dir = SafeDirHandle::open_root(&path).unwrap();
+    let root = path.clone();
+    // The winner keeps its turn until this returns, after every peer has.
+    BEFORE_CLOSE.set(Some(Box::new(move || {
+        let capture = trace::Capture::new();
+        std::thread::scope(|scope| {
+            for peer in 0..15 {
+                let (root, capture) = (&root, &capture);
+                scope.spawn(move || {
+                    let _worker = capture.begin(peer);
+                    let dir = SafeDirHandle::open_root(root).unwrap();
+                    let err = atomic_write_private(&dir, "held", b"peer").unwrap_err();
+                    assert_eq!(err.code, "goodfence-rename-wait");
+                    let waited = trace::waited().expect("no expiry recorded");
+                    assert!(waited >= Duration::from_millis(638), "gave up after {waited:?}");
+                });
+            }
+        });
+    })));
+    atomic_write_private(&dir, "held", b"winner").unwrap();
+    assert_eq!(std::fs::read(path.join("held")).unwrap(), b"winner");
+    assert_eq!(std::fs::read_dir(&path).unwrap().count(), 1, "a temporary file survived");
+    atomic_write_private(&dir, "held", b"next").unwrap();
+    assert_eq!(std::fs::read(path.join("held")).unwrap(), b"next");
+    drop(dir);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
 fn a_denied_attempt_releases_its_turn_before_backoff() {
     let path = std::env::temp_dir().join(crate::sys::temp::next_temp_name());
     std::fs::create_dir(&path).unwrap();
