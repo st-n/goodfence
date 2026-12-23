@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import ast
 from concurrent.futures import ThreadPoolExecutor
 import errno
-from importlib.util import resolve_name
 import io
 import os
 from pathlib import Path
@@ -16,11 +14,19 @@ import sys
 
 import pytest
 
+from goodfence import git_io
 from goodfence.cli import main as cli_main
 from goodfence.review import offline, storage
 from goodfence.review.pack import PackGitError, PackScopeRefusal, build_evidence_pack, compute_pack_digest
 from goodfence.review.secrets import SecretRefusal, UserConfigError, fixture_allowlist
 from tests._kit import git_commit_all, git_init_and_commit, git_run
+from tests.test_k13_zero_network import (
+    FORBIDDEN_ROOTS,
+    FORBIDDEN_SUBMODULES,
+    REMOVED_NETWORKED_MODULE_NAMES,
+    collect_imported_modules,
+    find_forbidden_network_imports,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 GOLDEN_BASE_OID = "0afb0a2acf9ea4de60f24fda33e583476124d647"
@@ -37,17 +43,6 @@ _FIXED_GIT_ENV = {
     "GIT_CONFIG_NOSYSTEM": "1",
     "GIT_CONFIG_GLOBAL": os.devnull,
 }
-FORBIDDEN_STDLIB_NET = frozenset({
-    "socket", "ssl", "http", "urllib.request", "urllib.error", "ftplib", "smtplib", "xmlrpc",
-})
-NETWORKED_REVIEW_MODULES = frozenset({
-    "goodfence.review.providers",
-    "goodfence.review.runner",
-    "goodfence.review.arbitrate",
-    "goodfence.review.arbitration_contract",
-    "goodfence.review.http_child",
-    "goodfence.review.egress_policy",
-})
 
 
 def _git_fixed(root: Path, *args: str) -> None:
@@ -236,36 +231,18 @@ def test_omitted_body_refusal_exits_3_on_offline_commands(tmp_path: Path, capsys
         assert "REFUSED:" in captured.err and "omitted" in captured.err
 
 
-def _collect_ast_imports(source: str, package: str, filename: str = "<mem>") -> set[str]:
-    tree = ast.parse(source, filename=filename)
-    imported: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                imported.add(alias.name)
-        elif isinstance(node, ast.ImportFrom):
-            mod = resolve_name("." * node.level + (node.module or ""), package) if node.level else (node.module or "")
-            if mod:
-                imported.add(mod)
-                for alias in node.names:
-                    imported.add(f"{mod}.{alias.name}")
-    return imported
-
-
 def test_offline_modules_have_zero_network_or_networked_review_imports(tmp_path: Path) -> None:
     # Self-check: relative imports resolve into full module paths.
-    assert "goodfence.review.providers" in _collect_ast_imports("from . import providers\n", "goodfence.review")
-    assert "goodfence.review.providers" in _collect_ast_imports("from .providers import run_provider\n", "goodfence.review")
+    assert "goodfence.review.providers" in collect_imported_modules("from . import providers\n", "goodfence.review")
+    assert "goodfence.review.providers" in collect_imported_modules("from .providers import run_provider\n", "goodfence.review")
 
     # 1. Static AST verification on review/storage.py and review/offline.py.
     for rel in ("src/goodfence/review/storage.py", "src/goodfence/review/offline.py"):
         package = "goodfence" + "".join("." + p for p in Path(rel.removeprefix("src/goodfence/")).parent.parts)
-        imported = _collect_ast_imports((ROOT / rel).read_text("utf-8"), package, filename=rel)
-        for name in imported:
-            root_mod = name.split(".", 1)[0]
-            assert name not in FORBIDDEN_STDLIB_NET and root_mod not in FORBIDDEN_STDLIB_NET, (rel, name)
-            assert not name.startswith(("urllib.request.", "urllib.error.")), (rel, name)
-            assert name not in NETWORKED_REVIEW_MODULES, (rel, name)
+        src = (ROOT / rel).read_text("utf-8")
+        assert find_forbidden_network_imports(src, package, filename=rel) == []
+        imported = collect_imported_modules(src, package, filename=rel)
+        assert not (imported & REMOVED_NETWORKED_MODULE_NAMES), (rel, imported & REMOVED_NETWORKED_MODULE_NAMES)
 
     # 2. Fresh-process runtime sys.modules verification for all offline CLI entrypoints.
     repo = _make_golden_repo(tmp_path / "repo")
@@ -278,10 +255,12 @@ def test_offline_modules_have_zero_network_or_networked_review_imports(tmp_path:
         "import sys\n"
         "from goodfence.cli import main\n"
         "rc = main(sys.argv[1:])\n"
-        "loaded = sorted(m for m in sys.modules if m in "
-        f"{sorted(NETWORKED_REVIEW_MODULES | FORBIDDEN_STDLIB_NET)!r} "
-        "or m.split('.', 1)[0] in {'socket', 'ssl', 'http', 'ftplib', 'smtplib', 'xmlrpc'} "
-        "or m.startswith(('urllib.request.', 'urllib.error.')))\n"
+        f"roots = set({sorted(FORBIDDEN_ROOTS)!r})\n"
+        f"subs = tuple({sorted(FORBIDDEN_SUBMODULES)!r})\n"
+        f"exact = set({sorted(REMOVED_NETWORKED_MODULE_NAMES)!r})\n"
+        "loaded = sorted(m for m in sys.modules if m in exact "
+        "or m.split('.', 1)[0] in roots "
+        "or any(m == s or m.startswith(s + '.') for s in subs))\n"
         "assert rc == 0, rc\n"
         "assert not loaded, f'unexpected modules loaded: {loaded}'\n"
     )
@@ -515,7 +494,7 @@ def test_review_cli_help_and_removed_network_flags(tmp_path: Path, capsys: pytes
     assert cli_main(["review", "--root", str(repo), "--target", "main"]) == 2
     assert "review pack" in capsys.readouterr().err
 
-    # Removed networked flags fail closed with argparse exit 2.
+    # Removed networked flags fail closed with argparse exit 2 on both `review` and `review pack`.
     for bad_argv in (
         ["review", "--with", "alpha", "--root", str(repo), "--target", "main"],
         ["review", "--arbitrate", "judge", "--root", str(repo), "--target", "main"],
@@ -523,8 +502,194 @@ def test_review_cli_help_and_removed_network_flags(tmp_path: Path, capsys: pytes
         ["review", "--timeout", "10", "--dry-run", "--root", str(repo), "--target", "main"],
         ["review", "--providers", "x.toml", "--dry-run", "--root", str(repo), "--target", "main"],
         ["review", "--policy", "p.toml", "--dry-run", "--root", str(repo), "--target", "main"],
+        ["review", "pack", "--with", "alpha", "--root", str(repo), "--target", "main"],
+        ["review", "pack", "--arbitrate", "judge", "--root", str(repo), "--target", "main"],
+        ["review", "pack", "--allow-self-arbitration", "--root", str(repo), "--target", "main"],
+        ["review", "pack", "--timeout", "10", "--root", str(repo), "--target", "main"],
+        ["review", "pack", "--providers", "x.toml", "--root", str(repo), "--target", "main"],
+        ["review", "pack", "--policy", "p.toml", "--root", str(repo), "--target", "main"],
     ):
         with pytest.raises(SystemExit) as bad_exc:
             cli_main(bad_argv)
         assert bad_exc.value.code == 2
         capsys.readouterr()
+
+
+def test_b_dir_open_failure_rolls_back_created_b_and_preserves_preexisting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`os.open('b')` failure after `os.mkdir('b')` removes the new `b/` so retry succeeds; pre-existing `b/` stays."""
+    repo = _make_golden_repo(tmp_path / "repo")
+    out = tmp_path / "retry_out"
+    real_open = os.open
+
+    def _fail_b_open(path, flags, *args, **kwargs):
+        if path == "b" and flags == offline._DIR_FLAGS:
+            raise OSError(errno.EIO, "injected open('b') failure")
+        return real_open(path, flags, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(offline.os, "open", _fail_b_open)
+        first_rc = offline.run_offline_pack(repo, target_ref="main", out_dir=out)
+    assert first_rc == 2
+    assert os.listdir(out) == []
+
+    retry_rc = offline.run_offline_pack(repo, target_ref="main", out_dir=out)
+    assert retry_rc == 0
+    assert (out / "MANIFEST.json").is_file() and (out / "b").is_dir()
+
+    # Pre-existing `b/` (racing writer before mkdir) is never deleted on FileExistsError rollback.
+    preexisting = tmp_path / "preexisting_out"
+    (preexisting / "b").mkdir(parents=True, mode=0o700)
+    (preexisting / "b" / "keep").write_bytes(b"keep")
+    pack = build_evidence_pack(repo, target_ref="main")
+    dir_fd = os.open(preexisting, offline._DIR_FLAGS)
+    try:
+        with pytest.raises(FileExistsError):
+            offline._write_pack_to_dir_fd(dir_fd, pack, offline.RunSignals())
+    finally:
+        os.close(dir_fd)
+    assert (preexisting / "b" / "keep").read_bytes() == b"keep"
+
+
+@pytest.mark.parametrize(
+    "verb",
+    [["review", "--dry-run"], ["review", "pack", "--dry-run"], ["review", "pack"]],
+)
+def test_worktree_and_detached_admin_refusal_matrix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], verb: list[str],
+) -> None:
+    """Refuse `--out` inside main repo, linked worktree, both Git admin roots, detached gitdir, reverse dir, or failed discovery."""
+    repo = _make_golden_repo(tmp_path / "repo")
+    wt = tmp_path / "linked_wt"
+    git_run(repo, "worktree", "add", "-b", "wt", str(wt))
+    roots, err = git_io.resolve_git_worktree_paths(wt)
+    assert err is None and len(roots) == 4
+
+    # 1. All 4 roots from linked worktree (main repo, linked wt, main .git, worktree gitdir) + reverse main->wt.
+    targets = [(wt, r / "out") for r in roots] + [(repo, wt / "rev_out")]
+    for root, bad in targets:
+        assert cli_main([*verb, "--root", str(root), "--target", "main", "--out", str(bad)]) == 2
+        assert "strictly outside git" in capsys.readouterr().err
+        assert not bad.exists()
+
+    # 2. Detached bare admin root outside every worktree toplevel so a toplevel-only check cannot satisfy confinement.
+    bare_git = tmp_path / "detached_admin.git"
+    git_run(tmp_path, "clone", "--bare", str(repo), str(bare_git))
+    bare_wt = tmp_path / "bare_wt"
+    git_run(bare_git, "worktree", "add", "-b", "wt-bare", str(bare_wt), "feat/change")
+    bare_roots, bare_err = git_io.resolve_git_worktree_paths(bare_wt)
+    assert bare_err is None and bare_git.resolve() in bare_roots
+    for detached_admin in (bare_git / "out", bare_git / "worktrees" / "bare_wt" / "out"):
+        assert cli_main([*verb, "--root", str(bare_wt), "--target", "main", "--out", str(detached_admin)]) == 2
+        assert "strictly outside git" in capsys.readouterr().err
+        assert not detached_admin.exists()
+
+    # 3. Failed `git worktree list` discovery fails closed with exit 2 and creates nothing.
+    real_git = git_io.run_git_bytes
+    ext_out = tmp_path / "ext_unlistable"
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            git_io,
+            "run_git_bytes",
+            lambda r, a, **k: (1, b"", b"failed") if a[:2] == ["worktree", "list"] else real_git(r, a, **k),
+        )
+        assert cli_main([*verb, "--root", str(wt), "--target", "main", "--out", str(ext_out)]) == 2
+        capsys.readouterr()
+    assert not ext_out.exists()
+
+
+@pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGHUP])
+def test_delivered_signal_rolls_back_and_restores_handler(tmp_path: Path, signum: signal.Signals) -> None:
+    """Real SIGTERM/SIGHUP delivery latches, rolls back partial output, restores prior handler, and exits 128+sig."""
+    repo, out = _make_golden_repo(tmp_path / "repo"), tmp_path / "out"
+    code = (
+        "import os, signal, stat, sys\nfrom pathlib import Path\nfrom goodfence.review import offline\n"
+        "repo, out, sig = Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3])\n"
+        "signal.signal(sig, signal.SIG_DFL); sync = os.fsync\n"
+        "def hit(fd):\n    if stat.S_ISDIR(os.fstat(fd).st_mode): os.kill(os.getpid(), sig)\n    return sync(fd)\n"
+        "os.fsync = hit\nrc = offline.run_offline_pack(repo, target_ref='main', out_dir=out)\n"
+        "assert signal.getsignal(sig) == signal.SIG_DFL\nraise SystemExit(rc)\n"
+    )
+    res = subprocess.run(
+        [sys.executable, "-P", "-B", "-c", code, str(repo), str(out), str(int(signum))],
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert res.returncode == 128 + signum, res.stderr
+    assert list(out.iterdir()) == []
+
+
+def test_keyboard_interrupt_rolls_back_partial_pack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """SIGINT (`KeyboardInterrupt`, BaseException) rolls back partial pack files."""
+    repo, out, seen = _make_golden_repo(tmp_path / "repo"), tmp_path / "out", []
+    sync = os.fsync
+
+    def _hit(fd: int) -> None:
+        seen.append(fd)
+        if len(seen) == 2:
+            raise KeyboardInterrupt
+        sync(fd)
+
+    monkeypatch.setattr(offline.os, "fsync", _hit)
+    with pytest.raises(KeyboardInterrupt):
+        offline.run_offline_pack(repo, target_ref="main", out_dir=out)
+    assert list(out.iterdir()) == []
+
+
+def test_created_storage_dirs_are_private_under_any_umask(tmp_path: Path) -> None:
+    """`storage.open_storage_dir(..., create=True)` creates every directory 0700 even under umask 0."""
+    old = os.umask(0)
+    try:
+        with storage.open_storage_dir(tmp_path / "a" / "b", (), create=True):
+            pass
+    finally:
+        os.umask(old)
+    assert [stat.S_IMODE((tmp_path / p).stat().st_mode) for p in ("a", "a/b")] == [0o700, 0o700]
+
+
+def test_closed_stdout_pipe_after_publication_exits_zero(tmp_path: Path) -> None:
+    """A closed stdout pipe does not turn a published pack or summary print into exit 120 / BrokenPipeError."""
+    repo, out = _make_golden_repo(tmp_path / "repo"), tmp_path / "closed_out"
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "PYTHONDONTWRITEBYTECODE": "1"}
+
+    # 1. Full CLI `review pack --out` with closed stdout pipe publishes pack and exits 0.
+    r_fd, w_fd = os.pipe()
+    os.close(r_fd)
+    try:
+        res = subprocess.run(
+            [sys.executable, "-P", "-B", "-m", "goodfence", "review", "pack",
+             "--root", str(repo), "--target", "main", "--out", str(out)],
+            env=env,
+            stdout=w_fd,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=30,
+        )
+    finally:
+        os.close(w_fd)
+    assert res.returncode == 0, res.stderr
+    assert (out / "MANIFEST.json").is_file()
+
+    # 2. Direct `print_dry_run_summary` on a closed stdout pipe also exits 0 (not 120).
+    r_fd2, w_fd2 = os.pipe()
+    os.close(r_fd2)
+    try:
+        res2 = subprocess.run(
+            [sys.executable, "-P", "-B", "-c",
+             "import sys; from pathlib import Path; "
+             "from goodfence.review.pack import build_evidence_pack; "
+             "from goodfence.review.offline import print_dry_run_summary; "
+             "print_dry_run_summary(build_evidence_pack(Path(sys.argv[1]), target_ref='main'))",
+             str(repo)],
+            env=env,
+            stdout=w_fd2,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=30,
+        )
+    finally:
+        os.close(w_fd2)
+    assert res2.returncode == 0, res2.stderr

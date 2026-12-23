@@ -124,6 +124,12 @@ fn a_pristine_earlier_release_is_updated_in_place() {
 }
 
 #[test]
+fn the_historical_v0_17_0_skill_is_recognized_as_shipped() {
+    // sha256 of the v0.17.0 SKILL.md (git show v0.17.0:src/goodfence/_data/skills/goodfence/SKILL.md); a pristine v0.17.0 copy must be upgraded in place.
+    assert!(SHIPPED.contains(&"a12fd47f647eb1a71584b94b65f1a1a60ff47f65c07868ea8868c1099efa5ff2"));
+}
+
+#[test]
 fn the_historical_v0_16_0_skill_is_recognized_as_shipped() {
     // sha256 of the v0.16.0 SKILL.md (git show cb81545:src/goodfence/_data/skills/goodfence/SKILL.md); a pristine v0.16.0 copy must be upgraded in place.
     assert!(SHIPPED.contains(&"11c68d7a1c42515bf7d10df95bf14c4b1db66a94d63b6d99900de156df8bdbb5"));
