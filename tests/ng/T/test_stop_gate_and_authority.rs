@@ -65,6 +65,49 @@ fn non_waivable_registry_covers_all_required_families() {
     assert!(!is_non_waivable_rule("goodfence-file-size-limit"));
 }
 
+/// The record holds 4096 bytes. A long list ends between two findings, and the last line counts the rest.
+#[test]
+fn a_long_block_shows_whole_findings_and_counts_the_rest() {
+    let tmp = TempDirGuard::new("long_block");
+    let repo = init_team_repo(&tmp.path);
+    let name = |case: usize, i: usize| match case {
+        0 => "short".to_owned(),
+        1 => "long/".repeat(40) + "t.py",
+        2 => "\u{442}\u{435}\u{441}\u{442} \u{1f600}".repeat(12),
+        3 => "\u{540d}".repeat(if i % 2 == 1 { 1000 } else { 9 }),
+        _ => "x".repeat(5000),
+    };
+    for (case, total, at_least) in [(0, 2, 2), (0, 17, 17), (0, 25, 17), (1, 25, 5), (2, 25, 5), (3, 25, 5), (4, 3, 0)] {
+        let rows: Vec<Value> = (1..=total).map(|i| serde_json::json!({
+            "severity": "HARD FAIL", "rule": "goodfence-test-skip-added", "line": i, "file": name(case, i), "symbol": "x",
+            "expected": "clean", "actual": "violation", "detail": "",
+        })).collect();
+        let body = serde_json::json!({"ok": false, "mode": "team", "hard_fail": total, "findings": rows});
+        let runner = fn_runner(move |_, _, _, _| {
+            let mut out = verdict_raw("team", Some("goodfence-test-skip-added"));
+            out.stdout = serde_json::to_vec(&body).unwrap();
+            Ok(out)
+        });
+        let args = StopArgs { root: repo.clone(), host: Some("claude-code".into()), deadline_ms: 5_000 };
+        let mut out = Vec::new();
+        let state = tmp.path.join(format!("state-{case}-{total}"));
+        assert_eq!(stop_transport_with_io_and_state("claude-code", &args, &runner, Some(b"{}"), Some(&state), &mut out).unwrap(), 0);
+        assert_block_json(&out, &format!(": {total} HARD FAIL(s) detected"));
+        let record: Value = serde_json::from_slice(&out).unwrap();
+        let mut shown: Vec<&str> = record["reason"].as_str().unwrap().split('\n').skip(1).collect();
+        let rest = shown.last().and_then(|l| l.strip_prefix("  ... (")?.strip_suffix(" more; run `goodfence check` for full output)"));
+        let rest: usize = rest.map_or(0, |n| n.parse().unwrap());
+        if rest > 0 {
+            shown.pop();
+        }
+        assert_eq!(shown.len() + rest, total, "case {case}: {shown:?}");
+        assert!(shown.len() >= at_least && shown.len() <= 17, "case {case}: {} shown", shown.len());
+        let whole: Vec<String> = (1..=total)
+            .map(|i| format!("  - [goodfence-test-skip-added] {}:{i} x: clean -> violation", name(case, i))).collect();
+        assert!(shown.iter().all(|line| whole.iter().any(|w| w == line)), "case {case}: {shown:?}");
+    }
+}
+
 #[test]
 fn all_non_waivable_families_cap_at_three_identical_gate_always_exits_two() {
     let tmp = TempDirGuard::new("nonwaivable");
@@ -791,47 +834,4 @@ fn skills_inherit_profile_grants_but_state_publication_remains_private() {
     sys::atomic_write_private(&state, "data", b"state").unwrap();
     let (file, _) = state.open_child_file("data", None).unwrap();
     sys::verify_private_file_handle(&file).unwrap();
-}
-
-/// The record holds 4096 bytes. A long list ends between two findings, and the last line counts the rest.
-#[test]
-fn a_long_block_shows_whole_findings_and_counts_the_rest() {
-    let tmp = TempDirGuard::new("long_block");
-    let repo = init_team_repo(&tmp.path);
-    let name = |case: usize, i: usize| match case {
-        0 => "short".to_owned(),
-        1 => "long/".repeat(40) + "t.py",
-        2 => "\u{442}\u{435}\u{441}\u{442} \u{1f600}".repeat(12),
-        3 => "\u{540d}".repeat(if i % 2 == 1 { 1000 } else { 9 }),
-        _ => "x".repeat(5000),
-    };
-    for (case, total, at_least) in [(0, 2, 2), (0, 17, 17), (0, 25, 17), (1, 25, 5), (2, 25, 5), (3, 25, 5), (4, 3, 0)] {
-        let rows: Vec<Value> = (1..=total).map(|i| serde_json::json!({
-            "severity": "HARD FAIL", "rule": "goodfence-test-skip-added", "line": i, "file": name(case, i), "symbol": "x",
-            "expected": "clean", "actual": "violation", "detail": "",
-        })).collect();
-        let body = serde_json::json!({"ok": false, "mode": "team", "hard_fail": total, "findings": rows});
-        let runner = fn_runner(move |_, _, _, _| {
-            let mut out = verdict_raw("team", Some("goodfence-test-skip-added"));
-            out.stdout = serde_json::to_vec(&body).unwrap();
-            Ok(out)
-        });
-        let args = StopArgs { root: repo.clone(), host: Some("claude-code".into()), deadline_ms: 5_000 };
-        let mut out = Vec::new();
-        let state = tmp.path.join(format!("state-{case}-{total}"));
-        assert_eq!(stop_transport_with_io_and_state("claude-code", &args, &runner, Some(b"{}"), Some(&state), &mut out).unwrap(), 0);
-        assert_block_json(&out, &format!(": {total} HARD FAIL(s) detected"));
-        let record: Value = serde_json::from_slice(&out).unwrap();
-        let mut shown: Vec<&str> = record["reason"].as_str().unwrap().split('\n').skip(1).collect();
-        let rest = shown.last().and_then(|l| l.strip_prefix("  ... (")?.strip_suffix(" more; run `goodfence check` for full output)"));
-        let rest: usize = rest.map_or(0, |n| n.parse().unwrap());
-        if rest > 0 {
-            shown.pop();
-        }
-        assert_eq!(shown.len() + rest, total, "case {case}: {shown:?}");
-        assert!(shown.len() >= at_least && shown.len() <= 17, "case {case}: {} shown", shown.len());
-        let whole: Vec<String> = (1..=total)
-            .map(|i| format!("  - [goodfence-test-skip-added] {}:{i} x: clean -> violation", name(case, i))).collect();
-        assert!(shown.iter().all(|line| whole.iter().any(|w| w == line)), "case {case}: {shown:?}");
-    }
 }
