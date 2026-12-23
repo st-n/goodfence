@@ -480,7 +480,16 @@ pub(crate) fn scan_with<T>(
         Case::Sensitive
     };
     let head = a.resolve("HEAD")?;
-    let base_ref = a.resolve(spec)?;
+    let base_ref = a.try_resolve(spec)?.ok_or_else(|| {
+        let message = match (live.as_ref(), spec) {
+            (None, _) => return invalid(),
+            (_, admin::ORIGIN_HEAD) => "cannot determine protected target ref: pass `--target <ref>`, \
+                set `target` in `.goodfence/config.toml`, or configure `refs/remotes/origin/HEAD` \
+                (refusing unsafe HEAD~1/@{upstream} fallback)",
+            _ => "ambiguous or missing target",
+        };
+        FenceError::new(ErrorKind::UnsafeConfig, "goodfence-target-missing", message)
+    })?;
     let mut idx = Index::load(&a.git, hash)?;
     let base_id = if spec == "HEAD" || spec.bytes().all(|c| c.is_ascii_hexdigit()) {
         base_ref.oid

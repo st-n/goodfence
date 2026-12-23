@@ -709,7 +709,14 @@ fn write(bytes: &[u8]) -> FenceResult<()> {
         .map_err(|e| FenceError::new(ErrorKind::IoRefusal, "goodfence-output", e.to_string()))
 }
 pub fn run_check(args: &CheckArgs) -> FenceResult<i32> {
-    let out = check(args)?.outcome;
+    let out = match check(args) {
+        Err(e) if args.json && e.code == "goodfence-target-missing" => {
+            let error = serde_json::json!({"ok": false, "error": e.message, "hard_fail": 0, "warn": 0, "findings": []});
+            write(format!("{error}\n").as_bytes())?;
+            return Ok(2);
+        }
+        result => result?.outcome,
+    };
     let failed = !out.ok;
     let text = if args.json {
         ascii(&serde_json::to_string_pretty(&out).map_err(|e| invalid(e.to_string()))?) + "\n"
