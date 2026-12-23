@@ -23,7 +23,7 @@ from goodfence.review.pack import (
 )
 from goodfence.review.secrets import SecretRefusal, UserConfigError, clear, load_allowlist, scan_run
 from goodfence.review.storage import _DIR_FLAGS, validate_out_dir as _storage_validate_out_dir
-from goodfence.terminal import safe_display_text
+from goodfence.terminal import print_flushed, safe_display_text
 
 _PACK_EXPECTED_ENTRIES = ("MANIFEST.json", "patch", "b")
 _PACK_FILE_FLAGS = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -89,7 +89,7 @@ def print_dry_run_summary(
     ctx_n = sum(1 for e in pack.manifest["entries"] if e["status"] == "context")
     bud = pack.manifest["budget"]
     out_line = f"\n  out:         {safe_display_text(str(out_dir))}" if out_dir is not None else ""
-    print(
+    print_flushed(
         f"{header}\n"
         f"  pack_sha256: {pack.digest}\n"
         f"  base:        {pack.base}\n"
@@ -125,12 +125,14 @@ def _write_pack_to_dir_fd(dir_fd: int, pack: EvidencePack, signals: RunSignals) 
     """Write cleared pack members into `dir_fd` using `O_NOFOLLOW | O_EXCL`, cleaning up on error."""
     created_root: list[str] = []
     created_blobs: list[str] = []
+    b_created = False
     b_fd: int | None = None
     has_blobs = any(rel.startswith("b/") for rel in pack.files)
     try:
         if has_blobs:
             signals.check()
             os.mkdir("b", 0o700, dir_fd=dir_fd)
+            b_created = True
             b_fd = os.open("b", _DIR_FLAGS, dir_fd=dir_fd)
         for rel in sorted(pack.files):
             signals.check()
@@ -159,7 +161,7 @@ def _write_pack_to_dir_fd(dir_fd: int, pack: EvidencePack, signals: RunSignals) 
         for fname in reversed(created_root):
             with suppress(OSError):
                 os.unlink(fname, dir_fd=dir_fd)
-        if b_fd is not None:
+        if b_created:
             with suppress(OSError):
                 os.rmdir("b", dir_fd=dir_fd)
         raise
@@ -192,18 +194,19 @@ def run_offline_pack(
             repo.resolve(), target_ref=target_ref, allowlist=allowlist, include_context=include_context,
         )
         signals.check()
-        for path, status, side, size in pack_inventory(pack):
-            print(f"  {path} {status} {side} {size} bytes")
+        inventory = pack_inventory(pack)
+        if inventory:
+            print_flushed("\n".join(f"  {path} {status} {side} {size} bytes" for path, status, side, size in inventory))
         if pack.omitted:
             reasons = ", ".join(sorted({item["reason"] for item in pack.omitted}))
             print(
                 f"REFUSED: {len(pack.omitted)} required pack body/bodies omitted ({reasons}) "
-                f"(pack={pack.digest}); nothing sent",
+                f"(pack={pack.digest}); nothing written",
                 file=sys.stderr,
             )
             return 3
         if not pack.has_required:
-            print(f"goodfence review: nothing to review (0 required entries, {len(pack.non_text)} non-text) pack={pack.digest}")
+            print_flushed(f"goodfence review: nothing to review (0 required entries, {len(pack.non_text)} non-text) pack={pack.digest}")
             return 0
 
         if compute_pack_digest(pack.files) != pack.digest:

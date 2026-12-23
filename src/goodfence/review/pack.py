@@ -85,7 +85,7 @@ def _freeze(value: Any) -> Any:
 
 @dataclass(frozen=True, slots=True)
 class EvidencePack:
-    """Sealed, secret-cleared Evidence Pack v2 ready for dry-run inspection or blind provider dispatch."""
+    """Sealed, secret-cleared Evidence Pack v2 ready for dry-run inspection or offline publication."""
 
     base: str
     head: str
