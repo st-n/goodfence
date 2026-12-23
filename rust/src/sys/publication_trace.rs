@@ -101,7 +101,7 @@ fn record(at: Option<Instant>, tag: &'static str, data: [u64; 4]) -> u32 {
         } else {
             0
         };
-        // Each writer stops on its first error. Keep that terminal status and
+        // Each writer stops on its first unexpected error. Keep that terminal status and
         // error together even on overflow. Any drop invalidates queue replay.
         if log.rows.events.len() == CAP {
             log.rows.events.pop_front();
@@ -123,6 +123,19 @@ pub(crate) fn locked(at: Instant, tag: &'static str, data: [u64; 4]) -> u32 {
 
 pub(crate) fn mark(tag: &'static str, value: u64) {
     record(None, tag, [value, 0, 0, 0]);
+}
+
+/// Time from this thread's latest write reaching the queue to its expiry there.
+/// Creating and flushing the temporary do not count. None if it never expired.
+pub(crate) fn waited() -> Option<Duration> {
+    LOG.with_borrow(|log| {
+        let events = &log.as_ref()?.rows.events;
+        let write = events.iter().rposition(|e| e.2 == "creating")?;
+        let at = |tags: &[&str]| events.range(write..).find(|e| tags.contains(&e.2)).map(|e| e.0);
+        // A retry keeps the balance its first entry opened with.
+        let spent = at(&["expire"])?.checked_sub(at(&["queue", "take"])?)?;
+        Some(Duration::from_nanos(spent))
+    })
 }
 
 pub(crate) struct OnFailure<'a>(&'a Capture, usize, u16);

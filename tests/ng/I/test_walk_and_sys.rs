@@ -5,8 +5,9 @@ use crate::custody::walk::parse_win_dir_info_buffer;
 #[cfg(unix)]
 use crate::custody::walk::walk_worktree;
 use crate::sys::{SafeDirHandle, atomic_write_private};
-use crate::types::{EntryKind, ErrorKind};
+use crate::types::{EntryKind, ErrorKind, FenceError};
 use std::sync::{Arc, Barrier};
+use std::time::{Duration, Instant};
 
 #[test]
 fn safe_handles_read_at_bounded_and_nofollow() {
@@ -292,13 +293,65 @@ fn stock_race_soak_100_iterations_never_escapes() {
     mutator.join().unwrap();
 }
 
+/// Best-effort writes promise to wait 638 ms for a stalled winner, not to outlast it.
+/// Only the Windows queue refuses this way, and only a full wait earns the refusal.
+fn is_earned_refusal(windows: bool, error: &FenceError, waited: Option<Duration>) -> bool {
+    windows
+        && error.code == "goodfence-rename-wait"
+        && waited.is_some_and(|w| w >= Duration::from_millis(638))
+}
+
+/// A write that reported success, with the times just before and just after the call.
+struct Landed {
+    payload: String,
+    began: Instant,
+    ended: Instant,
+}
+
+/// The file must hold one successful payload in full, and no other success
+/// may have begun after that one ended.
+fn is_newest_success(landed: &[Landed], contents: &[u8]) -> bool {
+    landed.iter().any(|kept| {
+        kept.payload.as_bytes() == contents && landed.iter().all(|other| other.began <= kept.ended)
+    })
+}
+
+#[test]
+fn writer_race_checks_reject_early_expiry_and_lost_or_torn_writes() {
+    let wait = |ms| Some(Duration::from_millis(ms));
+    let refusal = FenceError::new(ErrorKind::IoRefusal, "goodfence-rename-wait", "expired");
+    let denied = FenceError::new(ErrorKind::IoRefusal, "goodfence-rename", "denied");
+    assert!(is_earned_refusal(true, &refusal, wait(638)));
+    assert!(!is_earned_refusal(true, &refusal, wait(637)));
+    assert!(!is_earned_refusal(true, &refusal, None));
+    assert!(!is_earned_refusal(true, &denied, wait(638)));
+    assert!(!is_earned_refusal(false, &refusal, wait(638)));
+
+    let start = Instant::now();
+    let landed = |payload: &str, began, ended| Landed {
+        payload: payload.to_owned(),
+        began: start + Duration::from_millis(began),
+        ended: start + Duration::from_millis(ended),
+    };
+    // The last two overlap, so either may survive. The first cannot.
+    let writes = [landed("first", 0, 1), landed("second", 2, 4), landed("third", 3, 5)];
+    assert!(is_newest_success(&writes, b"second"));
+    assert!(is_newest_success(&writes, b"third"));
+    for wrong in ["first", "refused", "thi", "third+", ""] {
+        assert!(!is_newest_success(&writes, wrong.as_bytes()), "accepted {wrong:?}");
+    }
+    assert!(!is_newest_success(&[], b""));
+}
+
 #[test]
 fn atomic_write_private_16_writer_race_and_durability() {
     let tmp = TempDirGuard::new("atomic_16w");
     let dir_path = tmp.path.clone();
     let barrier = Arc::new(Barrier::new(16));
     #[cfg(windows)]
-    use crate::sys::publication_trace::{Capture, mark};
+    use crate::sys::publication_trace::{Capture, mark, waited};
+    #[cfg(not(windows))]
+    let waited = || None;
     #[cfg(windows)]
     let capture = Capture::new();
     // A partial spawn must not strand the first workers at a 16-party barrier.
@@ -315,7 +368,8 @@ fn atomic_write_private_16_writer_race_and_durability() {
             let opened = std::panic::catch_unwind(|| SafeDirHandle::open_root(&p));
             #[cfg(windows)]
             let traced = std::panic::catch_unwind(|| recorder.begin(wid));
-            if !*ready.wait() { return; }
+            let mut landed = Vec::new();
+            if !*ready.wait() { return landed; }
             b.wait();
             #[cfg(windows)]
             let _worker = traced.unwrap();
@@ -324,11 +378,20 @@ fn atomic_write_private_16_writer_race_and_durability() {
                 let payload = format!("HEADER:{wid:02}:{iter:02}:{}:END", "X".repeat(256));
                 #[cfg(windows)]
                 mark("start", iter as u64);
+                let began = Instant::now();
                 let result = atomic_write_private(&dir, "witness.dat", payload.as_bytes());
+                let ended = Instant::now();
                 #[cfg(windows)]
                 mark(if result.is_ok() { "ok" } else { "err" }, iter as u64);
-                result.expect("atomic write succeeds");
+                match result {
+                    Ok(()) => landed.push(Landed { payload, began, ended }),
+                    Err(error) => {
+                        let waited = waited();
+                        assert!(is_earned_refusal(cfg!(windows), &error, waited), "{error:?} after {waited:?}");
+                    }
+                }
             }
+            landed
         });
         let Ok(handle) = worker else {
             spawn_error = worker.err();
@@ -339,17 +402,24 @@ fn atomic_write_private_16_writer_race_and_durability() {
     let count = handles.len();
     started.set(count == 16).unwrap();
     let mut failed = 0u16;
+    let mut landed = Vec::new();
     for (wid, worker) in handles.into_iter().enumerate() {
-        if worker.join().is_err() { failed |= 1 << wid; }
+        match worker.join() {
+            Ok(writes) => landed.extend(writes),
+            Err(_) => failed |= 1 << wid,
+        }
     }
     // The directory stays live through every join, including a failed writer.
     #[cfg(windows)]
     let _failure = capture.on_failure(count, failed);
     assert_eq!(count, 16, "could not start every writer: {spawn_error:?}");
     assert_eq!(failed, 0, "atomic writer failure bitmask");
+    assert!(!landed.is_empty(), "no write succeeded");
     let final_bytes = std::fs::read(dir_path.join("witness.dat")).unwrap();
-    let text = std::str::from_utf8(&final_bytes).expect("valid utf8");
-    assert!(text.starts_with("HEADER:") && text.ends_with(":END"), "torn read detected: {text:?}");
+    assert!(
+        is_newest_success(&landed, &final_bytes),
+        "lost or torn write: {:?}", String::from_utf8_lossy(&final_bytes)
+    );
 
     #[cfg(unix)]
     {
