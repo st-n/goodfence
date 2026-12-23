@@ -175,23 +175,28 @@ def _launcher(command, shell):
     return ["bash" if shell == "git-bash" else "/bin/sh", "-c", command]
 
 
+def _tells(record, key, marker):
+    return isinstance(record.get(key), str) and marker in record[key] and record.get("continue") is not False
+
+
 def _check_response(wire, result, blocked):
+    """Accept only what the host itself acts on: exit 0, text as the reason, and no `continue: false`."""
     marker = "goodfence-test-skip-added"
     if result.returncode != 0 or (not blocked and result.stderr.strip()):
         raise ValueError("unexpected Stop status or diagnostic")
     if wire == "stop_exit2" and not blocked:
         valid = not result.stdout
     else:
-        record = json.loads(result.stdout)
+        record = json.loads(result.stdout.decode())
         if not blocked or wire == "cascade_post":
             valid = record == {} and (not blocked or marker.encode() in result.stderr)
         elif wire == "cursor_followup":
-            valid = isinstance(record, dict) and marker in str(record.get("followup_message", ""))
+            valid = isinstance(record, dict) and _tells(record, "followup_message", marker)
         else:
             decision = {"agy_continue": "continue", "after_agent_deny": "deny", "agent_stop_block": "block",
                         "stop_exit2": "block"}
             valid = (isinstance(record, dict) and record.get("decision") == decision[wire]
-                     and marker in str(record.get("reason", "")))
+                     and _tells(record, "reason", marker))
     if not valid:
         raise ValueError("unexpected host-native Stop response")
 

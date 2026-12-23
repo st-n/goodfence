@@ -670,6 +670,13 @@ pub(crate) fn verify_hook_test_outcome(
             format!("hook test timed out during {phase}"),
         ));
     }
+    if expect_block && serde_json::from_str::<Value>(&stdout_s).is_ok_and(|record| record["continue"] == false) {
+        return Err(err(
+            ErrorKind::IoRefusal,
+            "goodfence-hook-test-fail",
+            format!("`continue: false` ends the turn instead of blocking in {phase}, got {stdout_s:?}"),
+        ));
+    }
     match (protocol, expect_block) {
         (WireProtocol::StopExit2, false) => {
             if out.exit_code != Some(0) || !stdout_s.trim().is_empty() {
