@@ -2,7 +2,7 @@
 
 All notable changes to `goodfence` are documented in this file.
 
-## [0.18.0] - 2026-12-23
+## [0.18.0] - 2026-12-24
 
 **Update if you use the goodfence Stop hook with Claude Code.** This release fixes a case in which the hook did not hold the agent. **Update too if you use `check --output` or `facts --output` in a project that somebody else wrote.** A link in that project could lead the report to another of your files. Only `0.18.x` gets security fixes; `0.17.x` and older do not. The release also removes the part of `goodfence review` that contacted model providers.
 
