@@ -9,6 +9,7 @@ All notable changes to `goodfence` are documented in this file.
 ### Security
 
 - **Stop hook on Claude Code: some findings did not hold the agent.** The hook found a problem and asked Claude Code to block the stop. If its text contained `no such file` or `can't open`, in upper or lower case, Claude Code took it for a missing hook program and let the agent stop. File names, test names and system errors appear in this text, so any ordinary name was enough, also one that the agent wrote. Every version with a Stop hook up to `v0.17.0` answers in this form. We ran nine of them, from `v0.4.0` to `v0.17.0`, and the native binary of `v0.17.0`. `goodfence check`, the `pre-push` hook and CI are not affected: they still report the finding. The hook now sends its request as a JSON record, in which Claude Code does not look for these words. Updating goodfence is enough. The hook entry in your settings stays the same, unless you install the new version in another folder. See [Update](README.md#update).
+- **Stop hook on Windows, started through PowerShell: it never held the agent.** This concerns hook entries for Claude Code and Codex made with `--shell pwsh` or `--shell powershell`. PowerShell reports exit code `1` for every program that fails, so the old answer with exit code `2` reached the agent as a hook error. The new answer has exit code `0`, so it arrives. Updating goodfence is enough here too.
 
 ### Breaking changes
 
