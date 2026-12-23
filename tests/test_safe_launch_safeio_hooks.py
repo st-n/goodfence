@@ -486,7 +486,7 @@ def test_stop_hook_submodule_cap_turn_reset_total_cap_fallback_and_json_error_de
     tmp_path: Path, monkeypatch, capsys
 ) -> None:
     """Submodule caps at 3, new turn/clean pass resets cap, changing digests cap at 6, state denial, real rc=2 error."""
-    from goodfence.agent import hook as hook_mod
+    from goodfence.agent import session_state
     from goodfence.cli import main as cli_main
     from goodfence.config import format_config
 
@@ -569,7 +569,7 @@ def test_stop_hook_submodule_cap_turn_reset_total_cap_fallback_and_json_error_de
 
     # A state failure denies the gate even on retry and halts the host immediately.
     with monkeypatch.context() as mp:
-        mp.setattr(hook_mod, "mutate_private_state", lambda *a, **kw: (_ for _ in ()).throw(OSError("ro fs")))
+        mp.setattr(session_state, "mutate_private_state", lambda *a, **kw: (_ for _ in ()).throw(OSError("ro fs")))
         assert run_hook_stop(repo=repo, payload={"session_id": "ro-s", "stop_hook_active": False}) == 2
         assert run_hook_stop(repo=repo, payload={"session_id": "ro-s", "stop_hook_active": True}) == 2
         assert hook.stop_transport("codex", repo=repo, payload={}) == 0
