@@ -85,6 +85,16 @@ fn qa_m5_2_mock_writer_partial_epipe_closed_and_flush_failure_always_exit_two() 
         }
     }
 
+    let block_runner = fn_runner(|_, mode, _, _| Ok(verdict_raw(mode, Some("goodfence-test-skip-added"))));
+    for host in ["claude-code", "codex"] {
+        for (mode, want) in [("broken_pipe", 2), ("closed", 2), ("short", 2), ("flush_err", 2), ("ok", 0)] {
+            let mut w = FailingWriter::new(mode);
+            let sess = format!(r#"{{"session_id":"{host}-{mode}"}}"#);
+            let rc = stop_transport_with_io_and_state(host, &args, &block_runner, Some(sess.as_bytes()), Some(&state_base), &mut w);
+            assert_eq!(rc.unwrap(), want, "a block on {host} with `{mode}` stdout");
+        }
+    }
+
     let mut clean = FailingWriter::new("ok");
     let rc = stop_transport_with_io_and_state("codex", &args, &err_runner, Some(b"{}"), Some(&state_base), &mut clean)
         .unwrap();

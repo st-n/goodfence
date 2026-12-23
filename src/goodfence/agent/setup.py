@@ -177,11 +177,10 @@ def _launcher(command, shell):
 
 def _check_response(wire, result, blocked):
     marker = "goodfence-test-skip-added"
-    expected_rc = 2 if blocked and wire == "stop_exit2" else 0
-    if result.returncode != expected_rc or (not blocked and result.stderr.strip()):
+    if result.returncode != 0 or (not blocked and result.stderr.strip()):
         raise ValueError("unexpected Stop status or diagnostic")
-    if wire == "stop_exit2":
-        valid = not result.stdout and (not blocked or marker.encode() in result.stderr)
+    if wire == "stop_exit2" and not blocked:
+        valid = not result.stdout
     else:
         record = json.loads(result.stdout)
         if not blocked or wire == "cascade_post":
@@ -189,7 +188,8 @@ def _check_response(wire, result, blocked):
         elif wire == "cursor_followup":
             valid = isinstance(record, dict) and marker in str(record.get("followup_message", ""))
         else:
-            decision = {"agy_continue": "continue", "after_agent_deny": "deny", "agent_stop_block": "block"}
+            decision = {"agy_continue": "continue", "after_agent_deny": "deny", "agent_stop_block": "block",
+                        "stop_exit2": "block"}
             valid = (isinstance(record, dict) and record.get("decision") == decision[wire]
                      and marker in str(record.get("reason", "")))
     if not valid:

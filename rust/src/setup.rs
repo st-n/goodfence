@@ -680,15 +680,6 @@ fn verify_hook_test_outcome(
                 ));
             }
         }
-        (WireProtocol::StopExit2, true) => {
-            if out.exit_code != Some(2) || !stderr_s.contains("goodfence-test-skip-added") {
-                return Err(err(
-                    ErrorKind::IoRefusal,
-                    "goodfence-hook-test-fail",
-                    format!("expected exit 2 + goodfence-test-skip-added in {phase}, got rc={:?} stderr={stderr_s:?}", out.exit_code),
-                ));
-            }
-        }
         (WireProtocol::AgyContinue, false)
         | (WireProtocol::AfterAgentDeny, false)
         | (WireProtocol::CursorFollowup, false)
@@ -755,7 +746,7 @@ fn verify_hook_test_outcome(
                 ));
             }
         }
-        (WireProtocol::AgentStopBlock, true) => {
+        (WireProtocol::StopExit2 | WireProtocol::AgentStopBlock, true) => {
             let parsed: Value = serde_json::from_str(stdout_s.trim()).map_err(|_| {
                 err(ErrorKind::IoRefusal, "goodfence-hook-test-fail", format!("invalid JSON stdout in {phase}: {stdout_s:?}"))
             })?;

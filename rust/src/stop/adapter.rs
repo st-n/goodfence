@@ -175,10 +175,13 @@ fn reject_null_or_closed_stdout() -> FenceResult<()> {
 
 /// Write and flush the halt record directly to process stdout (`QA-M5-2`: rejects closed/`/dev/null` stdout too).
 pub fn write_halt_to_stdout(cause: &str) -> FenceResult<()> {
+    write_to_stdout(&format_halt_json(cause)?)
+}
+
+fn write_to_stdout(record: &str) -> FenceResult<()> {
     #[cfg(unix)]
     reject_null_or_closed_stdout()?;
-    let mut stdout = std::io::stdout().lock();
-    write_halt_record(&mut stdout, cause)
+    write_record(&mut std::io::stdout().lock(), record)
 }
 
 /// Write a complete JSON record to process stdout with bounded deadline (rejects closed/`/dev/null` stdout on Unix).
@@ -201,23 +204,33 @@ pub(crate) fn diagnostic(message: String) {
     }
 }
 
-fn deliver_with(outcome: StopOutcome, host: bool, halt: impl FnOnce(String) -> bool) -> i32 {
-    // Ordinary correction blocks keep rc=2. Only a flushed owner halt changes it to 0.
-    let code = match outcome.halt_cause {
-        Some(cause) if host => {
-            if halt(cause) { 0 } else { 2 }
-        }
-        _ => outcome.exit_code,
+/// Claude Code takes exit 2 with a blank stdout and `no such file` or `can't open` on stderr for a missing script,
+/// Codex exit 2 with a blank stderr for a broken one. Both then let the agent stop, so this names no finding, path or error.
+const UNDELIVERED: &str =
+    "goodfence stop hook: Stop refused, but the answer could not be written; run `goodfence check`";
+/// Without a host there is no record. This line keeps stdout from being blank.
+const ON_STDERR: &str = "goodfence: Stop refused, the reason is on stderr\n";
+
+/// A refusal goes to stdout first, and stderr gets the reason only once stdout holds the whole answer.
+/// Only a complete host record exits 0.
+fn deliver_with(outcome: StopOutcome, host: bool, write: impl FnOnce(String) -> bool) -> i32 {
+    if outcome.exit_code == 0 {
+        diagnostic(outcome.stderr_summary);
+        return 0;
+    }
+    let answer = match &outcome.halt_cause {
+        _ if !host => Ok(ON_STDERR.to_owned()),
+        Some(cause) => format_halt_json(cause),
+        None => Ok(format_bounded_record(BLOCK_PREFIX, RECORD_SUFFIX, &outcome.stderr_summary)),
     };
-    diagnostic(outcome.stderr_summary);
-    code
+    let written = answer.is_ok_and(write);
+    diagnostic(if written { outcome.stderr_summary } else { UNDELIVERED.to_owned() });
+    if host && written { 0 } else { 2 }
 }
 
 pub(super) fn deliver(outcome: StopOutcome, host: bool) -> i32 {
-    deliver_with(outcome, host, |cause| {
-        gate::bounded(Instant::now() + Duration::from_millis(300), move || {
-            write_halt_to_stdout(&cause).is_ok()
-        }) == Some(true)
+    deliver_with(outcome, host, |answer| {
+        gate::bounded(Instant::now() + Duration::from_millis(300), move || write_to_stdout(&answer).is_ok()) == Some(true)
     })
 }
 
@@ -527,7 +540,7 @@ pub fn stop_transport_with_io_and_state<W: Write>(
     let protocol = wire_protocol_for_host(canonical)?;
     if protocol == WireProtocol::StopExit2 {
         let outcome = supervise_stop_with_state_base(args, runner, stdin_payload, state_base_override);
-        return Ok(deliver_with(outcome, true, |cause| write_halt_record(out, &cause).is_ok()));
+        return Ok(deliver_with(outcome, true, |answer| write_record(out, &answer).is_ok()));
     }
     let mut host_args = args.clone();
     host_args.host = Some(canonical.to_owned());

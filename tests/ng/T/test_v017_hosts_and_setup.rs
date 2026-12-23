@@ -347,9 +347,11 @@ fn v017_all_six_wire_protocols_transport_allow_block_and_halt() {
         let mut out = Vec::new();
         assert_eq!(
             stop_transport_with_io_and_state("codex", &explicit_args("codex"), &fail_runner, Some(br#"{"session_id":"s2"}"#), Some(&state_base), &mut out).unwrap(),
-            2
+            0
         );
-        assert!(out.is_empty());
+        let v: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(v["decision"], "block");
+        assert!(v["reason"].as_str().unwrap().contains("goodfence-test-skip-added"));
     }
 
     // 2. agy_continue (antigravity)

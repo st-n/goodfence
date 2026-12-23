@@ -2,6 +2,10 @@
 
 All notable changes to `goodfence` are documented in this file.
 
+## [Unreleased]
+
+- **Fixed: a test name or path could switch off the Stop hook in Claude Code (Python + Rust).** Up to `0.17.0` a block was exit `2` with the findings on stderr. Claude Code takes exactly that for a missing script, and lets the agent stop, when stderr contains `no such file` or `can't open` in any letter case, so an ordinary test title, a folder name or a system error released the agent. With `--host claude-code` and `--host codex` a block is now `{"decision":"block","reason":"..."}` on stdout with exit `0`, in one line of at most `4096` bytes. Findings reach stderr only after the record is out. If it cannot be written, the hook exits `2` with one fixed sentence. `goodfence hook stop` without `--host` still exits `2` with the reason on stderr and now also writes a fixed line to stdout. Update Goodfence to get the fix; the installed hook entry does not change. A script that reads the exit code of `hook stop --host claude-code` or `--host codex` must read the record instead.
+
 ## [0.17.0] - 2026-12-21
 
 - **Declarative 13-host adapter registry (`scripts/hosts.toml`, Python + Rust parity).** Generated `src/goodfence/agent/hosts.py` (Rank 00) and `rust/src/hosts.rs` from `scripts/hosts.toml` via `scripts/gen_hosts.py --check`, covering Tier 1 (`claude-code`, `codex`, `antigravity` shared CLI/IDE/App) and Tier 2 (`gemini-cli` with `30000` ms timeout, `cursor`, `vscode-copilot`, `windsurf`, `t3code` passthrough, `cline`, `roo`, `opencode`, `zed`, `aider`) across six wire protocols (`stop_exit2`, `agy_continue`, `after_agent_deny`, `cursor_followup`, `agent_stop_block`, `cascade_post`).

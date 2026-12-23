@@ -246,26 +246,30 @@ def _hook_signal_handlers() -> Iterator[None]:
 
 def run_hook_stop(**kwargs) -> int:
     """The gate has only two outcomes. No refusal can authorize a Stop."""
-    return _supervise(**kwargs)[0]
+    report = []
+    code, _ = _supervise(block=report, **kwargs)
+    return code and (_emit("goodfence: Stop refused, the reason is on stderr\n", report) or code)
 
 
-def _emit(data: str, *, complete: bool = False) -> int:
-    """Write one host record: 0, or 2 on any failed write. A halt is one write (a short write is 2); a `complete`
-    record keeps writing until every byte is out."""
+# Claude Code takes exit 2 with a blank stdout and `no such file` or `can't open` on stderr for a missing script, Codex
+# exit 2 with a blank stderr for a broken one. Both then let the agent stop, so this names no finding, path or error.
+_UNDELIVERED = "goodfence stop hook: Stop refused, but the answer could not be written; run `goodfence check`"
+
+
+def _emit(data: str, report=()) -> int:
+    """Write all of `data` to stdout, and only then the `report` lines to stderr. Any failed write is 2."""
     try:
         if sys.stdout is not sys.__stdout__:
-            if sys.stdout.write(data) != len(data):
-                return 2
+            rest = data[sys.stdout.write(data):]
         else:  # Unbuffered, so a second EPIPE at Python shutdown cannot override exit 2 with 120.
             rest = memoryview(data.encode("ascii"))
-            while rest and (n := os.write(sys.stdout.fileno(), rest)) and (complete or n == len(rest)):
+            while rest and (n := os.write(sys.stdout.fileno(), rest)):
                 rest = rest[n:]
-            if rest:
-                return 2
         sys.stdout.flush()
     except Exception:
-        return 2
-    return 0
+        rest = data
+    print_stderr(_UNDELIVERED if rest else "\n".join(report))
+    return 2 if rest else 0
 
 
 def _halt_cause(text: str) -> str:
@@ -280,11 +284,10 @@ def stop_transport(host: str, **kwargs) -> int:
         raise ValueError("unsupported Stop host")
     wire = HOST_BY_ID[host].wire_protocol
     if wire != "stop_exit2":
-        return _emit(_json_record(wire, **kwargs), complete=True)
-    code, cause = _supervise(**kwargs)
-    if code == 2 and cause:
-        return _emit(_owner_record(cause))
-    return code
+        return _emit(_json_record(wire, **kwargs))
+    report = []
+    code, cause = _supervise(block=report, **kwargs)
+    return code and _emit(_owner_record(cause) if cause else _bounded_record(_BLOCK_PREFIX[wire], "\n".join(report)), report)
 
 
 def _owner_record(cause):
@@ -296,6 +299,7 @@ _BLOCK_PREFIX = {
     "after_agent_deny": '{"decision":"deny","reason":"',
     "cursor_followup": '{"followup_message":"',
     "agent_stop_block": '{"decision":"block","reason":"',
+    "stop_exit2": '{"decision":"block","reason":"',
 }
 
 
@@ -362,6 +366,7 @@ def _json_record(wire, *, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=N
         block = []
         code, cause = _supervise(repo=repo or probe, timeout_s=timeout_s, block=block, payload=inner,
                                  advisory=wire == "cascade_post")
+        print_stderr("\n".join(block))
     if cause and wire == "after_agent_deny":
         return _owner_record(cause)
     if code != 2 or cause or wire == "cascade_post":
@@ -380,8 +385,8 @@ def _bounded_record(prefix: str, reason: str) -> str:
     return f'{prefix}{"".join(units)}"}}\n'
 
 
-def _supervise(*, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=None, raw_stdin=None, block=None, advisory=False):
-    """Returns `(code, halt cause)`; a correction block's summary lines are appended to `block` when given."""
+def _supervise(*, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=None, raw_stdin=None, block, advisory=False):
+    """Returns `(code, halt cause)` and writes nothing. `block` receives the lines that the caller owes stderr."""
     halt = []
     try:
         timeout_s = min(DEFAULT_STOP_TIMEOUT_S, timeout_s)
@@ -393,16 +398,15 @@ def _supervise(*, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=None, raw
             return code, next(iter(halt), None)
     except Exception as exc:
         cause = _halt_cause(str(exc) or type(exc).__name__)
-        print_stderr(f"goodfence stop hook: {cause}")
+        block[:] = [f"goodfence stop hook: {cause}"]
         return 2, cause
 
 
-def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None, block=None, *, advisory=False):
+def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt, block, *, advisory=False):
     def _err(msg):
         cause = _halt_cause(msg)
-        if halt is not None:
-            halt.append(cause)
-        print_stderr(f"goodfence stop hook: {cause}")
+        halt.append(cause)
+        block.append(f"goodfence stop hook: {cause}")
         return 2
 
     with git_revision_snapshot():
@@ -495,20 +499,17 @@ def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None, block=None,
     if block_count > MAX_IDENTICAL_BLOCKS_PER_SESSION or total_blocks > MAX_TOTAL_BLOCKS_PER_CYCLE:
         return _err(f"Stop correction limit reached for {hard_fails[0]['rule']}")
 
-    lines = [
+    block.append(
         f"goodfence stop hook: {len(hard_fails)} HARD FAIL(s) detected "
         f"(block {block_count}/{MAX_IDENTICAL_BLOCKS_PER_SESSION}, total {total_blocks}/{MAX_TOTAL_BLOCKS_PER_CYCLE}):"
-    ]
+    )
     for f in hard_fails[:17]:
         loc = f"{f.get('file', '?')}:{f.get('line', 1)}"
-        lines.append(safe_display_text(
+        block.append(safe_display_text(
             f"  - [{f.get('rule', '?')}] {loc} {f.get('symbol', '')}: {f.get('expected', '')} -> {f.get('actual', '')}"
         ))
     if len(hard_fails) > 17:
-        lines.append(f"  ... ({len(hard_fails) - 17} more; run `goodfence check` for full output)")
-    print_stderr("\n".join(lines[:20]))
-    if block is not None:
-        block.extend(lines[:20])
+        block.append(f"  ... ({len(hard_fails) - 17} more; run `goodfence check` for full output)")
     return 2
 
 

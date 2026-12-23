@@ -47,6 +47,15 @@ fn assert_halt_json(buf: &[u8], expected_substr: Option<&str>) {
     }
 }
 
+fn assert_block_json(buf: &[u8], expected_substr: &str) {
+    assert!(buf.is_ascii() && buf.len() <= 4096 && buf.ends_with(b"\n"), "one bounded ASCII line");
+    let v: Value = serde_json::from_slice(buf).expect("valid block JSON");
+    assert_eq!(v.as_object().expect("JSON object").len(), 2, "exact 2 keys decision + reason");
+    assert_eq!(v["decision"], "block");
+    let reason = v["reason"].as_str().expect("reason string");
+    assert!(reason.contains(expected_substr), "expected `{expected_substr}` in `{reason}`");
+}
+
 #[test]
 fn non_waivable_registry_covers_all_required_families() {
     for &rule in &ALL_NON_WAIVABLE_RULES[..ALL_NON_WAIVABLE_RULES.len() - 1] {
@@ -74,7 +83,7 @@ fn all_non_waivable_families_cap_at_three_identical_gate_always_exits_two() {
         let payload = format!(r#"{{"session_id":"{sess}"}}"#);
         let runner = fn_runner(|_, mode, _, _| Ok(verdict_raw(mode, Some(rule))));
 
-        // Attempts 1..=3: transport requests correction (exit 2, zero stdout).
+        // Attempts 1..=3: transport requests correction (decision:block JSON, exit 0).
         for _ in 0..3 {
             let mut out = Vec::new();
             let rc = stop_transport_with_io_and_state(
@@ -86,8 +95,8 @@ fn all_non_waivable_families_cap_at_three_identical_gate_always_exits_two() {
                 &mut out,
             )
             .unwrap();
-            assert_eq!(rc, 2, "rule {rule} within 3-block budget must exit 2");
-            assert!(out.is_empty(), "must not emit halt JSON before cap");
+            assert_eq!(rc, 0, "rule {rule} within 3-block budget must deliver its block");
+            assert_block_json(&out, rule);
         }
 
         // Attempt 4 on Gate: ALWAYS exits 2, NEVER passes at cap!
@@ -138,8 +147,8 @@ fn six_total_distinct_blocks_cap_session_isolation_and_new_turn_reset() {
         let mut out = Vec::new();
         let rc = stop_transport_with_io_and_state("codex", &args, &runner, Some(sess1), Some(&state_base), &mut out)
             .unwrap();
-        assert_eq!(rc, 2, "distinct block #{i} must exit 2");
-        assert!(out.is_empty());
+        assert_eq!(rc, 0, "distinct block #{i} must be delivered");
+        assert_block_json(&out, &format!("goodfence-clone-{i}"));
     }
 
     let first = supervise_stop_with_state_base(&args, &runner, Some(br#"{"session_id":"counts"}"#), Some(&state_base));
@@ -156,25 +165,25 @@ fn six_total_distinct_blocks_cap_session_isolation_and_new_turn_reset() {
     let gate = supervise_stop_with_state_base(&args, &runner, Some(sess1), Some(&state_base));
     assert_eq!(gate.exit_code, 2);
 
-    // Disjoint session is isolated -> still exits 2 with empty stdout.
+    // Disjoint session is isolated -> still a block, not a halt.
     let mut out2 = Vec::new();
     let sess2 = br#"{"session_id":"cap6-second"}"#;
     assert_eq!(
         stop_transport_with_io_and_state("claude-code", &args, &runner, Some(sess2), Some(&state_base), &mut out2)
             .unwrap(),
-        2
+        0
     );
-    assert!(out2.is_empty());
+    assert_block_json(&out2, "block 1/3, total 1/6");
 
-    // Explicit new turn (`stop_hook_active: false`) resets cycle for sess1 -> back to exit 2!
+    // Explicit new turn (`stop_hook_active: false`) resets cycle for sess1 -> back to a block!
     let mut out3 = Vec::new();
     let reset_payload = br#"{"session_id":"cap6-primary","stop_hook_active":false}"#;
     assert_eq!(
         stop_transport_with_io_and_state("codex", &args, &runner, Some(reset_payload), Some(&state_base), &mut out3)
             .unwrap(),
-        2
+        0
     );
-    assert!(out3.is_empty());
+    assert_block_json(&out3, "block 1/3, total 1/6");
 }
 
 #[test]

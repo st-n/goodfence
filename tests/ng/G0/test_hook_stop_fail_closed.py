@@ -42,8 +42,8 @@ def test_cap_never_approves(team, rule, monkeypatch, capsys):
     monkeypatch.setattr(hook, "_team_authority", lambda *_: ("head", "tip", None))
     seed = team / ".git" / hook.STOP_STATE_REL
     seed.write_text('{"sessions":{"default":{"total_blocks":10}}}')
-    for _ in range(3):
-        assert hook.stop_transport("codex", repo=team, payload={}) == 2
+    assert [hook.stop_transport("codex", repo=team, payload={}) for _ in range(3)] == [0] * 3
+    assert capsys.readouterr().out.count('{"decision":"block","reason":"goodfence stop hook: 1 HARD FAIL') == 3
     assert hook.run_hook_stop(repo=team, payload={}) == 2
     for host in ("claude-code", "codex"):
         assert_halt(team, host, capsys)
@@ -146,12 +146,12 @@ def test_unwritable_or_corrupt_session_never_allows_clean_verdict(team, monkeypa
 def test_total_correction_limit_and_session_isolation(team, monkeypatch, capsys):
     reasons = iter(f"clone-{i}" for i in range(10))
     monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **k: verdict(next(reasons)))
-    for _ in range(6):
-        assert hook.stop_transport("codex", repo=team, payload={}) == 2
+    assert [hook.stop_transport("codex", repo=team, payload={}) for _ in range(6)] == [0] * 6
+    assert capsys.readouterr().out.count('"decision":"block"') == 6
     assert_halt(team, "codex", capsys)
     assert hook.run_hook_stop(repo=team, payload={}) == 2
-    assert hook.stop_transport("claude-code", repo=team, payload={"session_id": "second"}) == 2
-    assert not capsys.readouterr().out
+    assert hook.stop_transport("claude-code", repo=team, payload={"session_id": "second"}) == 0
+    assert '"decision":"block"' in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("failure", ["short", "broken", "closed", "flush", "crash", None])
@@ -214,7 +214,7 @@ def test_real_broken_stdout_exits_two(team):
     with os.fdopen(write_fd, "wb") as output:
         result = subprocess.run([sys.executable, "-I", "-m", "goodfence", "hook", "stop", "--host", "codex"],
                                 cwd=team, input=b"{", stdout=output, stderr=subprocess.PIPE, timeout=10)
-    assert b"malformed hook JSON" in result.stderr
+    assert b"malformed" not in result.stderr and b"could not be written" in result.stderr
     assert result.returncode == 2
 
 
@@ -392,7 +392,7 @@ def test_policy_mixed_owner_record_is_identical(tmp_path, shared_native_cli, cas
     cause = (f"goodfence-policy-mixed: repository policy is out of sync in sample "
              f"(HEAD {tips[0][:12]} .goodfence/ differs from {label} {tips[tip_index][:12]}). {hint}")
     halt = json.dumps({"continue": False, "stopReason": f"Owner required: {cause}"}, separators=(",", ":"))
-    stdout = (halt + "\n").encode() if host in ("claude-code", "codex") else b"{}\n" if host else b""
+    stdout = (halt + "\n").encode() if host in ("claude-code", "codex") else b"{}\n" if host else b"goodfence: Stop refused, the reason is on stderr\n"
     stderr = f"goodfence stop hook: {cause}\n".encode()
     args = ["hook", "stop", "--host", host] if host else ["hook", "stop"]
     for engine in ([sys.executable, "-I", "-m", "goodfence"], [shared_native_cli]):

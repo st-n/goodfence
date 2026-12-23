@@ -76,7 +76,7 @@ def test_release_documentation_versions():
     series = __version__.rsplit(".", 1)[0]
     assert f"| {series}.x | Yes |" in security
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert re.search(r"^## \[([^\]]+)\]", changelog, re.M)[1] == __version__
+    assert re.search(r"^## \[(?!Unreleased\])([^\]]+)\]", changelog, re.M)[1] == __version__
     for name in ("README.md", "SECURITY.md"):
         text = (ROOT / name).read_text(encoding="utf-8")
         blocks = re.findall(r"^```(?:bash|powershell)\b.*?\n(.*?)^```$", text, re.M | re.S)

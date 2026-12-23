@@ -203,10 +203,6 @@ def _assert_host_allow(host: str, proc: subprocess.CompletedProcess[str]) -> Non
 
 
 def _assert_host_block(host: str, proc: subprocess.CompletedProcess[str]) -> None:
-    if host in ("claude-code", "codex"):
-        assert proc.returncode == 2, f"{host} block expected rc=2, got {proc.returncode}: {proc.stderr!r}"
-        assert RULE_SKIP in proc.stderr, f"{host} missing {RULE_SKIP} in stderr: {proc.stderr!r}"
-        return
     assert proc.returncode == 0, f"{host} block expected rc=0, got {proc.returncode}: {proc.stderr!r}"
     rec = json.loads(proc.stdout)
     if host == "antigravity":
@@ -215,7 +211,7 @@ def _assert_host_block(host: str, proc: subprocess.CompletedProcess[str]) -> Non
         assert rec.get("decision") == "deny" and RULE_SKIP in rec.get("reason", "")
     elif host == "cursor":
         assert RULE_SKIP in rec.get("followup_message", "")
-    elif host == "vscode-copilot":
+    elif host in ("claude-code", "codex", "vscode-copilot"):
         assert rec.get("decision") == "block" and RULE_SKIP in rec.get("reason", "")
     elif host == "windsurf":
         assert rec == {} and RULE_SKIP in proc.stderr
@@ -464,8 +460,7 @@ def test_t2_rearm_backstop_halts_at_33_and_clean_pass_rearms(tmp_path: Path, gf_
     for idx in range(1, 33):
         payload = _host_payload("claude-code", repo, f"rotate-{idx}", active=False)
         proc = _run_gf(gf_exe, ["hook", "stop", "--host", "claude-code", "--repo", str(repo)], cwd=repo, env=env, stdin_text=payload)
-        assert proc.returncode == 2, f"attempt {idx} expected rc=2 block, got {proc.returncode}: out={proc.stdout!r} err={proc.stderr!r}"
-        assert RULE_SKIP in proc.stderr
+        _assert_host_block("claude-code", proc)
 
     # Attempt 33 triggers terminal halt (rc=0, continue:false JSON record).
     payload_33 = _host_payload("claude-code", repo, "rotate-33", active=False)
@@ -495,7 +490,7 @@ def test_t2_rearm_backstop_halts_at_33_and_clean_pass_rearms(tmp_path: Path, gf_
         env=env,
         stdin_text=_host_payload("claude-code", repo, "rotate-34", active=False),
     )
-    assert rearmed.returncode == 2 and RULE_SKIP in rearmed.stderr
+    _assert_host_block("claude-code", rearmed)
 
 
 def test_doctor_install_detects_hosts_and_disambiguates_gemini_vs_antigravity(tmp_path: Path, gf_exe: Path) -> None:

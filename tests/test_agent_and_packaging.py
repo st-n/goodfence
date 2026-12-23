@@ -189,7 +189,7 @@ def test_policy_mixed_escapes_and_bounds_hostile_names(tmp_path: Path, capsys, m
     cause = hook.policy_mixed(tmp_path / hostile, "a" * 40, hostile, "b" * 40, True)
     assert cause.count(r"bad\n\r\x1b[31m\u202e\u06dd") == 2 and len(cause) <= 1024
     assert "... bbbbbbbbbbbb" in cause and "git remote set-head origin -a" in cause
-    monkeypatch.setattr(hook, "_supervise", lambda: (2, cause))
+    monkeypatch.setattr(hook, "_supervise", lambda **kw: (2, cause))
     assert hook.stop_transport("codex") == 0
     record = capsys.readouterr().out
     assert record.isascii() and len(record) <= 4096
@@ -204,7 +204,7 @@ def test_policy_mixed_escapes_and_bounds_hostile_names(tmp_path: Path, capsys, m
     ("\x1b" * 1088, r"\x1b" * 256),
 ])
 def test_halt_bounds_escaped_bytes_and_unicode(monkeypatch, capsys, host, raw, expected):
-    monkeypatch.setattr(hook, "_supervise", lambda: (2, raw))
+    monkeypatch.setattr(hook, "_supervise", lambda **kw: (2, raw))
     assert hook.stop_transport(host) == 0
     record = capsys.readouterr().out.encode("ascii")
     assert len(record) <= 4096 and record.endswith(b"\n")
