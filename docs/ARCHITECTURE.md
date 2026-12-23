@@ -17,24 +17,24 @@ New policies use the `goodfence/2` detector tag. Existing `goodfence/1` policies
 
 ## Internal import ranks
 
-[`scripts/architecture.toml`](../scripts/architecture.toml) assigns each of the 126 Python modules under `src/goodfence/` to one of 16 ranks with zero cycles. Every explicit internal import must point to a lower rank, even inside a function or a `TYPE_CHECKING` block. For example, `cli.py` dispatches fast-path `lease-check` directly to `lease.py` and `lease_git.py` without importing `cli_full.py`, while `cli_full.py` dispatches full subcommands such as `cpp_import.py`. No lower-rank module may import the CLI. Host adapter metadata is generated from `scripts/hosts.toml` into `src/goodfence/agent/hosts.py` and `rust/src/hosts.rs`; verify parity with `python3 -I -B scripts/gen_hosts.py --check`.
+[`scripts/architecture.toml`](../scripts/architecture.toml) assigns each of the 120 Python modules under `src/goodfence/` to one of 16 ranks with zero cycles. Every explicit internal import must point to a lower rank, even inside a function or a `TYPE_CHECKING` block. For example, `cli.py` dispatches fast-path `lease-check` directly to `lease.py` and `lease_git.py` without importing `cli_full.py`, while `cli_full.py` dispatches full subcommands such as `cpp_import.py`. No lower-rank module may import the CLI. Host adapter metadata is generated from `scripts/hosts.toml` into `src/goodfence/agent/hosts.py` and `rust/src/hosts.rs`; verify parity with `python3 -I -B scripts/gen_hosts.py --check`.
 
 | Rank | Responsibilities and examples |
 | --- | --- |
-| 00 | Package initializers, shared models, config values, source reads, cache field validation, generated host registry (`agent/hosts.py`), strict Git record decoding (`git_records.py`), strict YAML subset parser (`yaml_subset.py`), review storage confinement (`review/storage.py`), and syntax primitives |
-| 01 | Test integrity and CI config (`config_sections.py`), blob facts, cache encoding, clone and cycle detection, layer/engine/Cargo/script config (`lockfile_config.py`, `script_config.py`), strict JSON span splicer (`agent/jsonsplice.py`), next steps (`agent/next_steps.py`), arbitration contract (`review/arbitration_contract.py`), and lexers (`_shell_lex.py`, `_pwsh_lex.py`, `_cfamily_lex.py`) |
+| 00 | Package initializers, shared models, config values, source reads, cache field validation, generated host registry (`agent/hosts.py`), pre-push ref protocol (`agent/prepush_refs.py`), strict Git record decoding (`git_records.py`), strict YAML subset parser (`yaml_subset.py`), review storage confinement (`review/storage.py`), and syntax primitives |
+| 01 | Test integrity and CI config (`config_sections.py`), blob facts, cache encoding, clone and cycle detection, layer/engine/Cargo/script config (`lockfile_config.py`, `script_config.py`), strict JSON span splicer (`agent/jsonsplice.py`), next steps (`agent/next_steps.py`), and lexers (`_shell_lex.py`, `_pwsh_lex.py`, `_cfamily_lex.py`) |
 | 02 | Config parsing, workflow records (`gate_workflow_facts.py`), bounded engine lookup, C++ scanning, Kotlin expressions, script gate analyzers (`_shell_gate.py`, `_pwsh_gate.py`), task leases (`lease.py`), and Cargo.lock comparison (`lockfile_cargo.py`) |
-| 03 | Git I/O, C-family expressions, manifests, canonical linter-config slices (`gate_slices.py`), policy layer comparison, and WGSL operations |
+| 03 | Git I/O, C-family expressions, manifests, canonical linter-config slices (`gate_slices.py`), policy layer comparison, script ratchets (`script_ratchet.py`), and WGSL operations |
 | 04 | Agent writes, cache storage, language resolution, C# extraction, Unity ownership, lease Git collection (`lease_git.py`), and Cargo lockfile snapshots (`lockfile_snapshot.py`) |
 | 05 | Baseline handling, Stop session state (`agent/session_state.py`), agent drift (`agent/drift.py`), waiver evaluation (`waivers.py`), and language front ends including shell (`langs/shell.py`), PowerShell (`langs/pwsh.py`), and shaders |
-| 06 | Verdict contracts (`verdict_contract.py`), layer collection, engine coordination, compression streams, CI-gate analysis (`gate_configs.py`), C++ resolution, ratchets (`ratchet.py`, `script_ratchet.py`), custody-safe host setup & `stop-config` (`agent/hostcfg.py`), policy paths, upgrade advisor (`upgrade.py`), and CLI argument parsing |
+| 06 | Verdict contracts (`verdict_contract.py`), layer collection, engine coordination, compression streams, CI-gate analysis (`gate_configs.py`), C++ resolution, ratchets (`ratchet.py`), custody-safe host setup & `stop-config` (`agent/hostcfg.py`), policy paths, upgrade advisor (`upgrade.py`), and CLI argument parsing |
 | 07 | Language dispatch (`langs/registry.py`), SARIF, test-integrity analysis (`test_integrity.py`), advisory compression, and compilation database parsing |
-| 08 | Policy comparison, agent diagnostics and skills, review packs, and Unreal proposals |
-| 09 | Policy pins, rename mapping, snapshot evaluation (`policy_eval.py`), lease/Cargo feature orchestration (`policy_changes.py`), guided setup & transport test (`agent/setup.py`), bug-report bundles (`bug_report.py`), impact, offline review pack CLI (`review/offline.py`), and review providers |
-| 10 | Policy evaluation (`policy.py`), importer sessions, and the review runner |
-| 11 | Repository initialization, C++ and Unity policy import, Round-2 arbitration (`review/arbitrate.py`), and pre-push ref protocol (`agent/prepush_refs.py`) |
-| 12 | Agent attachment and Git pre-push hook evaluation (`agent/prepush.py`) |
-| 13 | Agent Stop hook (`agent/hook.py`) and full CLI implementation (`cli_full.py`) |
+| 08 | Policy comparison, agent diagnostics and skills, review packs (`review/pack.py`), and Unreal proposals |
+| 09 | Policy pins, rename mapping, snapshot evaluation (`policy_eval.py`), lease/Cargo feature orchestration (`policy_changes.py`), guided setup & transport test (`agent/setup.py`), bug-report bundles (`bug_report.py`), impact, and offline review pack CLI (`review/offline.py`) |
+| 10 | Policy evaluation (`policy.py`) and importer sessions |
+| 11 | Repository initialization, facts emission (`facts.py`), and C++ / Unity policy import |
+| 12 | Agent attachment (`agent/attach.py`) |
+| 13 | Agent Stop hook (`agent/hook.py`), Git pre-push hook evaluation (`agent/prepush.py`), and full CLI implementation (`cli_full.py`) |
 | 14 | Thin fast-path CLI dispatch (`cli.py`) |
 | 15 | The `python -m goodfence` entry point |
 
@@ -171,9 +171,9 @@ Goodfence selects a trusted absolute `git` executable outside the worktree and G
 
 ---
 
-## 6. Blind Review Pipeline (`goodfence review`)
+## 6. Offline Evidence Pack (`goodfence review pack`)
 
-`goodfence review` (Python CLI only) builds a deterministic, blob-sourced evidence pack (`goodfence-pack/2`, capped at `2 MiB` and `400` files) from `merge-base..HEAD`, screens every byte through `secrets/4` (at most `8 MiB`, no override), and dispatches independent providers concurrently in separate `0700` working directories before verifying `goodfence-review/1` citations and publishing `review-receipt.json` (`goodfence-review-receipt/2`) strictly outside all Git worktree and admin roots. With `--arbitrate PROVIDER`, an advisory Round-2 adjudicator evaluates shuffled, scrubbed Round-1 findings under `goodfence-arbitration/1` and upgrades the receipt to `goodfence-review-receipt/3` without ever lowering the Round-1 exit code. Use `--dry-run` inside `--unshare-net` sandboxes; live `--with` reviews run on the host or CI under operator credentials and optional root-owned `/etc/goodfence/review-policy.toml`. <!-- gf:limit -->
+`goodfence review pack` (Python CLI only; `goodfence review --dry-run` remains as a one-release compatibility alias) builds a deterministic, blob-sourced evidence pack (`goodfence-pack/2`, capped at `2 MiB` and `400` files) from `merge-base..HEAD`, screens every byte through `secrets/4` (at most `8 MiB`, no override; fixture exceptions opt in via `goodfence allowlist-hash`), and optionally materializes the cleared pack into an owner-private `0700` `--out` directory strictly outside all Git worktree and admin roots (`review/storage.py`). Goodfence ships zero network transport modules (`tests/test_k13_zero_network.py` enforces zero stdlib network imports across `src/goodfence/`). <!-- gf:limit -->
 
 ---
 

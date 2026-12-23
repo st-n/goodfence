@@ -138,7 +138,7 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 
 | Control | Anchor |
 |---|---|
-| `--ci` flag | `src/goodfence/cli_parser.py:56` |
+| `--ci` flag | `src/goodfence/cli_parser.py:54` |
 | Protected-target evaluation | `src/goodfence/policy.py:404` (`evaluate_policy_check`) |
 | Independent proposal check with an empty diff, active waivers and no rename transport | `src/goodfence/policy_eval.py:316` (`_self_check`) |
 | Persisted clone, cycle, suppression and layer rekeys require exact preview bytes | `src/goodfence/clones.py:27` (`content_moves`), `src/goodfence/policy_diff.py:595` (`canonical_rekey`) |
@@ -204,47 +204,34 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 
 ---
 
-## 4. `goodfence review`
+## 4. `goodfence review pack`
 
-**Entry points.** `goodfence review [--dry-run] [--with <providers>] [--include-context] [--out DIR]`, the operator's private provider configuration, and the optional root-owned `/etc/goodfence/review-policy.toml`.
+**Entry points.** `goodfence review pack [--root DIR] [--target REF] [--include-context] [--out DIR] [--dry-run]`, `goodfence review --dry-run` (one-release compatibility alias), and `goodfence allowlist-hash`.
 
-**Assets.** Credentials in the operator's environment, secrets in the diff or repository, the sealed evidence pack and its digest, the egress destinations, and the integrity of published reports and receipts.
+**Assets.** Secrets in the diff or repository, the sealed evidence pack and its digest, and the confidentiality and confinement of materialized `--out` directories.
 
-**Trust boundary.** The pack is sealed and secret-cleared locally. Provider processes and remote endpoints sit across the boundary. Their output returns as untrusted data and must pass a strict contract before publication.
+**Trust boundary.** Local-only (Zone A). Goodfence performs no network egress; `tests/test_k13_zero_network.py` enforces zero stdlib network imports across `src/goodfence/`.
 
 **Attacker model.**
-- Prompt injection in diff content, file names or comments.
-- A hostile or compromised provider response (forged citations, control characters, leaked credentials).
-- An attacker redirecting requests through a misconfigured endpoint, DNS rebinding or downgraded TLS. Operator-configured, authenticated HTTPS providers on private or loopback addresses remain subject to TLS verification and administrator origin policy.
-- An unprivileged local user trying to plant the administrator policy.
+- Hostile diff content, sensitive paths (`.env`, private keys, credentials), non-UTF-8 or oversized blobs, or prompt-injection payloads in commit history.
+- Untrusted or world-writable ancestors, foreign-owned directories, symlink swaps, or `--out` targets pointing inside a Git worktree or admin directory.
 
 **Mitigations.**
 
 | Control | Anchor |
 |---|---|
 | `goodfence-pack/2` schema and deterministic digest | `src/goodfence/review/pack.py:28`, `:166` (`compute_pack_digest`), `:643` (`build_evidence_pack`) |
-| `secrets/4` choke point with redacted HMAC diagnostics | `src/goodfence/review/secrets.py:21`, `:503` (`clear`) |
-| Credential environment values screened in outbound and inbound bytes | `src/goodfence/review/secrets.py:559` (`check_no_env_leak`), `src/goodfence/review/runner.py:132`, `:140` (`prepare_outbound`) |
-| Administrator policy at `/etc/goodfence/review-policy.toml`: root-owned path chain without group or world write, leaf opened without following symlinks | `src/goodfence/review/egress_policy.py:22`, `src/goodfence/review/storage.py:16-32` (`_check_trust`), `src/goodfence/review/egress_policy.py:71-88` |
-| Strict policy schema; canonical origins only | `src/goodfence/review/egress_policy.py:113` (`load_policy`) |
-| Per-provider kind, client and origin authorization | `src/goodfence/review/egress_policy.py:38` (`authorize`) |
-| Endpoint validation; forbidden IP ranges | `src/goodfence/review/http_child.py:49` (`_is_forbidden_ip`), `:61` (`validate_endpoint_url`) |
-| Connected peer IP rechecked at the socket | `src/goodfence/review/http_child.py:108` (`check_peer_ip`) |
-| Verified TLS at 1.2 or higher | `src/goodfence/review/http_child.py:122-124` |
-| HTTP requests in an isolated `python -P -m` child | `src/goodfence/review/providers.py:754` |
-| Minimal provider environments; credential copied to a fixed slot | `src/goodfence/review/providers.py:309` (`build_cli_env`), `:321` (`build_http_child_env`) |
-| Per-pack framing nonce; refusal if a blob contains it | `src/goodfence/review/providers.py:386`, `:391` |
-| Provider dispatch | `src/goodfence/review/providers.py:710` (`run_provider`) |
-| Untrusted-data system prompt | `src/goodfence/review/contract.py:27` |
-| Strict report grammar and citation verifier | `src/goodfence/review/contract.py:228` (`verify_report`) |
-| `--out` confined outside Git worktree and admin roots | `src/goodfence/review/storage.py:155`, `src/goodfence/review/offline.py:70` (`validate_out_dir`) |
+| `secrets/4` choke point with redacted HMAC diagnostics | `src/goodfence/review/secrets.py:21`, `:503` (`clear`), `:559` (`check_no_env_leak`) |
+| Owner-safe path walk rejecting world-writable dirs, foreign UIDs, and leaf symlinks | `src/goodfence/review/storage.py:16` (`_check_trust`), `:121` (`open_storage_dir`) |
+| `--out` confined outside Git worktree/admin roots and owned by effective UID | `src/goodfence/review/storage.py:152` (`validate_out_dir`), `src/goodfence/review/offline.py:69` (`validate_out_dir`) |
+| Guarded execution with secret/omitted refusal exit `3` and signal-safe write rollback | `src/goodfence/review/offline.py:104` (`run_guarded`), `:124` (`_write_pack_to_dir_fd`), `:171` (`run_offline_pack`) |
+| Untrusted-data review prompt and strict `goodfence-review/1` grammar/citation verifier | `src/goodfence/review/contract.py:27`, `:156` (`build_review_prompt`), `:228` (`verify_report`) |
 
-**Evidence.** `test_review_pack.py`, `test_review_secrets.py`, `test_review_appsec_egress.py`, `test_review_appsec_data.py`, `test_review_providers.py`, `test_review_contract.py`, `test_review_runner.py`, `test_review_offline.py`.
+**Evidence.** `test_review_pack.py`, `test_review_secrets.py`, `test_review_appsec_data.py`, `test_review_contract.py`, `test_review_offline.py`, `test_k13_zero_network.py`.
 
 **Non-goals.**
-- Retention, training or logging on the provider side once a request is sent.
-- Same-UID filesystem reads by CLI providers. Client isolation labels describe the execution controls in use; client options alone do not restrict arbitrary same-UID access.
-- Semantic correctness of findings. The contract checks format and citations, not truth.
+- Networked provider dispatch or remote LLM transport (removed; operators feed sealed packs to external tools outside goodfence).
+- Semantic correctness of external review findings. The contract checks format and citations, not truth.
 
 ---
 

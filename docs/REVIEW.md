@@ -1,27 +1,26 @@
-# Review
+# Review Evidence Packs
 
-`goodfence review` seals a code-review evidence pack, checks it for secrets, and sends it to the providers you name in `~/.config/goodfence/providers.toml` (mode `0600`). Each provider reviews blind and writes its own report. `--dry-run` seals and scans the pack and sends nothing. Providers are the only network calls the command makes, and only when you ask for them.
+`goodfence review pack` builds a deterministic, blob-sourced code-review evidence pack (`goodfence-pack/2`) from `merge-base..HEAD`, screens every byte for secrets (`secrets/4`), checks the size and file-count budgets, and optionally writes the cleared pack into a private directory outside the repository. It is strictly offline and makes zero network calls.
 
 ```text
-goodfence review --root . --target origin/main --with alpha,bravo
-goodfence review --root . --target origin/main --with alpha,bravo,charlie --arbitrate judge
+goodfence review pack --root . --target origin/main --dry-run
+goodfence review pack --root . --target origin/main --out /tmp/review-pack
+goodfence review pack --root . --target origin/main --include-context --out /tmp/review-pack
 ```
 
-Exit codes: `0` clean, `1` findings, `2` could not decide, `3` refused to send or a reviewer or adjudicator failed.
+`goodfence review --dry-run` remains as a compatibility alias for `goodfence review pack --dry-run` for one release. The previous networked provider runner (`--with`, `--arbitrate`, `providers.toml`, `/etc/goodfence/review-policy.toml`) has been removed; goodfence ships no network transport code.
 
-## Round 2: `--arbitrate PROVIDER`
+## Pack layout and budgets
 
-Advisory. A single adjudicator reads every verified Round-1 finding once and rules on each. It cannot lower the Round-1 exit code and it cannot hide a Round-1 report; those are written whatever happens in Round 2.
+- **Deterministic inputs:** Reads committed Git blobs directly from `merge-base..HEAD` (never the mutable working tree) and seals `MANIFEST.json`, `patch`, and `b/####.{base,head}` members.
+- **Hard caps:** At most `2 MiB` and `400` sealed files per pack; every inspected byte passes `secrets/4` (capped at `8 MiB`, no global override).
+- **Safe publication:** When `--out DIR` is passed without `--dry-run`, `DIR` must lie strictly outside all Git worktrees and Git admin directories, must not traverse untrusted/world-writable ancestors or a leaf symlink, must be owned by the current user, and must not overwrite existing pack files. Files are written `0400` inside a `0700` directory with rollback on error or signal.
+- **Fixture allowlist:** To allowlist a known synthetic test fixture matched by `secrets/4`, pipe the exact fixture bytes into `goodfence allowlist-hash` and store the printed `rule:<sha256>` entries in `~/.config/goodfence/review-allowlist.txt` (mode `0600` or `0400`).
 
-- **Needs** at least two distinct `--with` providers and an adjudicator of type `openai-compat` with a usable key that your egress policy authorizes. All of this is checked before any Round-1 request goes out. A new `round2-dossier.txt` and `round2-report.txt` join the output no-overwrite check.
-- **Self-arbitration** (the adjudicator is also a reviewer, by name or by the same origin and model) is refused unless you pass `--allow-self-arbitration`; the receipt records it.
-- **Dossier.** Candidates are labelled in a random order and scrubbed of provider names, models and client names (whole words of three or more letters become `[ID]`). Every untrusted line is prefixed `| `, and the frame uses a fresh nonce that must not occur in the findings or the pack, so a finding cannot forge a header. At most 60 candidates; more stops the run before anything is sent.
-- **Contract `goodfence-arbitration/1`.** For each candidate the adjudicator answers `ADOPTED`, `MODIFIED` or `REJECTED`, with one to three `EVIDENCE` lines that must quote real pack text (a line in range, at least 12 non-space characters). A vote appeal ("the other reviewers disagree") voids that row and is recorded with a `void_reason`; any other grammar error fails the whole report.
-- **Exit rule.** Round 2 failed or skipped: `3`. Otherwise `3` if Round 1 was `3`, else `1` if Round 1 was `1` or a surviving row is `MUST_CHANGE`, else `0`. A voided row keeps its Round-1 severity.
-- **Summary.** Rejected and voided findings are printed with their original title and body next to the adjudicator's reason, so a ruling never silently deletes a finding.
+## Exit codes
 
-## Receipt
+- `0`: Pack sealed and secret-screened (or zero required entries to review).
+- `2`: Usage, configuration, Git, or `--out` storage confinement error.
+- `3`: Refused because `secrets/4` matched a secret, a changed path matched the sensitive-path denylist, or a required file body was omitted (budget or uninspectable encoding).
 
-Without `--arbitrate` the receipt is `goodfence-review-receipt/2`, byte-identical to earlier releases. With it, the receipt is `goodfence-review-receipt/3` and gains an `arbitration` object: `status`, `advisory`, `round1_exit_code`, `arbitrated_exit_code`, the adjudicator (name, kind, client, model, origin, isolation, status), `self_arbitration`, the dossier, prompt and report digests, per-candidate rulings, `warnings` and `violations`. The top-level `exit_code` is the arbitrated exit code.
-
-The adjudicator is another model reading the same code you chose to send. Treat its ruling as a second opinion, not as proof; the [threat model](THREAT_MODEL.md) lists what review does and does not protect.
+See the [threat model](THREAT_MODEL.md#4-goodfence-review-pack) for code-anchored controls and non-goals.
