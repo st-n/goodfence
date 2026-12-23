@@ -298,7 +298,7 @@ fn patient_retries_through_900ms_of_sharing_violations() {
 }
 
 #[test]
-#[ignore = "reproducer: cargo test patient_close_soak -- --ignored"]
+#[cfg(feature = "windows-soak")]
 fn patient_close_soak() {
     let path = std::env::temp_dir().join(crate::sys::temp::next_temp_name());
     std::fs::create_dir(&path).unwrap();
