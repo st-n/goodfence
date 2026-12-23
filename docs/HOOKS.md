@@ -141,7 +141,7 @@ goodfence hook stop-config --host codex \
 }
 ```
 
-For Antigravity CLI, pass `--host antigravity` and add the `goodfence-stop` entry to `~/.gemini/config/hooks.json`:
+For Antigravity (App, IDE, CLI), pass `--host antigravity` and add the `goodfence-stop` entry to `~/.gemini/config/hooks.json`. On Windows, use App 2.33.0, CLI 1.5.8 or later: older versions skip our entry without a word. For the IDE we know no minimum version. We tested the hook with the CLI on Linux, not in the App or IDE, so [try it in your own repository](#check-that-the-hook-really-checks).
 
 ```bash gf:run=trial
 goodfence hook stop-config --host antigravity \
@@ -323,6 +323,8 @@ Start with the [Windows download and verification steps](../README.md#windows). 
 | `cmd /d /s /c "<cmd>"` | `cmd` (default) |
 
 If the host uses `cmd /c` without `/s` and the installation path contains `&`, `(`, `)` or `@`, configure the host to use PowerShell 7 or Git Bash and generate the matching entry.
+
+**Antigravity** always uses `cmd`. Run `goodfence.exe setup --apply --host antigravity` without `--shell`, then quit Antigravity and start it again. An entry for another shell lets the agent stop unchecked. Keep `goodfence.exe` in a permanent folder without `&` in its path. If goodfence cannot check, Antigravity may show nothing. An `OK` from `goodfence.exe check` does not prove that the hook checks: [try it in your own repository](#check-that-the-hook-really-checks).
 
 ## Remove goodfence
 

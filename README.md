@@ -129,7 +129,7 @@ Open a pull request and merge it after review. From then on, run `goodfence chec
 
 ### Recommended setup for coding agents
 
-1. Preview `goodfence setup`, then run `goodfence setup --apply` to install Stop hooks and agent instructions ("skills") for Claude Code, Codex, and Antigravity. It asks `[y/N]`; without a terminal, pass `--accept-plan <sha256>` with the digest from the preview.
+1. Preview `goodfence setup`, then run `goodfence setup --apply` to install Stop hooks and agent instructions ("skills") for Claude Code, Codex, and Antigravity. It asks `[y/N]`; without a terminal, pass `--accept-plan <sha256>` with the digest from the preview. For Antigravity, run it once more with `--host antigravity`: setup can miss a new installation.
 2. **Codex only: trust the hook.** Start `codex` once in a terminal. It says `Hooks need review`. Look at the hook and trust it. Until then Codex skips it, `codex exec` does not say so, and nothing is checked, although `goodfence hook test` passes. Codex asks again when the hook entry changes.
 3. To configure manually, print your [Stop hook configuration](docs/HOOKS.md#agent-stop-hook) with `goodfence hook stop-config --host codex` (or any supported hook host) and merge the JSON into the settings file listed for your host.
 4. Run `goodfence hook test --host <id>` to try the configured command in a temporary repository. Then try your own repository: skip a test, let the agent end its turn, and see whether it is told to undo the skip. `goodfence doctor` does [not show this](docs/HOOKS.md#check-that-the-hook-really-checks). For Git checks, see [pre-push setup](docs/HOOKS.md#git-pre-push-hook).
