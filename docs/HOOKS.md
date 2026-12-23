@@ -31,7 +31,7 @@ goodfence setup --rollback [--host <id>] [--scope user|project] [--accept-plan <
 - **Consent gate:** On an interactive TTY, mutating verbs prompt `[y/N]`. Non-TTY invocations refuse with exit `2` unless `--accept-plan <64-lowercase-hex>` matches the recomputed plan digest (there is no `--yes` flag). `--accept-plan` enforces plan consistency (compare-and-swap), not human identity.
 - **Auto-write boundary:** User-scope JSON splicing runs only for verified Tier 1 hosts (`claude-code`, `codex`, `antigravity`). Tier 2 hook configurations remain print-only, and project-scope writes never embed machine-specific absolute interpreter paths (opt-in project rules files only).
 - **Private backups and byte preservation:** Strict JSON span splicing preserves all non-Goodfence bytes verbatim and refuses malformed, commented, duplicate-key, oversized (`> 1 MiB`), deep (`> 64`), symlinked, multiply linked, or ambiguous configs. Pre-images and journals live privately under `<state_dir>/host-backups/` (`0600` / Windows `PRIVATE_FILE`), never beside host settings files. `--rollback` restores exact pre-image bytes (or unlinks when originally absent) only when the current file matches `post_sha256`.
-- **Transport verification (`goodfence hook test`):** `goodfence hook test --host <id> [--preview] [--shell <shell>]` reads the literal serialized command from the host's config file (or generated preview with `--preview`), validates it against Goodfence's trusted grammar and verified executable identity, exercises clean → planted `pytest.skip` → host-native block (`goodfence-test-skip-added`) → fix → allow inside an isolated temporary Git repository, and prints `<id> transport-tested`.
+- **Transport verification (`goodfence hook test`):** `goodfence hook test --host <id> [--preview] [--shell <shell>]` reads the literal serialized command from the host's config file (or generated preview with `--preview`), validates it against Goodfence's trusted grammar and verified executable identity, exercises clean → planted `pytest.skip` → host-native block (`goodfence-test-skip-added`) → fix → allow inside an isolated temporary Git repository, and prints `<id> transport-tested` (Python) or `goodfence hook test: transport-tested (<id>)` (native binary).
 
 ## Opt-in local impact tracking (`goodfence impact`)
 
@@ -229,7 +229,7 @@ Python `goodfence doctor` warns when `origin/HEAD` points to a missing branch or
 
 Husky sets `core.hooksPath` in the Git settings of your clone. goodfence does not support such a local setting, in either program:
 
-- `check`, `attach` and `hook pre-push` exit `2`. Python says `unsupported local Git config core.hookspath`, the native binary `unsupported Git administration or configuration`.
+- `check`, `attach` and `hook pre-push` exit `2`. For `check`, Python says `unsupported local Git config core.hookspath`, the native binary `unsupported Git administration or configuration`. `hook pre-push` uses other words.
 - The Stop hook stops the agent with `Owner required`. The hook entry belongs to your user account, so this also happens in repositories that do not use goodfence.
 
 What works:
@@ -311,7 +311,7 @@ allow_orphan_refs = ["refs/heads/gh-pages"]
 | `[layers.cpp]`, `hlsl`, `gdshader`, `mode = "local"`, `--format sarif` | Supported | Exits `2` |
 | Renaming or moving a file that is in the baseline | Passes | `check`, `check --ci`, Stop and `hook pre-push` fail with `goodfence-policy-mixed` (`policy-diff`). Do not change the policy for this. Run the Python check, for example in CI. If it passes, merge the rename; after that, the native binary passes too |
 | The target has commits that your branch does not have | Checks | `check` exits `2` and Stop stops the agent: `target must be an ancestor of HEAD`. Rebase on the target or merge it into your branch. `check --ci` and `hook pre-push` work without that |
-| Git LFS (`filter=lfs`), `ident` or `working-tree-encoding` in `.gitattributes`, for example for images | Works. If a filter or an encoding applies to source files, it exits `2` too | `check` exits `2` and Stop stops the agent: `unsupported Git administration or configuration`. `check --ci` and `hook pre-push` work. Use the Python hook |
+| Git LFS (`filter=lfs`), `ident` or `working-tree-encoding` in `.gitattributes`, for example for images | Works. If a filter or an encoding applies to source files, `check` and `hook pre-push` exit `2` and Stop stops the agent | `check` exits `2` and Stop stops the agent: `unsupported Git administration or configuration`. `check --ci` and `hook pre-push` work, but not if a filter or an encoding applies to source files. For other files, use the Python hook |
 | JSON flag on `lease-check` | `--json` | `--format json` |
 | Repository & timeout flags on `hook stop` | `--repo`, `--timeout` (seconds) | `--repo` or `--root`, `--timeout` (positive whole seconds) or `--deadline-ms` (ms) (`v0.16.0+`) |
 | JUnit execution evidence on `check` | `--junit PATH` | `--junit PATH` (`v0.16.0+`) |
