@@ -32,7 +32,7 @@ goodfence check: FAIL (hard_fail=1, warn=0, waived=0)
 
 Rules come from the target branch, so a PR cannot loosen and break them together. A policy-only loosening PR can pass marked for owner review. Restore the config line and `|| true` fails as `goodfence-gate-bypass-added`.
 
-Baseline existing issues once. goodfence then flags new copies of code, import cycles, forbidden imports, skipped tests, gutted tests, test/assertion drops, CI/Makefile/package.json gate removals or bypasses, linter-config weakening, lint suppressions and growth beyond configured limits. It reads source text without running or type-checking your code. [Keep running your tests and linters](#what-goodfence-does-not-replace).
+Baseline existing issues once. goodfence then flags new copies of code, import cycles, forbidden imports, skipped tests, gutted tests, fewer tests or assertions than the [floor in your policy](docs/HOOKS.md#when-you-delete-tests-on-purpose), CI/Makefile/package.json gate removals or bypasses, linter-config weakening, lint suppressions and growth beyond configured limits. It reads source text without running or type-checking your code. [Keep running your tests and linters](#what-goodfence-does-not-replace).
 
 ## Quickstart
 

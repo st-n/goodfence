@@ -208,6 +208,15 @@ What works:
 - **A new clone with `git clone -c core.autocrlf=input <url>`.** Changing the setting in an existing clone is not enough, because its files keep their line ends.
 - **The Python program**, on Windows inside WSL. It accepts both line ends.
 
+### When you delete tests on purpose
+
+`.goodfence/baseline.toml` holds a floor for each test package: the smallest number of tests (`active_tests`) and assertions (`assert_calls`) that may remain. Below it, `goodfence-test-surface-dropped` stops you. This also happens with an honest change, for example if you delete a function with its test or merge several tests into one table.
+
+- **Owner:** Open a pull request that changes only `.goodfence/`. Under `[tests."<package>"]`, lower each number that a finding names to its `actual` value. The text output of the native binary leaves this value out: use `check --format json`, or read it in the Stop message, where `>= 4 -> 3` means `3`. `check` passes and prints `[OWNER REVIEW REQUIRED]`. Merge it first, then merge the target into the branch that deletes the tests.
+- **Agent:** Do not edit `.goodfence/`. Put the tests back, or show the owner the finding and what you want to delete, and leave the decision to them.
+
+The floor does not rise with new tests. Until it does, goodfence does not report a deletion that stays at or above it. When the new tests are on the target branch, the owner runs `goodfence accept` in the Python CLI and merges the changed `baseline.toml` in a pull request of its own.
+
 ### When repository policy is out of sync
 
 Policy can fall out of sync even on a turn with no edits. For Claude Code and Codex, the JSON `stopReason` on stdout starts with `Owner required: goodfence-policy-mixed:`. Every form also reports `goodfence stop hook: goodfence-policy-mixed:` on stderr. Direct Stop adds its fixed line on stdout, and Antigravity gets `{}`.
