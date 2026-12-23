@@ -78,7 +78,7 @@ On Windows, native `goodfence.exe` emits `commandWindows` for `codex` and copies
 
 `goodfence doctor` can say `OK   stop-hooks: configured` although nothing is checked. It only finds the entry. It does not see that Codex has not trusted the hook, that hooks are switched off in the agent settings, or that the hook cannot check your repository.
 
-1. Run `goodfence hook test --host <id>`. It shows that the configured program can block, in a temporary repository of its own.
+1. Run `goodfence hook test --host <id>`. It shows that the configured program can block, in a temporary repository of its own. With the native binary on macOS, put `TMPDIR="/private$TMPDIR"` in front, or it fails with `open_child_dir: symlink`.
 2. Skip a test in your own repository and let the agent end its turn. The agent must be told about `goodfence-test-skip-added`. Then undo the skip.
 
 **Codex runs a new hook only after you trust it.** Start `codex` in a terminal. It shows `Hooks need review`. Look at the hook and trust it. Until then `codex exec` skips the hook and does not say so, while step 1 still passes. Codex asks again when the entry changes.
