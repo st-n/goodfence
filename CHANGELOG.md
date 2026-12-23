@@ -12,12 +12,14 @@ All notable changes to `goodfence` are documented in this file.
 
 ### Breaking changes
 
-- **The Stop hook answers in a new form.** This matters if your own script starts `goodfence hook stop` and reads its answer. With `--host claude-code` or `--host codex`, a block is now a JSON record on standard output, `{"decision":"block","reason":"..."}`, with exit code `0`. Before, it was exit code `2` with the text on error output only. **A script that looks only for exit code `2` lets every block through after the update.** Without `--host`, the exit code is still `2`, and standard output now has one short line. See [how to read the answer](docs/HOOKS.md#read-the-answer-in-your-own-script).
+- **The Stop hook answers in a new form.** This matters if your own script starts `goodfence hook stop` and reads its answer. With `--host claude-code` or `--host codex`, a block is now a JSON record on standard output, `{"decision":"block","reason":"..."}`, with exit code `0`. Before, it was exit code `2` with the text on error output only. **A script that looks only for exit code `2` lets every block through after the update.** Without `--host`, the exit code is still `2`, and standard output now has one short line. If the record cannot be written, or standard output is the null device, the exit code is `2`. See [how to read the answer](docs/HOOKS.md#read-the-answer-in-your-own-script).
 - **`goodfence review` no longer contacts model providers.** The options `--with`, `--arbitrate`, `--allow-self-arbitration` and `--timeout` are removed and stop with exit code `2`. So does `goodfence review` without `--dry-run`. `providers.toml` and `/etc/goodfence/review-policy.toml` are no longer read. Use the new `goodfence review pack --out DIR` to write the checked changes to a folder, and start your own reviewer on it. `goodfence review --dry-run` still works in this release and gives the same pack digest. See [the migration table](docs/REVIEW.md#moving-from-v0170).
 - **The native binary reports a missing target in a new way.** `check` now reports a missing target with the code `goodfence-target-missing` in place of `goodfence-lease-invalid` or `goodfence-baseline-invalid`. With `--json`, it prints the error as JSON on standard output, where it printed nothing before, and nothing on error output. The JSON has the message in `error`, not the code. The exit code is still `2`.
 
 ### Changed
 
+- **`goodfence hook test` is stricter.** It could pass a hook that does not block. It now needs exit code `0`, a reason that is text, and no `continue: false`.
+- **`goodfence hook stop --host claude` works in the Python CLI too.** Before, it exited with `2` and stopped clean work. It now does the same as `--host claude-code`.
 - **Windows: longer wait for busy files.** If another program holds a file that `setup` or `skills install` replaces, goodfence now waits up to about 2.5 seconds without progress, before 0.6. State files of the Stop hook now use the time limit of the hook.
 - **For contributors.** The repository has an `AGENTS.md`. A difference between the Python and the native engine now fails CI. Before, that job only reported it.
 
