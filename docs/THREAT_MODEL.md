@@ -102,7 +102,7 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 
 | Control | Anchor |
 |---|---|
-| Check entry point | `src/goodfence/cli_full.py:274` (`cmd_check`) |
+| Check entry point | `src/goodfence/cli_full.py:277` (`cmd_check`) |
 | Snapshot evaluation against the loaded policy | `src/goodfence/policy_eval.py:149` (`evaluate_snapshot_against_policy`) |
 | Per-worktree pin over policy paths, SHA-256 and mode | `src/goodfence/policy_pins.py:27` (`PIN_REL`), `:55` (`snapshot_worktree_policy_pin`) |
 | Pin verification before policy use | `src/goodfence/bootstrap.py:91` (`_verify_policy_snapshot`) |
@@ -227,7 +227,7 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 | Credential environment values screened in outbound and inbound bytes | `src/goodfence/review/secrets.py:559` (`check_no_env_leak`), `src/goodfence/review/runner.py:132`, `:140` (`prepare_outbound`) |
 | Administrator policy at `/etc/goodfence/review-policy.toml`: root-owned path chain without group or world write, leaf opened without following symlinks | `src/goodfence/review/egress_policy.py:22`, `src/goodfence/review/storage.py:16-32` (`_check_trust`), `src/goodfence/review/egress_policy.py:71-88` |
 | Strict policy schema; canonical origins only | `src/goodfence/review/egress_policy.py:113` (`load_policy`) |
-| Per-provider kind, client and origin authorization | `src/goodfence/review/egress_policy.py:40` (`authorize`) |
+| Per-provider kind, client and origin authorization | `src/goodfence/review/egress_policy.py:38` (`authorize`) |
 | Endpoint validation; forbidden IP ranges | `src/goodfence/review/http_child.py:49` (`_is_forbidden_ip`), `:61` (`validate_endpoint_url`) |
 | Connected peer IP rechecked at the socket | `src/goodfence/review/http_child.py:108` (`check_peer_ip`) |
 | Verified TLS at 1.2 or higher | `src/goodfence/review/http_child.py:122-124` |
