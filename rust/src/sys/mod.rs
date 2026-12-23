@@ -51,23 +51,6 @@ pub fn atomic_write_private_with(
     atomic_write_checked_with(dir, name, data, budget, || Ok(()))
 }
 
-pub(crate) fn atomic_write_private_checked(
-    dir: &SafeDirHandle, name: &str, data: &[u8], check: impl Fn() -> FenceResult<()>,
-) -> FenceResult<()> {
-    atomic_write_checked_with(dir, name, data, WriteBudget::Legacy, check)
-}
-
-pub(crate) fn atomic_write_profile(
-    dir: &SafeDirHandle, name: &str, data: &[u8], check: impl Fn() -> FenceResult<()>,
-) -> FenceResult<()> {
-    atomic_write_profile_with(dir, name, data, WriteBudget::Legacy, check)
-}
-
-// Keep the two legacy callback signatures compatible even when all installers
-// select an explicit budget.
-type CheckedWrite = fn(&SafeDirHandle, &str, &[u8], fn() -> FenceResult<()>) -> FenceResult<()>;
-const _: [CheckedWrite; 2] = [atomic_write_private_checked, atomic_write_profile];
-
 impl SafeDirHandle {
     /// Take the lock without waiting. `Ok(None)` means another holder has it.
     pub(crate) fn try_state_lock(&self) -> crate::types::FenceResult<Option<StateLock<'_>>> {
