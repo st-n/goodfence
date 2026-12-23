@@ -23,6 +23,7 @@ from goodfence.review.contract import (
 from goodfence.review.egress_policy import ReviewEgressPolicy, load_policy
 from goodfence.review.offline import (
     RunSignals,
+    _review_signals as _review_signals,
     print_dry_run_summary,
     run_guarded as _offline_run_guarded,
     validate_out_dir,

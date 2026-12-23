@@ -51,7 +51,7 @@ class ReviewEgressPolicy:
 
 def open_storage_dir(path: Path, roots: Sequence[Path], *, create: bool):
     """Walk owner-safe storage, including system sticky temp ancestors and UPG 0775 dirs."""
-    return _open_storage_dir(path, roots, create=create, error_cls=UserConfigError)
+    return _open_storage_dir(path, roots, create=create, error_cls=UserConfigError, check_trust=_check_trust)
 
 
 def _read_regular(fd: int, path: Path, limit: int, uids: tuple[int, ...]) -> bytes:
@@ -75,7 +75,10 @@ def _read_policy(path: Path | None) -> bytes | None:
     anchor = DEFAULT_POLICY_ROOT / "goodfence" if path is None else path.parent
     leaf = "review-policy.toml" if path is None else path.name
     try:
-        with _walk(anchor, uids, follow_leaf=False, sticky=path is not None, error_cls=UserConfigError) as (parent, real):
+        with _walk(
+            anchor, uids, follow_leaf=False, sticky=path is not None,
+            error_cls=UserConfigError, check_trust=_check_trust,
+        ) as (parent, real):
             fd = os.open(leaf, _FILE_FLAGS, dir_fd=parent)
             try:
                 return _read_regular(fd, real / leaf, _MAX_POLICY_BYTES, uids)
@@ -90,7 +93,7 @@ def read_ca_file(path: Path, roots: Sequence[Path], *, managed: bool) -> bytes:
     try:
         with _walk(
             path, uids, file=True, sticky=not managed, group_ok=not managed, forbidden_roots=roots,
-            error_cls=UserConfigError,
+            error_cls=UserConfigError, check_trust=_check_trust,
         ) as (fd, real):
             return _read_regular(fd, real, _MAX_CA_BYTES, uids)
     except (OSError, ValueError) as exc:
