@@ -210,7 +210,7 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 
 **Assets.** Secrets in the diff or repository, the sealed evidence pack and its digest, and the confidentiality and confinement of materialized `--out` directories.
 
-**Trust boundary.** Local-only (Zone A). Goodfence performs no network egress; `tests/test_k13_zero_network.py` enforces zero stdlib network imports across `src/goodfence/`.
+**Trust boundary.** Local-only (Zone A). Goodfence ships no network transport modules; `tests/test_k13_zero_network.py` enforces zero stdlib network imports (`socket`, `_socket`, `ssl`, `_ssl`, `http`, `ftplib`, `smtplib`, `xmlrpc`, `socketserver`, `imaplib`, `poplib`, `wsgiref`, `webbrowser`, `asyncio`, `urllib.request`, `urllib.error`, `urllib.robotparser`, bare `urllib`, and string-literal `__import__`/`import_module` calls to them) across `src/goodfence/` (allowing `urllib.parse`), paired with `tests/test_review_offline.py` fresh-process `sys.modules` checks and zero runtime dependencies.
 
 **Attacker model.**
 - Hostile diff content, sensitive paths (`.env`, private keys, credentials), non-UTF-8 or oversized blobs, or prompt-injection payloads in commit history.
@@ -221,11 +221,11 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 | Control | Anchor |
 |---|---|
 | `goodfence-pack/2` schema and deterministic digest | `src/goodfence/review/pack.py:28`, `:166` (`compute_pack_digest`), `:643` (`build_evidence_pack`) |
-| `secrets/4` choke point with redacted HMAC diagnostics | `src/goodfence/review/secrets.py:21`, `:503` (`clear`), `:559` (`check_no_env_leak`) |
+| `secrets/4` choke point with redacted HMAC diagnostics | `src/goodfence/review/secrets.py:21`, `:503` (`clear`) |
 | Owner-safe path walk rejecting world-writable dirs, foreign UIDs, and leaf symlinks | `src/goodfence/review/storage.py:16` (`_check_trust`), `:121` (`open_storage_dir`) |
 | `--out` confined outside Git worktree/admin roots and owned by effective UID | `src/goodfence/review/storage.py:152` (`validate_out_dir`), `src/goodfence/review/offline.py:69` (`validate_out_dir`) |
-| Guarded execution with secret/omitted refusal exit `3` and signal-safe write rollback | `src/goodfence/review/offline.py:104` (`run_guarded`), `:124` (`_write_pack_to_dir_fd`), `:171` (`run_offline_pack`) |
-| Untrusted-data review prompt and strict `goodfence-review/1` grammar/citation verifier | `src/goodfence/review/contract.py:27`, `:156` (`build_review_prompt`), `:228` (`verify_report`) |
+| Guarded execution with secret/omitted refusal exit `3` and signal-safe write rollback | `src/goodfence/review/offline.py:104` (`run_guarded`), `:124` (`_write_pack_to_dir_fd`), `:173` (`run_offline_pack`) |
+| Untrusted-data review prompt and strict `goodfence-review/1` grammar/citation verifier (`verify_report` is a library helper, not invoked by the CLI) | `src/goodfence/review/contract.py:27`, `:156` (`build_review_prompt`), `:228` (`verify_report`) |
 
 **Evidence.** `test_review_pack.py`, `test_review_secrets.py`, `test_review_appsec_data.py`, `test_review_contract.py`, `test_review_offline.py`, `test_k13_zero_network.py`.
 

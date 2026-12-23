@@ -173,7 +173,7 @@ Goodfence selects a trusted absolute `git` executable outside the worktree and G
 
 ## 6. Offline Evidence Pack (`goodfence review pack`)
 
-`goodfence review pack` (Python CLI only; `goodfence review --dry-run` remains as a one-release compatibility alias) builds a deterministic, blob-sourced evidence pack (`goodfence-pack/2`, capped at `2 MiB` and `400` files) from `merge-base..HEAD`, screens every byte through `secrets/4` (at most `8 MiB`, no override; fixture exceptions opt in via `goodfence allowlist-hash`), and optionally materializes the cleared pack into an owner-private `0700` `--out` directory strictly outside all Git worktree and admin roots (`review/storage.py`). Goodfence ships zero network transport modules (`tests/test_k13_zero_network.py` enforces zero stdlib network imports across `src/goodfence/`). <!-- gf:limit -->
+`goodfence review pack` (Python CLI only; `goodfence review --dry-run` remains as a one-release compatibility alias) builds a deterministic, blob-sourced evidence pack (`goodfence-pack/2`, capped at `2 MiB` and `400` files) from `merge-base..HEAD`, screens every byte through `secrets/4` (at most `8 MiB`, no override; fixture exceptions opt in via `goodfence allowlist-hash`), and optionally materializes the cleared pack into an owner-private `0700` `--out` directory strictly outside all Git worktree and admin roots (`review/storage.py`). Goodfence ships zero network transport modules and zero runtime dependencies (`tests/test_k13_zero_network.py` enforces zero static or string-literal dynamic imports of stdlib network modules across `src/goodfence/`, allowing `urllib.parse`, paired with `tests/test_review_offline.py` fresh-process `sys.modules` checks). <!-- gf:limit -->
 
 ---
 
