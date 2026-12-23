@@ -93,6 +93,23 @@ goodfence.exe check --ci --target origin/main
 
 For agent hooks, follow [Windows setup](docs/HOOKS.md#windows-setup) (`--shell`: `pwsh`, `powershell`, `git-bash`, `cmd`).
 
+### Update
+
+Use the command for your installation:
+
+```bash gf:norun=needs-published-release
+uv tool install --upgrade goodfence
+# or: pipx upgrade goodfence
+# or: brew upgrade st-n/tap/goodfence
+# or, in its virtual environment: pip install --upgrade goodfence
+```
+
+`uv tool upgrade` and `pipx upgrade` stay on the old version if you installed from a downloaded wheel. `goodfence upgrade` prints these two commands too; after a wheel installation, do not use them. With uv, use the command above. With pipx, run `pipx uninstall goodfence` and then `pipx install goodfence`.
+
+On Windows, download and verify the new files as above. If your hook runs a downloaded native binary, download and verify the new one. If you keep it in a new folder, [replace the path in your hook entry](docs/HOOKS.md#agent-stop-hook).
+
+If you installed the agent skill, run `goodfence skills install` after the update.
+
 ### Adopt it as a team
 
 Before staging team policy, [preserve its line endings on checkout](docs/HOOKS.md#preserve-team-policy-on-checkout), especially if anyone uses `core.autocrlf=true`.
@@ -110,13 +127,15 @@ Open a pull request and merge it after review. From then on, run `goodfence chec
 
 ### Recommended setup for coding agents
 
-1. Preview `goodfence setup` (read-only plan showing detected hosts, target paths, diff, and `plan-sha256`), or preview skill links directly with `goodfence skills install --dry-run`. Run `goodfence setup --apply` (interactive `[y/N]`, or `--accept-plan <sha256>` in non-TTY shells) to configure verified Tier 1 hooks (`claude-code`, `codex`, `antigravity`) and skills, or use `goodfence skills install` alone.
+1. Preview `goodfence setup`, then run `goodfence setup --apply` to install Stop hooks and agent instructions ("skills") for Claude Code, Codex, and Antigravity. It asks `[y/N]`; without a terminal, pass `--accept-plan <sha256>` with the digest from the preview.
 2. To configure manually, print your [Stop hook configuration](docs/HOOKS.md#agent-stop-hook) with `goodfence hook stop-config --host codex` (or any supported hook host) and merge the JSON into the settings file listed for your host.
 3. Run `goodfence hook test --host <id>` to exercise the literal configured command in an isolated temporary repository, then run `goodfence doctor` (`--install` checks packaged resources only) and trigger a real Stop event. For Git checks, see [pre-push setup](docs/HOOKS.md#git-pre-push-hook).
 
+The hooks of the native binary check only team policy that is on the target branch. For a local trial, use the Python hook, which `goodfence setup` installs. Without a remote, use `main` as the target.
+
 [Local impact tracking](docs/IMPACT.md) is optional and off by default. Ask the user before enabling it. Only an interactive user can run `goodfence impact --enable-local`.
 
-For `check` and `review`, exit code `0` is clean, `1` means findings, and `2` means goodfence could not decide (treat it as a failure). Review also returns `3` if it refuses to send code or a reviewer fails.
+For `check`, exit code `0` is clean, `1` means findings, and `2` means goodfence could not decide (treat it as a failure). [`goodfence review pack`](docs/REVIEW.md) returns `0` if the pack is complete, `2` for an error and `3` if it refuses, for example because it found a secret. For a test fixture that only looks like a secret, use `goodfence allowlist-hash`. The older form `goodfence review --dry-run` still works in this release.
 
 ## Measurements
 
@@ -135,7 +154,7 @@ Both tables come from sealed result files. [Benchmarks](docs/BENCHMARK.md) has t
 Repeated native-engine runs on unchanged repos, including process start. Linux rows time the source-built native binary (not shipped; Linux/macOS ship the Python wheel, not timed here). Windows rows time shipped `goodfence.exe` on a three-file sample repo. Versus the unreleased v0.12.0 native build: local `check` is +7.1% on goodfence (+1.7% on the large repo); `check --ci` is -7.8% to -62.6%. Single first Windows `--version` launch with Mark-of-the-Web: 6781 ms (no v0.12.0 baseline). Archived receipts: `68d13c2d8632`, `0ed622d36c46`.
 <!-- gf:receipt end -->
 
-*Note: the sealed `v0.13.0` speed receipt above predates `v0.14.0`, which began shipping the attested `linux-x64`, `linux-arm64`, and `macos-arm64` native archives alongside the Python wheel.*
+*Note: locked `v0.13.0` result; Linux/macOS native archives ship since `v0.14.0` ([Benchmarks](docs/BENCHMARK.md)).*
 
 <!-- gf:receipt id=readme-corpus -->
 | Corpus check | Shell | PowerShell | Total |
@@ -200,7 +219,7 @@ On Windows, the [PowerShell check](SECURITY.md#windows) compares every file with
 
 - **Compilers, type checkers and tests.** goodfence does not know whether your code is correct.
 - **Linters.** It notices new suppressions of Ruff, Clippy, ESLint, ShellCheck and others. It does not run them.
-- **Secret and vulnerability scanners.** `goodfence review` screens only the code it is about to send.
+- **Secret and vulnerability scanners.** `goodfence review pack` checks only the changes that it packs.
 - **Human review.** A clean result means "no worse by these rules", not "good".
 
 It has blind spots. A test removed by a runtime condition, an import whose name is computed, or a shell command assembled at run time can pass. The [threat model](docs/THREAT_MODEL.md) and [Scripts](docs/SCRIPTS.md) list the misses we know about.
@@ -211,7 +230,7 @@ It has blind spots. A test removed by a runtime condition, an import whose name 
 |---|---|
 | Check CI workflows, Makefiles, linter configs, shell and PowerShell | [Scripts](docs/SCRIPTS.md) |
 | Add or remove a hook | [Hooks](docs/HOOKS.md) |
-| Run a blind or arbitrated review | [Review](docs/REVIEW.md) |
+| Pack a change for a reviewer, offline | [Review](docs/REVIEW.md) |
 | Understand local impact counts and the CI Scoreboard | [Impact](docs/IMPACT.md), [Scoreboard](docs/SCOREBOARD.md) |
 | Import C++, ROS 2, Unreal, Unity or shader boundaries | [C++](docs/CPP_IMPORT.md), [ROS 2](docs/ROS2.md), [Unreal](docs/UNREAL.md), [Unity](docs/UNITY.md), [Shaders](docs/SHADERS.md) |
 | Catch source packed onto a few long lines | [Compression](docs/COMPRESSION.md) |

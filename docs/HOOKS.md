@@ -154,6 +154,10 @@ goodfence hook stop-config --host antigravity \
 
 The native binary prints the same entries with its own path in place of `<python> -I -m goodfence`.
 
+The entry holds the full path of the program that printed it. After an [update with uv, pipx or Homebrew](../README.md#update), it starts the new version without a change. If you put the new version in another folder, such as a new `goodfence.exe` download, the entry still starts the old one. Print it again from the new program and replace the old entry. To see which version a hook runs, run the program from the entry with `--version` in place of `hook stop` and everything after it.
+
+Native hooks check only team policy that is on the target branch. For a local trial, use the Python hook. Without a remote, use `main` as the target.
+
 ### Stop hook limits and behavior
 
 - **Time budget:** `20 s` default wall-clock budget for discovery, stdin read, checker execution and state update (`timeout: 30` in host config reserves `10 s` for process-group cleanup and halt delivery). <!-- gf:limit -->
@@ -199,6 +203,8 @@ Install the managed `pre-push` hook with:
 ```bash gf:run=trial
 goodfence attach . --target origin/main --pre-push
 ```
+
+This works in a clone without a policy and in a clone with a committed team policy. If the clone has only the local policy of an earlier trial, `attach` stops because the baseline already exists. Use a fresh clone then.
 
 Unlike a working-tree check, `goodfence hook pre-push` reads Git's pre-push protocol on stdin and evaluates **the immutable commits being pushed**, not uncommitted files on disk. An uncommitted local edit cannot hide a violation already present in a pushed commit.
 

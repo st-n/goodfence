@@ -1,5 +1,7 @@
 # Qualification Foundation — `goodfence v0.18.0` (§11)
 
+> **Scope note:** This plan was frozen before the scope of `v0.18.0` was reduced, and its text is kept as it was. Only `K10`, `K12`, `K13` and the blocking `native-differential` job from `K9` apply to `v0.18.0`. What the other gates and the outcome and cut lists describe is not in this release.
+
 Pre-registered corpora, labelling protocol, statistical bounds calculator, and locked critical mutation fixture for `goodfence v0.18.0`, frozen on baseline `3f9ead0` (`v0.17.0`) before any `v0.18.0` detector runs.
 
 Nothing in `tools/qual/` is shipped inside the `goodfence` wheel or sdist (`pyproject.toml` excludes `/tools`), and all Python scripts here are pure stdlib (`python3 >= 3.11`, zero third-party dependencies, zero `src/goodfence/` imports).
@@ -83,7 +85,7 @@ No PR number is mandatory. `v0.18.0` ships if and only if all five hold:
 
 ## Usage
 
-```bash
+```bash gf:norun=maintainer-only
 # Print exact §11.1 one-sided 95% Clopper-Pearson bounds
 python3 tools/qual/clopper_pearson.py --check-killbar
 
