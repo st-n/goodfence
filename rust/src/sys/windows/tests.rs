@@ -227,6 +227,9 @@ fn a_stalled_winner_outlasts_fifteen_peers_that_each_wait_in_full() {
                     let dir = SafeDirHandle::open_root(root).unwrap();
                     let err = atomic_write_private(&dir, "held", b"peer").unwrap_err();
                     assert_eq!(err.code, "goodfence-rename-wait");
+                    // A peer that ever got the turn would have tried to rename.
+                    assert_eq!(ATTEMPTS.get(), 0);
+                    assert!(err.message.ends_with("last rename: none"), "{err:?}");
                     let waited = trace::waited().expect("no expiry recorded");
                     assert!(waited >= Duration::from_millis(638), "gave up after {waited:?}");
                 });
