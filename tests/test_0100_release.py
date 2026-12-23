@@ -18,7 +18,9 @@ INVENTORY = ROOT / "export/INVENTORY.txt"
 
 def verify_activation():
     ranks, defense, pending, limits = arch.manifest(ROOT)
-    assert not pending and set(ranks) == set(limits["runtime"]) and len(ranks) == 126
+    retired = limits["retired"]
+    assert not pending and (set(ranks) | set(retired)) == set(limits["runtime"])
+    assert len(ranks) + len(retired) == len(limits["runtime"]) == 126
     assert set(ranks.values()) == set(range(16)) and len(defense) == 5
     section = arch.generate(ranks, defense).encode()
     assert sha256(section).hexdigest() == "b95352ed2c9172e54e8ba906e2e3a95f6cfff6dee323fde1777f84ec99f603bd"
@@ -35,7 +37,7 @@ def test_activation_bytes():
     ranks, defense, pending, limits = arch.manifest(ROOT)
     files, runtime, repo = arch.sources(ROOT, ranks, pending, limits)
     assert runtime <= 950 and repo < 1000
-    assert arch.graph(files, ranks, defense)["explicit"]
+    assert arch.graph(files, ranks, defense, limits["retired"])["explicit"]
 
 
 def test_version_and_archives(built_dist):

@@ -156,15 +156,17 @@ def test_architecture_and_loc():
 @pytest.fixture(scope="module")
 def inventory():
     ranks, defense, pending, limits = gate.manifest(ROOT)
+    retired = limits["retired"]
     assert set(ranks.values()) == set(range(16))
-    assert len(ranks) == len(limits["runtime"]) == 126
+    assert (set(ranks) | set(retired)) == set(limits["runtime"])
+    assert len(ranks) + len(retired) == len(limits["runtime"]) == 126
     assert len(defense) == 5
     files, _, _ = gate.sources(ROOT, ranks, pending, limits)
-    return ranks, defense, files
+    return ranks, defense, files, retired
 
 
 def test_generated_rules_match_layer_engine(inventory):
-    ranks, defense, files = inventory
+    ranks, defense, files, retired = inventory
     section = gate.generate(ranks, defense)
     assert run_gate("--generate").stdout == section
     cfg, err = parse_config('languages = ["python"]\n' + section)
@@ -187,7 +189,7 @@ def test_generated_rules_match_layer_engine(inventory):
         src = "terminal.py"
         mutant = {**files, src: files[src] + b"\n" + statement + b"\n"}
         with pytest.raises(ValueError, match=f"rank inversion {src} -> {target}"):
-            gate.graph(mutant, ranks, defense)
+            gate.graph(mutant, ranks, defense, retired)
         assert any(e.source == gate.SRC + src and e.target == gate.SRC + target and e.rule == "gf-rank-00"
                    for e in measure(mutant))
 
@@ -201,18 +203,18 @@ def test_generated_rules_match_layer_engine(inventory):
     ("from goodfence import missing", "unresolved"),
 ])
 def test_ast_controls(inventory, statement, diagnostic):
-    ranks, defense, files = inventory
+    ranks, defense, files, retired = inventory
     path = "agent/launch.py"
     with pytest.raises(ValueError, match=diagnostic):
-        gate.graph({**files, path: files[path] + statement.encode() + b"\n"}, ranks, defense)
+        gate.graph({**files, path: files[path] + statement.encode() + b"\n"}, ranks, defense, retired)
 
 
 def test_implicit_initializer_violation(inventory):
-    ranks, defense, files = inventory
+    ranks, defense, files, retired = inventory
     with pytest.raises(ValueError, match="implicit initializer rank langs/cpp.py -> langs/__init__.py"):
-        gate.graph(files, {**ranks, "langs/__init__.py": 1}, defense)
+        gate.graph(files, {**ranks, "langs/__init__.py": 1}, defense, retired)
     with pytest.raises(ValueError, match="cycle"):
-        gate.graph({**files, "agent/__init__.py": b"from . import launch\n"}, ranks, defense)
+        gate.graph({**files, "agent/__init__.py": b"from . import launch\n"}, ranks, defense, retired)
 
 
 @pytest.mark.parametrize("statement", [
@@ -226,10 +228,10 @@ def test_implicit_initializer_violation(inventory):
 ])
 @pytest.mark.parametrize("path", ["cache_ir.py", "cache_fields.py"])
 def test_cache_purity(inventory, statement, path):
-    ranks, defense, files = inventory
+    ranks, defense, files, retired = inventory
     bad = files[path] + statement.encode() + b"\n"
     with pytest.raises(ValueError, match=f"{path} forbidden"):
-        gate.graph({**files, path: bad}, ranks, defense)
+        gate.graph({**files, path: bad}, ranks, defense, retired)
 
 
 @pytest.fixture
@@ -280,6 +282,7 @@ def test_gate_negative_controls(copy_tree, mutation, diagnostic):
 
 def test_retired_table_accepts_disk_presence_and_skips_rule_emission(copy_tree):
     import hashlib
+    import re
     import tomllib
 
     scripts = copy_tree / "scripts"
@@ -295,23 +298,35 @@ def test_retired_table_accepts_disk_presence_and_skips_rule_emission(copy_tree):
         "11": ["review/arbitrate.py"],
     }
     retired_all = {p for ps in retired_by_rank.values() for p in ps}
-    text = arch_path.read_text("utf-8")
+    base_text = re.sub(r"(?ms)\n?^\[retired\]\n.*?(?=^\[|\Z)", "", arch_path.read_text("utf-8"))
     for mod in sorted(retired_all):
-        text = text.replace(f'    "{mod}",\n', "")
+        base_text = base_text.replace(f'    "{mod}",\n', "")
     retired_lines = ["\n[retired]"]
     for rank, mods in retired_by_rank.items():
         retired_lines.append(f"{rank} = {json.dumps(mods)}")
-    text = text + "\n".join(retired_lines) + "\n"
-    arch_path.write_text(text, encoding="utf-8")
+    text = base_text.rstrip() + "\n" + "\n".join(retired_lines) + "\n"
 
-    # Changing [retired] without updating RANK_HASH must fail closed.
+    # Changing [retired] without updating RANK_HASH must fail closed (even if base already has [retired]).
+    stale_text = text.replace('10 = ["review/runner.py"]', '12 = ["review/runner.py"]')
+    arch_path.write_text(stale_text, encoding="utf-8")
     stale = run_gate("--check", script=gate_path)
     assert stale.returncode == 1 and "stale rank" in stale.stderr
 
     # Update RANK_HASH in the temp checker and regenerate policy.
-    parsed = tomllib.loads(text)
-    new_hash = hashlib.sha256(json.dumps(parsed, sort_keys=True).encode()).hexdigest()
-    gate_path.write_text(gate_path.read_text("utf-8").replace(gate.RANK_HASH, new_hash), encoding="utf-8")
+    arch_path.write_text(text, encoding="utf-8")
+    cur_hash = gate.RANK_HASH
+
+    def _pin_and_check(toml_text: str):
+        nonlocal cur_hash
+        arch_path.write_text(toml_text, encoding="utf-8")
+        nxt_hash = hashlib.sha256(json.dumps(tomllib.loads(toml_text), sort_keys=True).encode()).hexdigest()
+        gate_path.write_text(gate_path.read_text("utf-8").replace(cur_hash, nxt_hash), encoding="utf-8")
+        cur_hash = nxt_hash
+        return run_gate("--check", script=gate_path)
+
+    new_hash = hashlib.sha256(json.dumps(tomllib.loads(text), sort_keys=True).encode()).hexdigest()
+    gate_path.write_text(gate_path.read_text("utf-8").replace(cur_hash, new_hash), encoding="utf-8")
+    cur_hash = new_hash
     gen = run_gate("--generate", script=gate_path)
     assert gen.returncode == 0, gen.stderr
     for mod in retired_all:
@@ -338,9 +353,16 @@ def test_retired_table_accepts_disk_presence_and_skips_rule_emission(copy_tree):
     runner_file.write_bytes(orig_runner)
 
     # Listing a module in both [ranks] and [retired] is rejected.
-    dup_text = text.replace('00 = [\n', '00 = [\n    "review/http_child.py",\n', 1)
-    arch_path.write_text(dup_text, encoding="utf-8")
-    dup_hash = hashlib.sha256(json.dumps(tomllib.loads(dup_text), sort_keys=True).encode()).hexdigest()
-    gate_path.write_text(gate_path.read_text("utf-8").replace(new_hash, dup_hash), encoding="utf-8")
-    overlap = run_gate("--check", script=gate_path)
+    overlap = _pin_and_check(text.replace('00 = [\n', '00 = [\n    "review/http_child.py",\n', 1))
     assert overlap.returncode == 1 and "retired modules still in [ranks]" in overlap.stderr
+
+    # Non-canonical rank keys, non-list groups, and intra-table duplicates fail closed cleanly.
+    for mutated, expected in (
+        (text.replace('10 = ["review/runner.py"]', '1_0 = ["review/runner.py"]'), "invalid rank '1_0' in [retired]"),
+        (text.replace('00 = ["review/http_child.py"]', '00 = "review/http_child.py"'), "[retired].00 must be a list"),
+        (text.replace('00 = ["review/http_child.py"]', '00 = 5'), "[retired].00 must be a list"),
+        (text + '12 = ["review/arbitrate.py"]\n', "duplicate module 'review/arbitrate.py' in [retired]"),
+        (text.replace('01 = [\n', '01 = [\n    "terminal.py",\n', 1), "duplicate module 'terminal.py' in [ranks]"),
+    ):
+        bad = _pin_and_check(mutated)
+        assert bad.returncode == 1 and expected in bad.stderr and "Traceback" not in bad.stderr, bad

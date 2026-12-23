@@ -40,6 +40,26 @@ LOADERS = {
 }
 
 
+_RANK_KEYS = frozenset(f"{i:02}" for i in range(16))
+
+
+def _parse_rank_table(raw, section):
+    if not isinstance(raw, dict):
+        raise ValueError(f"[{section}] must be a table of rank -> module list")
+    parsed = {}
+    for rank_key, group in raw.items():
+        if rank_key not in _RANK_KEYS:
+            raise ValueError(f"invalid rank {rank_key!r} in [{section}]")
+        if not isinstance(group, list) or not all(isinstance(p, str) for p in group):
+            raise ValueError(f"[{section}].{rank_key} must be a list of module paths")
+        rank = int(rank_key)
+        for mod in group:
+            if mod in parsed:
+                raise ValueError(f"duplicate module {mod!r} in [{section}]")
+            parsed[mod] = rank
+    return parsed
+
+
 def manifest(root):
     arch = tomllib.loads((root / "scripts/architecture.toml").read_text("utf-8"))
     limits = tomllib.loads((root / "scripts/loc_limits.toml").read_text("utf-8"))
@@ -50,13 +70,8 @@ def manifest(root):
         raise ValueError("stale rank or defense table (including initializer ranks)")
     if sha256(json.dumps(limits, sort_keys=True).encode()).hexdigest() != LOC_HASH:
         raise ValueError("stale LOC ceiling table")
-    ranks = {p: int(r) for r, group in arch["ranks"].items() for p in group}
-    retired_raw = arch.get("retired", {})
-    if not isinstance(retired_raw, dict):
-        raise ValueError("[retired] must be a table of rank -> module list")
-    retired = {p: int(r) for r, group in retired_raw.items() for p in group}
-    if not set(retired.values()) <= set(range(16)):
-        raise ValueError("invalid rank in [retired]")
+    ranks = _parse_rank_table(arch["ranks"], "ranks")
+    retired = _parse_rank_table(arch.get("retired", {}), "retired")
     if overlap := ranks.keys() & retired.keys():
         raise ValueError(f"retired modules still in [ranks]: {sorted(overlap)}")
     limits["retired"] = retired
