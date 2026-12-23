@@ -196,6 +196,22 @@ Stop names the repository and the commits whose `.goodfence/` files differ. Chec
 
 Python `goodfence doctor` warns when `origin/HEAD` points to a missing branch or resolves to a different commit from the configured target. It also warns when the target explicitly names a different `origin` branch, even if both currently point to the same commit. A different target may be intentional. Doctor leaves Git refs unchanged.
 
+### Read the answer in your own script
+
+Skip this if only your agent starts the hook. **Changed in `v0.18.0`:** with `--host claude-code` or `--host codex`, a block has exit code `0`. A script that looks only for exit code `2` lets every block through.
+
+The agent may stop only if the exit code is `0` **and** standard output is empty. Treat everything else as a refusal. This rule also fits older versions. In this example, `payload.json` holds the input that the host sends to the hook:
+
+```text
+if answer="$(goodfence hook stop --host claude-code < payload.json)" && [ -z "$answer" ]; then
+  echo "The agent may stop"
+else
+  echo "Refused: $answer"
+fi
+```
+
+A repository without goodfence policy gives the same empty answer, because nothing is checked there.
+
 ## Git `pre-push` hook
 
 Install the managed `pre-push` hook with:
@@ -259,7 +275,7 @@ allow_orphan_refs = ["refs/heads/gh-pages"]
 
 Start with the [Windows download and verification steps](../README.md#windows). Create the team policy once with the Python CLI. Native `init` and `attach` are unavailable in this release. See the [comparison above](#python-and-goodfenceexe-differences) for the supported commands. Other commands print `goodfence-unsupported-native:` and exit `2`.
 
-**Released v0.17.0.** Use a private local directory; safe Unicode paths are supported. With `--shell`, choose the shell the host uses to start the hook. For example, `goodfence.exe hook stop-config --host codex --shell pwsh` prints the PowerShell 7 configuration. If a path is rejected, move the verified files to a suitable directory, confirm the executable path, and regenerate the entry. Test a Stop event before relying on it.
+**Released v0.18.0.** Use a private local directory; safe Unicode paths are supported. With `--shell`, choose the shell the host uses to start the hook. For example, `goodfence.exe hook stop-config --host codex --shell pwsh` prints the PowerShell 7 configuration. If a path is rejected, move the verified files to a suitable directory, confirm the executable path, and regenerate the entry. Test a Stop event before relying on it.
 
 | Host launcher | Value for `--shell` |
 |---|---|

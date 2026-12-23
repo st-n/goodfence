@@ -55,11 +55,11 @@ brew install st-n/tap/goodfence
 To verify the wheel before installing, sign in with `gh auth login` using GitHub CLI 2.102 or later. The following commands require internet access and install the wheel only after GitHub verifies its build provenance.
 
 ```bash gf:norun=needs-published-release
-gh release download v0.17.0 --repo st-n/goodfence --pattern 'goodfence-*.whl' --pattern SHA256SUMS.txt &&
-  gh attestation verify goodfence-0.17.0-py3-none-any.whl --repo st-n/goodfence \
+gh release download v0.18.0 --repo st-n/goodfence --pattern 'goodfence-*.whl' --pattern SHA256SUMS.txt &&
+  gh attestation verify goodfence-0.18.0-py3-none-any.whl --repo st-n/goodfence \
     --signer-workflow st-n/goodfence/.github/workflows/release.yml \
-    --source-ref refs/tags/v0.17.0 &&
-  uv tool install ./goodfence-0.17.0-py3-none-any.whl
+    --source-ref refs/tags/v0.18.0 &&
+  uv tool install ./goodfence-0.18.0-py3-none-any.whl
 ```
 
 Try it in a disposable clone with full history and no existing `.goodfence/` policy (replace `origin/main` if your default branch has another name). Nothing is committed or pushed:
@@ -80,12 +80,12 @@ Use `goodfence.exe` for checks and hooks. The [command comparison](docs/HOOKS.md
 Sign in with `gh auth login` using GitHub CLI 2.102 or later. Download the signed executable, the archive, license files and checksums.
 
 ```powershell gf:norun=needs-published-release
-gh release download v0.17.0 --repo st-n/goodfence --dir goodfence-0.17.0 `
+gh release download v0.18.0 --repo st-n/goodfence --dir goodfence-0.18.0 `
   --pattern goodfence.exe --pattern 'goodfence-*-win-x64.zip' --pattern SHA256SUMS-win.txt `
   --pattern LICENSE --pattern THIRD_PARTY_NOTICES.md --pattern COPYRIGHT-library.html
 ```
 
-[Verify the signature, attestations and checksums](SECURITY.md#windows) in `goodfence-0.17.0`. In PowerShell, open that verified directory and run `$env:Path = "$($PWD.Path);$env:Path"` to add it for this session. Switch to the root of a full clone with `origin/main` in the same terminal. Confirm `(Get-Command goodfence.exe).Source` points to the verified file. Windows Defender can take a few seconds on first launch.
+[Verify the signature, attestations and checksums](SECURITY.md#windows) in `goodfence-0.18.0`. In PowerShell, open that verified directory and run `$env:Path = "$($PWD.Path);$env:Path"` to add it for this session. Switch to the root of a full clone with `origin/main` in the same terminal. Confirm `(Get-Command goodfence.exe).Source` points to the verified file. Windows Defender can take a few seconds on first launch.
 
 ```powershell gf:winrun
 goodfence.exe check --ci --target origin/main
@@ -109,6 +109,8 @@ uv tool install --upgrade goodfence
 On Windows, download and verify the new files as above. If your hook runs a downloaded native binary, download and verify the new one. If you keep it in a new folder, [replace the path in your hook entry](docs/HOOKS.md#agent-stop-hook).
 
 If you installed the agent skill, run `goodfence skills install` after the update.
+
+If you use a Stop hook, run the program named in your hook entry with `--version` and check that it prints `0.18.0`. `goodfence --version` and `doctor` do not prove this. Only `0.18.x` gets [security fixes](SECURITY.md#supported-versions).
 
 ### Adopt it as a team
 
@@ -204,7 +206,7 @@ List a language under `[cycles] gate` to turn `warns` into `fails`. The first si
 
 ## Verify a release
 
-The optional verified install in the Quickstart checks online that our release workflow built the wheel from the `v0.17.0` tag. PyPI distributions carry the same wheel and source-archive bytes listed in `SHA256SUMS.txt`, together with PEP 740 attestations from the same Trusted Publisher workflow (you can compare a `pip download` against the attested `SHA256SUMS.txt`). To verify checksums locally (`SHA256SUMS.txt` covers the wheel, sdist and SBOM; `SHA256SUMS-native.txt` covers the `linux-x64`, `linux-arm64` and `macos-arm64` native archives), pass only the checksum file that lists the asset(s) you downloaded:
+The optional verified install in the Quickstart checks online that our release workflow built the wheel from the `v0.18.0` tag. PyPI distributions carry the same wheel and source-archive bytes listed in `SHA256SUMS.txt`, together with PEP 740 attestations from the same Trusted Publisher workflow (you can compare a `pip download` against the attested `SHA256SUMS.txt`). To verify checksums locally (`SHA256SUMS.txt` covers the wheel, sdist and SBOM; `SHA256SUMS-native.txt` covers the `linux-x64`, `linux-arm64` and `macos-arm64` native archives), pass only the checksum file that lists the asset(s) you downloaded:
 
 ```bash gf:norun=needs-published-release
 # Linux (Python wheel/sdist/SBOM, or replace with SHA256SUMS-native.txt for Unix native archives)

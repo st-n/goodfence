@@ -2,12 +2,28 @@
 
 All notable changes to `goodfence` are documented in this file.
 
-## [Unreleased]
+## [0.18.0] - 2026-12-23
 
-- **Fixed: a test name or path could switch off the Stop hook in Claude Code (Python + Rust).** Up to `0.17.0` a block was exit `2` with the findings on stderr. Claude Code takes exactly that for a missing script, and lets the agent stop, when stderr contains `no such file` or `can't open` in any letter case, so an ordinary test title, a folder name or a system error released the agent. With `--host claude-code` and `--host codex` a block is now `{"decision":"block","reason":"..."}` on stdout with exit `0`, in one line of at most `4096` bytes. Findings reach stderr only after the record is out. If it cannot be written, or stdout is the null device, the hook exits `2` with one fixed sentence. `goodfence hook stop` without `--host` still exits `2` with the reason on stderr and now also writes a fixed line to stdout. Update Goodfence to get the fix; the installed hook entry does not change. A script that reads the exit code of `hook stop --host claude-code` or `--host codex` must read the record instead.
-- **Fixed: a long list of findings lost its end in the Stop record (Python + Rust).** The `4096` bytes now hold only whole findings, and the last line counts the others.
-- **Fixed: `goodfence hook test` could pass a hook that does not block (Python + Rust).** It now needs exit `0`, a reason that is text, and no `continue: false`.
-- **Fixed: Python refused `goodfence hook stop --host claude`** with exit `2`, which stopped clean work. It now runs like `claude-code`, as in the native binary.
+**Update if you use the goodfence Stop hook with Claude Code.** This release fixes a case in which the hook did not hold the agent. Only `0.18.x` gets security fixes; `0.17.x` and older do not. The release also removes the part of `goodfence review` that contacted model providers.
+
+### Security
+
+- **Stop hook on Claude Code: some findings did not hold the agent.** The hook found a problem and asked Claude Code to block the stop. If its text contained `no such file` or `can't open`, in upper or lower case, Claude Code took it for a missing hook program and let the agent stop. File names, test names and system errors appear in this text, so any ordinary name was enough, also one that the agent wrote. Every version with a Stop hook up to `v0.17.0` answers in this form. We ran nine of them, from `v0.4.0` to `v0.17.0`, and the native binary of `v0.17.0`. `goodfence check`, the `pre-push` hook and CI are not affected: they still report the finding. The hook now sends its request as a JSON record, in which Claude Code does not look for these words. Updating goodfence is enough. The hook entry in your settings stays the same, unless you install the new version in another folder. See [Update](README.md#update).
+
+### Breaking changes
+
+- **The Stop hook answers in a new form.** This matters if your own script starts `goodfence hook stop` and reads its answer. With `--host claude-code` or `--host codex`, a block is now a JSON record on standard output, `{"decision":"block","reason":"..."}`, with exit code `0`. Before, it was exit code `2` with the text on error output only. **A script that looks only for exit code `2` lets every block through after the update.** Without `--host`, the exit code is still `2`, and standard output now has one short line. See [how to read the answer](docs/HOOKS.md#read-the-answer-in-your-own-script).
+- **`goodfence review` no longer contacts model providers.** The options `--with`, `--arbitrate`, `--allow-self-arbitration` and `--timeout` are removed and stop with exit code `2`. So does `goodfence review` without `--dry-run`. `providers.toml` and `/etc/goodfence/review-policy.toml` are no longer read. Use the new `goodfence review pack --out DIR` to write the checked changes to a folder, and start your own reviewer on it. `goodfence review --dry-run` still works in this release and gives the same pack digest. See [the migration table](docs/REVIEW.md#moving-from-v0170).
+- **The native binary reports a missing target in a new way.** `check` now reports a missing target with the code `goodfence-target-missing` in place of `goodfence-lease-invalid` or `goodfence-baseline-invalid`. With `--json`, it prints the error as JSON on standard output, where it printed nothing before, and nothing on error output. The JSON has the message in `error`, not the code. The exit code is still `2`.
+
+### Changed
+
+- **Windows: longer wait for busy files.** If another program holds a file that `setup` or `skills install` replaces, goodfence now waits up to about 2.5 seconds without progress, before 0.6. State files of the Stop hook now use the time limit of the hook.
+- **For contributors.** The repository has an `AGENTS.md`. A difference between the Python and the native engine now fails CI. Before, that job only reported it.
+
+### Not measured
+
+- We ran no live A/B test with agents for this release. There are no new benchmark results. The latest published ones are from `v0.13.0`.
 
 ## [0.17.0] - 2026-12-21
 
