@@ -7,7 +7,10 @@ import pytest
 
 from goodfence import verdict_contract as contract
 
-VECTORS = json.loads((Path(__file__).parent / "parity/contract_vectors.json").read_text("utf-8"))
+VECTORS = json.loads(
+    (Path(__file__).parent / "parity/contract_vectors.json").read_text("utf-8"),
+    parse_int=contract.parse_contract_int,
+)
 
 
 @pytest.mark.parametrize("anchor,expected", VECTORS["anchors"])
@@ -17,7 +20,11 @@ def test_anchor(anchor, expected):
 
 @pytest.mark.parametrize("row", VECTORS["semantic"])
 def test_delta(row):
-    assert contract.compute_semantic_delta(*row[:-1]) == row[-1]
+    if row[-1] is None:
+        with pytest.raises(ValueError):
+            contract.compute_semantic_delta(*row[:-1])
+    else:
+        assert contract.compute_semantic_delta(*row[:-1]) == row[-1]
 
 
 @pytest.mark.parametrize("deltas,expected", VECTORS["digests"])

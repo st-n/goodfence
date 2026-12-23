@@ -28,13 +28,34 @@ def _digest(text: str) -> str:
     return "sha256:" + sha256(text.encode("utf-8")).hexdigest()
 
 
+def parse_contract_int(token: str) -> int | float:
+    """Use as json.loads(parse_int=...) to preserve negative zero as serde_json does."""
+    return -0.0 if token == "-0" else int(token)
+
+
+def _check_semantic(value: object) -> None:
+    # Decimal literals are typed strings. Raw integers must round-trip through serde_json.
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise ValueError("semantic object keys must be strings")
+            _check_semantic(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            _check_semantic(item)
+    elif isinstance(value, float) or (isinstance(value, int) and not -(2**63) <= value < 2**64):
+        raise ValueError("invalid semantic number")
+
+
 def _canonical(sem: object) -> str:
-    # Semantic records omit location and test identity. Decimal literals are typed strings.
+    _check_semantic(sem)
     return json.dumps(sem, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
 def compute_semantic_delta(rule: str, path: str, test: str, kind: str,
                            sem_target: object, sem_cand: object, multiplicity: int) -> str:
+    if not _uint(multiplicity):
+        raise ValueError("invalid multiplicity")
     fields = (rule, path, test, kind, _canonical(sem_target), _canonical(sem_cand), str(multiplicity))
     return _digest("\0".join(fields))
 
@@ -46,7 +67,7 @@ def compute_disclose_digest(deltas: Iterable[str]) -> str:
 
 def _record(row: object) -> bool:
     return (isinstance(row, dict) and row.keys() - {"witness"} == _FIELDS
-            and all(isinstance(row[k], str) for k in _FIELDS)
+            and all(isinstance(row[k], str) and row[k].strip() for k in _FIELDS)
             and row["rule"] in DISCLOSE_RULES and _DIGEST.fullmatch(row["delta"]) is not None
             and (row.get("witness") is None or isinstance(row["witness"], str)))
 
@@ -80,7 +101,7 @@ def _non_waivable(rule: str) -> bool:
 
 
 def validate_verdict(data: object) -> bool:
-    """Validate a decoded full-check verdict, independent of transport and exit status."""
+    """Validate a full-check verdict after strict JSON decoding rejects duplicate keys and nonfinite numbers."""
     if (not isinstance(data, dict) or "error" in data or data.get("mode") not in ("local", "team")
             or not isinstance(data.get("findings"), list) or not _disclosures(data)):
         return False
@@ -96,7 +117,8 @@ def validate_verdict(data: object) -> bool:
         if f["severity"] == "HARD FAIL":
             hard += 1
         elif rule in DISCLOSE_RULES:
-            if (rule, f["file"]) not in disclosed:
+            # The matching record may be outside the transmitted prefix.
+            if not data.get("disclosures_truncated") and (rule, f["file"]) not in disclosed:
                 return False
         elif _non_waivable(rule):
             return False
@@ -110,8 +132,10 @@ def is_disclosed_key(key: str, value: object) -> bool:
     return isinstance(key, str) and _KEY.fullmatch(key) is not None and _uint(value) and value > 0
 
 
-def preserve_disclosed_on_reset(state: dict) -> dict[str, int]:
-    """Validate counters before clearing a cycle. Evict the lowest (sequence, key) first."""
+def preserve_disclosed_on_reset(state: object) -> dict[str, int]:
+    """Raise ValueError for invalid state. Evict the lowest (sequence, key) first."""
+    if not isinstance(state, dict):
+        raise ValueError("invalid session state")
     disclosed = []
     total = 0
     for key, value in state.items():
@@ -119,7 +143,7 @@ def preserve_disclosed_on_reset(state: dict) -> dict[str, int]:
             continue
         if not _uint(value) or value == 0:
             raise ValueError("invalid session counter")
-        if key.startswith("block:"):
+        if isinstance(key, str) and key.startswith("block:"):
             total += value
         elif is_disclosed_key(key, value):
             disclosed.append((value, key))

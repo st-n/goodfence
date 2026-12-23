@@ -25,7 +25,16 @@ fn digest(s: &str) -> String {
     )
 }
 
-/// Semantic records omit location and test identity. Value maps use sorted keys.
+fn valid_semantic(value: &Value) -> bool {
+    match value {
+        Value::Number(n) => n.is_i64() || n.is_u64(),
+        Value::Array(items) => items.iter().all(valid_semantic),
+        Value::Object(map) => map.values().all(valid_semantic),
+        _ => true,
+    }
+}
+
+/// Value maps use sorted keys. Decimal literals must be typed strings.
 pub fn compute_semantic_delta(
     rule: &str,
     path: &str,
@@ -34,10 +43,13 @@ pub fn compute_semantic_delta(
     sem_target: &Value,
     sem_cand: &Value,
     multiplicity: u64,
-) -> String {
-    digest(&format!(
+) -> Option<String> {
+    if !valid_semantic(sem_target) || !valid_semantic(sem_cand) {
+        return None;
+    }
+    Some(digest(&format!(
         "{rule}\0{path}\0{test}\0{kind}\0{sem_target}\0{sem_cand}\0{multiplicity}"
-    ))
+    )))
 }
 
 pub fn compute_disclose_digest(deltas: &[&str]) -> String {
@@ -52,6 +64,10 @@ pub fn compute_disclose_digest(deltas: &[&str]) -> String {
 fn hex_id(s: &str, prefix: &str) -> bool {
     s.strip_prefix(prefix)
         .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
+fn trim_py_ws(s: &str) -> &str {
+    s.trim_matches(|c: char| c.is_whitespace() || ('\x1c'..='\x1f').contains(&c))
 }
 
 #[derive(Deserialize)]
@@ -78,9 +94,15 @@ fn disclosures(data: &Map<String, Value>) -> Option<Vec<Disclosure<'_>>> {
     }
     let mut records = Vec::new();
     for row in rows {
+        // Serde also accepts positional arrays for structs. Both wire records require objects.
         row.as_object()?;
         let record = Disclosure::deserialize(row).ok()?;
-        if !DISCLOSE_RULES.contains(&record.rule) || !hex_id(record.delta, "sha256:") {
+        if !DISCLOSE_RULES.contains(&record.rule)
+            || !hex_id(record.delta, "sha256:")
+            || [record.kind, record.path, record.test]
+                .iter()
+                .any(|s| trim_py_ws(s).is_empty())
+        {
             return None;
         }
         records.push(record);
@@ -105,21 +127,23 @@ pub fn validate_verdict(value: &Value) -> bool {
     let (Some(rows), Some(findings)) = (disclosures(data), value["findings"].as_array()) else {
         return false;
     };
+    let truncated = value["disclosures_truncated"] == true;
     let mut hard = 0;
     for item in findings {
+        // Reject positional arrays before Serde can decode them as findings.
         if !item.is_object() {
             return false;
         }
         let Ok(f) = ValidatedFinding::deserialize(item) else {
             return false;
         };
-        if f.line == 0 || f.rule.trim().is_empty() || f.file.trim().is_empty() {
+        if f.line == 0 || trim_py_ws(&f.rule).is_empty() || trim_py_ws(&f.file).is_empty() {
             return false;
         }
         match f.severity.as_str() {
             "HARD FAIL" => hard += 1,
             "WARN" if DISCLOSE_RULES.contains(&f.rule.as_str()) => {
-                if !rows.iter().any(|r| r.rule == f.rule && r.path == f.file) {
+                if !truncated && !rows.iter().any(|r| r.rule == f.rule && r.path == f.file) {
                     return false;
                 }
             }
@@ -189,16 +213,10 @@ mod tests {
         }
         for row in data["semantic"].as_array().unwrap() {
             let text = |i: usize| row[i].as_str().unwrap();
-            let delta = compute_semantic_delta(
-                text(0),
-                text(1),
-                text(2),
-                text(3),
-                &row[4],
-                &row[5],
-                row[6].as_u64().unwrap(),
-            );
-            assert_eq!(delta, row[7]);
+            let delta = row[6]
+                .as_u64()
+                .and_then(|n| compute_semantic_delta(text(0), text(1), text(2), text(3), &row[4], &row[5], n));
+            assert_eq!(serde_json::to_value(delta).unwrap(), row[7], "{row}");
         }
         for row in data["digests"].as_array().unwrap() {
             let deltas: Vec<_> = row[0]
