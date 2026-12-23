@@ -135,13 +135,15 @@ pub(crate) fn mark(tag: &'static str, value: u64) {
 }
 
 /// Time from the active write reaching the queue to its expiry there, once.
-/// Creating and flushing the temporary do not count.
+/// Creating and flushing the temporary do not count. None if the refused
+/// attempt still had time left before its own deadline.
 pub(crate) fn waited() -> Option<Duration> {
     LOG.with_borrow_mut(|log| {
         let log = log.as_mut()?;
         let entered = log.entered.take()?;
-        let expired = log.rows.events.iter().rfind(|e| e.2 == "expire")?.0;
-        expired.checked_sub(entered).map(Duration::from_nanos)
+        let (expired, _, _, [_, left, ..]) = log.rows.events.iter().rfind(|e| e.2 == "expire")?;
+        let waited = expired.checked_sub(entered)?;
+        (*left == 0).then(|| Duration::from_nanos(waited))
     })
 }
 
