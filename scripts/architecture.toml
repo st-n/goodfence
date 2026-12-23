@@ -28,6 +28,7 @@
     "blob_facts.py",
     "cache_ir.py",
     "clones.py",
+    "config_sections.py",
     "cycles.py",
     "engine_config.py",
     "langs/_cfamily_lex.py",
@@ -44,6 +45,7 @@
 ]
 02 = [
     "config.py",
+    "gate_workflow_facts.py",
     "langs/_cpp_scan.py",
     "langs/_kotlin_expr.py",
     "langs/_pwsh_gate.py",
@@ -78,6 +80,7 @@
 ]
 05 = [
     "agent/drift.py",
+    "agent/session_state.py",
     "baseline.py",
     "langs/cpp.py",
     "langs/csharp.py",
@@ -101,6 +104,7 @@
     "policy_paths.py",
     "ratchet.py",
     "upgrade.py",
+    "verdict_contract.py",
 ]
 07 = [
     "compdb.py",
