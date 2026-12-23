@@ -295,6 +295,7 @@ fn stock_race_soak_100_iterations_never_escapes() {
 
 /// Best-effort writes promise to wait 638 ms for a stalled winner, not to outlast it.
 /// Only the Windows queue refuses this way, and only a full wait earns the refusal.
+/// The message may name an earlier rename, since a virus scanner can force a retry.
 fn is_earned_refusal(windows: bool, error: &FenceError, waited: Option<Duration>) -> bool {
     windows
         && error.code == "goodfence-rename-wait"
