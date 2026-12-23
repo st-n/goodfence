@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! Automatic extractor revision for local builds that share a package
 //! version. The cache separately verifies record integrity with BLAKE3.
-#[path = "src/supervisor/mod.rs"]
+#[path = "src/supervisor/process.rs"]
 mod process;
 
 use std::{

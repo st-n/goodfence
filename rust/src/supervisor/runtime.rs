@@ -2,8 +2,7 @@
 
 //! Self-exec 20 s kill-tree supervisor and strict checker JSON envelope validator (Wave 2 Lane T).
 
-#[path = "mod.rs"]
-mod process;
+use super::process;
 
 use crate::custody::paths;
 use crate::sys::proc::{ChildGuard, spawn_isolated};
@@ -195,7 +194,8 @@ pub struct ChildRawOutput {
     pub elapsed: Duration,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ValidatedFinding {
     pub severity: String,
     pub rule: String,
@@ -392,7 +392,7 @@ pub(crate) fn checker(root: &Path, expected_mode: &str, deadline: Instant, worke
     Ok(SupervisedCheckResult { child_pid: raw.child_pid, elapsed: raw.elapsed, verdict })
 }
 
-fn hex_lower(bytes: &[u8]) -> String {
+pub(super) fn hex_lower(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() * 2);
     for b in bytes { use std::fmt::Write; let _ = write!(&mut s, "{b:02x}"); }
     s
