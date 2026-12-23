@@ -873,7 +873,7 @@ def test_stop_idle_pipe_and_held_state_lock(repo, monkeypatch):
     assert attach.run_attach_cli(repo=repo, target="main", mode="team") == 0
     git_commit_all(repo, "bind team policy")
     args = [sys.executable, "-E", "-P", "-m", "goodfence", "hook", "stop", "--repo", str(repo)]
-    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as proc:
+    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
         try:
             assert proc.wait(timeout=8) == 2
             assert proc.stderr and b"stdin deadline exceeded" in proc.stderr.read()
