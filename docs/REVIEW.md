@@ -14,7 +14,7 @@ Then write it to a new folder outside the repository:
 goodfence review pack --root . --target origin/main --out /tmp/review-pack
 ```
 
-Without `--out`, the command prints the summary and writes nothing. Add `--include-context` to include unchanged files that the change refers to.
+Without `--out`, the command prints the summary and writes nothing. Add `--include-context` to include unchanged files that use a name that a changed file already defined before the change.
 
 ## What is in a pack
 
