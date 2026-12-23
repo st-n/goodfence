@@ -448,6 +448,40 @@ def test_a_weakened_test_holds_the_agent_whatever_its_name(tmp_path: Path, gf_ex
             assert (RULE_SKIP in out + proc.stderr) != hung_up
 
 
+@pytest.mark.parametrize("host", [None, "claude", *ALL_TRANSPORT_HOSTS])
+def test_an_answer_that_nobody_can_read(tmp_path: Path, gf_exe: Path, host: str | None) -> None:
+    """The null device takes every byte and passes none on. It must count as a failed write, like a broken pipe."""
+    repo = tmp_path / "repo"
+    env = _hermetic_env(tmp_path)
+    _init_team_repo(gf_exe, repo, env)
+    wire = "claude-code" if host == "claude" else host
+    quiet = wire in ("claude-code", "codex", None)  # A clean check has nothing to write.
+    lost = "goodfence stop hook: Stop refused, but the answer could not be written; run `goodfence check`\n"
+    for case in ("clean", "block", "halt"):
+        if case == "block":
+            (repo / "test_skipped.py").write_text(BROKEN_TEST, encoding="utf-8")
+        for stdout in ("null device", "broken pipe"):
+            payload = "{" if case == "halt" else _host_payload(wire or "codex", repo, f"{case}-{stdout}")
+            if stdout == "null device":
+                sink = open(os.devnull, "wb")
+            else:
+                reader, writer = os.pipe()
+                os.close(reader)
+                sink = os.fdopen(writer, "wb")
+            with sink:
+                proc = subprocess.run([str(gf_exe), "hook", "stop", *(["--host", host] if host else [])], cwd=repo, env=env,
+                                      input=payload, stdout=sink, stderr=subprocess.PIPE, text=True, timeout=30)
+            what = (host, case, stdout, proc.returncode, proc.stderr)
+            assert proc.returncode == (0 if quiet and case == "clean" else 2), what
+            if case == "clean":
+                assert proc.stderr == "", what
+            elif quiet:
+                assert proc.stderr == lost, what
+            else:  # Where a halt lets the agent stop, and in an advisory hook, the lost answer was no refusal.
+                refused = wire != "windsurf" if case == "block" else wire == "gemini-cli"
+                assert proc.stderr.endswith(lost) == refused and proc.stderr.replace(lost, ""), what
+
+
 def test_t2_rearm_backstop_halts_at_33_and_clean_pass_rearms(tmp_path: Path, gf_exe: Path) -> None:
     """Rotating session_ids cannot bypass R_MAX=32: attempt 33 halts, clean pass resets counter."""
     home = tmp_path / "home"

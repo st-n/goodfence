@@ -13,14 +13,15 @@
 
 use super::{TempDirGuard, fn_runner, init_team_repo, verdict_raw};
 use crate::hostcfg::{self, PlanRequest, SetupOp, SetupScope, build_plan};
-use crate::hosts::{HOSTS, REGISTRY_SCHEMA, REGISTRY_SHA256};
+use crate::hosts::{HOSTS, REGISTRY_SCHEMA, REGISTRY_SHA256, WireProtocol};
 use crate::jsonsplice::{self, MAX_JSON_BYTES, SpliceReason};
-use crate::setup::{SetupContext, doctor_install_rows, run_hook_test_in, run_setup_with_io};
+use crate::setup::{SetupContext, doctor_install_rows, run_hook_test_in, run_setup_with_io, verify_hook_test_outcome};
 use crate::skills;
 use crate::stop::adapter::{
     render_windows_stop_config_for_path, stop_config, stop_transport_with_io_and_state,
     validate_config_host, validate_transport_host,
 };
+use crate::supervisor::ChildRawOutput;
 use crate::stop::{MAX_REARMS_PER_REPO, SessionStore, StopArgs, supervise_stop_with_state_base};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -1121,4 +1122,37 @@ fn v017_setup_rejects_duplicate_host_and_skills_filter_works() {
     assert!(lines.iter().any(|l| l.starts_with("claude: installed")));
     assert!(home.join(".claude/skills/goodfence/SKILL.md").is_file());
     assert!(!home.join(".gemini/skills/goodfence/SKILL.md").exists());
+}
+
+/// `hook test` must not pass a block that the host would not act on.
+#[test]
+fn hook_test_reads_a_block_as_the_host_does() {
+    let found = "[goodfence-test-skip-added] test_example.py:1";
+    let check = |wire, code, stdout: &str| {
+        let out = ChildRawOutput {
+            child_pid: 1, exit_code: Some(code), signal: None, stdout: stdout.into(), stderr: found.into(),
+            timed_out: false, stdout_overflow: false, elapsed: std::time::Duration::ZERO,
+        };
+        verify_hook_test_outcome(wire, "block", true, &out).is_ok()
+    };
+    for (wire, decision, text) in [
+        (WireProtocol::StopExit2, "block", "reason"),
+        (WireProtocol::AgentStopBlock, "block", "reason"),
+        (WireProtocol::AgyContinue, "continue", "reason"),
+        (WireProtocol::AfterAgentDeny, "deny", "reason"),
+        (WireProtocol::CursorFollowup, "", "followup_message"),
+    ] {
+        let good = json!({"decision": decision, text: found});
+        let with = |key: &str, value: Value| {
+            let mut record = good.clone();
+            record[key] = value;
+            record.to_string()
+        };
+        assert!(check(wire, 0, &good.to_string()), "{wire:?}");
+        assert!(!check(wire, 1, &good.to_string()) && !check(wire, 2, &good.to_string()), "{wire:?} exit code");
+        assert!(!check(wire, 0, ""), "{wire:?} blank stdout");
+        assert!(!check(wire, 0, &with(text, json!([found]))) && !check(wire, 0, &with(text, json!(""))), "{wire:?} text");
+        assert!(!check(wire, 0, &with("continue", json!(false))), "{wire:?} continue");
+        assert!(text != "reason" || !check(wire, 0, &with("decision", json!("approve"))), "{wire:?} decision");
+    }
 }

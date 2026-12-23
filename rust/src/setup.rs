@@ -655,7 +655,7 @@ fn host_test_payload(protocol: WireProtocol, repo: &Path, session: &str) -> Vec<
     serde_json::to_vec(&val).unwrap_or_else(|_| b"{}".to_vec())
 }
 
-fn verify_hook_test_outcome(
+pub(crate) fn verify_hook_test_outcome(
     protocol: WireProtocol,
     phase: &str,
     expect_block: bool,

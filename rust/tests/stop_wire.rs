@@ -1,4 +1,5 @@
 #![cfg(unix)]
+#![allow(clippy::disallowed_methods)] // Drives the real binary.
 //! What Claude Code and Codex read from the real program. Claude Code takes exit 2 with a blank stdout and
 //! `no such file` or `can't open` on stderr for a missing script, and lets the agent stop. Codex lets it stop when
 //! stderr is blank. No finding, path or system error may produce either answer.
@@ -35,8 +36,16 @@ fn write(repo: &Path, rel: &str, text: &str) {
     fs::set_permissions(path.parent().unwrap(), fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// `(exit code, stdout, stderr)`. `hung_up` closes the host's end of stdout before the program starts.
-fn stop(scratch: &Path, repo: &Path, host: Option<&str>, session: &str, hung_up: bool) -> (Option<i32>, String, String) {
+/// Whether the host reads stdout, closed its end before the program starts, or never gets it (`>/dev/null`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Reader {
+    Host,
+    HungUp,
+    NullDevice,
+}
+
+/// `(exit code, stdout, stderr)`
+fn stop(scratch: &Path, repo: &Path, host: Option<&str>, session: &str, stdout: Reader) -> (Option<i32>, String, String) {
     let (mut reader, writer) = pipe().unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_goodfence"));
     cmd.args(["hook", "stop"]);
@@ -45,9 +54,10 @@ fn stop(scratch: &Path, repo: &Path, host: Option<&str>, session: &str, hung_up:
     }
     cmd.arg("--root").arg(repo).current_dir(scratch)
         .env("GOODFENCE_STATE_DIR", scratch.join("state")).env("GOODFENCE_NO_LOCAL_METRICS", "1")
-        .stdin(Stdio::piped()).stdout(writer).stderr(Stdio::piped());
+        .stdin(Stdio::piped()).stderr(Stdio::piped());
+    cmd.stdout(if stdout == Reader::NullDevice { Stdio::null() } else { writer.into() });
     let mut out = String::new();
-    let reader = if hung_up { drop(reader); None } else { Some(&mut reader) };
+    let reader = if stdout == Reader::Host { Some(&mut reader) } else { drop(reader); None };
     let mut child = cmd.spawn().unwrap();
     drop(cmd); // Its copy of the writer would keep the pipe open.
     write!(child.stdin.take().unwrap(), r#"{{"session_id":"{session}","stop_hook_active":false}}"#).unwrap();
@@ -90,14 +100,23 @@ fn no_finding_path_or_system_error_releases_the_agent() {
 
     for (kind, root) in [("finding", repo.clone()), ("system error", scratch.0.join("absent"))] {
         for host in [Some("claude-code"), Some("codex"), None] {
-            for hung_up in [false, true] {
-                let what = format!("{kind}, host {host:?}, hung up {hung_up}");
-                let answer = stop(&scratch.0, &root, host, &format!("{}-{hung_up}", host.unwrap_or("direct")), hung_up);
+            for stdout in [Reader::Host, Reader::HungUp, Reader::NullDevice] {
+                let lost = stdout != Reader::Host;
+                let what = format!("{kind}, host {host:?}, stdout {stdout:?}");
+                let answer = stop(&scratch.0, &root, host, &format!("{}-{stdout:?}", host.unwrap_or("direct")), stdout);
                 assert_holds(&answer, &what);
                 let told = answer.1.clone() + &answer.2;
-                assert_eq!(told.to_lowercase().contains("no such file"), !hung_up, "{what}: {told}");
-                assert_eq!(answer.0, Some(if host.is_some() && !hung_up { 0 } else { 2 }), "{what}");
+                assert_eq!(told.to_lowercase().contains("no such file"), !lost, "{what}: {told}");
+                assert_eq!(answer.0, Some(if host.is_some() && !lost { 0 } else { 2 }), "{what}");
             }
+        }
+    }
+    // The other hosts log findings first. A refusal that got lost ends with the same sentence as in Python.
+    for host in ["antigravity", "gemini-cli", "vscode-copilot"] {
+        for stdout in [Reader::HungUp, Reader::NullDevice] {
+            let (code, _, err) = stop(&scratch.0, &repo, Some(host), &format!("{host}-{stdout:?}"), stdout);
+            assert!(code == Some(2) && err.contains("HARD FAIL"), "{host} {stdout:?}: {code:?} {err}");
+            assert!(err.trim_end().ends_with("could not be written; run `goodfence check`"), "{host} {stdout:?}: {err}");
         }
     }
 }
