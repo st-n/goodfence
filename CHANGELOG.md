@@ -21,6 +21,10 @@ All notable changes to `goodfence` are documented in this file.
 - **Windows: longer wait for busy files.** If another program holds a file that `setup` or `skills install` replaces, goodfence now waits up to about 2.5 seconds without progress, before 0.6. State files of the Stop hook now use the time limit of the hook.
 - **For contributors.** The repository has an `AGENTS.md`. A difference between the Python and the native engine now fails CI. Before, that job only reported it.
 
+### Known limits
+
+- `goodfence doctor` can say `OK` although a Stop hook checks nothing, for example if Codex has not trusted the hook yet or hooks are switched off in the agent settings. To be sure, run `goodfence hook test`, then skip a test in your repository and see whether the agent is told to undo it. See [Hooks](docs/HOOKS.md#check-that-the-hook-really-checks). This is the same in `v0.17.0`.
+
 ### Not measured
 
 - We ran no live A/B test with agents for this release. There are no new benchmark results. The latest published ones are from `v0.13.0`.

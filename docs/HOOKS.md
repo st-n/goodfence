@@ -74,6 +74,17 @@ On Windows, native `goodfence.exe` emits `commandWindows` for `codex` and copies
 | `WARN` with a missing host | Generate that host’s entry below and merge it into the existing settings. |
 | `WARN` for symlinked settings | Inspect the linked file yourself. Doctor skips symlinks. |
 
+### Check that the hook really checks
+
+`goodfence doctor` can say `OK   stop-hooks: configured` although nothing is checked. It only finds the entry. It does not see that Codex has not trusted the hook, that hooks are switched off in the agent settings, or that the hook cannot check your repository.
+
+1. Run `goodfence hook test --host <id>`. It shows that the configured program can block, in a temporary repository of its own.
+2. Skip a test in your own repository and let the agent end its turn. The agent must be told about `goodfence-test-skip-added`. Then undo the skip.
+
+**Codex runs a new hook only after you trust it.** Start `codex` in a terminal. It shows `Hooks need review`. Look at the hook and trust it. Until then `codex exec` skips the hook and does not say so, while step 1 still passes. Codex asks again when the entry changes.
+
+### Entries and settings files
+
 Doctor reads a bounded amount of each file. These warnings leave its exit code unchanged. A bare `~/.gemini` directory identifies Gemini CLI (`--host gemini-cli`, `AfterAgent`, `30000 ms` timeout, print-only during `setup`); Antigravity CLI, App, and IDE share `~/.gemini/config`.
 
 A valid entry runs `goodfence`, `goodfence-native` or the Python module followed by `hook stop`. Every `--host` must match the settings file. Write `--host claude-code` for Claude Code. An entry with the older name `claude` still runs, but doctor and setup do not count it. Antigravity requires `--host antigravity` for its output format. Disabled entries and commands that only mention goodfence do not count.
@@ -196,6 +207,21 @@ Stop names the repository and the commits whose `.goodfence/` files differ. Chec
 
 Python `goodfence doctor` warns when `origin/HEAD` points to a missing branch or resolves to a different commit from the configured target. It also warns when the target explicitly names a different `origin` branch, even if both currently point to the same commit. A different target may be intentional. Doctor leaves Git refs unchanged.
 
+### Husky and other local `core.hooksPath` settings
+
+Husky sets `core.hooksPath` in the Git settings of your clone. goodfence does not support such a local setting, in either program:
+
+- `check`, `attach` and `hook pre-push` exit `2`. Python says `unsupported local Git config core.hookspath`, the native binary `unsupported Git administration or configuration`.
+- The Stop hook stops the agent with `Owner required`. The hook entry belongs to your user account, so this also happens in repositories that do not use goodfence.
+
+What works:
+
+- **In CI**, run `goodfence check --ci` before the step that installs the packages, such as `npm install`. Husky changes the setting only then.
+- **On your machine**, a second clone in which the packages are not installed.
+- `core.hooksPath` in your **global** Git settings. `attach --pre-push` then leaves your hooks alone and installs nothing.
+
+Keep the setting in your working clone, because the hooks of your project depend on it. If you work mostly in such clones, [remove the Stop hook](#remove-goodfence) and use the check in CI.
+
 ### Read the answer in your own script
 
 Skip this if only your agent starts the hook. **Changed in `v0.18.0`:** with `--host claude-code` or `--host codex`, a block has exit code `0`. A script that looks only for exit code `2` lets every block through.
@@ -265,6 +291,8 @@ allow_orphan_refs = ["refs/heads/gh-pages"]
 | Both branches changed one file | Uses `git merge-tree` | Uses built-in Myers three-way merge; exits `2` on conflicting or complex merges it declines, and may occasionally accept a repetitive merge differently from Git (Python-engine CI is authoritative) |
 | Invalid lease file | Exits `1` | Exits `2` |
 | `[layers.cpp]`, `hlsl`, `gdshader`, `mode = "local"`, `--format sarif` | Supported | Exits `2` |
+| Renaming or moving a file that is in the baseline | Passes | `check`, `check --ci`, Stop and `hook pre-push` fail with `goodfence-policy-mixed` (`policy-diff`). Do not change the policy for this. Run the Python check, for example in CI. If it passes, merge the rename; after that, the native binary passes too |
+| The target has commits that your branch does not have | Checks | `check` exits `2` and Stop stops the agent: `target must be an ancestor of HEAD`. Rebase on the target or merge it into your branch. `check --ci` and `hook pre-push` work without that |
 | JSON flag on `lease-check` | `--json` | `--format json` |
 | Repository & timeout flags on `hook stop` | `--repo`, `--timeout` (seconds) | `--repo` or `--root`, `--timeout` (positive whole seconds) or `--deadline-ms` (ms) (`v0.16.0+`) |
 | JUnit execution evidence on `check` | `--junit PATH` | `--junit PATH` (`v0.16.0+`) |
@@ -286,9 +314,46 @@ Start with the [Windows download and verification steps](../README.md#windows). 
 
 If the host uses `cmd /c` without `/s` and the installation path contains `&`, `(`, `)` or `@`, configure the host to use PowerShell 7 or Git Bash and generate the matching entry.
 
-## Removing a hook and security limits
+## Remove goodfence
 
-- **Remove `pre-push`:** delete `.git/hooks/pre-push` (or remove the hook script from your configured `core.hooksPath`).
-- **Remove Stop:** run `goodfence setup --remove` (or `--rollback` to restore exact backup pre-images from `<state_dir>/host-backups/`), or manually delete the `goodfence hook stop` entry from your host's hook settings (e.g., `~/.claude/settings.json`, `~/.codex/hooks.json`, or `~/.gemini/config/hooks.json` `goodfence-stop`).
+There is no single command for this. Do the parts that you need.
+
+### Your agents
+
+Run `goodfence setup --remove`. It asks `[y/N]`; without a terminal, pass `--accept-plan <sha256>` with the digest from `goodfence setup --remove --plan`. It removes the Stop hooks, the skill links and the goodfence text in `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` for all your repositories. Your other settings stay. Use `--remove`, not `--rollback`: after an update, a rollback can leave the hook in place. If you added an entry by hand for another host, delete it from that host's settings file.
+
+Left behind: an empty `Stop` list in the settings files, `~/.config/goodfence/` and the state folder (`~/.local/state/goodfence/` on Linux) with backups of your settings.
+
+### A local trial
+
+In the clone, delete the policy, the marker and, if you installed it, the `pre-push` hook. Look into the hook first: delete it only if it starts `goodfence`.
+
+```text
+rm -r .goodfence
+rm .git/goodfence-attached.json
+rm .git/hooks/pre-push
+```
+
+If you delete only `.goodfence/`, the Stop hook keeps stopping the agent. Left behind: `.git/goodfence-policy-pin.json` and the line `/.goodfence/` in `.git/info/exclude`. They have no effect on the hooks.
+
+### A team
+
+1. Take the goodfence step out of CI. The check fails on the change that deletes the policy, and on every change after it.
+2. Delete `.git/hooks/pre-push` in the clone in which you prepare the change, if it starts `goodfence`. It refuses this push.
+3. Delete `.goodfence/` in a pull request. The owner of the policy reviews and merges it.
+4. In every clone that was attached, pull, then delete `.git/goodfence-attached.json` and the `pre-push` hook if it starts `goodfence`. Until then the Stop hook stops the agent there. With only the marker deleted, the `pre-push` hook refuses new branches.
+5. Rebase older branches that still contain `.goodfence/`, or merge the target into them. Until then the Stop hook stops the agent on them.
+
+A new clone needs none of this.
+
+### One clone of a team
+
+A single clone cannot leave while `.goodfence/` is in its branch. Without the marker, the Stop hook still checks. You can remove your own hooks: the Stop hook as above, for all repositories, and the `pre-push` hook of this clone. The check in CI stays.
+
+### The program
+
+Uninstall it last, for example with `uv tool uninstall goodfence`. If the hook entry is still there, the agent starts a program that is gone, and nothing is checked.
+
+## Security limits
 
 Local hooks run under your workstation user account. Anyone or any process with the same user privileges can bypass Git hooks (`git push --no-verify`), edit hook settings, or alter local state files. Hooks provide fast local guardrails; protected CI running `goodfence check --ci --target <ref>` on the hosting service is the enforcement boundary. See the [threat model](THREAT_MODEL.md#3-goodfence-hook-stop).
