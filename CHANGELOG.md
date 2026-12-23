@@ -19,6 +19,7 @@ All notable changes to `goodfence` are documented in this file.
 
 ### Changed
 
+- **Long lists in the Stop answer.** The answer of the Stop hook now holds only whole findings: at most 17, and only as many as fit into about 4 KB. The last line says how many more there are. This also applies without `--host`. `goodfence check` lists them all.
 - **`goodfence hook test` is stricter.** It could pass a hook that does not block. It now needs exit code `0`, a reason that is text, and no `continue: false`.
 - **`goodfence hook stop --host claude` works in the Python CLI too.** Before, it exited with `2` and stopped clean work. It now does the same as `--host claude-code`.
 - **Windows: longer wait for busy files.** If another program holds a file that `setup` or `skills install` replaces, goodfence now waits up to about 2.5 seconds without progress, before 0.6. State files of the Stop hook now use the time limit of the hook.
