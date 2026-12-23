@@ -239,6 +239,10 @@ fn supervise_until(
     };
     let now = Instant::now();
     if now >= deadline { return fail_outcome("Stop deadline exceeded", None, None, Some(sess), None); }
+    // Leave room for a slow Windows close and the final publication reserve.
+    #[cfg(windows)]
+    let post_margin = (deadline.saturating_duration_since(now) / 8).min(Duration::from_millis(1_000));
+    #[cfg(unix)]
     let post_margin = (deadline.saturating_duration_since(now) / 10).min(Duration::from_millis(500));
     let checker_deadline = deadline.checked_sub(post_margin).unwrap_or(deadline);
     // Local counts are prepared alongside the checker. The child never counts (`GOODFENCE_NO_LOCAL_METRICS=1`).

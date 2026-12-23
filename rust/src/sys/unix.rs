@@ -1,3 +1,4 @@
+use super::budget::WriteBudget;
 use crate::custody::{metadata, paths};
 use crate::types::{CanonicalRootKey, DirEntryMeta, EntryKind, ErrorKind, FenceError, FenceResult, FileIdentity};
 use std::ffi::{CStr, CString, OsStr};
@@ -233,15 +234,17 @@ impl SafeFileHandle {
     pub fn identity(&self) -> FenceResult<FileIdentity> { Ok(stat_parts(&fstat_fd(self.fd)?).1) }
 }
 
-pub fn atomic_write_private(dir: &SafeDirHandle, name: &str, data: &[u8]) -> FenceResult<()> {
-    atomic_write(dir, name, data, 0o600, || Ok(()))
-}
-
-pub(crate) fn atomic_write_private_checked(dir: &SafeDirHandle, name: &str, data: &[u8], check: impl Fn() -> FenceResult<()>) -> FenceResult<()> {
+pub(crate) fn atomic_write_checked_with(
+    dir: &SafeDirHandle, name: &str, data: &[u8], _budget: WriteBudget,
+    check: impl Fn() -> FenceResult<()>,
+) -> FenceResult<()> {
     atomic_write(dir, name, data, 0o600, check)
 }
 
-pub(crate) fn atomic_write_profile(dir: &SafeDirHandle, name: &str, data: &[u8], check: impl Fn() -> FenceResult<()>) -> FenceResult<()> {
+pub(crate) fn atomic_write_profile_with(
+    dir: &SafeDirHandle, name: &str, data: &[u8], _budget: WriteBudget,
+    check: impl Fn() -> FenceResult<()>,
+) -> FenceResult<()> {
     atomic_write(dir, name, data, 0o666, check)
 }
 

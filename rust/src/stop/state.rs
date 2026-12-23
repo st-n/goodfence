@@ -255,7 +255,7 @@ impl SessionStore {
             };
             let (changed, res) = f(&mut data);
             if changed {
-                sys::atomic_write_private(&self.dir, &state_name, &data.to_json_bytes()?)?;
+                sys::atomic_write_private_with(&self.dir, &state_name, &data.to_json_bytes()?, sys::WriteBudget::Until(deadline))?;
             }
             Ok(res)
         })();
@@ -296,7 +296,7 @@ impl SessionStore {
             let (next, res) = f(current);
             if let Some(n) = next {
                 let body = format!("{{\"schema\":1,\"rearms\":{n}}}\n");
-                sys::atomic_write_private(&self.rearms_dir, &rearms_name, body.as_bytes())?;
+                sys::atomic_write_private_with(&self.rearms_dir, &rearms_name, body.as_bytes(), sys::WriteBudget::Until(deadline))?;
             }
             Ok(res)
         })();

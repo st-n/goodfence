@@ -12,24 +12,44 @@ pub(crate) mod publication_trace;
 mod unix;
 #[cfg(windows)]
 mod windows;
+#[cfg(all(test, not(windows)))]
+#[path = "windows/admission.rs"]
+mod admission;
 #[cfg(unix)]
 pub(crate) use unix::{
-    PosixStatInfo, atomic_write_private_checked, atomic_write_profile, current_euid, lstat_posix,
+    atomic_write_checked_with, atomic_write_profile_with,
+    PosixStatInfo, current_euid, lstat_posix,
     verify_private_file_handle, verify_private_leaf, verify_private_state_dir,
 };
 #[cfg(unix)]
-pub use unix::{SafeDirHandle, SafeFileHandle, atomic_write_private};
+pub use unix::{SafeDirHandle, SafeFileHandle};
 #[cfg(windows)]
-pub use windows::{SafeDirHandle, SafeFileHandle, atomic_write_private};
+pub use windows::{SafeDirHandle, SafeFileHandle};
 #[cfg(windows)]
 pub(crate) use windows::{
-    atomic_write_private_checked, atomic_write_profile, inspect_win_acl_handle, inspect_win_acl_path,
+    atomic_write_checked_with, atomic_write_profile_with,
+    inspect_win_acl_handle, inspect_win_acl_path,
     verify_lease_file_handle, verify_private_file_handle, verify_private_state_dir,
 };
 #[cfg(windows)]
 pub(crate) use windows::verify_private_file_handle as verify_private_leaf;
 
 pub(crate) use private_dir::StateLock;
+
+use crate::types::FenceResult;
+
+mod budget;
+pub use budget::WriteBudget;
+
+pub fn atomic_write_private(dir: &SafeDirHandle, name: &str, data: &[u8]) -> FenceResult<()> {
+    atomic_write_private_with(dir, name, data, WriteBudget::Legacy)
+}
+
+pub fn atomic_write_private_with(
+    dir: &SafeDirHandle, name: &str, data: &[u8], budget: WriteBudget,
+) -> FenceResult<()> {
+    atomic_write_checked_with(dir, name, data, budget, || Ok(()))
+}
 
 impl SafeDirHandle {
     /// Take the lock without waiting. `Ok(None)` means another holder has it.

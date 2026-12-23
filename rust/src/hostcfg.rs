@@ -286,7 +286,7 @@ pub fn write_host_config_cas(
         }
     };
     verify_target()?;
-    sys::atomic_write_private_checked(&parent_dir, leaf, data, verify_target)
+    sys::atomic_write_checked_with(&parent_dir, leaf, data, sys::WriteBudget::Patient, verify_target)
 }
 
 /// Safely unlink a user hook config file only if its identity still matches `expected_id` and custody checks pass.
@@ -705,7 +705,7 @@ fn write_backup_journal(
     if existed
         && let Some(bytes) = pre_bytes
     {
-        sys::atomic_write_private(backups_dir, &format!("{key}.pre"), bytes)?;
+        sys::atomic_write_private_with(backups_dir, &format!("{key}.pre"), bytes, sys::WriteBudget::Patient)?;
     }
     let doc = json!({
         "schema": 1,
@@ -718,7 +718,7 @@ fn write_backup_journal(
     let mut encoded = serde_json::to_string(&doc)
         .map_err(|e| err(ErrorKind::IoRefusal, "goodfence-backup-encode", e.to_string()))?;
     encoded.push('\n');
-    sys::atomic_write_private(backups_dir, &format!("{key}.json"), encoded.as_bytes())
+    sys::atomic_write_private_with(backups_dir, &format!("{key}.json"), encoded.as_bytes(), sys::WriteBudget::Patient)
 }
 
 /// Produce a minimal, zero-context, secret-redacting unified diff between `pre` and `post`.
@@ -886,7 +886,7 @@ fn write_project_file_cas(
     } else {
         root_dir.ensure_profile_client_rel(parents)?
     };
-    sys::atomic_write_profile(&parent_dir, leaf, data, || {
+    sys::atomic_write_profile_with(&parent_dir, leaf, data, sys::WriteBudget::Patient, || {
         let now = parent_dir.lookup_child(leaf)?;
         match (expected_pre, now) {
             (None, None) => Ok(()),

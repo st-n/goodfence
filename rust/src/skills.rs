@@ -126,7 +126,7 @@ fn publish(dir: &SafeDirHandle, skill: &Snapshot, marker: &Snapshot, text: &[u8]
     crate::failpoints::hit("skills_before_publish");
     let repair = marker.bytes() != Some(expected);
     if repair {
-        sys::atomic_write_profile(dir, MARKER_NAME, expected, || {
+        sys::atomic_write_profile_with(dir, MARKER_NAME, expected, sys::WriteBudget::Patient, || {
             skill.recheck(dir)?;
             marker.recheck(dir)
         })?;
@@ -134,7 +134,7 @@ fn publish(dir: &SafeDirHandle, skill: &Snapshot, marker: &Snapshot, text: &[u8]
     if skill.bytes() == Some(text) {
         return Ok(());
     }
-    let result = sys::atomic_write_profile(dir, SKILL_NAME, text, || {
+    let result = sys::atomic_write_profile_with(dir, SKILL_NAME, text, sys::WriteBudget::Patient, || {
         if Snapshot::read(dir, MARKER_NAME)?.bytes() != Some(expected) {
             return Err(churn());
         }
@@ -161,7 +161,7 @@ fn restore_marker(dir: &SafeDirHandle, old: &Snapshot, text: &[u8], expected: &[
         return Ok(());
     }
     if let Some(data) = old.bytes() {
-        sys::atomic_write_profile(dir, MARKER_NAME, data, still_incomplete)
+        sys::atomic_write_profile_with(dir, MARKER_NAME, data, sys::WriteBudget::Patient, still_incomplete)
     } else {
         still_incomplete()?;
         dir.unlink_child(MARKER_NAME)

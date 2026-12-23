@@ -135,7 +135,19 @@ pub fn bump(root: &Path, lang: &str, rule: &str, event: &str, now: i64) -> Fence
     bump_in(&state_base(false)?, root, lang, rule, event, now)
 }
 
+pub(super) fn bump_until(
+    root: &Path, lang: &str, rule: &str, event: &str, now: i64, deadline: std::time::Instant,
+) -> FenceResult<Recorded> {
+    bump_in_with(&state_base(false)?, root, lang, rule, event, now, sys::WriteBudget::Until(deadline))
+}
+
 pub fn bump_in(base: &Path, root: &Path, lang: &str, rule: &str, event: &str, now: i64) -> FenceResult<Recorded> {
+    bump_in_with(base, root, lang, rule, event, now, sys::WriteBudget::Legacy)
+}
+
+fn bump_in_with(
+    base: &Path, root: &Path, lang: &str, rule: &str, event: &str, now: i64, budget: sys::WriteBudget,
+) -> FenceResult<Recorded> {
     if !LANGS.contains(&lang) || !RULES.contains(&rule) || !EVENTS.contains(&event) {
         return Err(refuse("goodfence-impact-key", "attribution outside the allowlists"));
     }
@@ -153,6 +165,6 @@ pub fn bump_in(base: &Path, root: &Path, lang: &str, rule: &str, event: &str, no
     table.insert(key, n + 1);
     let text = counts::dump(&table);
     if text.len() as u64 > COUNTS_CAP { return Err(refuse("goodfence-impact-counts", "updated counts exceed the size cap")); }
-    sys::atomic_write_private(&dir, COUNTS, text.as_bytes())?;
+    sys::atomic_write_private_with(&dir, COUNTS, text.as_bytes(), budget)?;
     Ok(Recorded::Counted)
 }

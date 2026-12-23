@@ -337,7 +337,7 @@ fn a_sharing_violation_rechecks_the_destination_before_retrying() {
     let file = dir.join(SKILL_NAME);
     let _deny_delete = std::fs::File::options().read(true).share_mode(FILE_SHARE_READ).open(&file).unwrap();
     let checked = Cell::new(false);
-    let result = sys::atomic_write_profile(&held, SKILL_NAME, b"replacement", || {
+    let result = sys::atomic_write_profile_with(&held, SKILL_NAME, b"replacement", sys::WriteBudget::Legacy, || {
         if checked.replace(true) { Err(churn()) } else { Ok(()) }
     });
     assert_eq!(result.unwrap_err().kind, ErrorKind::ConcurrentChurn);
