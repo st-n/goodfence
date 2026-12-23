@@ -118,6 +118,22 @@ def run_check_json(root: Path, *extra_args: str, capsys) -> tuple[int, dict]:
     return rc, json.loads(out)
 
 
+def assert_flat_cost(name: str, cost, small, large, *, limit: float, rounds: int = 5) -> None:
+    """`cost(data)`, a time per unit of input, must grow by less than `limit` from `small` to `large`.
+
+    The sizes alternate, so a slow stretch of a shared runner hits both. A miss is measured again, three times
+    in all: a scanner that is not linear misses every time, because its growth does not depend on the machine.
+    """
+    seen = []
+    for _ in range(3):
+        pairs = [(cost(small), cost(large)) for _ in range(rounds)]
+        low, high = (min(column) for column in zip(*pairs, strict=True))
+        if high < low * limit:
+            return
+        seen.append(f"{low:.3g} -> {high:.3g}")
+    raise AssertionError(f"{name}: cost per unit grew {limit}x or more in every measurement: {', '.join(seen)}")
+
+
 @contextmanager
 def chunked_resaver(target: Path, payload: bytes, *, chunk_size: int = 4096, pause_s: float = 0.0002):
     """Repeatedly overwrites `target` in chunks and yields a lock-guarded `(epoch, complete)` reader."""
