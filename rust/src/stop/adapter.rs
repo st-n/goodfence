@@ -563,7 +563,12 @@ pub(super) fn run_host_transport(host: &str, args: &StopArgs, root_explicit: boo
     let record = json_protocol_record(protocol, &host_args, root_explicit, gate::read_stdin_bounded, |gate_args, payload, deadline| {
         gate::run_worker_with(gate_args, no_cache, Some(payload), deadline)
     })?;
-    Ok(write_json_to_stdout(record))
+    let refuses = record != ALLOW_JSON;
+    let code = write_json_to_stdout(record);
+    if code != 0 && refuses {
+        diagnostic(UNDELIVERED.to_owned());
+    }
+    Ok(code)
 }
 
 /// Library entry point across all 6 wire protocols.

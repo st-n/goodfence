@@ -257,10 +257,12 @@ _UNDELIVERED = "goodfence stop hook: Stop refused, but the answer could not be w
 
 
 def _emit(data: str, report=()) -> int:
-    """Write all of `data` to stdout, and only then the `report` lines to stderr. Any failed write is 2."""
+    """Write all of `data` to stdout, and only then the `report` lines to stderr. Any failed write is 2. `{}` refuses nothing."""
     try:
         if sys.stdout is not sys.__stdout__:
             rest = data[sys.stdout.write(data):]
+        elif os.fstat(sys.stdout.fileno()).st_rdev == os.stat(os.devnull).st_rdev != 0:  # Windows has 0 for all.
+            rest = data  # The null device takes every byte and passes none on.
         else:  # Unbuffered, so a second EPIPE at Python shutdown cannot override exit 2 with 120.
             rest = memoryview(data.encode("ascii"))
             while rest and (n := os.write(sys.stdout.fileno(), rest)):
@@ -268,7 +270,7 @@ def _emit(data: str, report=()) -> int:
         sys.stdout.flush()
     except Exception:
         rest = data
-    print_stderr(_UNDELIVERED if rest else "\n".join(report))
+    print_stderr("\n".join(report) if not rest else _UNDELIVERED if data != "{}\n" else "")
     return 2 if rest else 0
 
 
@@ -278,15 +280,13 @@ def _halt_cause(text: str) -> str:
 
 def stop_transport(host: str, **kwargs) -> int:
     """Translate one gate verdict into a bounded host-native record."""
-    if host == "claude":
-        host = "claude-code"
+    host = "claude-code" if host == "claude" else host
     if host not in TRANSPORT_HOST_IDS:
         raise ValueError("unsupported Stop host")
     wire = HOST_BY_ID[host].wire_protocol
     if wire != "stop_exit2":
         return _emit(_json_record(wire, **kwargs))
-    report = []
-    code, cause = _supervise(block=report, **kwargs)
+    code, cause = _supervise(block=(report := []), **kwargs)
     return code and _emit(_owner_record(cause) if cause else _bounded_record(_BLOCK_PREFIX[wire], "\n".join(report)), report)
 
 
