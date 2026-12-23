@@ -3,6 +3,7 @@
 
 use super::refs::{RefUpdate, valid_ref};
 use crate::{
+    authority::{NEWER, refuse_newer},
     git::{
         self,
         admin::{Admin, Ancestry},
@@ -243,6 +244,7 @@ fn claim(admin: &Admin, db: &Database, key: PolicyKey) -> Result<Option<TargetRe
         }
     }
     if let Some(bytes) = data.get(CONFIG) {
+        refuse_newer(bytes)?;
         settings(bytes)?;
     }
     let cfg = if data.contains_key(BASELINE) {
@@ -286,14 +288,17 @@ pub(crate) fn attachment(
         required.insert(head.oid);
     }
     let remote = remote.filter(|r| admin.cfg.remotes.contains(*r)).unwrap_or("origin");
-    let default = format!("refs/remotes/{remote}/HEAD");
-    let preferred = git::optional(&admin.common, &default, 8192)?.and_then(|raw| {
-        str::from_utf8(&raw)
-            .ok()?
-            .trim_end()
-            .strip_prefix("ref: ")
-            .map(str::to_owned)
-    });
+    let named_default = |remote: &str| -> Result<Option<String>> {
+        let head = format!("refs/remotes/{remote}/HEAD");
+        Ok(git::optional(&admin.common, &head, 8192)?.and_then(|raw| {
+            str::from_utf8(&raw)
+                .ok()?
+                .trim_end()
+                .strip_prefix("ref: ")
+                .map(str::to_owned)
+        }))
+    };
+    let preferred = named_default(remote)?;
     for name in &names {
         if let Some(branch) = admin.branch(name, &packed)? {
             if Some(name) == preferred.as_ref() || marker_target.as_ref().is_some_and(|t| t.tracking() == *name) {
@@ -309,6 +314,7 @@ pub(crate) fn attachment(
     let mut owners = BTreeMap::new();
     let mut head = None;
     let mut fallback = None;
+    let mut newer = BTreeMap::new();
     for (name, id) in tips {
         if let std::collections::btree_map::Entry::Vacant(slot) = policies.entry(id) {
             let key = policy_key(db, id)?;
@@ -317,6 +323,13 @@ pub(crate) fn attachment(
                 Ok(target) => {
                     attached |= key[0].is_some() || key[1].is_some();
                     slot.insert(target.clone());
+                }
+                Err(e) if e.code == NEWER => {
+                    if required.contains(&id) {
+                        return Err(e.clone());
+                    }
+                    newer.insert(id, e.clone());
+                    slot.insert(None);
                 }
                 Err(_) if !required.contains(&id) => {
                     slot.insert(None);
@@ -337,13 +350,30 @@ pub(crate) fn attachment(
     if marker_target.is_some() {
         return Ok(marker_target);
     }
-    if !attached {
-        return Ok(None);
-    }
     if let Some(target) = &head
         && owners.contains_key(&target.tracking())
     {
         return Ok(head);
+    }
+    let mut refusal = |name: &str| -> Result<Option<FenceError>> {
+        Ok(admin.branch(name, &packed)?.and_then(|tip| newer.remove(&tip.oid)))
+    };
+    // Only the target and the default branch speak for this repository, not a trial of a later release elsewhere.
+    let mut speakers: Vec<_> = head.iter().map(TargetRef::tracking).collect();
+    for name in [remote, "origin"] {
+        match named_default(name)? {
+            Some(named) if admin.branch(&named, &packed)?.is_some() => speakers.push(named),
+            // After a rename on the server, origin/HEAD can name a branch that a prune removed.
+            _ => speakers.extend(["main", "master"].map(|b| format!("refs/remotes/{name}/{b}"))),
+        }
+    }
+    for name in speakers {
+        if let Some(e) = refusal(&name)? {
+            return Err(e);
+        }
+    }
+    if !attached {
+        return Ok(None);
     }
     if owners.len() == 1 {
         return Ok(owners.pop_first().map(|(_, t)| t));
@@ -360,7 +390,11 @@ pub(crate) fn attachment(
     }
     match head.or(fallback) {
         Some(t) if !names.contains(&t.tracking()) => Ok(Some(t)),
-        _ => Err(refuse("no authoritative target, run goodfence attach")),
+        target => Err(target
+            .map(|t| refusal(&t.tracking()))
+            .transpose()?
+            .flatten()
+            .unwrap_or_else(|| refuse("no authoritative target, run goodfence attach"))),
     }
 }
 

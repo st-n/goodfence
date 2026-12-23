@@ -13,7 +13,7 @@ from goodfence.agent.safeio import safe_rmw_repo_file
 from goodfence.baseline import BASELINE_REL
 from goodfence.blob_facts import RawBlob
 from goodfence.clones import detect_clones
-from goodfence.config import CONFIG_REL, GoodfenceConfig
+from goodfence.config import CONFIG_REL, GoodfenceConfig, NewerPolicyError
 from goodfence.config_values import SHADER_LANGS, matches_guard as matches_any_glob
 from goodfence.cycles import compute_all_cycles
 from goodfence.engine_config import EngineOptions
@@ -437,6 +437,8 @@ def evaluate_policy_check(
                     except (ValueError, OSError) as exc:
                         return _fatal(str(exc), outcome.mode, outcome.policy_digest)
                 return _finalize_outcome(outcome, state)
+    except NewerPolicyError as exc:
+        return _fatal(str(exc), "team")
     finally:
         if state.owns_session and state.lease_session is not None:
             state.lease_session.close()
@@ -475,6 +477,7 @@ def _evaluate_worktree_check(
     if pP.config.cargo_lock.enabled and not is_git_repo(repo):
         return _fatal("Cargo lockfile monitoring requires a Git comparison base.", pP.config.mode, pP.digest)
     if not pP.has_baseline:
+        _team_policy_at(repo, target_ref or _anchored_non_ci_target(repo) or "HEAD")  # Raises if an update is needed.
         return PolicyCheckOutcome([_missing_baseline_finding()], [], [], [], pP.config.mode, pP.digest, {})
 
     if not is_git_repo(repo):

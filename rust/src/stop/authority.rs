@@ -3,6 +3,7 @@
 //! Native zero-spawn Git discovery, attachment inspection, and 4-file Team Policy Authority (Wave 2 Lane T).
 
 use super::display::display_name;
+use crate::authority::refuse_newer;
 use crate::custody;
 use crate::git::admin::{Admin, ORIGIN_HEAD, Revision};
 use crate::git::index::Index;
@@ -199,6 +200,7 @@ fn read_commit_policy_tree(db: &mut Batch<'_>, commit_oid: ObjectId) -> FenceRes
             if !e.mode.is_blob() || !matches!(mode, 0o100_644 | 0o100_755) {
                 return Err(bad_policy("goodfence-policy-alias", format!("invalid policy mode at `.goodfence/{name}`")));
             }
+            if name == "config.toml" { refuse_newer(&db.get(e.oid.to_owned(), ObjKind::Blob)?)?; }
             out.insert(format!(".goodfence/{name}"), PolicyEntry { mode, oid: e.oid.to_string() });
         }
     }
@@ -209,6 +211,7 @@ fn read_commit_policy_tree(db: &mut Batch<'_>, commit_oid: ObjectId) -> FenceRes
 struct ParsedConfigMeta { mode: Option<AuthorityMode>, target: Option<String> }
 
 fn parse_config_meta(bytes: &[u8]) -> FenceResult<ParsedConfigMeta> {
+    refuse_newer(bytes)?;
     let text = std::str::from_utf8(bytes).map_err(|_| bad_policy("goodfence-baseline-invalid", "non-UTF-8 config.toml"))?;
     let val: toml::Value = toml::from_str(text).map_err(|e| bad_policy("goodfence-baseline-invalid", format!("invalid config.toml: {e}")))?;
     let Some(table) = val.as_table() else { return Err(bad_policy("goodfence-baseline-invalid", "config.toml must be a TOML table")); };

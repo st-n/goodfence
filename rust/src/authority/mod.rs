@@ -20,6 +20,7 @@ pub use diff::compare;
 pub(crate) use diff::compare_with_added;
 pub(crate) use diff::{compare_with_skips, compare_with_skips_and_junit};
 pub use policy::{Config, FILES, Policy, Scan, date, guarded};
+pub(crate) use policy::{NEWER, refuse_newer};
 pub use rekey::rekey_preview;
 pub(crate) use types::{CompareScans, DiffLines, EvalExtras, ExtraSkips};
 pub use types::{Finding, Outcome, non_waivable};

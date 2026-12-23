@@ -1,6 +1,6 @@
 //! Pin status for live checks and verified object snapshots for immutable checks.
 use crate::{
-    authority::{Config, FILES},
+    authority::{Config, FILES, refuse_newer},
     cache::{self, Cache, Key},
     custody,
     facts_types::FileFacts,
@@ -405,7 +405,17 @@ pub(super) fn snapshot(
             }
         }
     }
+    out.data.get(FILES[0]).map_or(Ok(()), |raw| refuse_newer(raw))?;
     Ok(out)
+}
+/// Runs before any message about refs or merges: only an update helps.
+fn refuse_newer_tree(db: &pack::Database, tree: &git::Tree) -> Result<()> {
+    match tree.get(FILES[0]) {
+        Some(leaf) if matches!(leaf.mode, 0o100644 | 0o100755) => {
+            refuse_newer(&db.batch().get(parse(&leaf.oid)?, Kind::Blob)?)
+        }
+        _ => Ok(()),
+    }
 }
 fn view(a: &Admin, db: &pack::Database, spec: &str) -> Result<View> {
     let mut witness = Witness::load(&a.root, b"", false, true);
@@ -478,6 +488,7 @@ fn live_inputs(
         a.root.dir_identity()?,
         Some(options),
         |v, files, options| {
+            refuse_newer_tree(db, &v.base)?;
             let target = parse(&v.base_id)?;
             if git::admin::Ancestry::new(db, target).bases(parse(&v.head_id)?)? != [target] {
                 return Err(crate::graph::invalid(
@@ -555,6 +566,9 @@ fn acquire(
     check(git::entry(&a.common, "shallow")?.is_none())?;
     let db = pack::Database::open(&a.common, a.cfg.hash, !ci, budget)?;
     if !ci {
+        if let Ok(Some(raw)) = git::optional(&a.root, FILES[0], MAX as u64) {
+            refuse_newer(&raw)?;
+        }
         let (target, bound_head) = match spec {
             Some(target) => (Some(target.to_owned()), None),
             None => {
@@ -583,6 +597,7 @@ fn acquire(
     }
     let original = git::status::tree(&db, head.oid)?;
     let mut authority = git::status::tree(&db, id)?;
+    refuse_newer_tree(&db, &authority)?;
     git::status::audit(&a, &db, &authority)?;
     git::status::audit(&a, &db, &original)?;
     let base = snapshot(&db, &authority, None, pool, cache, false)?;

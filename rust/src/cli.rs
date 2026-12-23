@@ -281,7 +281,7 @@ pub(crate) fn dispatch_pre_push(args: &[String], deadline: Instant) -> i32 {
     });
     let reason = match recv.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
         Ok(Ok(rc)) if Instant::now() < deadline => return rc,
-        Ok(Err(e)) if e.code == "goodfence-pre-push" => e.message,
+        Ok(Err(e)) if matches!(e.code, "goodfence-pre-push" | crate::authority::NEWER) => e.message,
         _ if Instant::now() >= deadline => "deadline exceeded".into(),
         _ => "invalid repository, object or policy".into(),
     };

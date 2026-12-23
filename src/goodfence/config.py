@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import re
 from pathlib import Path
 
 from goodfence.agent.prepush_refs import load_toml
@@ -128,6 +129,21 @@ class GoodfenceConfig:
     protected_globs: tuple[str, ...] = ()
 
 
+class NewerPolicyError(Exception):
+    """Not a ValueError: a caller that skips an invalid policy must not skip one that a later release wrote."""
+
+
+def _refuse_newer_policy(doc: dict) -> None:
+    schema, requires = doc.get("schema"), doc.get("requires")
+    if "requires" not in doc and not (type(schema) is int and schema > CONFIG_SCHEMA):
+        return
+    plain = isinstance(requires, str) and re.fullmatch(r"[0-9]{1,5}(\.[0-9]{1,5}){1,2}", requires)
+    raise NewerPolicyError(
+        f"this policy needs a newer goodfence{f' ({requires})' if plain else ''}; "
+        "update goodfence, do not edit the policy (`goodfence upgrade` prints the command)"
+    )
+
+
 def parse_config(text: str) -> tuple[GoodfenceConfig | None, str | None]:
     """Parses and strictly validates `.goodfence/config.toml`, rejecting unknown keys with hints."""
     try:
@@ -136,6 +152,7 @@ def parse_config(text: str) -> tuple[GoodfenceConfig | None, str | None]:
         return None, f"malformed {CONFIG_REL}: {exc}"
     if not isinstance(doc, dict):
         return None, f"{CONFIG_REL}: root must be a TOML table"
+    _refuse_newer_policy(doc)
 
     unknown_root = sorted(set(doc.keys()) - ALLOWED_ROOT_KEYS)
     if unknown_root:

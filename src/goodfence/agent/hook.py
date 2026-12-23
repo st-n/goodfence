@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import hashlib
 import json
 import os
@@ -29,7 +29,7 @@ from goodfence.agent.session_state import (
     _record_block_counts, _reset_session_state, _resolve_hook_state_target, _strict_json,
 )
 from goodfence.baseline import BASELINE_REL
-from goodfence.config import CONFIG_REL, parse_config
+from goodfence.config import CONFIG_REL, NewerPolicyError, parse_config
 from goodfence.git_io import (
     discover_git_toplevel, git_revision_snapshot, read_git_file, resolve_commit, resolve_target_ref, run_git,
 )
@@ -58,7 +58,12 @@ def _parse_payload(raw: bytes | str) -> dict[str, Any]:
 @git_revision_snapshot()
 def _check_worktree_attachment(toplevel: Path):
     """Stop takes a policy snapshot."""
-    attached, team_target, error = _attachment(toplevel)
+    try:
+        with suppress(OSError, ValueError):  # An unreadable or invalid file is judged below.
+            parse_config((read_worktree_policy_file(toplevel, CONFIG_REL)[0] or b"").decode())
+        attached, team_target, error = _attachment(toplevel)
+    except NewerPolicyError as exc:
+        return True, None, str(exc)
     return attached, (lambda: _team_authority(toplevel, team_target)) if attached and not error else None, error
 
 
@@ -196,6 +201,7 @@ def _team_authority(repo, team_target=None):
         tip, error = resolve_commit(repo, target) if target else (None, "missing protected target")
         if not tip:
             raise ValueError(error or "cannot resolve authority")
+        parse_config(read_git_file(repo, tip, CONFIG_REL)[0] or "")  # Raises if an update is needed to read the target.
         if downgrade or (tip not in tips and committed != records("ls-tree", "-z", tip)):
             ref, via_head = stop_target_label(repo, target, configured if target == configured else None, run_git)
             raise ValueError(policy_mixed(repo, head, ref, tip, via_head))

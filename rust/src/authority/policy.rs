@@ -7,7 +7,7 @@ use crate::{
         invalid, sha256,
     },
     resolvers::{Resolution, Sources},
-    types::FenceResult,
+    types::{ErrorKind, FenceError, FenceResult},
 };
 
 use super::script::{Hooks, ScriptConfig};
@@ -366,8 +366,32 @@ impl Default for Config {
         }
     }
 }
+
+pub(crate) const NEWER: &str = "goodfence-policy-newer";
+
+/// A policy that a later release wrote. Callers test this before they judge or skip an invalid policy.
+pub(crate) fn refuse_newer(config: &[u8]) -> FenceResult<()> {
+    let doc = str::from_utf8(config).ok().and_then(|raw| toml::from_str::<toml::Table>(raw).ok());
+    let Some(doc) = doc else { return Ok(()) };
+    let schema = doc.get("schema").and_then(toml::Value::as_integer);
+    let requires = doc.get("requires");
+    if requires.is_none() && schema.is_none_or(|n| n <= 1) {
+        return Ok(());
+    }
+    let plain = |s: &&str| {
+        (2..=3).contains(&s.split('.').count())
+            && s.split('.').all(|n| (1..=5).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let version = requires.and_then(toml::Value::as_str).filter(plain).map(|s| format!(" ({s})")).unwrap_or_default();
+    Err(FenceError::new(ErrorKind::UnsafeConfig, NEWER, format!(
+        "this policy needs a newer goodfence{version}; \
+        update goodfence, do not edit the policy (`goodfence upgrade` prints the command)"
+    )))
+}
+
 impl Config {
     pub fn parse(data: &Sources) -> FenceResult<Self> {
+        data.get(FILES[0]).map_or(Ok(()), |raw| refuse_newer(raw))?;
         let mut cfg = read::<Self>(data, 0)?.unwrap_or_default();
         let mut ids = BTreeSet::new();
         let enabled = cfg.languages.values();
@@ -751,5 +775,31 @@ impl Policy {
                 .filter(|&x| x > 0)
                 .unwrap_or(self.config.size.fail_lines),
         ]
+    }
+}
+
+#[cfg(test)]
+mod newer_tests {
+    use super::{Config, FILES, NEWER, refuse_newer};
+
+    #[test]
+    fn only_a_later_schema_or_requires_asks_for_an_update() {
+        for (raw, version) in [
+            ("schema = 2", ""),
+            ("schema = 2\nlangauges = 1", ""),
+            ("requires = \"0.19.0\"", " (0.19.0)"),
+            ("schema = 0\nrequires = \"1.2\"", " (1.2)"),
+            ("requires = \">=0.19\"", ""),
+            ("requires = \"0.19.0\\nrun this\"", ""),
+            ("requires = 19", ""),
+        ] {
+            let data = [(FILES[0].to_owned(), raw.as_bytes().to_vec())].into();
+            let error = Config::parse(&data).err().expect(raw);
+            assert_eq!(error.code, NEWER, "{raw}");
+            assert!(error.message.starts_with(&format!("this policy needs a newer goodfence{version}; ")), "{raw}: {error}");
+        }
+        for raw in ["", "schema = 1", "schema = 0", "schema = \"2\"", "schema = true", "langauges = 1", "schema = 2 2"] {
+            assert!(refuse_newer(raw.as_bytes()).is_ok(), "{raw}");
+        }
     }
 }

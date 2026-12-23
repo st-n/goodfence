@@ -20,6 +20,7 @@ All notable changes to `goodfence` are documented in this file.
 
 ### Changed
 
+- **A policy from a later release.** `.goodfence/config.toml` may have a `schema` above `1` or the key `requires`, in your checkout or on the target branch. `check`, the `pre-push` hook and `doctor` then stop with exit code `2` and say: update goodfence, do not edit the policy. The Stop hook asks for the owner. Before, the message named the allowed keys, and the Python `check` accepted a policy-only change that turned `schema` back to `1`.
 - **Long lists in the Stop answer.** The answer of the Stop hook now holds only whole findings: at most 17, and only as many as fit into about 4 KB. The last line says how many more there are. This also applies without `--host`. `goodfence check` lists them all.
 - **`goodfence hook test` is stricter.** It could pass a hook that does not block. It now needs exit code `0`, a reason that is text, and no `continue: false`.
 - **`goodfence hook stop --host claude` works in the Python CLI too.** Before, it exited with `2` and stopped clean work. It now does the same as `--host claude-code`.

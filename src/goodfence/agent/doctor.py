@@ -13,10 +13,10 @@ from goodfence.agent.hosts import HOSTS
 from goodfence.agent.next_steps import display_name
 from goodfence.agent.prepush_refs import doctor_hooks_row, origin_head_warning
 from goodfence.baseline import BASELINE_REL, WAIVERS_REL
-from goodfence.config import load_config
+from goodfence.config import CONFIG_REL, load_config, parse_config
 from goodfence.git_io import (
     discover_git_toplevel, git_hooks_path, git_revision_snapshot, is_default_hooks_path, resolve_git_common_dir,
-    resolve_commit, resolve_merge_base, run_git, shallow_status,
+    read_git_file, resolve_commit, resolve_merge_base, resolve_target_ref, run_git, shallow_status,
 )
 from goodfence.sarif import safe_display_text
 from goodfence.ratchet import load_and_check_waivers
@@ -109,6 +109,9 @@ def run_doctor(
             rows.append(("FAIL", discovery_error) if discovery_error else ("WARN", f"repo: {probe_dir} is not a git repository"))
         else:
             cfg, cfg_err = load_config(toplevel)
+            target, _ = resolve_target_ref(toplevel, config_target=cfg.target if cfg else None)
+            if target:  # Raises if an update is needed to read the target.
+                parse_config(read_git_file(toplevel, target, CONFIG_REL)[0] or "")
             if cfg_err or cfg is None:
                 rows.append(("FAIL", f"goodfence config: {cfg_err}"))
             else:
