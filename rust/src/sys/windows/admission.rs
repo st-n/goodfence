@@ -751,6 +751,7 @@ mod tests {
             drop(held);
             let (granted, left, now) = peer.join().unwrap();
             assert!(granted, "not granted on release");
+            assert!(left > Duration::from_secs(1), "woken only by the timeout");
             assert!(left >= until.unwrap() - now, "the extension was lost");
         }
     }
