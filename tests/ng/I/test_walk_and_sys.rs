@@ -301,18 +301,11 @@ fn is_earned_refusal(windows: bool, error: &FenceError, waited: Option<Duration>
         && waited.is_some_and(|w| w >= Duration::from_millis(638))
 }
 
-/// A write that reported success, with the times just before and just after the call.
-struct Landed {
-    payload: String,
-    began: Instant,
-    ended: Instant,
-}
-
-/// The file must hold one successful payload in full, and no other success
-/// may have begun after that one ended.
-fn is_newest_success(landed: &[Landed], contents: &[u8]) -> bool {
-    landed.iter().any(|kept| {
-        kept.payload.as_bytes() == contents && landed.iter().all(|other| other.began <= kept.ended)
+/// Each success is (payload, began, ended). The file must hold one of them in
+/// full, and no other success may have begun after that one ended.
+fn is_newest_success(landed: &[(String, Instant, Instant)], contents: &[u8]) -> bool {
+    landed.iter().any(|(payload, _, ended)| {
+        payload.as_bytes() == contents && landed.iter().all(|(_, began, _)| began <= ended)
     })
 }
 
@@ -328,11 +321,8 @@ fn writer_race_checks_reject_early_expiry_and_lost_or_torn_writes() {
     assert!(!is_earned_refusal(false, &refusal, wait(638)));
 
     let start = Instant::now();
-    let landed = |payload: &str, began, ended| Landed {
-        payload: payload.to_owned(),
-        began: start + Duration::from_millis(began),
-        ended: start + Duration::from_millis(ended),
-    };
+    let at = |ms| start + Duration::from_millis(ms);
+    let landed = |payload: &str, began, ended| (payload.to_owned(), at(began), at(ended));
     // The last two overlap, so either may survive. The first cannot.
     let writes = [landed("first", 0, 1), landed("second", 2, 4), landed("third", 3, 5)];
     assert!(is_newest_success(&writes, b"second"));
@@ -384,7 +374,7 @@ fn atomic_write_private_16_writer_race_and_durability() {
                 #[cfg(windows)]
                 mark(if result.is_ok() { "ok" } else { "err" }, iter as u64);
                 match result {
-                    Ok(()) => landed.push(Landed { payload, began, ended }),
+                    Ok(()) => landed.push((payload, began, ended)),
                     Err(error) => {
                         let waited = waited();
                         assert!(is_earned_refusal(cfg!(windows), &error, waited), "{error:?} after {waited:?}");
