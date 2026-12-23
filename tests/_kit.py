@@ -249,6 +249,19 @@ def stop_verdict(rule: str | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess([], len(rows), json.dumps(result), "")
 
 
+def stop_answer_holds(rc: int, out: str, err: str) -> bool:
+    """Whether Claude Code and Codex both keep the agent, or halt it with a message, on this Stop answer.
+
+    Claude Code takes exit 2 with a blank stdout and one of two phrases on stderr for a missing script and lets the
+    agent stop (https://code.claude.com/docs/en/hooks, "Exit code output"). Codex does so when stderr is blank.
+    """
+    if rc == 0:
+        record = json.loads(out) if out.strip() else {}
+        return record.get("continue") is False or (record.get("decision") == "block" and bool(record["reason"].strip()))
+    missing_script = not out.strip() and any(words in err.lower() for words in ("no such file", "can't open"))
+    return rc == 2 and bool(err.strip()) and not missing_script
+
+
 def find_native_binary() -> Path | None:
     """Locate the native Rust `goodfence` binary if explicitly set or built locally."""
     env_bin = os.environ.get("GOODFENCE_NATIVE_BIN")

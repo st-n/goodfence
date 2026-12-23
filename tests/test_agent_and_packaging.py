@@ -20,7 +20,7 @@ from goodfence.agent.doctor import run_doctor
 from goodfence.agent import hook, launch
 from goodfence.agent.hook import run_hook_stop
 from goodfence.agent.skills import BEGIN_MARKER, END_MARKER, install_skills, read_bundled_skill_text
-from tests._kit import git_commit_all, git_init_and_commit, git_run, run_antigravity as agy, stop_team_repo, stop_verdict as verdict
+from tests._kit import git_commit_all, git_init_and_commit, git_run, run_antigravity as agy, stop_answer_holds, stop_team_repo, stop_verdict as verdict
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -524,6 +524,32 @@ def test_doctor_stop_hooks_symlinked_settings_are_unverified_not_missing(tmp_pat
 def team(tmp_path, monkeypatch):
     monkeypatch.setenv("GOODFENCE_NO_LOCAL_METRICS", "1")
     return stop_team_repo(tmp_path / "repo")
+
+
+def broken_pipe(_data):
+    raise BrokenPipeError(32, "can't open")
+
+
+@pytest.mark.parametrize("host", ["claude-code", "claude", "codex", None])
+@pytest.mark.parametrize("text", ["test_x[can't open]", "tests/No Such File/test_a.py"])
+@pytest.mark.parametrize("answer", ["block", "halt"])
+@pytest.mark.parametrize("stdout", ["open", "broken"])
+def test_no_text_releases_the_agent(team, monkeypatch, capsys, host, text, answer, stdout):
+    found = verdict("test-skip-added")
+    if answer == "block":
+        found.stdout = found.stdout.replace('"symbol": "x"', f'"symbol": {json.dumps(text)}')
+        assert text in found.stdout
+    else:
+        found = subprocess.CompletedProcess([], 2, "", text)
+    monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **k: found)
+    capsys.readouterr()
+    if stdout == "broken":
+        monkeypatch.setattr(sys.stdout, "write", broken_pipe)
+    rc = hook.stop_transport(host, repo=team, payload={}) if host else hook.run_hook_stop(repo=team, payload={})
+    out, err = capsys.readouterr()
+    assert stop_answer_holds(rc, out, err), (rc, out, err)
+    assert (text in out + err) == (stdout == "open")
+    assert rc == (0 if host and stdout == "open" else 2)
 
 
 def test_antigravity_clean_block_and_session_caps(team, monkeypatch, capsys):

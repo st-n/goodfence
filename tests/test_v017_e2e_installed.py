@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from tests._kit import git_commit_all, git_init_and_commit
+from tests._kit import git_commit_all, git_init_and_commit, stop_answer_holds
 
 PLAN_SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 RULE_SKIP = "goodfence-test-skip-added"
@@ -419,6 +419,37 @@ def test_hook_test_preview_and_live_config(tmp_path: Path, gf_exe: Path) -> None
     live = _run_gf(gf_exe, ["hook", "test", "--host", "claude-code"], cwd=work, env=env)
     assert live.returncode == 0, f"live hook test failed: {live.stdout}\n{live.stderr}"
     assert "transport-tested" in (live.stdout + live.stderr)
+
+
+@pytest.mark.parametrize(("rel", "title"), [
+    ("files.test.js", "can't open a locked file"), ("no such file/read.test.js", "reads a file"),
+])
+def test_a_weakened_test_holds_the_agent_whatever_its_name(tmp_path: Path, gf_exe: Path, rel: str, title: str) -> None:
+    """The real program on real findings, with a host that reads the answer and with one that hung up."""
+    repo = tmp_path / "repo"
+    env = _hermetic_env(tmp_path)
+    _init_team_repo(gf_exe, repo, env)
+    test = repo / rel
+    test.parent.mkdir(exist_ok=True)
+    test.write_text(f'test("{title}", () => {{\n  expect(1).toBe(1);\n}});\n', encoding="utf-8")
+    git_commit_all(repo, "a test")
+    test.write_text(test.read_text(encoding="utf-8").replace("test(", "test.skip(", 1), encoding="utf-8")
+    for host in ("claude-code", "codex", None):
+        for hung_up in (False, True):
+            args = [str(gf_exe), "hook", "stop", *(["--host", host] if host else [])]
+            payload = json.dumps({"session_id": f"{host}-{hung_up}", "stop_hook_active": False})
+            reader, writer = os.pipe()
+            if hung_up:
+                os.close(reader)
+            proc = subprocess.run(args, cwd=repo, env=env, input=payload, stdout=writer, stderr=subprocess.PIPE,
+                                  text=True, timeout=30)
+            os.close(writer)
+            out = ""
+            if not hung_up:
+                with open(reader, encoding="utf-8") as stream:
+                    out = stream.read()
+            assert stop_answer_holds(proc.returncode, out, proc.stderr), (host, hung_up, proc.returncode, out, proc.stderr)
+            assert (RULE_SKIP in out + proc.stderr) != hung_up
 
 
 def test_t2_rearm_backstop_halts_at_33_and_clean_pass_rearms(tmp_path: Path, gf_exe: Path) -> None:
