@@ -197,7 +197,16 @@ Ask the repository owner to add these lines to the root `.gitattributes` before 
 
 These rules preserve committed LF or CRLF bytes and leave `scoreboard.toml` alone. Check for conflicting rules later in the file, in `.goodfence/.gitattributes` or in `.git/info/attributes`.
 
-For an existing team, review the attributes change on its own. Leave policy files and history intact. Pulling the rules may leave previously converted files in place. Save local work and verify a fresh clone after merge. From its root, check that `git status --porcelain` prints nothing and `goodfence hook stop` with `{}` on stdin exits `0`.
+For an existing team, review the attributes change on its own. Leave policy files and history intact. Pulling the rules may leave previously converted files in place. Save local work and verify a fresh clone after merge. From its root, check that `git status --porcelain` prints nothing and `goodfence hook stop` with `{}` on stdin exits `0`. For the native binary, this also needs the setting in the next section.
+
+### Windows line ends and the native binary
+
+The rules above protect only the policy files. In a clone with `core.autocrlf=true`, the native binary also takes the Windows line ends in your other files for changes, although `git status` is clean. `check` and the Stop hook then report old skipped tests as new, and protected or oracle files as changed. `check --ci` and `hook pre-push` read the commits and are not affected.
+
+What works:
+
+- **A new clone with `git clone -c core.autocrlf=input <url>`.** Changing the setting in an existing clone is not enough, because its files keep their line ends.
+- **The Python program**, on Windows inside WSL. It accepts both line ends.
 
 ### When repository policy is out of sync
 
@@ -293,6 +302,7 @@ allow_orphan_refs = ["refs/heads/gh-pages"]
 | `[layers.cpp]`, `hlsl`, `gdshader`, `mode = "local"`, `--format sarif` | Supported | Exits `2` |
 | Renaming or moving a file that is in the baseline | Passes | `check`, `check --ci`, Stop and `hook pre-push` fail with `goodfence-policy-mixed` (`policy-diff`). Do not change the policy for this. Run the Python check, for example in CI. If it passes, merge the rename; after that, the native binary passes too |
 | The target has commits that your branch does not have | Checks | `check` exits `2` and Stop stops the agent: `target must be an ancestor of HEAD`. Rebase on the target or merge it into your branch. `check --ci` and `hook pre-push` work without that |
+| Git LFS (`filter=lfs`), `ident` or `working-tree-encoding` in `.gitattributes`, for example for images | Works. If a filter or an encoding applies to source files, it exits `2` too | `check` exits `2` and Stop stops the agent: `unsupported Git administration or configuration`. `check --ci` and `hook pre-push` work. Use the Python hook |
 | JSON flag on `lease-check` | `--json` | `--format json` |
 | Repository & timeout flags on `hook stop` | `--repo`, `--timeout` (seconds) | `--repo` or `--root`, `--timeout` (positive whole seconds) or `--deadline-ms` (ms) (`v0.16.0+`) |
 | JUnit execution evidence on `check` | `--junit PATH` | `--junit PATH` (`v0.16.0+`) |

@@ -26,6 +26,8 @@ All notable changes to `goodfence` are documented in this file.
 ### Known limits
 
 - `goodfence doctor` can say `OK` although a Stop hook checks nothing, for example if Codex has not trusted the hook yet or hooks are switched off in the agent settings. To be sure, run `goodfence hook test`, then skip a test in your repository and see whether the agent is told to undo it. See [Hooks](docs/HOOKS.md#check-that-the-hook-really-checks). This is the same in `v0.17.0`.
+- **Native binary and Windows line ends.** In a clone with `core.autocrlf=true`, `check` and the Stop hook can report old skipped tests as new, and protected files as changed. Use a new clone with `core.autocrlf=input`, or the Python program. See [Hooks](docs/HOOKS.md#windows-line-ends-and-the-native-binary). This is the same in `v0.17.0`.
+- **Native binary and Git LFS.** In a repository that uses Git LFS, `ident` or `working-tree-encoding`, `check` exits with `2` and the Stop hook stops the agent. Use the Python program. See [the differences](docs/HOOKS.md#python-and-goodfenceexe-differences). This is the same in `v0.17.0`.
 
 ### Not measured
 
