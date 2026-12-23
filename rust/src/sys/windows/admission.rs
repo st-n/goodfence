@@ -7,29 +7,37 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 // Legacy spends 2 + 4 + 8 + 16 + 19 * 32 ms across 23 backoffs.
-// Every destination carries the same finite progress credit across retries.
+// Every write carries one finite progress credit across retries. Patient's ends at its lifetime cutoff.
 pub(super) const ALLOWANCE: Duration = Duration::from_millis(638);
 pub(super) const ALLOWANCE_MAX: Duration = ALLOWANCE.saturating_mul(4);
+const PATIENT_LIFETIME: Duration = ALLOWANCE_MAX.saturating_mul(16);
 const PROGRESS_EXTRA: Duration = ALLOWANCE.saturating_mul(3);
 pub(super) const RESERVE: Duration = Duration::from_millis(50);
 const MAX_BACKOFFS: u32 = 95;
 
 pub(super) struct Schedule {
     left: Duration,
+    extra: Duration,
     cutoff: Option<Instant>,
     max_backoffs: u32,
 }
 
 impl Schedule {
     pub(super) fn new(budget: WriteBudget, now: Instant) -> Self {
-        let (left, cutoff, max_backoffs) = match budget {
-            WriteBudget::Legacy => (ALLOWANCE, None, 23),
-            WriteBudget::Patient => (ALLOWANCE_MAX, None, MAX_BACKOFFS),
+        let (left, extra, cutoff, max_backoffs) = match budget {
+            WriteBudget::Legacy => (ALLOWANCE, PROGRESS_EXTRA, None, 23),
+            WriteBudget::Patient => (
+                ALLOWANCE_MAX,
+                PATIENT_LIFETIME,
+                now.checked_add(PATIENT_LIFETIME),
+                MAX_BACKOFFS,
+            ),
             WriteBudget::Until(deadline) => {
                 // An unrepresentable cutoff is already exhausted.
                 let end = deadline.checked_sub(RESERVE).unwrap_or(now);
                 (
                     ALLOWANCE_MAX.min(end.saturating_duration_since(now)),
+                    PROGRESS_EXTRA,
                     Some(end),
                     MAX_BACKOFFS,
                 )
@@ -37,9 +45,19 @@ impl Schedule {
         };
         Self {
             left,
+            extra,
             cutoff,
             max_backoffs,
         }
+    }
+
+    fn wait(&self, start: Instant) -> Wait {
+        Wait::new(start, self.left, self.extra, self.cutoff)
+    }
+
+    fn settle(&mut self, wait: Wait, now: Instant) {
+        (self.left, self.extra) = wait.remaining(now);
+        self.clamp(now);
     }
 
     fn clamp(&mut self, now: Instant) {
@@ -65,7 +83,6 @@ struct Key(u128, u128, String);
 // Equal keys address the same destination. Each writer has its own Arc identity.
 pub(super) struct Destination {
     key: Arc<Key>,
-    extra: Duration,
 }
 pub(super) struct Turn(Arc<Key>);
 
@@ -80,14 +97,19 @@ struct Wait {
 
 impl Wait {
     fn new(start: Instant, left: Duration, extra: Duration, cutoff: Option<Instant>) -> Self {
-        let cap = |time: Instant| cutoff.map_or(time, |end| end.min(time));
-        let until = cap(start + left);
+        let add = |t: Instant, d| match (t.checked_add(d), cutoff) {
+            (Some(s), Some(e)) => s.min(e),
+            (Some(s), None) => s,
+            (None, Some(e)) => e,
+            (None, None) => t,
+        };
+        let until = add(start, left);
         Self {
             #[cfg(all(test, windows))]
             progress: 0,
             gap: left,
             until,
-            limit: cap(until + extra),
+            limit: add(until, extra),
         }
     }
 
@@ -102,7 +124,9 @@ impl Wait {
             {
                 self.progress += 1;
             }
-            self.until = (now + self.gap).min(self.limit);
+            self.until = now
+                .checked_add(self.gap)
+                .map_or(self.limit, |t| t.min(self.limit));
         }
     }
 
@@ -151,7 +175,6 @@ impl Destination {
     pub(super) fn new(volume: u128, directory: u128, name: &str) -> Self {
         Self {
             key: Arc::new(Key(volume, directory, name.to_ascii_lowercase())),
-            extra: PROGRESS_EXTRA,
         }
     }
 
@@ -169,10 +192,10 @@ impl Destination {
             ticket: trace::locked(
                 start,
                 if busy { "queue" } else { "take" },
-                [trace::ns(schedule.left), trace::ns(self.extra), 0, 0],
+                [trace::ns(schedule.left), trace::ns(schedule.extra), 0, 0],
             ),
             key: self.key.clone(),
-            waiting: busy.then(|| Wait::new(start, schedule.left, self.extra, schedule.cutoff)),
+            waiting: busy.then(|| schedule.wait(start)),
         });
         if !busy {
             // An exact-fit final backoff still buys an immediate last attempt.
@@ -203,8 +226,7 @@ impl Destination {
                 #[cfg(all(test, windows))]
                 wait.observe(now, "grant", Some(head));
                 head.waiting = None;
-                (schedule.left, self.extra) = wait.remaining(now);
-                schedule.clamp(now);
+                schedule.settle(wait, now);
                 return Some(turn);
             }
             let wake = wait.wake(head.waiting);
@@ -267,10 +289,9 @@ mod tests {
 
     #[test]
     fn legacy_waiter_expires_during_a_900ms_close() {
-        let dest = Destination::new(14, 1, "held");
         let start = Instant::now();
         let schedule = Schedule::new(WriteBudget::Legacy, start);
-        let mut wait = Wait::new(start, schedule.left, dest.extra, schedule.cutoff);
+        let mut wait = schedule.wait(start);
         let release = start + Duration::from_millis(900);
         wait.advance(release);
         assert_eq!(wait.until - start, Duration::from_millis(638));
@@ -280,37 +301,96 @@ mod tests {
     #[test]
     fn patient_keeps_a_full_gap_after_a_900ms_close() {
         let start = Instant::now();
-        let dest = Destination::new(14, 2, "patient");
-        let schedule = Schedule::new(WriteBudget::Patient, start);
-        let mut wait = Wait::new(start, schedule.left, dest.extra, schedule.cutoff);
+        let mut wait = Schedule::new(WriteBudget::Patient, start).wait(start);
         let release = start + Duration::from_millis(900);
-        // 2,552 + 1,914 = 4,466. The release moves until to 900 + 2,552
-        // = 3,452, leaving the full gap and 4,466 - 3,452 = 1,014 credit.
-        assert_eq!(wait.limit - start, Duration::from_millis(4_466));
+        assert_eq!(wait.limit - start, Duration::from_millis(40_832));
         assert!(release < wait.until);
         wait.advance(release);
         assert_eq!(wait.until - start, Duration::from_millis(3_452));
         assert_eq!(
             wait.remaining(release),
-            (Duration::from_millis(2_552), Duration::from_millis(1_014))
+            (Duration::from_millis(2_552), Duration::from_millis(37_380))
         );
+    }
+
+    #[test]
+    fn patient_retries_share_one_lifetime_cutoff() {
+        let start = Instant::now();
+        let cutoff = start + Duration::from_millis(40_832);
+        let run = |depth: fn(u32) -> u32, succeed_on: Option<u32>| {
+            let mut now = start;
+            let mut schedule = Schedule::new(WriteBudget::Patient, start);
+            for attempt in 0..=95 {
+                let ahead = depth(attempt);
+                if ahead == 0 {
+                    schedule.clamp(now);
+                } else {
+                    let mut wait = schedule.wait(now);
+                    assert_eq!(wait.limit, cutoff, "attempt {attempt}");
+                    for _ in 0..ahead {
+                        now += Duration::from_millis(900);
+                        if now >= wait.until {
+                            return Err((attempt, wait.until));
+                        }
+                        wait.advance(now);
+                    }
+                    schedule.settle(wait, now);
+                }
+                if Some(attempt) == succeed_on {
+                    return Ok(now - start);
+                }
+                now += schedule.backoff(attempt, now).unwrap();
+            }
+            panic!("retry ladder exhausted before expiry")
+        };
+        let initially_free = |attempt| if attempt == 0 { 0 } else { 15 };
+        let changing = |attempt: u32| [0, 15, 3, 15, 1, 7][attempt as usize % 6];
+        assert_eq!(run(|_| 15, None), Err((3, cutoff)));
+        assert_eq!(run(initially_free, None), Err((4, cutoff)));
+        assert_eq!(run(changing, None), Err((7, cutoff)));
+        assert_eq!(
+            run(initially_free, Some(1)),
+            Ok(Duration::from_millis(13_502))
+        );
+    }
+
+    #[test]
+    fn patient_backoff_cannot_spend_time_past_the_lifetime() {
+        let start = Instant::now();
+        let mut schedule = Schedule::new(WriteBudget::Patient, start);
+        let end = start + Duration::from_millis(40_832);
+        let last = Duration::from_millis(1);
+        assert_eq!(schedule.backoff(0, end - last), Some(last));
+        assert_eq!(schedule.backoff(1, end), None);
+    }
+
+    #[test]
+    fn unrepresentable_waits_fall_back_to_the_cutoff_or_start() {
+        let start = Instant::now();
+        let end = start + ALLOWANCE;
+        let unbounded = Wait::new(start, Duration::MAX, Duration::MAX, None);
+        assert_eq!((unbounded.until, unbounded.limit), (start, start));
+        let mut bounded = Wait::new(start, Duration::MAX, Duration::MAX, Some(end));
+        assert_eq!((bounded.until, bounded.limit), (end, end));
+        bounded.advance(start);
+        assert_eq!(bounded.until, end);
     }
 
     #[test]
     fn deadline_clips_both_balances_after_a_900ms_close() {
         let start = Instant::now();
-        let dest = Destination::new(14, 3, "deadline");
         let deadline = start + Duration::from_millis(2_602);
-        let schedule = Schedule::new(WriteBudget::Until(deadline), start);
-        let mut wait = Wait::new(start, schedule.left, dest.extra, schedule.cutoff);
+        let mut schedule = Schedule::new(WriteBudget::Until(deadline), start);
+        let mut wait = schedule.wait(start);
         let release = start + Duration::from_millis(900);
         // 2,602 - 50 = 2,552 caps both 4,466 and 3,452. At grant,
         // 2,552 - 900 = 1,652 remains, with no progress credit.
         assert_eq!(wait.limit - start, Duration::from_millis(2_552));
         assert!(release < wait.until);
         wait.advance(release);
+        schedule.settle(wait, release);
         assert_eq!(
-            wait.remaining(release),
+            (schedule.left, schedule.extra),
             (Duration::from_millis(1_652), Duration::ZERO)
         );
     }
@@ -392,11 +472,10 @@ mod tests {
             let deadline = cutoff + Duration::from_millis(50);
             let mut schedule = Schedule::new(WriteBudget::Until(deadline), start);
             assert_eq!(schedule.max_backoffs, 95);
-            let mut extra = Destination::new(14, 6, "random").extra;
             let mut now = start;
             for attempt in 0..96 {
                 now += sample(10_000);
-                let mut wait = Wait::new(now, schedule.left, extra, schedule.cutoff);
+                let mut wait = schedule.wait(now);
                 assert!(wait.until <= wait.limit && wait.limit <= cutoff);
                 for _ in 0..3 {
                     let head = Wait::new(now, sample(1_000_000), Duration::ZERO, None);
@@ -410,8 +489,8 @@ mod tests {
                 if now >= wait.until {
                     break;
                 }
-                (schedule.left, extra) = wait.remaining(now);
-                assert!(now + schedule.left + extra <= cutoff);
+                schedule.settle(wait, now);
+                assert!(now + schedule.left + schedule.extra <= cutoff);
                 // Rename and close also consume wall time before the next sleep.
                 now += sample(90_000);
                 let Some(delay) = schedule.backoff(attempt, now) else {
@@ -435,7 +514,7 @@ mod tests {
         ] {
             let schedule = Schedule::new(budget, start);
             let expiry = start + Duration::from_millis(ms);
-            let wait = Wait::new(start, schedule.left, dest.extra, schedule.cutoff);
+            let wait = schedule.wait(start);
             assert_eq!(wait.wake(None), expiry);
             let mut entries = [Entry {
                 #[cfg(windows)]
@@ -446,6 +525,127 @@ mod tests {
             assert!(first(&mut entries, &dest.key, expiry - Duration::from_nanos(1)).is_some());
             assert!(first(&mut entries, &dest.key, expiry).is_none());
         }
+    }
+
+    // Writers rejoin at the tail immediately after close. An optional round of
+    // sharing violations makes each writer retry its first write in FIFO order.
+    fn virtual_soak(
+        budget: WriteBudget,
+        writers: usize,
+        turns: usize,
+        retry_first: bool,
+        mut hold_ms: impl FnMut(usize) -> u64,
+    ) -> Vec<Duration> {
+        let mut now = Instant::now();
+        let key = || Destination::new(14, 8, "shared").key;
+        let entry = |key, waiting| Entry {
+            #[cfg(windows)]
+            ticket: 0,
+            key,
+            waiting,
+        };
+        let parked = legacy(Duration::ZERO).wait(now);
+        let mut entries = vec![
+            entry(Destination::new(14, 9, "shared").key, None),
+            entry(key(), Some(parked)),
+        ];
+        let enqueue = |entries: &mut Vec<Entry>, key: &Arc<Key>, schedule: &Schedule, now| {
+            let busy = first(entries, key, now).is_some();
+            entries.push(entry(key.clone(), busy.then(|| schedule.wait(now))));
+        };
+        let mut queue = Vec::with_capacity(writers);
+        for _ in 0..writers {
+            let key = key();
+            let schedule = Schedule::new(budget, now);
+            enqueue(&mut entries, &key, &schedule, now);
+            queue.push((key, now, schedule));
+        }
+        let mut expired = Vec::new();
+        let rounds = turns + usize::from(retry_first);
+        for round in 0..rounds {
+            let retry = retry_first && round == 0;
+            for (writer, (key, start, schedule)) in queue.iter_mut().enumerate() {
+                // The two parked entries stay in front even when a writer expires.
+                assert!(Arc::ptr_eq(&entries[2].key, key));
+                if let Some(wait) = entries[2].waiting
+                    && now >= wait.until
+                {
+                    expired.push(wait.until - *start);
+                } else {
+                    let head = first(&mut entries, key, now).unwrap();
+                    assert!(Arc::ptr_eq(&head.key, key));
+                    if let Some(wait) = head.waiting.take() {
+                        schedule.settle(wait, now);
+                    }
+                    if !retry {
+                        now += Duration::from_millis(hold_ms(writer));
+                    }
+                }
+                release(&mut entries, key, now);
+                if round + 1 < rounds {
+                    if retry {
+                        now += schedule.backoff(0, now).unwrap();
+                    } else {
+                        *start = now;
+                        *schedule = Schedule::new(budget, now);
+                    }
+                    enqueue(&mut entries, key, schedule, now);
+                }
+            }
+        }
+        assert_eq!(entries.len(), 2);
+        assert!(first(&mut entries, &key(), now).is_none());
+        expired
+    }
+
+    fn splitmix64(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    #[test]
+    fn patient_virtual_soak_expires_only_on_stall() {
+        use WriteBudget::{Legacy, Patient};
+        for seed in 0..64 {
+            let mut state = seed;
+            let expired = virtual_soak(Patient, 16, 1_000, false, |_| {
+                if splitmix64(&mut state).is_multiple_of(20) {
+                    480 + splitmix64(&mut state) % 421
+                } else {
+                    0
+                }
+            });
+            assert!(expired.is_empty(), "SplitMix64 seed {seed}: {expired:?}");
+        }
+        for seed in [17_u64, 41, 73] {
+            let mut states: [u64; 16] = std::array::from_fn(|writer| seed * 16 + writer as u64);
+            let expired = virtual_soak(Patient, 16, 1_000, false, |writer| {
+                let rng = &mut states[writer];
+                *rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+                if (*rng >> 32).is_multiple_of(20) {
+                    480 + (*rng & 0xffff) % 421
+                } else {
+                    0
+                }
+            });
+            assert!(expired.is_empty(), "LCG seed {seed}: {expired:?}");
+        }
+        assert!(virtual_soak(Patient, 16, 50, false, |_| 900).is_empty());
+        assert!(virtual_soak(Patient, 16, 50, true, |_| 900).is_empty());
+        assert!(!virtual_soak(Legacy, 16, 50, false, |_| 900).is_empty());
+        assert_eq!(
+            virtual_soak(Patient, 2, 1, false, |_| 2_552),
+            [Duration::from_millis(2_552)]
+        );
+        let deep = virtual_soak(Patient, 64, 5, false, |_| 900);
+        assert!(!deep.is_empty());
+        assert!(
+            deep.iter()
+                .all(|&elapsed| elapsed == Duration::from_millis(40_832))
+        );
     }
 
     fn legacy(left: Duration) -> Schedule {
@@ -605,15 +805,17 @@ mod tests {
 
     #[test]
     fn destination_progress_cap_tolerates_slow_advancing_queue_without_loosening_stall() {
-        let dest = Destination::new(13, 4, "slow-queue");
-        assert_eq!(dest.extra, 3 * ALLOWANCE);
         let start = Instant::now();
+        let schedule = Schedule::new(WriteBudget::Legacy, start);
+        assert_eq!(schedule.extra, 3 * ALLOWANCE);
+        let deadline = Schedule::new(WriteBudget::Until(start + ALLOWANCE), start);
+        assert_eq!(deadline.extra, 3 * ALLOWANCE);
         let at = |ms| start + Duration::from_millis(ms);
         // Without any advancing turn, the initial stall deadline stays 1 * ALLOWANCE.
-        let stalled = Wait::new(start, ALLOWANCE, dest.extra, None);
+        let stalled = schedule.wait(start);
         assert_eq!(stalled.until, start + ALLOWANCE);
         // With 15 predecessors taking 150 ms each (2,250 ms total), progress keeps advancing up to 4 * ALLOWANCE.
-        let mut advancing = Wait::new(start, ALLOWANCE, dest.extra, None);
+        let mut advancing = schedule.wait(start);
         for writer in 1..=15 {
             let now = at(150 * writer);
             assert!(now < advancing.until);
