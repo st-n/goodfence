@@ -224,10 +224,10 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 |---|---|
 | `goodfence-pack/2` schema and deterministic digest | `src/goodfence/review/pack.py:28`, `:166` (`compute_pack_digest`), `:643` (`build_evidence_pack`) |
 | `secrets/4` choke point with redacted HMAC diagnostics | `src/goodfence/review/secrets.py:21`, `:503` (`clear`) |
-| Credential environment values screened in outbound and inbound bytes | `src/goodfence/review/secrets.py:559` (`check_no_env_leak`), `src/goodfence/review/runner.py:213`, `:221` (`prepare_outbound`) |
-| Administrator policy at `/etc/goodfence/review-policy.toml`: root-owned path chain without group or world write, leaf opened without following symlinks | `src/goodfence/review/egress_policy.py:18`, `:50-59` (`_check_trust`), `:157-165` |
-| Strict policy schema; canonical origins only | `src/goodfence/review/egress_policy.py:193` (`load_policy`) |
-| Per-provider kind, client and origin authorization | `src/goodfence/review/egress_policy.py:36` (`authorize`) |
+| Credential environment values screened in outbound and inbound bytes | `src/goodfence/review/secrets.py:559` (`check_no_env_leak`), `src/goodfence/review/runner.py:131`, `:139` (`prepare_outbound`) |
+| Administrator policy at `/etc/goodfence/review-policy.toml`: root-owned path chain without group or world write, leaf opened without following symlinks | `src/goodfence/review/egress_policy.py:22`, `src/goodfence/review/storage.py:16-32` (`_check_trust`), `src/goodfence/review/egress_policy.py:71-85` |
+| Strict policy schema; canonical origins only | `src/goodfence/review/egress_policy.py:110` (`load_policy`) |
+| Per-provider kind, client and origin authorization | `src/goodfence/review/egress_policy.py:40` (`authorize`) |
 | Endpoint validation; forbidden IP ranges | `src/goodfence/review/http_child.py:49` (`_is_forbidden_ip`), `:61` (`validate_endpoint_url`) |
 | Connected peer IP rechecked at the socket | `src/goodfence/review/http_child.py:108` (`check_peer_ip`) |
 | Verified TLS at 1.2 or higher | `src/goodfence/review/http_child.py:122-124` |
@@ -237,9 +237,9 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 | Provider dispatch | `src/goodfence/review/providers.py:710` (`run_provider`) |
 | Untrusted-data system prompt | `src/goodfence/review/contract.py:27` |
 | Strict report grammar and citation verifier | `src/goodfence/review/contract.py:228` (`verify_report`) |
-| `--out` confined outside Git worktree and admin roots | `src/goodfence/review/runner.py:62` (`validate_out_dir`) |
+| `--out` confined outside Git worktree and admin roots | `src/goodfence/review/storage.py:152`, `src/goodfence/review/offline.py:70` (`validate_out_dir`) |
 
-**Evidence.** `test_review_pack.py`, `test_review_secrets.py`, `test_review_appsec_egress.py`, `test_review_appsec_data.py`, `test_review_providers.py`, `test_review_contract.py`, `test_review_runner.py`.
+**Evidence.** `test_review_pack.py`, `test_review_secrets.py`, `test_review_appsec_egress.py`, `test_review_appsec_data.py`, `test_review_providers.py`, `test_review_contract.py`, `test_review_runner.py`, `test_review_offline.py`.
 
 **Non-goals.**
 - Retention, training or logging on the provider side once a request is sent.

@@ -17,11 +17,11 @@ New policies use the `goodfence/2` detector tag. Existing `goodfence/1` policies
 
 ## Internal import ranks
 
-[`scripts/architecture.toml`](../scripts/architecture.toml) assigns each of the 124 Python modules under `src/goodfence/` to one of 16 ranks with zero cycles. Every explicit internal import must point to a lower rank, even inside a function or a `TYPE_CHECKING` block. For example, `cli.py` dispatches fast-path `lease-check` directly to `lease.py` and `lease_git.py` without importing `cli_full.py`, while `cli_full.py` dispatches full subcommands such as `cpp_import.py`. No lower-rank module may import the CLI. Host adapter metadata is generated from `scripts/hosts.toml` into `src/goodfence/agent/hosts.py` and `rust/src/hosts.rs`; verify parity with `python3 -I -B scripts/gen_hosts.py --check`.
+[`scripts/architecture.toml`](../scripts/architecture.toml) assigns each of the 126 Python modules under `src/goodfence/` to one of 16 ranks with zero cycles. Every explicit internal import must point to a lower rank, even inside a function or a `TYPE_CHECKING` block. For example, `cli.py` dispatches fast-path `lease-check` directly to `lease.py` and `lease_git.py` without importing `cli_full.py`, while `cli_full.py` dispatches full subcommands such as `cpp_import.py`. No lower-rank module may import the CLI. Host adapter metadata is generated from `scripts/hosts.toml` into `src/goodfence/agent/hosts.py` and `rust/src/hosts.rs`; verify parity with `python3 -I -B scripts/gen_hosts.py --check`.
 
 | Rank | Responsibilities and examples |
 | --- | --- |
-| 00 | Package initializers, shared models, config values, source reads, cache field validation, generated host registry (`agent/hosts.py`), strict Git record decoding (`git_records.py`), strict YAML subset parser (`yaml_subset.py`), and syntax primitives |
+| 00 | Package initializers, shared models, config values, source reads, cache field validation, generated host registry (`agent/hosts.py`), strict Git record decoding (`git_records.py`), strict YAML subset parser (`yaml_subset.py`), review storage confinement (`review/storage.py`), and syntax primitives |
 | 01 | Test integrity and CI config (`config_sections.py`), blob facts, cache encoding, clone and cycle detection, layer/engine/Cargo/script config (`lockfile_config.py`, `script_config.py`), strict JSON span splicer (`agent/jsonsplice.py`), next steps (`agent/next_steps.py`), arbitration contract (`review/arbitration_contract.py`), and lexers (`_shell_lex.py`, `_pwsh_lex.py`, `_cfamily_lex.py`) |
 | 02 | Config parsing, workflow records (`gate_workflow_facts.py`), bounded engine lookup, C++ scanning, Kotlin expressions, script gate analyzers (`_shell_gate.py`, `_pwsh_gate.py`), task leases (`lease.py`), and Cargo.lock comparison (`lockfile_cargo.py`) |
 | 03 | Git I/O, C-family expressions, manifests, canonical linter-config slices (`gate_slices.py`), policy layer comparison, and WGSL operations |
@@ -30,7 +30,7 @@ New policies use the `goodfence/2` detector tag. Existing `goodfence/1` policies
 | 06 | Verdict contracts (`verdict_contract.py`), layer collection, engine coordination, compression streams, CI-gate analysis (`gate_configs.py`), C++ resolution, ratchets (`ratchet.py`, `script_ratchet.py`), custody-safe host setup & `stop-config` (`agent/hostcfg.py`), policy paths, upgrade advisor (`upgrade.py`), and CLI argument parsing |
 | 07 | Language dispatch (`langs/registry.py`), SARIF, test-integrity analysis (`test_integrity.py`), advisory compression, and compilation database parsing |
 | 08 | Policy comparison, agent diagnostics and skills, review packs, and Unreal proposals |
-| 09 | Policy pins, rename mapping, snapshot evaluation (`policy_eval.py`), lease/Cargo feature orchestration (`policy_changes.py`), guided setup & transport test (`agent/setup.py`), bug-report bundles (`bug_report.py`), impact, and review providers |
+| 09 | Policy pins, rename mapping, snapshot evaluation (`policy_eval.py`), lease/Cargo feature orchestration (`policy_changes.py`), guided setup & transport test (`agent/setup.py`), bug-report bundles (`bug_report.py`), impact, offline review pack CLI (`review/offline.py`), and review providers |
 | 10 | Policy evaluation (`policy.py`), importer sessions, and the review runner |
 | 11 | Repository initialization, C++ and Unity policy import, Round-2 arbitration (`review/arbitrate.py`), and pre-push ref protocol (`agent/prepush_refs.py`) |
 | 12 | Agent attachment and Git pre-push hook evaluation (`agent/prepush.py`) |
