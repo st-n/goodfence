@@ -703,11 +703,11 @@ mod tests {
     }
 
     // Releases extend a deadline in the table while its writer is blocked in enter.
-    // A late thread cannot fail the refusal. The grant tolerates a five second stall.
+    // A late thread cannot fail correct code. A grant that never comes hangs instead.
     #[test]
     fn a_blocked_writer_outlasts_its_first_deadline_and_keeps_its_balance() {
         let pause = Duration::from_millis(50);
-        let patience = Duration::from_secs(10);
+        let hour = Duration::from_secs(3_600);
         let dest = || Destination::new(14, 10, "blocked");
         let blocked = move |mut schedule: Schedule| {
             let granted = dest().enter(&mut schedule).is_some();
@@ -717,7 +717,10 @@ mod tests {
         let extend = |by| {
             let mut entries = TURNS.lock().unwrap_or_else(|e| e.into_inner());
             let waits = entries.iter_mut().filter(|e| e.key == held.0);
-            let wait = waits.filter_map(|e| e.waiting.as_mut()).next()?;
+            // An expired entry stays here until its writer cancels it.
+            let mut live = waits.filter_map(|e| e.waiting.as_mut());
+            let wait = live.find(|w| Instant::now() < w.until)?;
+            wait.gap += by;
             wait.until += by;
             Some(wait.until)
         };
@@ -732,15 +735,16 @@ mod tests {
         let (granted, _, now) = peer.join().unwrap();
         assert!(!granted && now >= until.unwrap_or(start + pause), "refused early");
 
-        let extra = patience;
-        let peer = std::thread::spawn(move || blocked(Schedule { extra, ..legacy(patience) }));
-        while extend(Duration::ZERO).is_none() && !peer.is_finished() {}
-        std::thread::sleep(pause);
+        // The grant must hand over two hours, less the time since the release.
+        let extra = 2 * hour;
+        let peer = std::thread::spawn(move || blocked(Schedule { extra, ..legacy(hour) }));
+        while extend(hour).is_none() && !peer.is_finished() {
+            std::thread::yield_now();
+        }
         let released = Instant::now();
         drop(held);
         let (granted, left, now) = peer.join().unwrap();
-        assert!(granted && left > patience / 2, "not granted on release");
-        assert!(left >= released + patience - now, "the extension was lost");
+        assert!(granted && left >= released + 2 * hour - now, "the extension was lost");
     }
 
     #[test]
