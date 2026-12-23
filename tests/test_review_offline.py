@@ -493,3 +493,38 @@ def test_review_signals_thread_safe_and_preserves_sig_ign(tmp_path: Path) -> Non
             assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
     finally:
         signal.signal(signal.SIGHUP, previous)
+
+
+def test_review_cli_help_and_removed_network_flags(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """`review --help` documents `review pack`; removed networked flags and bare `review` exit 2."""
+    with pytest.raises(SystemExit) as help_exc:
+        cli_main(["review", "--help"])
+    assert help_exc.value.code == 0
+    help_out = capsys.readouterr().out
+    assert "review pack" in help_out
+    for removed in ("--with", "--arbitrate", "--allow-self-arbitration", "--timeout", "providers.toml"):
+        assert removed not in help_out
+
+    with pytest.raises(SystemExit) as pack_help_exc:
+        cli_main(["review", "pack", "--help"])
+    assert pack_help_exc.value.code == 0
+    assert "goodfence review pack" in capsys.readouterr().out
+
+    # Bare `goodfence review` without `pack` or `--dry-run` exits 2 with guidance.
+    repo = _make_golden_repo(tmp_path / "repo")
+    assert cli_main(["review", "--root", str(repo), "--target", "main"]) == 2
+    assert "review pack" in capsys.readouterr().err
+
+    # Removed networked flags fail closed with argparse exit 2.
+    for bad_argv in (
+        ["review", "--with", "alpha", "--root", str(repo), "--target", "main"],
+        ["review", "--arbitrate", "judge", "--root", str(repo), "--target", "main"],
+        ["review", "--allow-self-arbitration", "--root", str(repo), "--target", "main"],
+        ["review", "--timeout", "10", "--dry-run", "--root", str(repo), "--target", "main"],
+        ["review", "--providers", "x.toml", "--dry-run", "--root", str(repo), "--target", "main"],
+        ["review", "--policy", "p.toml", "--dry-run", "--root", str(repo), "--target", "main"],
+    ):
+        with pytest.raises(SystemExit) as bad_exc:
+            cli_main(bad_argv)
+        assert bad_exc.value.code == 2
+        capsys.readouterr()
