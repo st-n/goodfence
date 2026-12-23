@@ -75,6 +75,9 @@ from goodfence.terminal import _require_interactive_tty
 
 
 def run_review_cli(*args, **kwargs):
+    if kwargs.get("dry_run") and not any(kwargs.get(k) for k in ("with_providers", "policy_path", "providers_path")):
+        from goodfence.review.offline import run_review_dry_run
+        return run_review_dry_run(*args, **kwargs)
     from goodfence.review.runner import run_review_cli as run
     return run(*args, **kwargs)
 
@@ -690,8 +693,10 @@ def _dispatch(argv: list[str], hook_dispatch) -> int:
         return run_facts_cli(argv[1:])
     if argv[:1] == ["impact"]:  # Lazy dispatch keeps impact out of every other command's imports.
         from goodfence.impact import run_impact_cli
-
         return run_impact_cli(argv[1:])
+    if argv[:2] == ["review", "pack"]:
+        from goodfence.review.offline import run_review_pack_cli
+        return run_review_pack_cli(argv[2:])
     parser = build_parser()
     if argv[:1] in (["cpp-import"], ["unity-import"]):
         args, extra = parser.parse_known_args(argv)

@@ -88,7 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep_format.add_argument("--json", action="store_true", dest="as_json")
     p_rep_format.add_argument("--layer-baseline", action="store_true", help="Export candidate layer baseline rows")
 
-    p_rev = sub.add_parser("review", help="Build sealed Evidence Pack v2 and run blind multi-provider code review")
+    p_rev = sub.add_parser("review", help="Build offline Evidence Pack v2 (`review pack`) or run blind review")
     p_rev.add_argument("--with", dest="with_providers", default=None,
                        help="Comma-separated provider names from ~/.config/goodfence/providers.toml")
     p_rev.add_argument("--target", "--base", dest="target", default=None, help="Protected git target ref")
