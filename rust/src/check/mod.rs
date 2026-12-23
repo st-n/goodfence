@@ -468,7 +468,10 @@ fn acquire(args: &CheckArgs, pool: &rayon::ThreadPool, cache: &mut Cache) -> Fen
     let enabled = !args.no_cache && !args.ci;
     let target = match args.target.as_deref() {
         Some(s) if !s.trim().is_empty() => Some(s),
-        None if !args.ci => None,
+        _ if args.ci => return Err(objects::target_error(
+            "`--ci` requires an explicit `--target <ref>` (cannot trust PR-controlled config target)",
+        )),
+        None => None,
         _ => return Err(invalid("explicit --target required")),
     };
     objects::load(&args.root, target, args.ci, pool, cache, enabled)
@@ -710,7 +713,7 @@ fn write(bytes: &[u8]) -> FenceResult<()> {
 }
 pub fn run_check(args: &CheckArgs) -> FenceResult<i32> {
     let out = match check(args) {
-        Err(e) if args.json && e.code == "goodfence-target-missing" => {
+        Err(e) if args.json && e.code == objects::TARGET_MISSING => {
             let error = serde_json::json!({"ok": false, "error": e.message, "hard_fail": 0, "warn": 0, "findings": []});
             write(format!("{error}\n").as_bytes())?;
             return Ok(2);
