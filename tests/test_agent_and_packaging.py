@@ -5,6 +5,7 @@ from __future__ import annotations
 import email
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -550,6 +551,34 @@ def test_no_text_releases_the_agent(team, monkeypatch, capsys, host, text, answe
     assert stop_answer_holds(rc, out, err), (rc, out, err)
     assert (text in out + err) == (stdout == "open")
     assert rc == (0 if host and stdout == "open" else 2)
+
+
+@pytest.mark.parametrize("host", ["claude-code", "antigravity", "cursor"])
+@pytest.mark.parametrize("total, name", [
+    (2, lambda i: "short"), (17, lambda i: "short"), (25, lambda i: "short"), (25, lambda i: "long/" * 40 + "t.py"),
+    (25, lambda i: "\u0442\u0435\u0441\u0442 \U0001f600" * 12), (25, lambda i: "\u540d" * (1000 if i % 2 else 9)),
+    (3, lambda i: "x" * 5000),
+])
+def test_a_long_block_shows_whole_findings_and_counts_the_rest(team, monkeypatch, capsys, host, total, name):
+    rows = [{"severity": "HARD FAIL", "rule": "goodfence-test-skip-added", "line": i, "file": name(i), "symbol": "x",
+             "expected": "clean", "actual": "violation", "detail": ""} for i in range(1, total + 1)]
+    result = json.dumps({"ok": False, "mode": "team", "hard_fail": total, "findings": rows})
+    monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **k: subprocess.CompletedProcess([], 1, result, ""))
+    capsys.readouterr()
+    assert hook.stop_transport(host, repo=team, payload={"cwd": str(team), "status": "completed"}) == 0
+    out = capsys.readouterr().out
+    assert len(out) <= 4096
+    record = json.loads(out)
+    head, *shown = (record.get("reason") or record["followup_message"]).split("\n")
+    assert f": {total} HARD FAIL(s) detected" in head
+    rest = re.fullmatch(r"  \.\.\. \((\d+) more; run `goodfence check` for full output\)", shown[-1] if shown else "")
+    shown = shown[:-1] if rest else shown
+    assert len(shown) + int(rest[1] if rest else 0) == total
+    assert set(shown) <= {f"  - [{r['rule']}] {r['file']}:{r['line']} x: clean -> violation" for r in rows}
+    if len(name(1)) < 20:
+        assert len(shown) == min(total, 17)
+    elif total == 25:  # As many as fit, not just a few.
+        assert len(shown) >= 5
 
 
 def test_antigravity_clean_block_and_session_caps(team, monkeypatch, capsys):
