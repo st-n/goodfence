@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager, suppress
 import math
 import os
@@ -241,9 +241,14 @@ def run_review_dry_run(
     dry_run: bool = True,
     include_context: bool = False,
     allowlist_path: Path | None = None,
-    **_unused: object,
+    with_providers: str | None = None,
+    providers_path: Path | None = None,
+    policy_path: Path | None = None,
+    base_env: Mapping[str, str] | None = None,
+    python_exe: str | None = None,
 ) -> int:
     """Compatibility alias for `goodfence review --dry-run` (routes to offline pack without networked imports)."""
+    _ = (dry_run, with_providers, providers_path, policy_path, base_env, python_exe)
     return run_offline_pack(
         repo,
         target_ref=target_ref,

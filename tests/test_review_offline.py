@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from importlib.util import resolve_name
 import io
 import os
 from pathlib import Path
@@ -14,11 +15,25 @@ import pytest
 
 from goodfence.cli import main as cli_main
 from goodfence.review import offline, storage
-from goodfence.review.pack import PackGitError, PackScopeRefusal, build_evidence_pack
+from goodfence.review.pack import PackGitError, PackScopeRefusal, build_evidence_pack, compute_pack_digest
 from goodfence.review.secrets import SecretRefusal, UserConfigError, fixture_allowlist
 from tests._kit import git_commit_all, git_init_and_commit, git_run
 
 ROOT = Path(__file__).resolve().parents[1]
+GOLDEN_BASE_OID = "0afb0a2acf9ea4de60f24fda33e583476124d647"
+GOLDEN_HEAD_OID = "a49c50c40a22a9a8b023c661b17b989a60ba346b"
+GOLDEN_PACK_SHA256 = "9680e316f72de6a13303a30ea96739cf30fedca02ef3be138a5c9fd3608040dc"
+GOLDEN_PACK_WITH_CONTEXT_SHA256 = "8dae61b7384f6777e6d3e7e53d846a42da1e1a26276b32707228f1ebc69adb57"
+_FIXED_GIT_ENV = {
+    "GIT_AUTHOR_NAME": "Test Dev",
+    "GIT_AUTHOR_EMAIL": "dev@example.com",
+    "GIT_COMMITTER_NAME": "Test Dev",
+    "GIT_COMMITTER_EMAIL": "dev@example.com",
+    "GIT_AUTHOR_DATE": "2026-01-01T00:00:00+0000",
+    "GIT_COMMITTER_DATE": "2026-01-01T00:00:00+0000",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_CONFIG_GLOBAL": os.devnull,
+}
 FORBIDDEN_STDLIB_NET = frozenset({
     "socket", "ssl", "http", "urllib.request", "urllib.error", "ftplib", "smtplib", "xmlrpc",
 })
@@ -32,22 +47,42 @@ NETWORKED_REVIEW_MODULES = frozenset({
 })
 
 
+def _git_fixed(root: Path, *args: str) -> None:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(_FIXED_GIT_ENV)
+    subprocess.run(
+        [
+            "git", "--no-optional-locks", "-c", "commit.gpgsign=false",
+            "-c", "core.autocrlf=false", "-c", "core.filemode=false", "-C", str(root), *args,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+
+
 def _make_golden_repo(root: Path) -> Path:
-    git_init_and_commit(
-        root,
-        {
-            "pkg/calc.py": "def scale_metric(v):\n    return v * 2\n",
-            "pkg/app.py": "from pkg.calc import scale_metric\n\ndef compute_score(x):\n    return scale_metric(x) + 1\n",
-            "pkg/caller.py": "from pkg.app import compute_score\n\ndef run_case():\n    return compute_score(4)\n",
-        },
-        "init",
+    root.mkdir(parents=True, exist_ok=True)
+    for rel, content in {
+        "pkg/calc.py": "def scale_metric(v):\n    return v * 2\n",
+        "pkg/app.py": "from pkg.calc import scale_metric\n\ndef compute_score(x):\n    return scale_metric(x) + 1\n",
+        "pkg/caller.py": "from pkg.app import compute_score\n\ndef run_case():\n    return compute_score(4)\n",
+    }.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content.encode("utf-8"))
+    _git_fixed(root, "init", "-b", "main")
+    _git_fixed(root, "config", "user.email", "dev@example.com")
+    _git_fixed(root, "config", "user.name", "Test Dev")
+    _git_fixed(root, "add", "-A")
+    _git_fixed(root, "commit", "-m", "init")
+    _git_fixed(root, "checkout", "-b", "feat/change")
+    (root / "pkg/app.py").write_bytes(
+        b"from pkg.calc import scale_metric\n\ndef compute_score(x):\n    return scale_metric(x) + 2\n"
     )
-    git_run(root, "checkout", "-b", "feat/change")
-    (root / "pkg/app.py").write_text(
-        "from pkg.calc import scale_metric\n\ndef compute_score(x):\n    return scale_metric(x) + 2\n",
-        encoding="utf-8",
-    )
-    git_commit_all(root, "change compute_score")
+    _git_fixed(root, "add", "-A")
+    _git_fixed(root, "commit", "-m", "change compute_score")
     return root
 
 
@@ -58,22 +93,45 @@ def _extract_pack_sha256(stdout: str) -> str:
     raise AssertionError(f"pack_sha256 not found in output:\n{stdout}")
 
 
-@pytest.mark.parametrize("include_context", [False, True])
-def test_review_pack_and_dry_run_alias_match_golden_pack_digest(tmp_path: Path, capsys, include_context: bool) -> None:
+@pytest.mark.parametrize(
+    ("include_context", "expected_digest"),
+    [
+        (False, GOLDEN_PACK_SHA256),
+        (True, GOLDEN_PACK_WITH_CONTEXT_SHA256),
+    ],
+)
+def test_review_pack_and_dry_run_alias_match_golden_pack_digest(
+    tmp_path: Path, capsys, include_context: bool, expected_digest: str,
+) -> None:
     repo = _make_golden_repo(tmp_path / "repo")
     golden = build_evidence_pack(repo, target_ref="main", include_context=include_context)
+    assert golden.base == GOLDEN_BASE_OID
+    assert golden.head == GOLDEN_HEAD_OID
+    assert golden.digest == expected_digest
     extra = ["--include-context"] if include_context else []
+    pack_out = tmp_path / ("pack_out_ctx" if include_context else "pack_out_default")
 
     for argv, expected_header in (
         (["review", "pack", "--root", str(repo), "--target", "main", *extra], "goodfence review pack: OK"),
         (["review", "pack", "--root", str(repo), "--target", "main", "--dry-run", *extra], "goodfence review pack --dry-run: OK"),
+        (["review", "pack", "--root", str(repo), "--target", "main", "--out", str(pack_out), *extra], "goodfence review pack: OK"),
         (["review", "--root", str(repo), "--target", "main", "--dry-run", *extra], "goodfence review --dry-run: OK"),
     ):
         rc = cli_main(argv)
         out = capsys.readouterr()
         assert rc == 0, out.err
         assert expected_header in out.out
-        assert _extract_pack_sha256(out.out) == golden.digest
+        assert _extract_pack_sha256(out.out) == expected_digest
+
+    written_files = {
+        rel: (pack_out / rel).read_bytes() for rel in golden.files
+    }
+    assert {rel: len(data) for rel, data in written_files.items()} == {
+        rel: len(cleared.data) for rel, cleared in golden.files.items()
+    }
+    assert compute_pack_digest(golden.files) == expected_digest
+    for rel, cleared in golden.files.items():
+        assert written_files[rel] == cleared.data
 
 
 def test_review_pack_materializes_confined_output_and_refuses_unsafe_out(tmp_path: Path, capsys) -> None:
@@ -175,22 +233,35 @@ def test_omitted_body_refusal_exits_3_on_offline_commands(tmp_path: Path, capsys
         assert "REFUSED:" in captured.err and "omitted" in captured.err
 
 
+def _collect_ast_imports(source: str, package: str, filename: str = "<mem>") -> set[str]:
+    tree = ast.parse(source, filename=filename)
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imported.add(alias.name)
+        elif isinstance(node, ast.ImportFrom):
+            mod = resolve_name("." * node.level + (node.module or ""), package) if node.level else (node.module or "")
+            if mod:
+                imported.add(mod)
+                for alias in node.names:
+                    imported.add(f"{mod}.{alias.name}")
+    return imported
+
+
 def test_offline_modules_have_zero_network_or_networked_review_imports(tmp_path: Path) -> None:
+    # Self-check: relative imports resolve into full module paths.
+    assert "goodfence.review.providers" in _collect_ast_imports("from . import providers\n", "goodfence.review")
+    assert "goodfence.review.providers" in _collect_ast_imports("from .providers import run_provider\n", "goodfence.review")
+
     # 1. Static AST verification on review/storage.py and review/offline.py.
     for rel in ("src/goodfence/review/storage.py", "src/goodfence/review/offline.py"):
-        tree = ast.parse((ROOT / rel).read_text("utf-8"), filename=rel)
-        imported: set[str] = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    imported.add(alias.name)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module)
-                for alias in node.names:
-                    imported.add(f"{node.module}.{alias.name}")
+        package = "goodfence" + "".join("." + p for p in Path(rel.removeprefix("src/goodfence/")).parent.parts)
+        imported = _collect_ast_imports((ROOT / rel).read_text("utf-8"), package, filename=rel)
         for name in imported:
             root_mod = name.split(".", 1)[0]
             assert name not in FORBIDDEN_STDLIB_NET and root_mod not in FORBIDDEN_STDLIB_NET, (rel, name)
+            assert not name.startswith(("urllib.request.", "urllib.error.")), (rel, name)
             assert name not in NETWORKED_REVIEW_MODULES, (rel, name)
 
     # 2. Fresh-process runtime sys.modules verification for all offline CLI entrypoints.
@@ -201,12 +272,13 @@ def test_offline_modules_have_zero_network_or_networked_review_imports(tmp_path:
         "PYTHONDONTWRITEBYTECODE": "1",
     }
     probe = (
-        "import json, sys\n"
+        "import sys\n"
         "from goodfence.cli import main\n"
         "rc = main(sys.argv[1:])\n"
         "loaded = sorted(m for m in sys.modules if m in "
         f"{sorted(NETWORKED_REVIEW_MODULES | FORBIDDEN_STDLIB_NET)!r} "
-        "or m.split('.', 1)[0] in {'socket', 'ssl', 'http', 'ftplib', 'smtplib', 'xmlrpc'})\n"
+        "or m.split('.', 1)[0] in {'socket', 'ssl', 'http', 'ftplib', 'smtplib', 'xmlrpc'} "
+        "or m.startswith(('urllib.request.', 'urllib.error.')))\n"
         "assert rc == 0, rc\n"
         "assert not loaded, f'unexpected modules loaded: {loaded}'\n"
     )
@@ -247,3 +319,5 @@ def test_storage_open_storage_dir_and_run_guarded_unit_contracts(tmp_path: Path,
     assert "ERROR:" in capsys.readouterr().err
     assert offline.run_guarded(lambda _sig: (_ for _ in ()).throw(UserConfigError("bad cfg"))) == 2
     assert "ERROR:" in capsys.readouterr().err
+    with pytest.raises(TypeError):
+        offline.run_review_dry_run(tmp_path, misspelled_kwarg=True)
