@@ -4,16 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
-from contextlib import contextmanager, suppress
+from contextlib import suppress
 from contextvars import copy_context
 import json
 import math
 import os
 from pathlib import Path
 import signal
-import stat
 import sys
-import threading
 from typing import Any
 
 from goodfence import __version__
@@ -22,9 +20,15 @@ from goodfence.git_io import resolve_git_worktree_paths
 from goodfence.review.contract import (
     MAX_REPORT_BYTES, SEVERITY_RANK, build_review_prompt, review_chapters, review_order_block, verify_report,
 )
-from goodfence.review.egress_policy import ReviewEgressPolicy, load_policy, open_storage_dir
+from goodfence.review.egress_policy import ReviewEgressPolicy, load_policy
+from goodfence.review.offline import (
+    RunSignals,
+    print_dry_run_summary,
+    run_guarded as _offline_run_guarded,
+    validate_out_dir,
+)
 from goodfence.review.pack import (
-    EvidencePack, PackGitError, PackScopeRefusal, build_evidence_pack, compute_pack_digest, pack_inventory,
+    EvidencePack, build_evidence_pack, compute_pack_digest, pack_inventory,
 )
 from goodfence.review.providers import (
     FrameNonceCollisionError,
@@ -45,8 +49,8 @@ from goodfence.review.secrets import (
     check_no_env_leak,
     clear,
     load_allowlist,
-    scan_run,
 )
+from goodfence.review.storage import check_storage_location
 from goodfence.sarif import safe_display_text
 from goodfence.terminal import print_flushed
 
@@ -54,78 +58,7 @@ RECEIPT_SCHEMA = "goodfence-review-receipt/2"
 
 
 def _check_storage_location(path: Path, roots: Sequence[Path]) -> None:
-    lexical = Path(os.path.abspath(path))
-    if any(candidate.is_relative_to(root) for candidate in (lexical, path.resolve()) for root in roots):
-        raise UserConfigError(f"`{path}` must lie strictly outside git repository/admin paths")
-
-
-def validate_out_dir(
-    out_dir: Path,
-    forbidden_roots: Sequence[Path],
-    *,
-    expected_files: Sequence[str] = (),
-    create: bool = False,
-) -> int | None:
-    """Validate confinement and reserve an output directory descriptor for publication."""
-    _check_storage_location(out_dir, forbidden_roots)
-    if not Path(os.path.abspath(out_dir)).name:
-        raise UserConfigError(f"invalid --out directory: `{out_dir}`")
-    try:
-        with open_storage_dir(out_dir, forbidden_roots, create=create) as (dir_fd, target):
-            st = os.fstat(dir_fd)
-            if st.st_uid != os.geteuid():
-                raise UserConfigError(f"--out directory `{target}` is not owned by current user")
-            for fname in expected_files:
-                try:
-                    os.stat(fname, dir_fd=dir_fd, follow_symlinks=False)
-                except FileNotFoundError:
-                    continue
-                raise UserConfigError(f"refusing to overwrite existing output file `{fname}` (pass a fresh --out dir)")
-            if create:
-                if stat.S_IMODE(st.st_mode) != 0o700:
-                    os.fchmod(dir_fd, 0o700)
-                return os.dup(dir_fd)
-    except FileNotFoundError:
-        if create:
-            raise
-    return None
-
-
-class _Interrupted(Exception):
-    def __init__(self, signum: int) -> None:
-        self.exit_code = 128 + signum
-
-
-class RunSignals:
-    signum = 0
-
-    def latch(self, signum: int, _frame: object) -> None:
-        if not self.signum:
-            self.signum = signum
-
-    def cancelled(self) -> bool:
-        return bool(self.signum)
-
-    def check(self) -> None:
-        if self.signum:
-            raise _Interrupted(self.signum)
-
-
-@contextmanager
-def _review_signals():
-    state = RunSignals()
-    previous = {}
-    try:
-        if threading.current_thread() is threading.main_thread():
-            for sig in (signal.SIGTERM, signal.SIGHUP):
-                handler = signal.getsignal(sig)
-                if handler not in (None, signal.SIG_IGN):
-                    signal.signal(sig, state.latch)
-                    previous[sig] = handler
-        yield state
-    finally:
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
+    check_storage_location(path, roots, error_cls=UserConfigError)
 
 
 def publish(dir_fd: int, files: Sequence[tuple[str, bytes]], signals: RunSignals) -> None:
@@ -172,21 +105,6 @@ def parse_provider_names(with_spec: str | None, *, dry_run: bool) -> list[str]:
             raise UserConfigError(f"duplicate provider `{name}` in `--with`")
         seen.add(name)
     return names
-
-
-def print_dry_run_summary(pack: EvidencePack) -> None:
-    req_n = sum(1 for e in pack.manifest["entries"] if e["required"])
-    ctx_n = sum(1 for e in pack.manifest["entries"] if e["status"] == "context")
-    bud = pack.manifest["budget"]
-    print(
-        f"goodfence review --dry-run: OK\n"
-        f"  pack_sha256: {pack.digest}\n"
-        f"  base:        {pack.base}\n"
-        f"  head:        {pack.head}\n"
-        f"  entries:     required={req_n}, context={ctx_n}, non_text={len(pack.non_text)}, omitted={len(pack.omitted)}\n"
-        f"  patch:       {'included' if pack.manifest['patch'] else 'absent'}\n"
-        f"  budget:      {bud['used_bytes']}/{bud['max_bytes']} bytes, {bud['used_files']}/{bud['max_files']} files"
-    )
 
 
 def _collect_configured_env_secrets(
@@ -433,17 +351,7 @@ def preflight(
 
 def run_guarded(body: Callable[[RunSignals], int]) -> int:
     """Runs `body` under the secret scan and signal latch; refusals exit 3, I/O and usage errors exit 2."""
-    with scan_run(), _review_signals() as signals:
-        try:
-            return body(signals)
-        except _Interrupted as exc:
-            return exc.exit_code
-        except (SecretRefusal, PackScopeRefusal, FrameNonceCollisionError) as exc:
-            print(f"REFUSED: {safe_display_text(str(exc))}", file=sys.stderr)
-            return 128 + signals.signum if signals.cancelled() else 3
-        except (OSError, PackGitError, ValueError, RuntimeError) as exc:
-            print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
-            return 128 + signals.signum if signals.cancelled() else 2
+    return _offline_run_guarded(body, refusal_types=(FrameNonceCollisionError,))
 
 
 def run_review_cli(
