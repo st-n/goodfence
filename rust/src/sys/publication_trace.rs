@@ -29,6 +29,8 @@ struct Rows {
 struct Log {
     run: Arc<Capture>,
     rows: Rows,
+    // When the active write reached the queue. The ring may drop that event.
+    entered: Option<u64>,
 }
 thread_local! {
     static LOG: RefCell<Option<Log>> = const { RefCell::new(None) };
@@ -51,6 +53,7 @@ impl Capture {
         LOG.set(Some(Log {
             run: self.clone(),
             rows,
+            entered: None,
         }));
         Worker(writer)
     }
@@ -109,10 +112,16 @@ fn record(at: Option<Instant>, tag: &'static str, data: [u64; 4]) -> u32 {
         }
         let elapsed = at
             .unwrap_or_else(Instant::now)
-            .checked_duration_since(log.run.start);
+            .checked_duration_since(log.run.start)
+            .map_or(u64::MAX, ns);
+        match tag {
+            "creating" => log.entered = None,
+            "queue" | "take" => _ = log.entered.get_or_insert(elapsed),
+            _ => {}
+        }
         log.rows
             .events
-            .push_back((elapsed.map_or(u64::MAX, ns), seq, tag, data));
+            .push_back((elapsed, seq, tag, data));
         seq
     })
 }
@@ -125,16 +134,14 @@ pub(crate) fn mark(tag: &'static str, value: u64) {
     record(None, tag, [value, 0, 0, 0]);
 }
 
-/// Time from this thread's latest write reaching the queue to its expiry there.
-/// Creating and flushing the temporary do not count. None if it never expired.
+/// Time from the active write reaching the queue to its expiry there, once.
+/// Creating and flushing the temporary do not count.
 pub(crate) fn waited() -> Option<Duration> {
-    LOG.with_borrow(|log| {
-        let events = &log.as_ref()?.rows.events;
-        let write = events.iter().rposition(|e| e.2 == "creating")?;
-        let at = |tags: &[&str]| events.range(write..).find(|e| tags.contains(&e.2)).map(|e| e.0);
-        // A retry keeps the balance its first entry opened with.
-        let spent = at(&["expire"])?.checked_sub(at(&["queue", "take"])?)?;
-        Some(Duration::from_nanos(spent))
+    LOG.with_borrow_mut(|log| {
+        let log = log.as_mut()?;
+        let entered = log.entered.take()?;
+        let expired = log.rows.events.iter().rfind(|e| e.2 == "expire")?.0;
+        expired.checked_sub(entered).map(Duration::from_nanos)
     })
 }
 
