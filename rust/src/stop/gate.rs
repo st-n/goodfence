@@ -2,7 +2,7 @@
 //! Stop gate shared by the native entry point and both host transports.
 
 use super::authority::{self, RepoInspection};
-use super::display::safe_display_text;
+use super::display::{fits_a_record, safe_display_text};
 use super::state::{BlockCounts, SessionStore};
 use crate::supervisor::{DEFAULT_STOP_DEADLINE_MS, STOP_RAYON_WORKERS, SupervisedCheckResult, parse_strict_json, run_checker_child};
 use crate::types::{ErrorKind, FenceError, FenceResult};
@@ -312,7 +312,7 @@ fn supervise_until(
     )];
     for f in checked.verdict.hard_fails.iter().take(17) {
         lines.push(safe_display_text(&format!("  - [{}] {}:{} {}: {} -> {}", f.rule, f.file, f.line, f.symbol, f.expected, f.actual)));
-        if !super::adapter::fits_a_record(&lines.join("\n")) {
+        if !fits_a_record(&lines.join("\n")) {
             lines.pop();
         }
     }

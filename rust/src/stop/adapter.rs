@@ -3,7 +3,7 @@
 //! Registry-driven Stop host transports (`stop_exit2`, `agy_continue`, `after_agent_deny`,
 //! `cursor_followup`, `agent_stop_block`, `cascade_post`) and Stop hook config rendering.
 
-use super::display::safe_display_text;
+use super::display::{MAX_HALT_BYTES, encode_ascii_json_string_bounded, safe_display_text};
 use super::gate::{self, CheckerRunner, StopArgs, StopOutcome, parse_hook_payload, supervise_stop_with_state_base};
 use crate::hosts::{self, WireProtocol};
 use crate::jsonsplice;
@@ -19,7 +19,6 @@ pub const DEFAULT_STOP_TIMEOUT_S: u64 = hosts::DEFAULT_STOP_TIMEOUT_S;
 pub const HOST_KILL_TREE_MARGIN_S: u64 = hosts::HOST_KILL_TREE_MARGIN_S;
 pub const MIN_HOST_STOP_TIMEOUT_S: u64 = hosts::MIN_HOST_STOP_TIMEOUT_S;
 const MAX_CAUSE_CHARS: usize = 1024;
-const MAX_HALT_BYTES: usize = 4096;
 
 fn err(kind: ErrorKind, code: &'static str, msg: impl Into<String>) -> FenceError {
     FenceError::new(kind, code, msg)
@@ -54,49 +53,6 @@ fn wire_protocol_for_host(host: &str) -> FenceResult<WireProtocol> {
 
 const HALT_PREFIX: &str = "{\"continue\":false,\"stopReason\":";
 const HALT_SUFFIX: &str = "}\n";
-
-/// Encode `s` as a strictly-ASCII JSON string literal truncated cleanly at a valid character/surrogate boundary
-/// so the returned literal (including surrounding quotes) never exceeds `max_bytes`.
-fn encode_ascii_json_string_bounded(s: &str, max_bytes: usize) -> String {
-    let mut out = String::with_capacity(s.len().min(max_bytes) + 2);
-    out.push('"');
-    let mut unit_buf = String::with_capacity(12);
-    for ch in s.chars() {
-        unit_buf.clear();
-        match ch {
-            '"' => unit_buf.push_str("\\\""),
-            '\\' => unit_buf.push_str("\\\\"),
-            '\u{08}' => unit_buf.push_str("\\b"),
-            '\u{0C}' => unit_buf.push_str("\\f"),
-            '\n' => unit_buf.push_str("\\n"),
-            '\r' => unit_buf.push_str("\\r"),
-            '\t' => unit_buf.push_str("\\t"),
-            c if (c as u32) < 0x20 || c == '\u{7F}' => {
-                use std::fmt::Write;
-                let _ = write!(&mut unit_buf, "\\u{:04x}", c as u32);
-            }
-            c if c.is_ascii() => unit_buf.push(c),
-            c => {
-                let mut units = [0u16; 2];
-                for u in c.encode_utf16(&mut units) {
-                    use std::fmt::Write;
-                    let _ = write!(&mut unit_buf, "\\u{u:04x}");
-                }
-            }
-        }
-        if out.len() + unit_buf.len() + 1 > max_bytes {
-            break;
-        }
-        out.push_str(&unit_buf);
-    }
-    out.push('"');
-    out
-}
-
-/// Whether `text` leaves room in every host's record for the envelope and the line that counts the other findings.
-pub(super) fn fits_a_record(text: &str) -> bool {
-    encode_ascii_json_string_bounded(text, usize::MAX).len() < MAX_HALT_BYTES - 100
-}
 
 fn format_bounded_record(prefix: &str, suffix: &str, text: &str) -> String {
     let budget = MAX_HALT_BYTES - prefix.len() - suffix.len();
