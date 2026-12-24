@@ -74,6 +74,11 @@ def main(argv=None) -> int:
     try:
         return _run(args)
     except Exception as exc:
+        from goodfence.config import NewerPolicyError
+
+        if isinstance(exc, NewerPolicyError):
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
         print(f"ERROR: internal error ({type(exc).__name__})", file=sys.stderr)
         _save_crash(exc, args)
         return 2

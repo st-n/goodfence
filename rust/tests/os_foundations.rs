@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 //! Exercise real inherited handles in fresh processes without changing the test runner's stdin.
-#[path = "../src/supervisor/mod.rs"]
+#[path = "../src/supervisor/process.rs"]
 mod process;
 
 use goodfence_native::sys::stdin_is_interactive_tty;

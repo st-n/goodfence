@@ -30,6 +30,8 @@ from goodfence.layers import LayerSnapshot
 from goodfence.lease import serialize_lease_path
 from goodfence.model import DETECTOR_VERSION, LEGACY_DETECTOR, Finding, FuncInfo, ScanSnapshot
 from goodfence.ratchet import scan_diff_test_skips
+from goodfence.review.storage import write_in_place
+from goodfence.sarif import report_path, safe_display_text
 from goodfence.script_ratchet import ScriptSnapshot, script_rows
 
 FACTS_SCHEMA_VERSION = "facts/1"
@@ -362,7 +364,8 @@ def run_facts_cli(argv: Sequence[str] | None = None) -> int:
     for opt, kw in (("--root", {"default": "."}), ("--jsonl", {"action": "store_true"}), ("--langs", {"default": None}),
                     ("--detector", {"default": DETECTOR_VERSION}), ("--tree", {"default": None}), ("--target", {"default": None}),
                     ("--check", {"action": "store_true"}), ("--lease", {"default": None}), ("--review-dry-run", {"action": "store_true"}),
-                    ("--output", {"default": None}), ("--compare", {"default": None}), ("--ignore-python-version", {"action": "store_true"})):
+                    ("--output", {"default": None, "help": "Write output to PATH (refuses symlinks of the checked project)"}),
+                    ("--compare", {"default": None}), ("--ignore-python-version", {"action": "store_true"})):
         p.add_argument(opt, **kw)
     args = p.parse_args(list(argv) if argv is not None else None)
     repo, extra = Path(args.root).resolve(), {}
@@ -388,7 +391,11 @@ def run_facts_cli(argv: Sequence[str] | None = None) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     if args.output:
-        Path(args.output).write_text(stream, encoding="utf-8", newline="\n")
+        try:
+            write_in_place(report_path(Path(args.output), Path(args.root)), stream)
+        except (OSError, ValueError) as exc:
+            print(f"ERROR: {safe_display_text(str(exc))}", file=sys.stderr)
+            return 2
     elif not args.compare:
         sys.stdout.write(stream)
     if args.compare:

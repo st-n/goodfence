@@ -455,6 +455,7 @@ fn walk(a: &Admin, idx: &Index, cache: &mut Witness, previous: Option<&Walk>, ca
 // resolve every deferred OID (or read its pinned file) before walk two.
 pub(crate) struct Live {
     pub keep: fn(&str) -> bool,
+    pub missing_target: fn() -> FenceError,
     pub bytes: BTreeMap<String, Vec<u8>>,
     pub pack_first: bool,
 }
@@ -480,7 +481,10 @@ pub(crate) fn scan_with<T>(
         Case::Sensitive
     };
     let head = a.resolve("HEAD")?;
-    let base_ref = a.resolve(spec)?;
+    let base_ref = match &live {
+        Some(options) => a.try_resolve(spec)?.ok_or_else(options.missing_target)?,
+        None => a.resolve(spec)?,
+    };
     let mut idx = Index::load(&a.git, hash)?;
     let base_id = if spec == "HEAD" || spec.bytes().all(|c| c.is_ascii_hexdigit()) {
         base_ref.oid

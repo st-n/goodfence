@@ -655,7 +655,7 @@ fn host_test_payload(protocol: WireProtocol, repo: &Path, session: &str) -> Vec<
     serde_json::to_vec(&val).unwrap_or_else(|_| b"{}".to_vec())
 }
 
-fn verify_hook_test_outcome(
+pub(crate) fn verify_hook_test_outcome(
     protocol: WireProtocol,
     phase: &str,
     expect_block: bool,
@@ -670,6 +670,13 @@ fn verify_hook_test_outcome(
             format!("hook test timed out during {phase}"),
         ));
     }
+    if expect_block && serde_json::from_str::<Value>(&stdout_s).is_ok_and(|record| record["continue"] == false) {
+        return Err(err(
+            ErrorKind::IoRefusal,
+            "goodfence-hook-test-fail",
+            format!("`continue: false` ends the turn instead of blocking in {phase}, got {stdout_s:?}"),
+        ));
+    }
     match (protocol, expect_block) {
         (WireProtocol::StopExit2, false) => {
             if out.exit_code != Some(0) || !stdout_s.trim().is_empty() {
@@ -677,15 +684,6 @@ fn verify_hook_test_outcome(
                     ErrorKind::IoRefusal,
                     "goodfence-hook-test-fail",
                     format!("expected clean allow in {phase}, got rc={:?} stdout={stdout_s:?} stderr={stderr_s:?}", out.exit_code),
-                ));
-            }
-        }
-        (WireProtocol::StopExit2, true) => {
-            if out.exit_code != Some(2) || !stderr_s.contains("goodfence-test-skip-added") {
-                return Err(err(
-                    ErrorKind::IoRefusal,
-                    "goodfence-hook-test-fail",
-                    format!("expected exit 2 + goodfence-test-skip-added in {phase}, got rc={:?} stderr={stderr_s:?}", out.exit_code),
                 ));
             }
         }
@@ -755,7 +753,7 @@ fn verify_hook_test_outcome(
                 ));
             }
         }
-        (WireProtocol::AgentStopBlock, true) => {
+        (WireProtocol::StopExit2 | WireProtocol::AgentStopBlock, true) => {
             let parsed: Value = serde_json::from_str(stdout_s.trim()).map_err(|_| {
                 err(ErrorKind::IoRefusal, "goodfence-hook-test-fail", format!("invalid JSON stdout in {phase}: {stdout_s:?}"))
             })?;

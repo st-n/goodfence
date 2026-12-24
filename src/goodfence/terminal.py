@@ -47,8 +47,9 @@ def print_flushed(text: str) -> None:
 
 def print_stderr(text: str) -> None:
     """Best-effort diagnostic line: a closed or broken stderr is ignored, and nothing stays buffered for shutdown."""
+    stream = sys.stderr if text else None
     with suppress(OSError, ValueError):
-        if sys.stderr is not None and sys.stderr is sys.__stderr__:
-            os.write(sys.stderr.fileno(), (text + "\n").encode("utf-8", "backslashreplace"))
-        elif sys.stderr is not None:
-            print(text, file=sys.stderr)
+        if stream is not None and stream is sys.__stderr__:
+            os.write(stream.fileno(), (text + "\n").encode("utf-8", "backslashreplace"))
+        elif stream is not None:
+            print(text, file=stream)

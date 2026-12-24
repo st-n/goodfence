@@ -15,6 +15,7 @@ from goodfence.langs._pwsh_lex import PWSH_WS, PwshLimit, decode_pwsh, is_word_c
 from goodfence.langs._script_common import Match
 from goodfence.langs.pwsh import _is_absolute_path, scan
 from goodfence.script_config import DEFAULT_SCRIPT_CONFIG
+from tests._kit import assert_flat_cost
 
 HERE = Path(__file__).resolve().parent
 CASES_DATA = json.loads((HERE / "pwsh_cases.json").read_text(encoding="utf-8"))
@@ -131,12 +132,18 @@ def test_pwsh_linearity_20k_vs_80k() -> None:
     for name, unit in LINEARITY_PATTERNS.items():
         s20 = (unit * (20_000 // len(unit))).encode("utf-8")
         s80 = (unit * (80_000 // len(unit))).encode("utf-8")
-        # Warm once and take minimum CPU time over 5 runs with GC paused to suppress VM steal & Gen-2 GC jitter.
+        # Warm once; GC is paused while measuring.
         scan(s20, "lin.ps1", DEFAULT_SCRIPT_CONFIG, lambda _: Match.NONE)
         scan(s80, "lin.ps1", DEFAULT_SCRIPT_CONFIG, lambda _: Match.NONE)
-        best20 = min(_bench_ns_per_byte(s20) for _ in range(5))
-        best80 = min(_bench_ns_per_byte(s80) for _ in range(5))
-        assert best80 < best20 * 2.0, f"{name}: 80k ({best80:.1f} ns/B) >= 2x 20k ({best20:.1f} ns/B)"
+        assert_flat_cost(name, _bench_ns_per_byte, s20, s80, limit=2.0)
+
+
+def test_flat_cost_check_rejects_growth_and_survives_a_slow_stretch() -> None:
+    small, large = b"a" * 20, b"a" * 80
+    with pytest.raises(AssertionError, match="quadratic: .* in every measurement: 20 -> 80, 20 -> 80, 20 -> 80"):
+        assert_flat_cost("quadratic", lambda data: float(len(data)), small, large, limit=2.0)
+    calls = iter(range(30))
+    assert_flat_cost("stretch", lambda _: 3.0 if next(calls) in range(5, 10) else 1.0, small, large, limit=2.0)
 
 
 def _bench_ns_per_byte(data: bytes) -> float:
@@ -224,9 +231,7 @@ def test_pwsh_i2_28_linearity_regressions() -> None:
     }
     for name, (small, large) in cases.items():
         scan(small, "lin28.ps1", DEFAULT_SCRIPT_CONFIG, lambda _: Match.NONE)
-        b_small = min(_bench_ns_per_byte(small) for _ in range(3))
-        b_large = min(_bench_ns_per_byte(large) for _ in range(3))
-        assert b_large < b_small * 2.5, f"{name}: large ({b_large:.1f} ns/B) >= 2.5x small ({b_small:.1f} ns/B)"
+        assert_flat_cost(name, _bench_ns_per_byte, small, large, limit=2.5, rounds=3)
 
 
 def test_pwsh_i3_unicode_word_char_and_case_bmp_parity() -> None:

@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from tests._kit import git_commit_all, git_init_and_commit
+from tests._kit import git_commit_all, git_init_and_commit, stop_answer_holds
 
 PLAN_SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 RULE_SKIP = "goodfence-test-skip-added"
@@ -203,10 +203,6 @@ def _assert_host_allow(host: str, proc: subprocess.CompletedProcess[str]) -> Non
 
 
 def _assert_host_block(host: str, proc: subprocess.CompletedProcess[str]) -> None:
-    if host in ("claude-code", "codex"):
-        assert proc.returncode == 2, f"{host} block expected rc=2, got {proc.returncode}: {proc.stderr!r}"
-        assert RULE_SKIP in proc.stderr, f"{host} missing {RULE_SKIP} in stderr: {proc.stderr!r}"
-        return
     assert proc.returncode == 0, f"{host} block expected rc=0, got {proc.returncode}: {proc.stderr!r}"
     rec = json.loads(proc.stdout)
     if host == "antigravity":
@@ -215,7 +211,7 @@ def _assert_host_block(host: str, proc: subprocess.CompletedProcess[str]) -> Non
         assert rec.get("decision") == "deny" and RULE_SKIP in rec.get("reason", "")
     elif host == "cursor":
         assert RULE_SKIP in rec.get("followup_message", "")
-    elif host == "vscode-copilot":
+    elif host in ("claude-code", "codex", "vscode-copilot"):
         assert rec.get("decision") == "block" and RULE_SKIP in rec.get("reason", "")
     elif host == "windsurf":
         assert rec == {} and RULE_SKIP in proc.stderr
@@ -421,6 +417,71 @@ def test_hook_test_preview_and_live_config(tmp_path: Path, gf_exe: Path) -> None
     assert "transport-tested" in (live.stdout + live.stderr)
 
 
+@pytest.mark.parametrize(("rel", "title"), [
+    ("files.test.js", "can't open a locked file"), ("no such file/read.test.js", "reads a file"),
+])
+def test_a_weakened_test_holds_the_agent_whatever_its_name(tmp_path: Path, gf_exe: Path, rel: str, title: str) -> None:
+    """The real program on real findings, with a host that reads the answer and with one that hung up."""
+    repo = tmp_path / "repo"
+    env = _hermetic_env(tmp_path)
+    _init_team_repo(gf_exe, repo, env)
+    test = repo / rel
+    test.parent.mkdir(exist_ok=True)
+    test.write_text(f'test("{title}", () => {{\n  expect(1).toBe(1);\n}});\n', encoding="utf-8")
+    git_commit_all(repo, "a test")
+    test.write_text(test.read_text(encoding="utf-8").replace("test(", "test.skip(", 1), encoding="utf-8")
+    for host in ("claude-code", "codex", None):
+        for hung_up in (False, True):
+            args = [str(gf_exe), "hook", "stop", *(["--host", host] if host else [])]
+            payload = json.dumps({"session_id": f"{host}-{hung_up}", "stop_hook_active": False})
+            reader, writer = os.pipe()
+            if hung_up:
+                os.close(reader)
+            proc = subprocess.run(args, cwd=repo, env=env, input=payload, stdout=writer, stderr=subprocess.PIPE,
+                                  text=True, timeout=30)
+            os.close(writer)
+            out = ""
+            if not hung_up:
+                with open(reader, encoding="utf-8") as stream:
+                    out = stream.read()
+            assert stop_answer_holds(proc.returncode, out, proc.stderr), (host, hung_up, proc.returncode, out, proc.stderr)
+            assert (RULE_SKIP in out + proc.stderr) != hung_up
+
+
+@pytest.mark.parametrize("host", [None, "claude", *ALL_TRANSPORT_HOSTS])
+def test_an_answer_that_nobody_can_read(tmp_path: Path, gf_exe: Path, host: str | None) -> None:
+    """The null device takes every byte and passes none on. It must count as a failed write, like a broken pipe."""
+    repo = tmp_path / "repo"
+    env = _hermetic_env(tmp_path)
+    _init_team_repo(gf_exe, repo, env)
+    wire = "claude-code" if host == "claude" else host
+    quiet = wire in ("claude-code", "codex", None)  # A clean check has nothing to write.
+    lost = "goodfence stop hook: Stop refused, but the answer could not be written; run `goodfence check`\n"
+    for case in ("clean", "block", "halt"):
+        if case == "block":
+            (repo / "test_skipped.py").write_text(BROKEN_TEST, encoding="utf-8")
+        for stdout in ("null device", "broken pipe"):
+            payload = "{" if case == "halt" else _host_payload(wire or "codex", repo, f"{case}-{stdout}")
+            if stdout == "null device":
+                sink = open(os.devnull, "wb")
+            else:
+                reader, writer = os.pipe()
+                os.close(reader)
+                sink = os.fdopen(writer, "wb")
+            with sink:
+                proc = subprocess.run([str(gf_exe), "hook", "stop", *(["--host", host] if host else [])], cwd=repo, env=env,
+                                      input=payload, stdout=sink, stderr=subprocess.PIPE, text=True, timeout=30)
+            what = (host, case, stdout, proc.returncode, proc.stderr)
+            assert proc.returncode == (0 if quiet and case == "clean" else 2), what
+            if case == "clean":
+                assert proc.stderr == "", what
+            elif quiet:
+                assert proc.stderr == lost, what
+            else:  # Where a halt lets the agent stop, and in an advisory hook, the lost answer was no refusal.
+                refused = wire != "windsurf" if case == "block" else wire == "gemini-cli"
+                assert proc.stderr.endswith(lost) == refused and proc.stderr.replace(lost, ""), what
+
+
 def test_t2_rearm_backstop_halts_at_33_and_clean_pass_rearms(tmp_path: Path, gf_exe: Path) -> None:
     """Rotating session_ids cannot bypass R_MAX=32: attempt 33 halts, clean pass resets counter."""
     home = tmp_path / "home"
@@ -433,8 +494,7 @@ def test_t2_rearm_backstop_halts_at_33_and_clean_pass_rearms(tmp_path: Path, gf_
     for idx in range(1, 33):
         payload = _host_payload("claude-code", repo, f"rotate-{idx}", active=False)
         proc = _run_gf(gf_exe, ["hook", "stop", "--host", "claude-code", "--repo", str(repo)], cwd=repo, env=env, stdin_text=payload)
-        assert proc.returncode == 2, f"attempt {idx} expected rc=2 block, got {proc.returncode}: out={proc.stdout!r} err={proc.stderr!r}"
-        assert RULE_SKIP in proc.stderr
+        _assert_host_block("claude-code", proc)
 
     # Attempt 33 triggers terminal halt (rc=0, continue:false JSON record).
     payload_33 = _host_payload("claude-code", repo, "rotate-33", active=False)
@@ -464,7 +524,7 @@ def test_t2_rearm_backstop_halts_at_33_and_clean_pass_rearms(tmp_path: Path, gf_
         env=env,
         stdin_text=_host_payload("claude-code", repo, "rotate-34", active=False),
     )
-    assert rearmed.returncode == 2 and RULE_SKIP in rearmed.stderr
+    _assert_host_block("claude-code", rearmed)
 
 
 def test_doctor_install_detects_hosts_and_disambiguates_gemini_vs_antigravity(tmp_path: Path, gf_exe: Path) -> None:

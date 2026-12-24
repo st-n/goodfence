@@ -69,14 +69,18 @@ from goodfence.sarif import (
     _emit_report,
     _layer_report,
     _publish_output as _publish_output,
+    report_path,
     safe_display_text,
 )
 from goodfence.terminal import _require_interactive_tty
 
 
-def run_review_cli(*args, **kwargs):
-    from goodfence.review.runner import run_review_cli as run
-    return run(*args, **kwargs)
+def run_review_cli(repo: Path, *, target_ref: str | None = None, out_dir: Path | None = None,
+                   dry_run: bool = False, include_context: bool = False) -> int:
+    if not dry_run:
+        return _emit_error("`goodfence review` requires `review pack` (or `--dry-run` alias)", exit_code=2)
+    from goodfence.review.offline import run_review_dry_run
+    return run_review_dry_run(repo, target_ref=target_ref, out_dir=out_dir, include_context=include_context)
 
 
 def fixture_allowlist(data):
@@ -248,7 +252,13 @@ def cmd_migrate(repo: Path, cli_langs: str | None = None, *, detector: str | Non
 def _with_check_binding(repo, lease_path, output_path, lease_session, run):
     """Bind any leased output before validation can publish an error."""
     if lease_path is None and lease_session is None:
-        return run(Path(output_path) if output_path is not None else None, {})
+        if output_path is not None:
+            try:
+                output_path = Path(os.path.abspath(output_path))
+                output_path = report_path(output_path.parent, Path(repo), foreign=False) / output_path.name
+            except (OSError, ValueError) as exc:
+                return _emit_error(str(exc), exit_code=2)
+        return run(output_path, {})
     from contextlib import nullcontext
     from goodfence.lease_git import open_lease_session
 
@@ -690,8 +700,10 @@ def _dispatch(argv: list[str], hook_dispatch) -> int:
         return run_facts_cli(argv[1:])
     if argv[:1] == ["impact"]:  # Lazy dispatch keeps impact out of every other command's imports.
         from goodfence.impact import run_impact_cli
-
         return run_impact_cli(argv[1:])
+    if argv[:2] == ["review", "pack"]:
+        from goodfence.review.offline import run_review_pack_cli
+        return run_review_pack_cli(argv[2:])
     parser = build_parser()
     if argv[:1] in (["cpp-import"], ["unity-import"]):
         args, extra = parser.parse_known_args(argv)
@@ -785,23 +797,10 @@ def _dispatch(argv: list[str], hook_dispatch) -> int:
         except ValueError as exc:
             return _emit_error(str(exc), exit_code=2, as_json=args.as_json)
     if args.command == "review":
-        review = dict(
-            with_providers=args.with_providers,
-            target_ref=args.target,
-            out_dir=args.out,
-            timeout_s=args.timeout,
-            dry_run=args.dry_run,
-            include_context=args.include_context,
+        return run_review_cli(
+            repo, target_ref=args.target, out_dir=args.out,
+            dry_run=args.dry_run, include_context=args.include_context,
         )
-        if args.arbitrate is not None:
-            from goodfence.review.arbitrate import run_arbitrated_review_cli
-
-            return run_arbitrated_review_cli(
-                repo, arbitrate=args.arbitrate, allow_self_arbitration=args.allow_self_arbitration, **review,
-            )
-        if args.allow_self_arbitration:
-            return _emit_error("--allow-self-arbitration requires --arbitrate", exit_code=2)
-        return run_review_cli(repo, **review)
     if args.command == "waive":
         return cmd_waive(
             repo,

@@ -32,5 +32,4 @@ pub mod shell;
 pub mod skills;
 pub mod stop;
 pub mod verbs;
-#[path = "supervisor/runtime.rs"]
 pub mod supervisor;

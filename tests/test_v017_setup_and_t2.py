@@ -326,7 +326,7 @@ def test_exhaustion_active_session_and_recovery(gate, rotate, capsys):
         rc = hook.stop_transport("codex", repo=repo, payload=payload)
         result = capsys.readouterr()
         if i < 32:
-            assert rc == 2 and not result.out and "HARD FAIL" in result.err
+            assert rc == 0 and json.loads(result.out)["decision"] == "block" and "HARD FAIL" in result.err
         else:
             assert rc == 0 and "Stop re-arm limit reached" in json.loads(result.out)["stopReason"]
     assert counter.read_bytes() == b'{"schema":1,"rearms":33}\n'
@@ -373,7 +373,7 @@ def test_parallel_sessions_share_last_rearm(gate):
     path.write_bytes(b'{"schema":1,"rearms":31}\n')
     path.chmod(0o600)
     with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(lambda n: hook._supervise(repo=repo, payload={"session_id": str(n)}), range(4)))
+        results = list(pool.map(lambda n: hook._supervise(repo=repo, payload={"session_id": str(n)}, block=[]), range(4)))
     assert results.count((2, None)) == 1
     assert results.count((2, "Stop re-arm limit reached")) == 3
     assert json.loads(path.read_bytes())["rearms"] == 33
@@ -387,12 +387,12 @@ def test_corrupt_rearm_never_authorizes(gate, bad):
     assert hook.run_hook_stop(repo=repo, payload={}) == 2
     path.write_bytes(bad)
     for verdict[0] in (stop_verdict("clone-new"), stop_verdict()):
-        rc, cause = hook._supervise(repo=repo, payload={})
+        rc, cause = hook._supervise(repo=repo, payload={}, block=[])
         assert rc == 2 and cause and path.read_bytes() == bad
 
 
 @pytest.mark.parametrize(("host", "decision"), [
-    ("claude-code", "stderr"), ("codex", "stderr"), ("antigravity", "continue"),
+    ("claude-code", "block"), ("codex", "block"), ("antigravity", "continue"),
     ("gemini-cli", "deny"), ("cursor", "followup_message"), ("vscode-copilot", "block"),
     ("windsurf", "advisory"),
 ])
@@ -401,17 +401,16 @@ def test_wire_block_halt_allow(gate, capsys, host, decision):
     payload = dict(cwd=str(repo), workspace_roots=[str(repo)], status="completed", loop_count=1,
                    sessionId="session", conversation_id="conversation", continuationActive=True)
     capsys.readouterr()
-    rc = hook.stop_transport(host, repo=repo if decision == "stderr" else None, payload=payload)
+    silent = host in ("claude-code", "codex")  # An allowed Stop has no record, and the payload names no repository.
+    rc = hook.stop_transport(host, repo=repo if silent else None, payload=payload)
     out, err = capsys.readouterr()
     assert "goodfence-test-skip-added" in err
     if decision == "advisory":
         assert not counter.exists()
     else:
         assert json.loads(counter.read_bytes())["rearms"] == 1
-    assert rc == (2 if decision == "stderr" else 0)
-    if decision == "stderr":
-        assert out == ""
-    elif decision == "advisory":
+    assert rc == 0
+    if decision == "advisory":
         assert json.loads(out) == {}
     elif decision == "followup_message":
         assert "goodfence-test-skip-added" in json.loads(out)[decision]
@@ -426,7 +425,7 @@ def test_wire_block_halt_allow(gate, capsys, host, decision):
         assert json.loads(out) == {}
     verdict[0] = stop_verdict()
     assert hook.stop_transport(host, repo=repo, payload=payload) == 0
-    assert capsys.readouterr().out == ("" if decision == "stderr" else "{}\n")
+    assert capsys.readouterr().out == ("" if silent else "{}\n")
 
 
 def test_windsurf_workspace_and_trajectories_leave_rearms_unchanged(gate, capsys):

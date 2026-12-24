@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 import hashlib
 import json
 import os
@@ -21,11 +21,15 @@ from goodfence.agent.launch import run_goodfence_subprocess, subprocess_deadline
 from goodfence.agent.next_steps import policy_mixed
 from goodfence.agent.prepush_refs import stop_target_label
 from goodfence.agent.safeio import (
-    UnsafePathError, ensure_state_dir_identity, is_separate_gitfile, mutate_private_state,
+    UnsafePathError, is_separate_gitfile,
     read_stdin_bounded as _read_stdin, safe_read_repo_file, validate_git_admin_paths,
 )
+from goodfence.agent.session_state import (
+    MAX_IDENTICAL_BLOCKS_PER_SESSION, MAX_TOTAL_BLOCKS_PER_CYCLE, STOP_STATE_REL,
+    _record_block_counts, _reset_session_state, _resolve_hook_state_target, _strict_json,
+)
 from goodfence.baseline import BASELINE_REL
-from goodfence.config import CONFIG_REL, parse_config
+from goodfence.config import CONFIG_REL, NewerPolicyError, parse_config
 from goodfence.git_io import (
     discover_git_toplevel, git_revision_snapshot, read_git_file, resolve_commit, resolve_target_ref, run_git,
 )
@@ -34,29 +38,9 @@ from goodfence.policy_diff import (
 )
 from goodfence.terminal import print_stderr, safe_display_text
 
-MAX_IDENTICAL_BLOCKS_PER_SESSION = 3
-MAX_TOTAL_BLOCKS_PER_CYCLE = 6
-R_MAX = 32
-STOP_STATE_REL = "goodfence-hook-state.json"
-
-
 _MAX_PAYLOAD = 1024**2
-_MAX_STATE = 1024**2
 _MAX_ERROR_DETAIL = 1024
 _MAX_RECORD = 4096
-
-
-def _strict_json(raw):
-    def unique(pairs):
-        result = dict(pairs)
-        if len(pairs) != len(result):
-            raise ValueError("duplicate JSON key")
-        return result
-
-    def invalid(value):
-        raise ValueError("invalid JSON constant")
-
-    return json.loads(raw, object_pairs_hook=unique, parse_constant=invalid)
 
 
 def _parse_payload(raw: bytes | str) -> dict[str, Any]:
@@ -74,7 +58,12 @@ def _parse_payload(raw: bytes | str) -> dict[str, Any]:
 @git_revision_snapshot()
 def _check_worktree_attachment(toplevel: Path):
     """Stop takes a policy snapshot."""
-    attached, team_target, error = _attachment(toplevel)
+    try:
+        with suppress(OSError, ValueError):  # An unreadable or invalid file is judged below.
+            parse_config((read_worktree_policy_file(toplevel, CONFIG_REL)[0] or b"").decode())
+        attached, team_target, error = _attachment(toplevel)
+    except NewerPolicyError as exc:
+        return True, None, str(exc)
     return attached, (lambda: _team_authority(toplevel, team_target)) if attached and not error else None, error
 
 
@@ -155,117 +144,6 @@ def _findings_digest(hard_fails: list[dict[str, Any]]) -> str:
     return hashlib.sha256(json.dumps(canon, separators=(",", ":")).encode("utf-8")).hexdigest()[:16]
 
 
-def _resolve_hook_state_target(toplevel: Path, _authority=None) -> tuple[Path, str, tuple[int, int]] | None:
-    """The admin directory never supplies counters, even for primary worktrees."""
-    repo_hash = hashlib.sha256(os.fsencode(toplevel)).hexdigest()
-    state_root, identity = ensure_state_dir_identity("hook-state", repo_hash, repo=toplevel)
-    return state_root, STOP_STATE_REL, identity
-
-
-def _mutate_session(
-    state_target: tuple[Path, str, tuple[int, int]] | None, session_id: str, fn: Callable[[dict[str, Any]], bool],
-    *, deadline: float, after_commit: Callable[[], None] | None = None,
-) -> bool:
-    if state_target is None:
-        raise OSError("session state unavailable")
-    state_root, _, identity = state_target
-    name = hashlib.sha256(session_id.encode()).hexdigest() + ".json"
-
-    def _update(existing):
-        sess = {} if existing is None else _strict_json(existing)
-        if not isinstance(sess, dict):
-            raise ValueError("invalid session state")
-        total = 0
-        for key, value in sess.items():
-            if key == "impact" and isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value):
-                continue
-            if type(value) is not int or value <= 0 or not (key.startswith("block:") or key == "total_blocks"):
-                raise ValueError("invalid session counter")
-            if key.startswith("block:"):
-                total += value
-        if total != sess.get("total_blocks", 0):
-            raise ValueError("inconsistent session counters")
-        return json.dumps(sess, sort_keys=True) + "\n" if fn(sess) else existing
-
-    mutate_private_state(state_root, name, identity, _update, deadline=deadline, max_bytes=_MAX_STATE,
-                         after_commit=after_commit)
-    return True
-
-
-def _rearm(repo: Path, deadline: float, *, fresh: bool, clean: bool = False) -> None:
-    """Called under the repository session-directory flock, before publishing a new cycle."""
-    root, identity = ensure_state_dir_identity("hook-rearms", repo=repo)
-    name = hashlib.sha256(os.fsencode(repo)).hexdigest() + ".json"
-    exhausted = False
-
-    def transition(raw):
-        nonlocal exhausted
-        state = {"schema": 1, "rearms": 0} if raw is None else _strict_json(raw)
-        if (not isinstance(state, dict) or set(state) != {"schema", "rearms"}
-                or type(state["schema"]) is not int or state["schema"] != 1
-                or type(state["rearms"]) is not int or not 0 <= state["rearms"] <= R_MAX + 1):
-            raise ValueError("invalid Stop re-arm state")
-        if time.monotonic() >= deadline:
-            raise TimeoutError("Stop deadline exceeded")
-        count = 0 if clean else min(state["rearms"] + int(fresh), R_MAX + 1)
-        exhausted = count > R_MAX
-        return json.dumps({"schema": 1, "rearms": count}, separators=(",", ":")) + "\n"
-
-    mutate_private_state(root, name, identity, transition, deadline=deadline, max_bytes=1024)
-    if exhausted:
-        raise ValueError("Stop re-arm limit reached")
-
-
-def _record_block_counts(
-    state_target: tuple[Path, str, tuple[int, int]] | None, session_id: str, digest: str,
-    *, reset_cycle: bool, deadline: float, repo: Path | None, seed: list | None = None,
-) -> tuple[int, int, bool]:
-    """Atomically updates per-cycle identical-digest and total block counters; returns `(digest_count, total_count, persisted_ok)`."""
-    digest_count = total_count = 1
-
-    def _step(sess: dict[str, Any]) -> bool:
-        nonlocal digest_count, total_count
-        if reset_cycle:
-            sess.clear()
-        dkey = f"block:{digest}"
-        digest_count = sess.get(dkey, 0) + 1
-        total_count = sess.get("total_blocks", 0) + 1
-        if repo is not None:
-            _rearm(repo, deadline, fresh=reset_cycle or total_count == 1)
-        sess[dkey] = digest_count
-        sess["total_blocks"] = total_count
-        if digest_count > MAX_IDENTICAL_BLOCKS_PER_SESSION or total_count > MAX_TOTAL_BLOCKS_PER_CYCLE:
-            sess.pop("impact", None)  # A terminal halt ends the cycle without a pairable denial.
-        elif seed:
-            sess.setdefault("impact", seed)  # Only an actual denial seeds the first attribution of a cycle.
-        return True
-
-    persisted = _mutate_session(state_target, session_id, _step, deadline=deadline)
-    return (digest_count, total_count, True) if persisted else (1, 1, False)
-
-
-def _reset_session_state(
-    state_target: tuple[Path, str, tuple[int, int]] | None, session_id: str, *, deadline: float, repo: Path | None,
-) -> Any:
-    """Clear a counted cycle once and return its attribution, if any."""
-    taken: list[Any] = []
-
-    def _take(sess: dict[str, Any]) -> bool:
-        if not sess:
-            return False
-        if sess.get("total_blocks"):
-            taken.append(sess.get("impact"))
-        sess.clear()
-        return True
-
-    def reset_rearms():
-        if repo is not None:
-            _rearm(repo, deadline, fresh=False, clean=True)
-
-    ok = _mutate_session(state_target, session_id, _take, deadline=deadline, after_commit=reset_rearms)
-    return taken[0] if ok and taken else None
-
-
 def _extract_error_detail(stderr: str, *, stdout: str = "") -> str:
     """Extracts the JSON `error` field from `goodfence check --json`, falling back to stderr or last non-brace line."""
     try:
@@ -323,6 +201,7 @@ def _team_authority(repo, team_target=None):
         tip, error = resolve_commit(repo, target) if target else (None, "missing protected target")
         if not tip:
             raise ValueError(error or "cannot resolve authority")
+        parse_config(read_git_file(repo, tip, CONFIG_REL)[0] or "")  # Raises if an update is needed to read the target.
         if downgrade or (tip not in tips and committed != records("ls-tree", "-z", tip)):
             ref, via_head = stop_target_label(repo, target, configured if target == configured else None, run_git)
             raise ValueError(policy_mixed(repo, head, ref, tip, via_head))
@@ -373,26 +252,32 @@ def _hook_signal_handlers() -> Iterator[None]:
 
 def run_hook_stop(**kwargs) -> int:
     """The gate has only two outcomes. No refusal can authorize a Stop."""
-    return _supervise(**kwargs)[0]
+    report = []
+    code, _ = _supervise(block=report, **kwargs)
+    return code and (_emit("goodfence: Stop refused, the reason is on stderr\n", report) or code)
 
 
-def _emit(data: str, *, complete: bool = False) -> int:
-    """Write one host record: 0, or 2 on any failed write. A halt is one write (a short write is 2); a `complete`
-    record keeps writing until every byte is out."""
+# Claude Code takes exit 2 with a blank stdout and `no such file` or `can't open` on stderr for a missing script, Codex
+# exit 2 with a blank stderr for a broken one. Both then let the agent stop, so this names no finding, path or error.
+_UNDELIVERED = "goodfence stop hook: Stop refused, but the answer could not be written; run `goodfence check`"
+
+
+def _emit(data: str, report=()) -> int:
+    """Write all of `data` to stdout, and only then the `report` lines to stderr. Any failed write is 2. `{}` refuses nothing."""
     try:
         if sys.stdout is not sys.__stdout__:
-            if sys.stdout.write(data) != len(data):
-                return 2
+            rest = data[sys.stdout.write(data):]
+        elif os.fstat(sys.stdout.fileno()).st_rdev == os.stat(os.devnull).st_rdev != 0:  # Windows has 0 for all.
+            rest = data  # The null device takes every byte and passes none on.
         else:  # Unbuffered, so a second EPIPE at Python shutdown cannot override exit 2 with 120.
             rest = memoryview(data.encode("ascii"))
-            while rest and (n := os.write(sys.stdout.fileno(), rest)) and (complete or n == len(rest)):
+            while rest and (n := os.write(sys.stdout.fileno(), rest)):
                 rest = rest[n:]
-            if rest:
-                return 2
         sys.stdout.flush()
     except Exception:
-        return 2
-    return 0
+        rest = data
+    print_stderr("\n".join(report) if not rest else _UNDELIVERED if data != "{}\n" else "")
+    return 2 if rest else 0
 
 
 def _halt_cause(text: str) -> str:
@@ -401,17 +286,14 @@ def _halt_cause(text: str) -> str:
 
 def stop_transport(host: str, **kwargs) -> int:
     """Translate one gate verdict into a bounded host-native record."""
-    if host == "claude":
-        host = "claude-code"
+    host = "claude-code" if host == "claude" else host
     if host not in TRANSPORT_HOST_IDS:
         raise ValueError("unsupported Stop host")
     wire = HOST_BY_ID[host].wire_protocol
     if wire != "stop_exit2":
-        return _emit(_json_record(wire, **kwargs), complete=True)
-    code, cause = _supervise(**kwargs)
-    if code == 2 and cause:
-        return _emit(_owner_record(cause))
-    return code
+        return _emit(_json_record(wire, **kwargs))
+    code, cause = _supervise(block=(report := []), **kwargs)
+    return code and _emit(_owner_record(cause) if cause else _bounded_record(_BLOCK_PREFIX[wire], "\n".join(report)), report)
 
 
 def _owner_record(cause):
@@ -423,6 +305,7 @@ _BLOCK_PREFIX = {
     "after_agent_deny": '{"decision":"deny","reason":"',
     "cursor_followup": '{"followup_message":"',
     "agent_stop_block": '{"decision":"block","reason":"',
+    "stop_exit2": '{"decision":"block","reason":"',
 }
 
 
@@ -489,6 +372,7 @@ def _json_record(wire, *, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=N
         block = []
         code, cause = _supervise(repo=repo or probe, timeout_s=timeout_s, block=block, payload=inner,
                                  advisory=wire == "cascade_post")
+        print_stderr("\n".join(block))
     if cause and wire == "after_agent_deny":
         return _owner_record(cause)
     if code != 2 or cause or wire == "cascade_post":
@@ -507,8 +391,8 @@ def _bounded_record(prefix: str, reason: str) -> str:
     return f'{prefix}{"".join(units)}"}}\n'
 
 
-def _supervise(*, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=None, raw_stdin=None, block=None, advisory=False):
-    """Returns `(code, halt cause)`; a correction block's summary lines are appended to `block` when given."""
+def _supervise(*, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=None, raw_stdin=None, block, advisory=False):
+    """Returns `(code, halt cause)` and writes nothing. `block` receives the lines that the caller owes stderr."""
     halt = []
     try:
         timeout_s = min(DEFAULT_STOP_TIMEOUT_S, timeout_s)
@@ -520,16 +404,15 @@ def _supervise(*, repo=None, timeout_s=DEFAULT_STOP_TIMEOUT_S, payload=None, raw
             return code, next(iter(halt), None)
     except Exception as exc:
         cause = _halt_cause(str(exc) or type(exc).__name__)
-        print_stderr(f"goodfence stop hook: {cause}")
+        block[:] = [f"goodfence stop hook: {cause}"]
         return 2, cause
 
 
-def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None, block=None, *, advisory=False):
+def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt, block, *, advisory=False):
     def _err(msg):
         cause = _halt_cause(msg)
-        if halt is not None:
-            halt.append(cause)
-        print_stderr(f"goodfence stop hook: {cause}")
+        halt.append(cause)
+        block.append(f"goodfence stop hook: {cause}")
         return 2
 
     with git_revision_snapshot():
@@ -622,20 +505,17 @@ def _stop(probe, deadline, timeout_s, payload, raw_stdin, halt=None, block=None,
     if block_count > MAX_IDENTICAL_BLOCKS_PER_SESSION or total_blocks > MAX_TOTAL_BLOCKS_PER_CYCLE:
         return _err(f"Stop correction limit reached for {hard_fails[0]['rule']}")
 
-    lines = [
+    block.append(
         f"goodfence stop hook: {len(hard_fails)} HARD FAIL(s) detected "
         f"(block {block_count}/{MAX_IDENTICAL_BLOCKS_PER_SESSION}, total {total_blocks}/{MAX_TOTAL_BLOCKS_PER_CYCLE}):"
-    ]
+    )
     for f in hard_fails[:17]:
-        loc = f"{f.get('file', '?')}:{f.get('line', 1)}"
-        lines.append(safe_display_text(
-            f"  - [{f.get('rule', '?')}] {loc} {f.get('symbol', '')}: {f.get('expected', '')} -> {f.get('actual', '')}"
-        ))
-    if len(hard_fails) > 17:
-        lines.append(f"  ... ({len(hard_fails) - 17} more; run `goodfence check` for full output)")
-    print_stderr("\n".join(lines[:20]))
-    if block is not None:
-        block.extend(lines[:20])
+        line = safe_display_text(f"  - [{f.get('rule', '?')}] {f.get('file', '?')}:{f.get('line', 1)} {f.get('symbol', '')}: "
+                                 f"{f.get('expected', '')} -> {f.get('actual', '')}")
+        if len(json.dumps("\n".join((*block, line)))) < _MAX_RECORD - 100:  # Keeps room for the envelope and the last line.
+            block.append(line)
+    if rest := len(hard_fails) + 1 - len(block):
+        block.append(f"  ... ({rest} more; run `goodfence check` for full output)")
     return 2
 
 

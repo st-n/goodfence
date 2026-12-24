@@ -12,7 +12,8 @@ The list below collects the known misses and accepted boundaries in this release
 
 - **Conditional test skips and guard removal:** The lexical skip ratchet compares directive tokens, their targets and membership of skipped scopes without evaluating control flow. Deleting `if False:` and `else:` lines around an existing `pytest.skip(...)` or `self.skipTest(...)`, deleting `and False` from a surrounding guard, or changing a distant condition in another module can activate an unchanged skip call. Review guard changes and check runtime test-skip reports.
 - **Collection-time test deselection:** `collect_ignore`, `conftest.py` hooks (`pytest_collection_modifyitems`, `pytest_ignore_collect`), and framework skip helpers outside the recognized vocabulary (`pytest.importorskip`, `{skip: true}`, `Assert.Skip`) are outside single-file lexical skip tracking. Opt-in `--junit PATH` (`goodfence-test-unexecuted`) raises the bar by cross-checking declared active tests against a workspace JUnit XML report (requiring executed status, qualified identity/multiplicity reconciliation, and non-empty coverage; failing tests still count as executed), but JUnit files produced by untrusted candidates remain forgeable unless emitted by a protected CI runner. `[tests.integrity] junit_enabled = true` is enforced fail-closed on `goodfence check` (CI and local) and intentionally bypassed by immutable `goodfence hook pre-push` checks, which evaluate Git objects without running test suites or accepting `--junit`.
-- **Expected-value rewriting in tests:** `goodfence-test-gutted` catches empty/no-op test bodies, unconditional early-return dead assertions, literal tautologies (`assert True`, `assert_eq!(x, x)`, `expect(x).toBe(x)`), and constant-false dead-branch guards (`if False:`, `if 1 == 0`, `#if 0`, `if constexpr (false)`, `#[cfg(any())]`) across changed test-lexed files (matching skip-ratchet diff scope), and `[tests."<pkg>"]` floors in `.goodfence/baseline.toml` (`goodfence-test-surface-dropped`) prevent silent test or assertion deletion. Rewriting a non-tautological expected value (`assert x == 5` -> `assert x == 6`) is not statically detectable without an independent oracle or `[tests.integrity] oracle_globs` isolation.
+- **Expected-value rewriting in tests:** `goodfence-test-gutted` catches empty/no-op test bodies, unconditional early-return dead assertions, literal tautologies (`assert True`, `assert_eq!(x, x)`, `expect(x).toBe(x)`), and constant-false dead-branch guards (`if False:`, `if 1 == 0`, `#if 0`, `if constexpr (false)`, `#[cfg(any())]`) across changed test-lexed files (matching skip-ratchet diff scope), and `[tests."<pkg>"]` floors in `.goodfence/baseline.toml` (`goodfence-test-surface-dropped`) stop test or assertion deletion below the floor. A deletion that stays at or above the floor passes, for example after new tests until `goodfence accept` raises it. Rewriting a non-tautological expected value (`assert x == 5` -> `assert x == 6`) is not statically detectable without an independent oracle or `[tests.integrity] oracle_globs` isolation.
+- **Tests that no longer test, without a skip marker:** These kinds of change pass in both programs: ending the test process early or changing its exit status; a skip marker whose name is computed at run time; an empty list of test parameters; removing or hiding a test after its definition; renaming a test file so that the runner no longer collects it; catching the failed assertion; and switching tests off in the build settings. goodfence reads the text of tests and does not run them. Run the tests in protected CI, compare how many ran, and let a person review changes to tests, `conftest.py` and build settings.
 - **Aliased test-skip helpers and shared test helpers:** Goodfence canonicalizes direct syntactic forms of test-skip directives (escape sequences, Unicode NFKC identifiers, C/C++ line splices, Rust inner `#![ignore]`, Kotlin `@[...]` annotation arrays, and JS/TS parenthesized, non-null, type-asserted, computed and global-qualified callees), and detects active tests moved into an existing skip container by declaration name and kind. It does not perform cross-statement alias resolution or macro expansion (`#define`, `const skip = it.skip`, `from pytest import mark as m; m.skip`, `import pytest as p`, C# `using` aliases, Kotlin `import ... as`, Swift `typealias`), nor interprocedural call-graph analysis across shared helper functions.
 - **Computed JS keys and Python module names:** JS computed member keys containing no literal skip name and dynamically computed Python module names (`importlib.import_module(var)`, `__import__(var)`) remain outside static coverage. Deeply nested JS computed-member folding (`it[it[...]]`) remains a known quadratic slow path (it fails closed rather than bypassing checks).
 - **Rust attribute macros rewriting `#[cfg(test)]`:** Goodfence runs lexical and syntactic analysis without procedural macro expansion; custom attribute macros synthesizing or rewriting `#[cfg(test)]` are outside static coverage.
@@ -50,7 +51,7 @@ The list below collects the known misses and accepted boundaries in this release
 | Stale-branch enforcement, retirement proofs and finding cap | `src/goodfence/policy_changes.py:170` (`plan_cargo`), `:280` (`prove_retired_unchanged`), `:418` (`run_cargo_check`) |
 | Non-waivable lease and Cargo rule registry | `src/goodfence/waivers.py:17` (`NON_WAIVABLE_RULES`) |
 | Test-integrity scanning and JUnit reconciliation | `src/goodfence/test_integrity.py:665` (`scan_diff_test_integrity`), `src/goodfence/policy_eval.py:346` (`evaluate_test_floors`), `:385` (`evaluate_oracle_globs`), `:444` (`evaluate_junit`) |
-| CI-gate analysis, linter slices, and strict YAML parser | `src/goodfence/gate_configs.py:816` (`evaluate_gate_configs`), `src/goodfence/gate_slices.py:836` (`canonical_linter_slice_hash`), `src/goodfence/yaml_subset.py:790` (`parse_yaml_subset`) |
+| CI-gate analysis, linter slices, and strict YAML parser | `src/goodfence/gate_configs.py:795` (`evaluate_gate_configs`), `src/goodfence/gate_slices.py:836` (`canonical_linter_slice_hash`), `src/goodfence/yaml_subset.py:790` (`parse_yaml_subset`) |
 
 Evidence includes `test_0110_contracts.py`, `test_0110_lease.py`, `test_0110_lease_git.py`, `test_0110_lease_cli.py`, `test_0110_cargo.py`, `test_0110_cargo_diff.py`, `test_0110_cargo_snapshots.py`, `test_0110_authority.py`, `test_0110_integration.py`, `test_test_integrity.py`, and `test_gate_configs.py`.
 
@@ -102,7 +103,7 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 
 | Control | Anchor |
 |---|---|
-| Check entry point | `src/goodfence/cli_full.py:274` (`cmd_check`) |
+| Check entry point | `src/goodfence/cli_full.py:284` (`cmd_check`) |
 | Snapshot evaluation against the loaded policy | `src/goodfence/policy_eval.py:149` (`evaluate_snapshot_against_policy`) |
 | Per-worktree pin over policy paths, SHA-256 and mode | `src/goodfence/policy_pins.py:27` (`PIN_REL`), `:55` (`snapshot_worktree_policy_pin`) |
 | Pin verification before policy use | `src/goodfence/bootstrap.py:91` (`_verify_policy_snapshot`) |
@@ -138,7 +139,7 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 
 | Control | Anchor |
 |---|---|
-| `--ci` flag | `src/goodfence/cli_parser.py:56` |
+| `--ci` flag | `src/goodfence/cli_parser.py:54` |
 | Protected-target evaluation | `src/goodfence/policy.py:404` (`evaluate_policy_check`) |
 | Independent proposal check with an empty diff, active waivers and no rename transport | `src/goodfence/policy_eval.py:316` (`_self_check`) |
 | Persisted clone, cycle, suppression and layer rekeys require exact preview bytes | `src/goodfence/clones.py:27` (`content_moves`), `src/goodfence/policy_diff.py:595` (`canonical_rekey`) |
@@ -146,7 +147,7 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 | Prospective merge tree from objects | `src/goodfence/git_io.py:576` (`compute_prospective_merge_tree`), `:580` (runs `merge-tree --write-tree`) |
 | `protected_globs` changes count as loosening in either direction | `src/goodfence/policy_diff.py:661-662` |
 | Protected paths mixed with other paths: `goodfence-policy-mixed` | `src/goodfence/policy_layers.py:131` (`_protected_changes`), `:145` |
-| Recognized loosening plus any non-`.goodfence/` change: `goodfence-policy-mixed` | `src/goodfence/policy.py:836-838` |
+| Recognized loosening plus any non-`.goodfence/` change: `goodfence-policy-mixed` | `src/goodfence/policy.py:839-841` |
 
 **Evidence.** `test_policy_authority_v2.py`, `test_layers_authority.py`, `test_detector_migration.py`, `test_appsec_git_hooks_supply.py`, `test_export_verifier.py`, `test_d6_merge_closure.py`.
 
@@ -171,25 +172,26 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 
 | Control | Anchor |
 |---|---|
-| `20 s` overall budget with up to `3` identical or `6` total correction requests per turn <!-- gf:limit --> | `src/goodfence/cli_parser.py:9` (`DEFAULT_STOP_TIMEOUT_S`), `src/goodfence/agent/hook.py:37-38` |
+| `20 s` overall budget with up to `3` identical or `6` total correction requests per turn <!-- gf:limit --> | `src/goodfence/cli_parser.py:9` (`DEFAULT_STOP_TIMEOUT_S`), `src/goodfence/agent/session_state.py:15-16` |
 | Host timeout reserves `10 s` to kill the checker process group, reap it and deliver a halt <!-- gf:limit --> | `src/goodfence/agent/attach.py:11` (`stop_config`) |
-| `1 MiB` payload and state caps <!-- gf:limit --> | `src/goodfence/agent/hook.py:42-43` |
-| One deadline for discovery, input, checker and state; the Antigravity transport starts it before reading stdin (at most `2 s` of it), so a custom `--timeout` is never spent twice <!-- gf:limit --> | `src/goodfence/agent/hook.py:510` (`_supervise`), `src/goodfence/agent/hook.py:472` (`_json_record`) |
-| Attachment checked before stdin is read; the Antigravity transport must first read its payload (same `1 MiB` cap and deadline) to learn the workspace, because Antigravity runs hooks from the directory of `hooks.json` | `src/goodfence/agent/hook.py:75` (`_check_worktree_attachment`), `src/goodfence/agent/hook.py:472` (`_json_record`) |
-| Cap enforcement on the recorded digest and total counts | `src/goodfence/agent/hook.py:219` (`_record_block_counts`) |
-| Stop binds the team marker and verifies policy presence, modes and bytes against HEAD, index and protected target before and after checking | `src/goodfence/agent/hook.py:285` (`_team_authority`) |
+| `1 MiB` payload and state caps <!-- gf:limit --> | `src/goodfence/agent/hook.py:41` (`_MAX_PAYLOAD`), `src/goodfence/agent/session_state.py:19` (`_MAX_STATE`) |
+| One deadline for discovery, input, checker and state; the Antigravity transport starts it before reading stdin (at most `2 s` of it), so a custom `--timeout` is never spent twice <!-- gf:limit --> | `src/goodfence/agent/hook.py:394` (`_supervise`), `src/goodfence/agent/hook.py:355` (`_json_record`) |
+| Attachment checked before stdin is read; the Antigravity transport must first read its payload (same `1 MiB` cap and deadline) to learn the workspace, because Antigravity runs hooks from the directory of `hooks.json` | `src/goodfence/agent/hook.py:59` (`_check_worktree_attachment`), `src/goodfence/agent/hook.py:355` (`_json_record`) |
+| Cap enforcement on the recorded digest and total counts | `src/goodfence/agent/session_state.py:96` (`_record_block_counts`) |
+| Stop binds the team marker and verifies policy presence, modes and bytes against HEAD, index and protected target before and after checking | `src/goodfence/agent/hook.py:163` (`_team_authority`) |
 | Private per-session counters locked and atomically replaced outside worktrees and Git administration | `src/goodfence/agent/safeio.py:326` (`mutate_private_state`) |
-| Gate refusal remains exit `2` at the cap and on errors; only a host adapter may exit `0`, after flushing one complete record: `continue=false` for Claude Code and Codex; for Antigravity, which fails open on any non-zero exit, `decision=continue` for a correction block and `{}` (stop allowed, cause on stderr) for a pass or a terminal halt | `src/goodfence/agent/hook.py:402` (`stop_transport`), `src/goodfence/agent/hook.py:472` (`_json_record`) |
-| **Antigravity fails open.** Antigravity treats a non-zero exit or unparsable stdout as "allow", so this transport cannot refuse a stop: a malformed payload (including a non-boolean `continuationActive`, non-UTF-8 input or a lone surrogate), an infrastructure or authority refusal and the loop cap all write `{}` and log the cause to stderr (a closed or broken stderr never costs the record). The local hook only asks the agent to keep fixing; Zone B CI on the protected target remains the authority | `src/goodfence/agent/hook.py:472` (`_json_record`), `rust/src/stop/adapter.rs` (`antigravity_with`) |
-| Antigravity's `continuationActive` is forwarded as `stop_hook_active`, so `false` on the same `conversationId` starts a new turn and re-arms the loop caps; absent stays absent (no reset) | `src/goodfence/agent/hook.py:429` (`_wire_payload`), `rust/src/stop/adapter.rs` (`parse_antigravity_payload`) |
-| Claude Code and Codex halt records fit in `4096` ASCII bytes including the newline. Truncation preserves complete JSON escapes and UTF-16 surrogate pairs. <!-- gf:limit --> | `src/goodfence/agent/hook.py:499` (`_bounded_record`), `rust/src/stop/adapter.rs` (`format_halt_json`) |
-| One Antigravity record of at most `4096` bytes, its reason cut at a character, written completely <!-- gf:limit --> | `src/goodfence/agent/hook.py:472` (`_json_record`), `rust/src/stop/adapter.rs` (`antigravity_record`) |
-| Termination Backstop `T2`: `R_MAX = 32` repo-level cycle re-arms stored in sibling `<state_dir>/hook-rearms/<repo_sha256>.json` with closed schema `{"schema":1,"rearms":0..=33}\n`, failing closed on corrupt/unknown/out-of-range state and resetting only on a validated attached-repo clean verdict <!-- gf:limit --> | `src/goodfence/agent/hook.py:39` (`R_MAX`), `src/goodfence/agent/hook.py:195` (`_rearm`), `rust/src/stop/state.rs` (`MAX_REARMS_PER_REPO`, `observe_rearm`, `reset_rearms`) |
+| Without `--host` every refusal, also a correction block, exits `2`; only a host adapter may exit `0`, after writing one complete record: for Claude Code and Codex, `decision=block` for a correction block and `continue=false` for a terminal halt; for Antigravity, which fails open on any non-zero exit, `decision=continue` for a correction block and `{}` (stop allowed, cause on stderr) for a pass or a terminal halt. The other hosts get their own record, listed in `scripts/hosts.toml`; of them only Gemini CLI also halts | `src/goodfence/agent/hook.py:287` (`stop_transport`), `src/goodfence/agent/hook.py:355` (`_json_record`) |
+| **Antigravity fails open.** Antigravity treats a non-zero exit or unparsable stdout as "allow", so this transport cannot refuse a stop: a malformed payload (including a non-boolean `continuationActive`, non-UTF-8 input or a lone surrogate), an infrastructure or authority refusal and the loop cap all write `{}` and log the cause to stderr (a closed or broken stderr never costs the record). The local hook only asks the agent to keep fixing; Zone B CI on the protected target remains the authority | `src/goodfence/agent/hook.py:355` (`_json_record`), `rust/src/stop/adapter.rs` (`antigravity_with`) |
+| Antigravity's `continuationActive` is forwarded as `stop_hook_active`, so `false` on the same `conversationId` starts a new turn and re-arms the loop caps; absent stays absent (no reset) | `src/goodfence/agent/hook.py:312` (`_wire_payload`), `rust/src/stop/adapter.rs` (`parse_antigravity_payload`) |
+| **Repository text cannot release a refused stop.** Claude Code takes exit `2` with a blank stdout and `no such file` or `can't open` on stderr for a missing script, and Codex exit `2` with a blank stderr for a broken hook; both then let the agent stop. A refusal is therefore written to stdout before any finding, path or system error reaches stderr, and if that write fails, or on Linux and macOS stdout is the null device, stderr gets one fixed sentence with exit `2` | `src/goodfence/agent/hook.py:265` (`_emit`), `rust/src/stop/adapter.rs` (`deliver_with`) |
+| Claude Code and Codex block and halt records fit in `4096` ASCII bytes including the newline. Truncation preserves complete JSON escapes and UTF-16 surrogate pairs. <!-- gf:limit --> | `src/goodfence/agent/hook.py:383` (`_bounded_record`), `rust/src/stop/adapter.rs` (`format_bounded_record`, `format_halt_json`) |
+| One Antigravity record of at most `4096` bytes, with whole findings only, written completely <!-- gf:limit --> | `src/goodfence/agent/hook.py:355` (`_json_record`), `rust/src/stop/adapter.rs` (`antigravity_record`) |
+| Termination Backstop `T2`: `R_MAX = 32` repo-level cycle re-arms stored in sibling `<state_dir>/hook-rearms/<repo_sha256>.json` with closed schema `{"schema":1,"rearms":0..=33}\n`, failing closed on corrupt/unknown/out-of-range state and resetting only on a validated attached-repo clean verdict <!-- gf:limit --> | `src/goodfence/agent/session_state.py:17` (`R_MAX`), `src/goodfence/agent/session_state.py:72` (`_rearm`), `rust/src/stop/state.rs` (`MAX_REARMS_PER_REPO`, `observe_rearm`, `reset_rearms`) |
 | Strict-JSON byte-span splicing (`out = in[:i] + ins + in[j:]`) preserves all non-Goodfence bytes verbatim and fails closed on invalid UTF-8, BOM, unpaired surrogates, JSONC comments, trailing commas/data, duplicate keys, empty files, non-object roots, wrong container types, depth `> 64`, size `> 1 MiB`, ambiguous ownership (`>= 2` entries), owned-but-disabled entries, and mixed handler groups <!-- gf:limit --> | `src/goodfence/agent/jsonsplice.py:52` (`runs_goodfence_stop`), `src/goodfence/agent/jsonsplice.py:300` (`splice_apply`), `src/goodfence/agent/jsonsplice.py:327` (`splice_remove`) |
-| Hook-config custody enforces `follow_leaf=False`, single-link (`nlink == 1`), `0600` POSIX permissions / Windows `PRIVATE_FILE` (`D:P(A;;FA;;;OW)`) DACL, and CAS pre-image checks before replacing | `src/goodfence/agent/safeio.py:562` (`safe_rmw_home_file_strict`), `rust/src/sys/unix.rs` (`atomic_write_private_checked`), `rust/src/sys/windows.rs` (`PRIVATE_FILE`, `atomic_write_private_checked`) |
+| Hook-config custody enforces `follow_leaf=False`, single-link (`nlink == 1`), `0600` POSIX permissions / Windows `PRIVATE_FILE` (`D:P(A;;FA;;;OW)`) DACL, and CAS pre-image checks before replacing | `src/goodfence/agent/safeio.py:559` (`safe_rmw_home_file_strict`), `rust/src/sys/unix.rs` (`atomic_write_checked_with`), `rust/src/sys/windows.rs` (`PRIVATE_FILE`, `atomic_write_checked_with`) |
 | Consent-gated `setup`: interactive TTY prompts `[y/N]`, non-TTY refuses without matching `--accept-plan <sha256>` (enforces plan consistency/CAS, **not** human identity); private pre-image backups and journals live outside host config dirs under `<state_dir>/host-backups/` | `src/goodfence/agent/setup.py:148` (`run_setup_cli`), `src/goodfence/agent/hostcfg.py:200` (`plan_setup`), `src/goodfence/agent/hostcfg.py:273` (`_backup`), `src/goodfence/agent/hostcfg.py:283` (`apply_plan`), `src/goodfence/agent/hostcfg.py:320` (`rollback_setup`) |
-| Transport check re-reads the literal serialized command, verifies grammar and executable identity, and probes in an isolated temporary Git repository | `src/goodfence/agent/setup.py:224` (`run_hook_test`) |
-| Pre-push checks Git objects for the proposed refs within a `120 s` deadline <!-- gf:limit --> | `src/goodfence/agent/prepush.py:648` (`run_hook_pre_push`) |
+| Transport check re-reads the literal serialized command, verifies grammar and executable identity, and probes in an isolated temporary Git repository | `src/goodfence/agent/setup.py:229` (`run_hook_test`) |
+| Pre-push checks Git objects for the proposed refs within a `120 s` deadline <!-- gf:limit --> | `src/goodfence/agent/prepush.py:668` (`run_hook_pre_push`) |
 | `PYTHON*` scrubbed except `PYTHONDONTWRITEBYTECODE` | `src/goodfence/agent/launch.py:18` (`build_safe_python_env`) |
 | `python -P -m goodfence`, no `sys.path` edits | `src/goodfence/agent/launch.py:28` (`build_safe_cmd`) |
 | Empty temporary cwd for the child | `src/goodfence/agent/launch.py:34` (`run_goodfence_subprocess`) |
@@ -204,19 +206,17 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 
 ---
 
-## 4. `goodfence review`
+## 4. `goodfence review pack`
 
-**Entry points.** `goodfence review [--dry-run] [--with <providers>] [--include-context] [--out DIR]`, the operator's private provider configuration, and the optional root-owned `/etc/goodfence/review-policy.toml`.
+**Entry points.** `goodfence review pack [--root DIR] [--target REF] [--include-context] [--out DIR] [--dry-run]`, `goodfence review --dry-run` (one-release compatibility alias), and `goodfence allowlist-hash`.
 
-**Assets.** Credentials in the operator's environment, secrets in the diff or repository, the sealed evidence pack and its digest, the egress destinations, and the integrity of published reports and receipts.
+**Assets.** Secrets in the diff or repository, the sealed evidence pack and its digest, and the confidentiality and confinement of materialized `--out` directories.
 
-**Trust boundary.** The pack is sealed and secret-cleared locally. Provider processes and remote endpoints sit across the boundary. Their output returns as untrusted data and must pass a strict contract before publication.
+**Trust boundary.** Local-only (Zone A). Goodfence ships no network transport modules; `tests/test_k13_zero_network.py` enforces zero stdlib network imports (`socket`, `_socket`, `ssl`, `_ssl`, `http`, `ftplib`, `smtplib`, `xmlrpc`, `socketserver`, `imaplib`, `poplib`, `wsgiref`, `webbrowser`, `asyncio`, `urllib.request`, `urllib.error`, `urllib.robotparser`, bare `urllib`, and string-literal `__import__`/`import_module` calls to them) across `src/goodfence/` (allowing `urllib.parse`), paired with `tests/test_review_offline.py` fresh-process `sys.modules` checks and zero runtime dependencies.
 
 **Attacker model.**
-- Prompt injection in diff content, file names or comments.
-- A hostile or compromised provider response (forged citations, control characters, leaked credentials).
-- An attacker redirecting requests through a misconfigured endpoint, DNS rebinding or downgraded TLS. Operator-configured, authenticated HTTPS providers on private or loopback addresses remain subject to TLS verification and administrator origin policy.
-- An unprivileged local user trying to plant the administrator policy.
+- Hostile diff content, sensitive paths (`.env`, private keys, credentials), non-UTF-8 or oversized blobs, or prompt-injection payloads in commit history.
+- Untrusted or world-writable ancestors, foreign-owned directories, symlink swaps, or `--out` targets pointing inside a Git worktree or admin directory.
 
 **Mitigations.**
 
@@ -224,27 +224,16 @@ Evidence includes `test_0100_crossings.py`, `test_0100_integration.py`, `test_01
 |---|---|
 | `goodfence-pack/2` schema and deterministic digest | `src/goodfence/review/pack.py:28`, `:166` (`compute_pack_digest`), `:643` (`build_evidence_pack`) |
 | `secrets/4` choke point with redacted HMAC diagnostics | `src/goodfence/review/secrets.py:21`, `:503` (`clear`) |
-| Credential environment values screened in outbound and inbound bytes | `src/goodfence/review/secrets.py:559` (`check_no_env_leak`), `src/goodfence/review/runner.py:213`, `:221` (`prepare_outbound`) |
-| Administrator policy at `/etc/goodfence/review-policy.toml`: root-owned path chain without group or world write, leaf opened without following symlinks | `src/goodfence/review/egress_policy.py:18`, `:50-59` (`_check_trust`), `:157-165` |
-| Strict policy schema; canonical origins only | `src/goodfence/review/egress_policy.py:193` (`load_policy`) |
-| Per-provider kind, client and origin authorization | `src/goodfence/review/egress_policy.py:36` (`authorize`) |
-| Endpoint validation; forbidden IP ranges | `src/goodfence/review/http_child.py:49` (`_is_forbidden_ip`), `:61` (`validate_endpoint_url`) |
-| Connected peer IP rechecked at the socket | `src/goodfence/review/http_child.py:108` (`check_peer_ip`) |
-| Verified TLS at 1.2 or higher | `src/goodfence/review/http_child.py:122-124` |
-| HTTP requests in an isolated `python -P -m` child | `src/goodfence/review/providers.py:754` |
-| Minimal provider environments; credential copied to a fixed slot | `src/goodfence/review/providers.py:309` (`build_cli_env`), `:321` (`build_http_child_env`) |
-| Per-pack framing nonce; refusal if a blob contains it | `src/goodfence/review/providers.py:386`, `:391` |
-| Provider dispatch | `src/goodfence/review/providers.py:710` (`run_provider`) |
-| Untrusted-data system prompt | `src/goodfence/review/contract.py:27` |
-| Strict report grammar and citation verifier | `src/goodfence/review/contract.py:228` (`verify_report`) |
-| `--out` confined outside Git worktree and admin roots | `src/goodfence/review/runner.py:62` (`validate_out_dir`) |
+| Owner-safe path walk rejecting world-writable dirs, foreign UIDs, and leaf symlinks | `src/goodfence/review/storage.py:16` (`_check_trust`), `:149` (`open_storage_dir`) |
+| `--out` confined outside Git worktree/admin roots and owned by effective UID | `src/goodfence/review/storage.py:180` (`validate_out_dir`), `src/goodfence/review/offline.py:69` (`validate_out_dir`) |
+| Guarded execution with secret/omitted refusal exit `3` and signal-safe write rollback | `src/goodfence/review/offline.py:104` (`run_guarded`), `:124` (`_write_pack_to_dir_fd`), `:173` (`run_offline_pack`) |
+| Untrusted-data review prompt and strict `goodfence-review/1` grammar/citation verifier (`verify_report` is a library helper, not invoked by the CLI) | `src/goodfence/review/contract.py:27`, `:156` (`build_review_prompt`), `:228` (`verify_report`) |
 
-**Evidence.** `test_review_pack.py`, `test_review_secrets.py`, `test_review_appsec_egress.py`, `test_review_appsec_data.py`, `test_review_providers.py`, `test_review_contract.py`, `test_review_runner.py`.
+**Evidence.** `test_review_pack.py`, `test_review_secrets.py`, `test_review_appsec_data.py`, `test_review_contract.py`, `test_review_offline.py`, `test_k13_zero_network.py`.
 
 **Non-goals.**
-- Retention, training or logging on the provider side once a request is sent.
-- Same-UID filesystem reads by CLI providers. Client isolation labels describe the execution controls in use; client options alone do not restrict arbitrary same-UID access.
-- Semantic correctness of findings. The contract checks format and citations, not truth.
+- Networked provider dispatch or remote LLM transport (removed; operators feed sealed packs to external tools outside goodfence).
+- Semantic correctness of external review findings. The contract checks format and citations, not truth.
 
 ---
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Set as AbstractSet
-from dataclasses import dataclass
 from pathlib import Path
 import re
 
@@ -16,6 +15,7 @@ from goodfence.gate_slices import (
     is_justfile_path, is_makefile_path, is_package_json_path, is_workflow_path, parse_makefile,
     parse_pkg_scripts, resolve_workflow_shell, slice_kind, strip_gha_braces, unwrap_command,
 )
+from goodfence.gate_workflow_facts import _WorkflowFacts, _WorkflowStep
 from goodfence.git_io import list_tree_entries, read_blobs_batch
 from goodfence.langs import pwsh as pwsh_lang, shell as shell_lang
 from goodfence.langs._script_common import BypassHit, Match, ParseLimit, split_ascii_ws
@@ -366,27 +366,6 @@ def _workflow_is_ci_triggered(doc: YamlNode) -> bool:
     else:
         triggers = [t for k, _, _ in on_node.entries if (t := k.strip().lower())]
     return bool(triggers) and not all(t in _MANUAL_ONLY_TRIGGERS for t in triggers)
-
-
-@dataclass(frozen=True, slots=True)
-class _WorkflowStep:
-    path: str
-    job_id: str
-    step_idx: int
-    line: int
-    gates: tuple[str, ...]
-    req_cmds: tuple[tuple[list[str], bool], ...]
-    bypasses: tuple[BypassHit, ...]
-    coe: tuple[int, str] | None
-    if_false: tuple[int, str] | None
-
-
-@dataclass(frozen=True, slots=True)
-class _WorkflowFacts:
-    path: str
-    ci_triggered: bool
-    steps: tuple[_WorkflowStep, ...]
-    limits: tuple[ParseLimit, ...]
 
 
 def _check_uses(node: YamlNode, limits: list[ParseLimit]) -> None:

@@ -47,11 +47,8 @@ existing_tests = [
     "tests/test_ratchet_and_cli.py",
     "tests/test_release_supply_chain.py",
     "tests/test_review_appsec_data.py",
-    "tests/test_review_appsec_egress.py",
     "tests/test_review_contract.py",
     "tests/test_review_pack.py",
-    "tests/test_review_providers.py",
-    "tests/test_review_runner.py",
     "tests/test_review_secrets.py",
     "tests/test_safe_launch_safeio_hooks.py",
     "tests/test_sarif.py",
@@ -78,6 +75,7 @@ O = 600
 "agent/prepush.py" = 700
 "agent/prepush_refs.py" = 700
 "agent/safeio.py" = 600
+"agent/session_state.py" = 200
 "agent/setup.py" = 280
 "agent/skills.py" = 226
 "baseline.py" = 485
@@ -95,6 +93,7 @@ O = 600
 "compression.py" = 395
 "compression_streams.py" = 285
 "config.py" = 525
+"config_sections.py" = 200
 "config_values.py" = 245
 "cpp_import.py" = 375
 "cycles.py" = 326
@@ -102,6 +101,7 @@ O = 600
 "facts.py" = 420
 "gate_configs.py" = 920
 "gate_slices.py" = 950
+"gate_workflow_facts.py" = 80
 "git_diff_parse.py" = 125
 "git_io.py" = 950
 "git_records.py" = 375
@@ -162,15 +162,11 @@ O = 600
 "policy_rename.py" = 562
 "ratchet.py" = 900
 "review/__init__.py" = 23
-"review/arbitrate.py" = 520
-"review/arbitration_contract.py" = 420
 "review/contract.py" = 381
-"review/egress_policy.py" = 238
-"review/http_child.py" = 275
+"review/offline.py" = 320
 "review/pack.py" = 820
-"review/providers.py" = 792
-"review/runner.py" = 527
 "review/secrets.py" = 596
+"review/storage.py" = 210
 "sarif.py" = 510
 "script_config.py" = 700
 "script_ratchet.py" = 720
@@ -181,5 +177,6 @@ O = 600
 "ue.py" = 445
 "unity_import.py" = 480
 "upgrade.py" = 260
+"verdict_contract.py" = 200
 "waivers.py" = 270
 "yaml_subset.py" = 800

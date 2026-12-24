@@ -1,13 +1,14 @@
 """Shared byte oracles for host configuration and command ownership."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 
 import pytest
 
-from goodfence.agent import jsonsplice as splice
+from goodfence.agent import hook, jsonsplice as splice, setup
 
 ROOT = Path(__file__).resolve().parents[1]
 VECTORS = json.loads((ROOT / "tests/ng/T/v017_splice_vectors.json").read_bytes())
@@ -178,3 +179,58 @@ def test_multiple_matches_even_within_one_group_or_different_names():
             doc = {"hooks": {"Stop": [{"hooks": [handler, handler]}]}}
         with pytest.raises(ValueError, match="ambiguous-owned"):
             splice.splice_remove(json.dumps(doc).encode(), host)
+
+
+FOUND = "[goodfence-test-skip-added] test_example.py:1"
+BLOCKS = {
+    "stop_exit2": {"decision": "block", "reason": FOUND},
+    "agent_stop_block": {"decision": "block", "reason": FOUND},
+    "agy_continue": {"decision": "continue", "reason": FOUND},
+    "after_agent_deny": {"decision": "deny", "reason": FOUND},
+    "cursor_followup": {"followup_message": FOUND},
+}
+
+
+@pytest.mark.parametrize("wire", BLOCKS)
+@pytest.mark.parametrize("fault", ["none", "exit 1", "exit 2", "blank", "list", "empty", "halt", "decision", "utf-16"])
+def test_hook_test_reads_a_block_as_the_host_does(wire, fault):
+    record = dict(BLOCKS[wire])
+    text = "followup_message" if wire == "cursor_followup" else "reason"
+    if fault in ("list", "empty"):
+        record[text] = [FOUND] if fault == "list" else ""
+    elif fault == "halt":
+        record["continue"] = False
+    elif fault == "decision":
+        record["decision" if text == "reason" else text] = "approve"
+    out = b"" if fault == "blank" else json.dumps(record).encode("utf-16" if fault == "utf-16" else "utf-8")
+    result = subprocess.CompletedProcess([], int(fault[-1]) if "exit" in fault else 0, out, FOUND.encode())
+    if fault == "none":
+        setup._check_response(wire, result, True)
+    else:
+        with pytest.raises(ValueError):
+            setup._check_response(wire, result, True)
+
+
+@pytest.mark.parametrize("code, out, err", [(2, b"", b""), (0, b"{}", b""), (0, b"", b"text")])
+def test_hook_test_wants_silence_for_clean_work(code, out, err):
+    setup._check_response("stop_exit2", subprocess.CompletedProcess([], 0, b"", b""), False)
+    with pytest.raises(ValueError):
+        setup._check_response("stop_exit2", subprocess.CompletedProcess([], code, out, err), False)
+
+
+@pytest.mark.parametrize("room, code", [(None, 0), (20, 2)])
+def test_a_short_write_never_passes_for_a_whole_answer(monkeypatch, room, code):
+    """stdout takes 7 bytes at a time, and in the second case nothing more after `room` bytes."""
+    record, sent = json.dumps(BLOCKS["stop_exit2"]) + "\n", bytearray()
+
+    def write(_fd, data):
+        sent.extend(part := bytes(data)[:7 if room is None else min(7, room - len(sent))])
+        return len(part)
+
+    reader, writer = os.pipe()
+    with open(reader, "rb"), open(writer, "w") as stdout, monkeypatch.context() as patch:
+        patch.setattr(sys, "stdout", stdout)
+        patch.setattr(sys, "__stdout__", stdout)
+        patch.setattr(os, "write", write)
+        assert hook._emit(record) == code
+    assert sent.decode() == record[:room]

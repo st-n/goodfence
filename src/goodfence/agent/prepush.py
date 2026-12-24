@@ -23,7 +23,7 @@ from goodfence.agent.prepush_refs import (
     remote_destination, same_remote_url, valid_ref,
 )
 from goodfence.agent.safeio import safe_read_repo_file
-from goodfence.config import CONFIG_REL, parse_config
+from goodfence.config import CONFIG_REL, NewerPolicyError, parse_config
 from goodfence.config_values import matches_guard
 from goodfence.policy_diff import _authority_bundle
 
@@ -229,7 +229,8 @@ def _policy_tree_blobs(git, tree_sizes, basenames):
     return entries
 
 
-def _policies(git, tips, required, remotes):
+def _policies(git, tips, required, remotes, newer=None):
+    """`newer` also receives the refusal of each invalid tip whose policy needs an update."""
     # One batch covers all unique objects, even when thousands of tags point at HEAD.
     ids = list(dict.fromkeys(tips.values()))
     if not ids:
@@ -288,6 +289,14 @@ def _policies(git, tips, required, remotes):
                 cache[key] = targets.get(name)
             except ValueError:
                 cache[key] = False
+            except NewerPolicyError as exc:
+                cache[key] = exc
+        if isinstance(cache[key], NewerPolicyError):
+            if oid in required or newer is None:
+                raise cache[key]
+            newer[oid] = cache[key]
+            invalid.add(oid)
+            continue
         if cache[key] is False:
             if oid in required:
                 raise Refusal("invalid committed policy")
@@ -305,7 +314,8 @@ def _attachment(git, admin, common, pushed, remotes, remote):
     preferred = remote if remote in remotes else "origin"
     default = git.text("symbolic-ref", "-q", f"refs/remotes/{preferred}/HEAD", missing=True)
     required = pushed | {tips.get("HEAD"), tips.get(default)}
-    found, invalid = _policies(git, tips, required, remotes)
+    newer = {}
+    found, invalid = _policies(git, tips, required, remotes, newer)
     for directory in dict.fromkeys((admin, common)):
         try:
             marker = json.loads(safe_read_repo_file(directory, MARKER_REL))
@@ -316,16 +326,26 @@ def _attachment(git, admin, common, pushed, remotes, remote):
         pinned = _local(directory) if marker["mode"] == "local" else None
         target = _target(git, marker.get("target"), remotes)
         if tips.get(target.tracking) in invalid:
-            raise Refusal("invalid committed policy")
+            raise newer.get(tips[target.tracking]) or Refusal("invalid committed policy")
         return target, pinned
 
-    if not found:
-        return None, None
     owners = {name: found[oid] for name, oid in tips.items()
               if found.get(oid) and found[oid].tracking == name}
     head = found.get(tips.get("HEAD"))
     if head and head.tracking in owners:
         return head, None
+    if newer:
+        # Only the target and the default branch speak for this repository, not a trial of a later release elsewhere.
+        speakers = [head.tracking] if head else []
+        for name in dict.fromkeys((preferred, "origin")):
+            named = git.text("symbolic-ref", "-q", f"refs/remotes/{name}/HEAD", missing=True)
+            # After a rename on the server, origin/HEAD can name a branch that a prune removed.
+            speakers += [named] if named in tips else [f"refs/remotes/{name}/main", f"refs/remotes/{name}/master"]
+        for name in speakers:
+            if refusal := newer.get(tips.get(name)):
+                raise refusal
+    if not found:
+        return None, None
     if len(owners) == 1:
         return next(iter(owners.values())), None
     if default in owners:
@@ -336,7 +356,7 @@ def _attachment(git, admin, common, pushed, remotes, remote):
     # existing tracking branch that does not itself claim authority.
     target = head or next((t for t in found.values() if t), None)
     if not target or target.tracking in tips:
-        raise Refusal("no authoritative target, run goodfence attach")
+        raise (target and newer.get(tips[target.tracking])) or Refusal("no authoritative target, run goodfence attach")
     return target, None
 
 
@@ -662,7 +682,7 @@ def run_hook_pre_push(args=(), *, repo=None, data=None, timeout=120) -> int:
             result = _push((repo or Path.cwd()).resolve(), args, data, deadline)
             _check_time(deadline)
             return result
-    except Refusal as exc:
+    except (Refusal, NewerPolicyError) as exc:
         print(f"goodfence pre-push: rc=2 {exc}", file=sys.stderr)
     except Exception:
         print("goodfence pre-push: rc=2 invalid repository or policy", file=sys.stderr)

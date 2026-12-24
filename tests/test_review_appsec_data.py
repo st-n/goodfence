@@ -12,28 +12,21 @@ import json
 import os
 from pathlib import Path
 import random
-import subprocess
 import sys
-import tempfile
-import threading
-import time
-from time import perf_counter, process_time
+from time import process_time
 from types import MappingProxyType
 import unicodedata
 from urllib.parse import quote_from_bytes, quote_plus
 
 import pytest
 
-from goodfence.agent.safeio import state_dir_path
 from goodfence.cli import main
 from goodfence.config import CONFIG_REL
-from goodfence.review import pack as packs, providers, secrets
-from goodfence.review.contract import CONTRACT_VERSION, build_review_prompt, verify_report
+from goodfence.review import pack as packs, secrets
+from goodfence.review.contract import CONTRACT_VERSION, verify_report
 from goodfence.review.pack import EvidencePack, PackGitError, PackScopeRefusal, build_evidence_pack, pack_inventory
-from goodfence.review.providers import ProviderSettings, ProviderSpec, _read_regular_capped, run_provider
 from goodfence.review.secrets import SecretRefusal, UserConfigError, clear, fixture_allowlist
 from tests._kit import git_commit_all, git_init_and_commit, git_run
-from tests.test_review_providers import _dummy_pack
 
 FILL = b"q7Zx9KpL2mNv8RtY3wBc5DfG6hJk1MnP4sQrTuVw"
 PAT = b"ghp_" + FILL[:36]
@@ -160,18 +153,8 @@ CLEAN = (
 def test_clean_source_and_snippets() -> None:
     root = Path(__file__).resolve().parents[1]
     source = [*sorted((root / "src/goodfence").rglob("*.py")), *sorted((root / "tests").glob("*.py"))]
-    # Two explicit credential literals in the provider test intentionally trip these rules.
-    provider_fixtures = (b"https://user:" + b"pass@api.example.com", b"api-" + b"secret-value-" + b"5678")
-    runner_fixtures = (b"valid-mock-key-123456", b"STAGING-CLI-SECRET-77665544", b"STAGING-HTTP-SECRET-33221100")
     for path in source:
-        data = path.read_bytes()
-        if path.name in ("test_review_providers.py", "test_review_appsec_egress.py"):
-            for fixture in provider_fixtures:
-                data = data.replace(fixture, b"fixture")
-        if path.name == "test_review_runner.py":
-            for fixture in runner_fixtures:
-                data = data.replace(fixture, b"fixture")
-        assert fixture_allowlist(data) == [], path.name
+        assert fixture_allowlist(path.read_bytes()) == [], path.name
 
     assert fixture_allowlist(b"\n".join(CLEAN)) == []
     rng = random.Random(130)
@@ -592,178 +575,6 @@ def test_seeded_pack_side_coverage(tmp_path: Path, monkeypatch: pytest.MonkeyPat
                     assert pack.files[f"b/0001.{member}"].data == raw
                 else:
                     assert side in valid_assets and entry[f"kind_{side}"] == "binary"
-
-
-def test_read_regular_capped_and_run_provider_reject_fifo_without_blocking(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """FIFOs at `_read_regular_capped`, custom `{out_file}`, and codex `-o` fail closed immediately and clean up TMPDIR."""
-    reg = tmp_path / "regular.txt"
-    reg.write_bytes(b"hello world")
-    assert _read_regular_capped(reg, 64) == b"hello world"
-    assert _read_regular_capped(reg, 5) == b"hello"
-    sym = tmp_path / "regular.sym"
-    sym.symlink_to(reg)
-    assert _read_regular_capped(sym, 64) is None
-    assert _read_regular_capped(tmp_path, 64) is None
-    fifo = tmp_path / "output.fifo"
-    os.mkfifo(fifo)
-    fifo_results = []
-    probe_thr = threading.Thread(target=lambda: fifo_results.append(_read_regular_capped(fifo, 1024)), daemon=True)
-    t0 = time.monotonic()
-    probe_thr.start()
-    probe_thr.join(timeout=2.0)
-    assert not probe_thr.is_alive(), "_read_regular_capped blocked on FIFO"
-    assert fifo_results == [None]
-    assert time.monotonic() - t0 < 1.0
-    isolated_tmp = tmp_path / "isolated_tmp"
-    isolated_tmp.mkdir()
-    monkeypatch.setenv("TMPDIR", str(isolated_tmp))
-    monkeypatch.setattr(tempfile, "tempdir", None)
-    assert tempfile.gettempdir() == str(isolated_tmp)
-    pack = _dummy_pack()
-    prompt = clear(build_review_prompt(pack.digest).encode("utf-8"), "prompt")
-    fake_bin = tmp_path / "fifo_bin"
-    fake_bin.mkdir()
-    recorded = tmp_path / "recorded_fifo_paths.txt"
-    fifo_stub = fake_bin / "codex"
-    fifo_stub.write_text(
-        f"#!{sys.executable}\n"
-        "import os, sys\n"
-        "sys.stdin.buffer.read()\n"
-        "flag = '-o' if '-o' in sys.argv else '--out'\n"
-        "out_p = sys.argv[sys.argv.index(flag) + 1]\n"
-        "os.mkfifo(out_p)\n"
-        f"with open({str(recorded)!r}, 'a', encoding='utf-8') as fh:\n"
-        "    fh.write(out_p + '\\n')\n",
-        encoding="utf-8",
-    )
-    os.chmod(fifo_stub, 0o700)
-    env = {
-        "PATH": f"{fake_bin}:/usr/bin:/bin",
-        "HOME": str(tmp_path),
-        "TMPDIR": str(isolated_tmp),
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
-    specs = (
-        ProviderSpec(
-            "cf-fifo", "cli", "m-out", client="custom", isolation="none",
-            argv=(str(fifo_stub), "--out", "{out_file}", "--dir", "{pack_dir}"),
-            uses_out_file=True,
-        ),
-        ProviderSpec("cx-fifo", "cli", "gpt-5", client="codex", isolation="none"),
-    )
-    for spec in specs:
-        t_start = time.monotonic()
-        res = run_provider(spec, pack, prompt, settings=ProviderSettings(), timeout_s=5.0, base_env=env)
-        elapsed = time.monotonic() - t_start
-        assert res.status == "error" and res.raw_report is None
-        assert elapsed < 3.0, f"FIFO output blocked provider {spec.name} for {elapsed:.3f}s"
-    created_paths = [Path(line) for line in recorded.read_text(encoding="utf-8").splitlines() if line]
-    assert len(created_paths) == 2
-    for created in created_paths:
-        worker = created.parent
-        assert worker.parent == state_dir_path("review-scratch").resolve()
-        assert worker.name.startswith("goodfence-prov-") and not worker.exists()
-    assert not list(state_dir_path("review-scratch").iterdir())
-    assert not list(isolated_tmp.iterdir())
-
-
-def test_waitid_drains_stdout_before_reap(tmp_path, monkeypatch):
-    spawn, kill_group = subprocess.Popen, os.killpg
-    read_fd, write_fd = os.pipe()
-    children = []
-
-    def start(*args, **kwargs):
-        proc = spawn(*args, **(kwargs | {"stdout": write_fd}))
-        proc.stdout = os.fdopen(read_fd, "rb")
-        children.append(proc)
-        if not hasattr(os, "waitid"):
-            os.close(write_fd)
-        return proc
-
-    def kill(pid, sig):
-        if hasattr(os, "waitid"):
-            assert children[0].returncode is None
-            assert os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
-        kill_group(pid, sig)
-
-    monkeypatch.setattr(providers.subprocess, "Popen", start)
-    monkeypatch.setattr(providers.os, "killpg", kill)
-    count = 3 << 20
-    try:
-        result = providers._run_bounded_subprocess(
-            [sys.executable, "-c", f"import sys; sys.stdout.buffer.write(b'X' * {count})"],
-            cwd=tmp_path, env={}, stdin_bytes=b"", max_stdout_bytes=count + 1,
-            deadline=time.monotonic() + 4, cancelled=lambda: False,
-        )
-    finally:
-        if hasattr(os, "waitid"):
-            os.close(write_fd)
-    assert result == ("ok", b"X" * count, 0)
-    assert children[0].returncode == 0
-
-
-@pytest.mark.parametrize("depth", (400, 1100))
-def test_sweep_deep_scratch_at_low_fd_limit(tmp_path: Path, depth: int) -> None:
-    script = """
-import os, resource, sys
-from pathlib import Path
-from goodfence.review import providers
-
-root, depth = Path(sys.argv[1]), int(sys.argv[2])
-root.mkdir(mode=0o700)
-sentinel = root.parent / "sentinel"
-sentinel.write_text("keep")
-worker = root / "goodfence-prov-stale"
-worker.mkdir(mode=0o700)
-(root / "goodfence-prov-regular").write_text("also keep")
-fd = os.open(worker, os.O_RDONLY)
-for i in range(depth):
-    os.mkdir("d", mode=0o700, dir_fd=fd)
-    child = os.open("d", os.O_RDONLY, dir_fd=fd)
-    if i:
-        os.fchmod(fd, 0o500 if depth == 400 else 0o700)
-    os.close(fd)
-    fd = child
-os.symlink(sentinel, "link", dir_fd=fd)
-os.close(fd)
-_, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
-resource.setrlimit(resource.RLIMIT_NOFILE, (32, hard))
-opened, removed = os.open, providers._remove_scratch
-def fd_count():
-    count = 0
-    for fd in range(32):
-        try:
-            os.fstat(fd)
-        except OSError:
-            continue
-        count += 1
-    return count
-baseline, peak_extra = fd_count(), 0
-def measure(parent, name, worker_fd):
-    floor = fd_count() - 2  # Scratch root and worker are already open.
-    def track(*args, **kwargs):
-        global peak_extra
-        fd = opened(*args, **kwargs)
-        peak_extra = max(peak_extra, fd_count() - floor)
-        return fd
-    os.open = track
-    try:
-        removed(parent, name, worker_fd)
-    finally:
-        os.open = opened
-providers._remove_scratch = measure
-providers.sweep_scratch(root, ())
-assert 0 < peak_extra <= 3 and fd_count() == baseline
-assert not worker.exists() and sentinel.read_text() == "keep"
-"""
-    proc = subprocess.run(
-        [sys.executable, "-c", script, str(tmp_path / "scratch"), str(depth)],
-        capture_output=True, timeout=10,
-    )
-    assert proc.returncode == 0, proc.stderr
-    assert b"could not sweep review scratch entry" in proc.stderr
 
 
 def test_context_language_families(tmp_path: Path) -> None:

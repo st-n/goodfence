@@ -18,24 +18,26 @@ INVENTORY = ROOT / "export/INVENTORY.txt"
 
 def verify_activation():
     ranks, defense, pending, limits = arch.manifest(ROOT)
-    assert not pending and set(ranks) == set(limits["runtime"]) and len(ranks) == 120
+    retired = limits["retired"]
+    assert not pending and (set(ranks) | set(retired)) == set(limits["runtime"])
+    assert len(ranks) + len(retired) == len(limits["runtime"]) == 120
     assert set(ranks.values()) == set(range(16)) and len(defense) == 5
     section = arch.generate(ranks, defense).encode()
-    assert sha256(section).hexdigest() == "fa991c362c4613c44d8db0e5dedf06dbba8635da3dda845e633b7eb3263b725c"
+    assert sha256(section).hexdigest() == "698ea3d96a5cdfc43f1e683767ff7f6c2701bb8ec89cf08a907c5d95e2cd5e34"
     config = (ROOT / ".goodfence/config.toml").read_bytes()
     assert config.endswith(section) and config.count(b"[[layers.forbid]]") == 21
     assert tomllib.loads(config.decode())["languages"] == "auto"
-    assert sha256(INVENTORY.read_bytes()).hexdigest() == "e8b52ea09d4b25c340cb86fd623cad5e7b8cad4ff8900427ac3982d2a89370b5"
+    assert sha256(INVENTORY.read_bytes()).hexdigest() == "b4017a5bee2f35771b84ea6d77d73bd053d1d9413db7b13ee53a19e736c57526"
 
 
 def test_activation_bytes():
     verify_activation()
-    assert arch.RANK_HASH == "19481808c025d6f49653719f04d1386ceed1817cef05ecb21f08ea011fd72352"
-    assert arch.LOC_HASH == "ec4dae30b9d9d74ae77bc2168eb4aec8f6fe77b1cd3dbf4771d975b0b310ece3"
+    assert arch.RANK_HASH == "5fb216f631610b9bf9d9daf76589ef0c7eb01b113c01327414024542563d2f0e"
+    assert arch.LOC_HASH == "d2b1b32313fd9c74aca70856e8a95e93dcefaf63309a4e10af28854aef6805bf"
     ranks, defense, pending, limits = arch.manifest(ROOT)
     files, runtime, repo = arch.sources(ROOT, ranks, pending, limits)
     assert runtime <= 950 and repo < 1000
-    assert arch.graph(files, ranks, defense)["explicit"]
+    assert arch.graph(files, ranks, defense, limits["retired"])["explicit"]
 
 
 def test_version_and_archives(built_dist):
@@ -74,7 +76,7 @@ def test_release_documentation_versions():
     series = __version__.rsplit(".", 1)[0]
     assert f"| {series}.x | Yes |" in security
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert re.search(r"^## \[([^\]]+)\]", changelog, re.M)[1] == __version__
+    assert re.search(r"^## \[(?!Unreleased\])([^\]]+)\]", changelog, re.M)[1] == __version__
     for name in ("README.md", "SECURITY.md"):
         text = (ROOT / name).read_text(encoding="utf-8")
         blocks = re.findall(r"^```(?:bash|powershell)\b.*?\n(.*?)^```$", text, re.M | re.S)

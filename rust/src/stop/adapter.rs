@@ -3,7 +3,7 @@
 //! Registry-driven Stop host transports (`stop_exit2`, `agy_continue`, `after_agent_deny`,
 //! `cursor_followup`, `agent_stop_block`, `cascade_post`) and Stop hook config rendering.
 
-use super::display::safe_display_text;
+use super::display::{MAX_HALT_BYTES, encode_ascii_json_string_bounded, safe_display_text};
 use super::gate::{self, CheckerRunner, StopArgs, StopOutcome, parse_hook_payload, supervise_stop_with_state_base};
 use crate::hosts::{self, WireProtocol};
 use crate::jsonsplice;
@@ -19,7 +19,6 @@ pub const DEFAULT_STOP_TIMEOUT_S: u64 = hosts::DEFAULT_STOP_TIMEOUT_S;
 pub const HOST_KILL_TREE_MARGIN_S: u64 = hosts::HOST_KILL_TREE_MARGIN_S;
 pub const MIN_HOST_STOP_TIMEOUT_S: u64 = hosts::MIN_HOST_STOP_TIMEOUT_S;
 const MAX_CAUSE_CHARS: usize = 1024;
-const MAX_HALT_BYTES: usize = 4096;
 
 fn err(kind: ErrorKind, code: &'static str, msg: impl Into<String>) -> FenceError {
     FenceError::new(kind, code, msg)
@@ -54,44 +53,6 @@ fn wire_protocol_for_host(host: &str) -> FenceResult<WireProtocol> {
 
 const HALT_PREFIX: &str = "{\"continue\":false,\"stopReason\":";
 const HALT_SUFFIX: &str = "}\n";
-
-/// Encode `s` as a strictly-ASCII JSON string literal truncated cleanly at a valid character/surrogate boundary
-/// so the returned literal (including surrounding quotes) never exceeds `max_bytes`.
-fn encode_ascii_json_string_bounded(s: &str, max_bytes: usize) -> String {
-    let mut out = String::with_capacity(s.len().min(max_bytes) + 2);
-    out.push('"');
-    let mut unit_buf = String::with_capacity(12);
-    for ch in s.chars() {
-        unit_buf.clear();
-        match ch {
-            '"' => unit_buf.push_str("\\\""),
-            '\\' => unit_buf.push_str("\\\\"),
-            '\u{08}' => unit_buf.push_str("\\b"),
-            '\u{0C}' => unit_buf.push_str("\\f"),
-            '\n' => unit_buf.push_str("\\n"),
-            '\r' => unit_buf.push_str("\\r"),
-            '\t' => unit_buf.push_str("\\t"),
-            c if (c as u32) < 0x20 || c == '\u{7F}' => {
-                use std::fmt::Write;
-                let _ = write!(&mut unit_buf, "\\u{:04x}", c as u32);
-            }
-            c if c.is_ascii() => unit_buf.push(c),
-            c => {
-                let mut units = [0u16; 2];
-                for u in c.encode_utf16(&mut units) {
-                    use std::fmt::Write;
-                    let _ = write!(&mut unit_buf, "\\u{u:04x}");
-                }
-            }
-        }
-        if out.len() + unit_buf.len() + 1 > max_bytes {
-            break;
-        }
-        out.push_str(&unit_buf);
-    }
-    out.push('"');
-    out
-}
 
 fn format_bounded_record(prefix: &str, suffix: &str, text: &str) -> String {
     let budget = MAX_HALT_BYTES - prefix.len() - suffix.len();
@@ -175,10 +136,13 @@ fn reject_null_or_closed_stdout() -> FenceResult<()> {
 
 /// Write and flush the halt record directly to process stdout (`QA-M5-2`: rejects closed/`/dev/null` stdout too).
 pub fn write_halt_to_stdout(cause: &str) -> FenceResult<()> {
+    write_to_stdout(&format_halt_json(cause)?)
+}
+
+fn write_to_stdout(record: &str) -> FenceResult<()> {
     #[cfg(unix)]
     reject_null_or_closed_stdout()?;
-    let mut stdout = std::io::stdout().lock();
-    write_halt_record(&mut stdout, cause)
+    write_record(&mut std::io::stdout().lock(), record)
 }
 
 /// Write a complete JSON record to process stdout with bounded deadline (rejects closed/`/dev/null` stdout on Unix).
@@ -201,23 +165,33 @@ pub(crate) fn diagnostic(message: String) {
     }
 }
 
-fn deliver_with(outcome: StopOutcome, host: bool, halt: impl FnOnce(String) -> bool) -> i32 {
-    // Ordinary correction blocks keep rc=2. Only a flushed owner halt changes it to 0.
-    let code = match outcome.halt_cause {
-        Some(cause) if host => {
-            if halt(cause) { 0 } else { 2 }
-        }
-        _ => outcome.exit_code,
+/// Claude Code takes exit 2 with a blank stdout and `no such file` or `can't open` on stderr for a missing script,
+/// Codex exit 2 with a blank stderr for a broken one. Both then let the agent stop, so this names no finding, path or error.
+const UNDELIVERED: &str =
+    "goodfence stop hook: Stop refused, but the answer could not be written; run `goodfence check`";
+/// Without a host there is no record. This line keeps stdout from being blank.
+const ON_STDERR: &str = "goodfence: Stop refused, the reason is on stderr\n";
+
+/// A refusal goes to stdout first, and stderr gets the reason only once stdout holds the whole answer.
+/// Only a complete host record exits 0.
+fn deliver_with(outcome: StopOutcome, host: bool, write: impl FnOnce(String) -> bool) -> i32 {
+    if outcome.exit_code == 0 {
+        diagnostic(outcome.stderr_summary);
+        return 0;
+    }
+    let answer = match &outcome.halt_cause {
+        _ if !host => Ok(ON_STDERR.to_owned()),
+        Some(cause) => format_halt_json(cause),
+        None => Ok(format_bounded_record(BLOCK_PREFIX, RECORD_SUFFIX, &outcome.stderr_summary)),
     };
-    diagnostic(outcome.stderr_summary);
-    code
+    let written = answer.is_ok_and(write);
+    diagnostic(if written { outcome.stderr_summary } else { UNDELIVERED.to_owned() });
+    if host && written { 0 } else { 2 }
 }
 
 pub(super) fn deliver(outcome: StopOutcome, host: bool) -> i32 {
-    deliver_with(outcome, host, |cause| {
-        gate::bounded(Instant::now() + Duration::from_millis(300), move || {
-            write_halt_to_stdout(&cause).is_ok()
-        }) == Some(true)
+    deliver_with(outcome, host, |answer| {
+        gate::bounded(Instant::now() + Duration::from_millis(300), move || write_to_stdout(&answer).is_ok()) == Some(true)
     })
 }
 
@@ -527,7 +501,7 @@ pub fn stop_transport_with_io_and_state<W: Write>(
     let protocol = wire_protocol_for_host(canonical)?;
     if protocol == WireProtocol::StopExit2 {
         let outcome = supervise_stop_with_state_base(args, runner, stdin_payload, state_base_override);
-        return Ok(deliver_with(outcome, true, |cause| write_halt_record(out, &cause).is_ok()));
+        return Ok(deliver_with(outcome, true, |answer| write_record(out, &answer).is_ok()));
     }
     let mut host_args = args.clone();
     host_args.host = Some(canonical.to_owned());
@@ -550,7 +524,12 @@ pub(super) fn run_host_transport(host: &str, args: &StopArgs, root_explicit: boo
     let record = json_protocol_record(protocol, &host_args, root_explicit, gate::read_stdin_bounded, |gate_args, payload, deadline| {
         gate::run_worker_with(gate_args, no_cache, Some(payload), deadline)
     })?;
-    Ok(write_json_to_stdout(record))
+    let refuses = record != ALLOW_JSON;
+    let code = write_json_to_stdout(record);
+    if code != 0 && refuses {
+        diagnostic(UNDELIVERED.to_owned());
+    }
+    Ok(code)
 }
 
 /// Library entry point across all 6 wire protocols.

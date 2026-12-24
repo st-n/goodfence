@@ -13,7 +13,7 @@ All latest sealed benchmark measurements below (recorded on v0.13.0) are rendere
 
 ## Latest sealed benchmark suite (v0.13.0)
 
-*Note: `v0.14.0+` began shipping the attested `linux-x64`, `linux-arm64`, and `macos-arm64` native archives alongside the Python wheel; no separate sealed benchmark suite has been published for `v0.14.x–v0.17.x` yet, so the sealed `v0.13.0` suite remains the latest published baseline.*
+*Note: `v0.14.0+` began shipping the attested `linux-x64`, `linux-arm64`, and `macos-arm64` native archives alongside the Python wheel; no separate sealed benchmark suite has been published for `v0.14.x–v0.18.x` yet, so the sealed `v0.13.0` suite remains the latest published baseline.*
 
 Both the Linux and Windows host runs passed all pre- and post-run checks with no void runs. In the `v0.13.0` suite below, Linux timings measured the source-built native Rust binary (prior to the `v0.14.0` Unix native archive shipments; no Python-wheel timings were published in `v0.13.0`). The baseline binary is an unreleased internal native build rather than a published release. Where v0.13.0 is slower than that internal baseline (local warm `check` on goodfence and the generated large repository), those numbers appear alongside the speedups; the Windows Mark-of-the-Web first launch (`--version`) has no baseline comparison and is reported on its own below.
 

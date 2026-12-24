@@ -15,11 +15,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from goodfence.review import egress_policy
-
 _REAL_HOME = pwd.getpwuid(os.getuid()).pw_dir if pwd is not None else (os.environ.get("USERPROFILE") or os.environ.get("HOME") or "")
 collect_ignore = (
-    ["test_cache_concurrency.py", "test_gf091_s05_cache.py", "test_impact_local.py", "test_review_appsec_egress.py"]
+    ["test_cache_concurrency.py", "test_gf091_s05_cache.py", "test_impact_local.py", "test_review_offline.py"]
     if os.name == "nt"
     else []
 )
@@ -206,7 +204,6 @@ def built_dist(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
 def _hermetic_env(tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
     """Fake HOME/XDG/git config; drop inherited GIT_* (superset of GIT_DIR & co), provider keys and GOODFENCE_*."""
     _STATE.temps = (os.path.realpath(tmp_path_factory.getbasetemp()),)
-    monkeypatch.setattr(egress_policy, "DEFAULT_POLICY_ROOT", Path("/etc/goodfence-pytest-policy-disabled"))
     for key in [k for k in os.environ if (k.startswith(("GIT_", "GOODFENCE_")) or k in _PROVIDER_KEYS) and k not in _KEEP_ENV]:
         monkeypatch.delenv(key)
     os.environ.pop("CI", None)

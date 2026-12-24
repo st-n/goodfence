@@ -47,6 +47,15 @@ fn assert_halt_json(buf: &[u8], expected_substr: Option<&str>) {
     }
 }
 
+fn assert_block_json(buf: &[u8], expected_substr: &str) {
+    assert!(buf.is_ascii() && buf.len() <= 4096 && buf.ends_with(b"\n"), "one bounded ASCII line");
+    let v: Value = serde_json::from_slice(buf).expect("valid block JSON");
+    assert_eq!(v.as_object().expect("JSON object").len(), 2, "exact 2 keys decision + reason");
+    assert_eq!(v["decision"], "block");
+    let reason = v["reason"].as_str().expect("reason string");
+    assert!(reason.contains(expected_substr), "expected `{expected_substr}` in `{reason}`");
+}
+
 #[test]
 fn non_waivable_registry_covers_all_required_families() {
     for &rule in &ALL_NON_WAIVABLE_RULES[..ALL_NON_WAIVABLE_RULES.len() - 1] {
@@ -54,6 +63,49 @@ fn non_waivable_registry_covers_all_required_families() {
     }
     assert!(!is_non_waivable_rule("goodfence-clone-new"));
     assert!(!is_non_waivable_rule("goodfence-file-size-limit"));
+}
+
+/// The record holds 4096 bytes. A long list ends between two findings, and the last line counts the rest.
+#[test]
+fn a_long_block_shows_whole_findings_and_counts_the_rest() {
+    let tmp = TempDirGuard::new("long_block");
+    let repo = init_team_repo(&tmp.path);
+    let name = |case: usize, i: usize| match case {
+        0 => "short".to_owned(),
+        1 => "long/".repeat(40) + "t.py",
+        2 => "\u{442}\u{435}\u{441}\u{442} \u{1f600}".repeat(12),
+        3 => "\u{540d}".repeat(if i % 2 == 1 { 1000 } else { 9 }),
+        _ => "x".repeat(5000),
+    };
+    for (case, total, at_least) in [(0, 2, 2), (0, 17, 17), (0, 25, 17), (1, 25, 5), (2, 25, 5), (3, 25, 5), (4, 3, 0)] {
+        let rows: Vec<Value> = (1..=total).map(|i| serde_json::json!({
+            "severity": "HARD FAIL", "rule": "goodfence-test-skip-added", "line": i, "file": name(case, i), "symbol": "x",
+            "expected": "clean", "actual": "violation", "detail": "",
+        })).collect();
+        let body = serde_json::json!({"ok": false, "mode": "team", "hard_fail": total, "findings": rows});
+        let runner = fn_runner(move |_, _, _, _| {
+            let mut out = verdict_raw("team", Some("goodfence-test-skip-added"));
+            out.stdout = serde_json::to_vec(&body).unwrap();
+            Ok(out)
+        });
+        let args = StopArgs { root: repo.clone(), host: Some("claude-code".into()), deadline_ms: 5_000 };
+        let mut out = Vec::new();
+        let state = tmp.path.join(format!("state-{case}-{total}"));
+        assert_eq!(stop_transport_with_io_and_state("claude-code", &args, &runner, Some(b"{}"), Some(&state), &mut out).unwrap(), 0);
+        assert_block_json(&out, &format!(": {total} HARD FAIL(s) detected"));
+        let record: Value = serde_json::from_slice(&out).unwrap();
+        let mut shown: Vec<&str> = record["reason"].as_str().unwrap().split('\n').skip(1).collect();
+        let rest = shown.last().and_then(|l| l.strip_prefix("  ... (")?.strip_suffix(" more; run `goodfence check` for full output)"));
+        let rest: usize = rest.map_or(0, |n| n.parse().unwrap());
+        if rest > 0 {
+            shown.pop();
+        }
+        assert_eq!(shown.len() + rest, total, "case {case}: {shown:?}");
+        assert!(shown.len() >= at_least && shown.len() <= 17, "case {case}: {} shown", shown.len());
+        let whole: Vec<String> = (1..=total)
+            .map(|i| format!("  - [goodfence-test-skip-added] {}:{i} x: clean -> violation", name(case, i))).collect();
+        assert!(shown.iter().all(|line| whole.iter().any(|w| w == line)), "case {case}: {shown:?}");
+    }
 }
 
 #[test]
@@ -74,7 +126,7 @@ fn all_non_waivable_families_cap_at_three_identical_gate_always_exits_two() {
         let payload = format!(r#"{{"session_id":"{sess}"}}"#);
         let runner = fn_runner(|_, mode, _, _| Ok(verdict_raw(mode, Some(rule))));
 
-        // Attempts 1..=3: transport requests correction (exit 2, zero stdout).
+        // Attempts 1..=3: transport requests correction (decision:block JSON, exit 0).
         for _ in 0..3 {
             let mut out = Vec::new();
             let rc = stop_transport_with_io_and_state(
@@ -86,8 +138,8 @@ fn all_non_waivable_families_cap_at_three_identical_gate_always_exits_two() {
                 &mut out,
             )
             .unwrap();
-            assert_eq!(rc, 2, "rule {rule} within 3-block budget must exit 2");
-            assert!(out.is_empty(), "must not emit halt JSON before cap");
+            assert_eq!(rc, 0, "rule {rule} within 3-block budget must deliver its block");
+            assert_block_json(&out, rule);
         }
 
         // Attempt 4 on Gate: ALWAYS exits 2, NEVER passes at cap!
@@ -138,8 +190,8 @@ fn six_total_distinct_blocks_cap_session_isolation_and_new_turn_reset() {
         let mut out = Vec::new();
         let rc = stop_transport_with_io_and_state("codex", &args, &runner, Some(sess1), Some(&state_base), &mut out)
             .unwrap();
-        assert_eq!(rc, 2, "distinct block #{i} must exit 2");
-        assert!(out.is_empty());
+        assert_eq!(rc, 0, "distinct block #{i} must be delivered");
+        assert_block_json(&out, &format!("goodfence-clone-{i}"));
     }
 
     let first = supervise_stop_with_state_base(&args, &runner, Some(br#"{"session_id":"counts"}"#), Some(&state_base));
@@ -156,25 +208,25 @@ fn six_total_distinct_blocks_cap_session_isolation_and_new_turn_reset() {
     let gate = supervise_stop_with_state_base(&args, &runner, Some(sess1), Some(&state_base));
     assert_eq!(gate.exit_code, 2);
 
-    // Disjoint session is isolated -> still exits 2 with empty stdout.
+    // Disjoint session is isolated -> still a block, not a halt.
     let mut out2 = Vec::new();
     let sess2 = br#"{"session_id":"cap6-second"}"#;
     assert_eq!(
         stop_transport_with_io_and_state("claude-code", &args, &runner, Some(sess2), Some(&state_base), &mut out2)
             .unwrap(),
-        2
+        0
     );
-    assert!(out2.is_empty());
+    assert_block_json(&out2, "block 1/3, total 1/6");
 
-    // Explicit new turn (`stop_hook_active: false`) resets cycle for sess1 -> back to exit 2!
+    // Explicit new turn (`stop_hook_active: false`) resets cycle for sess1 -> back to a block!
     let mut out3 = Vec::new();
     let reset_payload = br#"{"session_id":"cap6-primary","stop_hook_active":false}"#;
     assert_eq!(
         stop_transport_with_io_and_state("codex", &args, &runner, Some(reset_payload), Some(&state_base), &mut out3)
             .unwrap(),
-        2
+        0
     );
-    assert!(out3.is_empty());
+    assert_block_json(&out3, "block 1/3, total 1/6");
 }
 
 #[test]

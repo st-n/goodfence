@@ -19,7 +19,7 @@ pub const SKILL_MD: &str = include_str!("../assets/SKILL.md");
 pub const MARKER_NAME: &str = ".goodfence-skill-version";
 
 /// SHA-256 of every `SKILL.md` goodfence has shipped before this build. The current text is added at run time.
-const SHIPPED: [&str; 11] = [
+const SHIPPED: [&str; 12] = [
     "177910085d78741bf223620401640bd50c2c15596ed5d96631c6458e42872d2e", // v0.3.0
     "8fd6d22b84a47381df34e6113010b2947aacfd93d9ca10f9992a3fa4b95c9f10", // v0.4.0
     "85698ff231e3b2ca301b3737ffbd42b0858c5ec1b53252e1af7b281c4631567c", // v0.5.0
@@ -31,6 +31,7 @@ const SHIPPED: [&str; 11] = [
     "cb8865e38a1e4f09fb397762c7155f56bf75010e34e9b63a7a7a4e58bec9339d", // v0.14.0-v0.14.2
     "c5777fee568749ff9439e41680980b6dd14d94abaf9994bb20c67d6e0158b6f6", // v0.15.x
     "11c68d7a1c42515bf7d10df95bf14c4b1db66a94d63b6d99900de156df8bdbb5", // v0.16.0
+    "a12fd47f647eb1a71584b94b65f1a1a60ff47f65c07868ea8868c1099efa5ff2", // v0.17.0
 ];
 
 /// The same block `agent/next_steps.py` prints (a test compares the two sources).

@@ -486,7 +486,7 @@ def test_stop_hook_submodule_cap_turn_reset_total_cap_fallback_and_json_error_de
     tmp_path: Path, monkeypatch, capsys
 ) -> None:
     """Submodule caps at 3, new turn/clean pass resets cap, changing digests cap at 6, state denial, real rc=2 error."""
-    from goodfence.agent import hook as hook_mod
+    from goodfence.agent import session_state
     from goodfence.cli import main as cli_main
     from goodfence.config import format_config
 
@@ -569,11 +569,11 @@ def test_stop_hook_submodule_cap_turn_reset_total_cap_fallback_and_json_error_de
 
     # A state failure denies the gate even on retry and halts the host immediately.
     with monkeypatch.context() as mp:
-        mp.setattr(hook_mod, "mutate_private_state", lambda *a, **kw: (_ for _ in ()).throw(OSError("ro fs")))
+        mp.setattr(session_state, "mutate_private_state", lambda *a, **kw: (_ for _ in ()).throw(OSError("ro fs")))
         assert run_hook_stop(repo=repo, payload={"session_id": "ro-s", "stop_hook_active": False}) == 2
         assert run_hook_stop(repo=repo, payload={"session_id": "ro-s", "stop_hook_active": True}) == 2
         assert hook.stop_transport("codex", repo=repo, payload={}) == 0
-        assert "ro fs" in json.loads(capsys.readouterr().out)["stopReason"]
+        assert "ro fs" in json.loads(capsys.readouterr().out.splitlines()[-1])["stopReason"]
     # 5. rc=2 checker JSON `"error"` field is extracted instead of printing `{`!
     (repo / ".goodfence/config.toml").write_text("schema = 1\nmax_file_lines = 5000\n", encoding="utf-8")
     capsys.readouterr()
@@ -959,7 +959,7 @@ def test_private_sessions_preserve_active_count_and_ignore_admin(tmp_path, monke
 
 
 @pytest.mark.parametrize(("remaining", "checker_budget"), [(0.4, 0.5), (5, 4.5), (20, 19)])
-def test_hook_reserves_state_time_and_reports_bounded_stderr(tmp_path, monkeypatch, capsys, remaining, checker_budget):
+def test_hook_reserves_state_time_and_bounds_the_report(tmp_path, monkeypatch, remaining, checker_budget):
     monkeypatch.setattr(hook, "discover_git_toplevel", lambda root: (root, None))
     monkeypatch.setattr(hook, "_check_worktree_attachment", lambda _: (True, None, None))
     now = time.monotonic()
@@ -970,8 +970,8 @@ def test_hook_reserves_state_time_and_reports_bounded_stderr(tmp_path, monkeypat
         return subprocess.CompletedProcess([], 1, "invalid output", "Traceback (most recent call last):\ndetail " + "x" * 5000 + " sentinel\n")
 
     monkeypatch.setattr(hook, "run_goodfence_subprocess", checker)
-    assert hook._stop(tmp_path, now + remaining, 20, {"stop_hook_active": False}, None) == 2
-    error = capsys.readouterr().err
+    assert hook._stop(tmp_path, now + remaining, 20, {"stop_hook_active": False}, None, [], block := []) == 2
+    error = "\n".join(block)
     assert "checker emitted invalid JSON output: detail " in error
     assert "sentinel" not in error and "Traceback" not in error and len(error) < 1200
 

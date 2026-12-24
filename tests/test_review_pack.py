@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-import stat
 import subprocess
 
 import pytest
@@ -16,7 +15,6 @@ from goodfence.review.pack import (
     build_evidence_pack,
     count_lines,
     encode_manifest_path,
-    materialize_pack,
 )
 from goodfence.review.secrets import Cleared, SecretRefusal
 from tests._kit import git_commit_all, git_init_and_commit, git_run
@@ -128,13 +126,8 @@ def test_literal_pathspecs_and_manifest_path_encoding_and_determinism(tmp_path: 
     assert count_lines(b"one\n") == 1
     assert encode_manifest_path(b"a b%c\xff\n") == "a%20b%25c%FF%0A"
 
-    # Every file in pack.files is an opaque Cleared object; materialize creates 0700 dir + 0400 files
+    # Every file in pack.files is an opaque Cleared object.
     assert all(isinstance(v, Cleared) for v in pack1.files.values())
-    mat = tmp_path / "mat_pack"
-    materialize_pack(pack1, mat)
-    assert stat.S_IMODE(os.stat(mat).st_mode) == 0o700
-    assert stat.S_IMODE(os.stat(mat / "MANIFEST.json").st_mode) == 0o400
-    assert (mat / "patch").read_bytes() == pack1.files["patch"].data
 
 
 def test_gitattributes_minus_diff_hides_nothing_and_context_drop_over_25(tmp_path: Path) -> None:

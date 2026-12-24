@@ -702,6 +702,60 @@ mod tests {
         ));
     }
 
+    // Releases extend a deadline in the table while its writer is blocked in enter.
+    // Only a stall of some 30 s can fail correct code. A missed grant or wake takes as long.
+    #[test]
+    fn a_blocked_writer_outlasts_its_first_deadline_and_keeps_its_balance() {
+        let pause = Duration::from_millis(50);
+        let patience = Duration::from_secs(30);
+        let dest = || Destination::new(14, 10, "blocked");
+        let blocked = move |mut schedule: Schedule| {
+            let granted = dest().enter(&mut schedule).is_some();
+            (granted, schedule.left, Instant::now())
+        };
+        let held = dest().enter(&mut legacy(ALLOWANCE)).unwrap();
+        let key = held.0.clone();
+        let extend = |by| {
+            let mut entries = TURNS.lock().unwrap_or_else(|e| e.into_inner());
+            let waits = entries.iter_mut().filter(|e| e.key == key);
+            // An expired entry stays here until its writer cancels it.
+            let mut live = waits.filter_map(|e| e.waiting.as_mut());
+            let wait = live.find(|w| Instant::now().checked_duration_since(w.until).is_none())?;
+            wait.gap += by;
+            wait.until += by;
+            Some(wait.until)
+        };
+        let (start, mut until) = (Instant::now(), None);
+        let peer = std::thread::spawn(move || blocked(legacy(pause)));
+        while !peer.is_finished() {
+            until = until.or_else(|| extend(pause));
+            // Wake it between the two deadlines. It must go back to waiting.
+            CHANGED.notify_all();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let (granted, _, now) = peer.join().unwrap();
+        let waited = now.checked_duration_since(until.unwrap_or(start + pause));
+        assert!(!granted && waited.is_some(), "refused early");
+        drop(held);
+
+        // With no extension, a missed grant or wake runs into the deadline.
+        // With one, the grant must hand over the extended balance.
+        for extra in [Duration::ZERO, patience] {
+            let held = dest().enter(&mut legacy(ALLOWANCE)).unwrap();
+            let peer = std::thread::spawn(move || blocked(Schedule { extra, ..legacy(patience) }));
+            let mut until = None;
+            while until.is_none() && !peer.is_finished() {
+                std::thread::yield_now();
+                until = extend(extra);
+            }
+            drop(held);
+            let (granted, left, now) = peer.join().unwrap();
+            assert!(granted, "not granted on release");
+            assert!(left > Duration::from_secs(1), "woken only by the timeout");
+            assert!(left >= until.unwrap() - now, "the extension was lost");
+        }
+    }
+
     #[test]
     fn a_live_turn_cannot_be_registered_twice() {
         let mut writer = Destination::new(7, 8, "nested");

@@ -2,7 +2,7 @@
 //! Stop gate shared by the native entry point and both host transports.
 
 use super::authority::{self, RepoInspection};
-use super::display::safe_display_text;
+use super::display::{fits_a_record, safe_display_text};
 use super::state::{BlockCounts, SessionStore};
 use crate::supervisor::{DEFAULT_STOP_DEADLINE_MS, STOP_RAYON_WORKERS, SupervisedCheckResult, parse_strict_json, run_checker_child};
 use crate::types::{ErrorKind, FenceError, FenceResult};
@@ -312,12 +312,16 @@ fn supervise_until(
     )];
     for f in checked.verdict.hard_fails.iter().take(17) {
         lines.push(safe_display_text(&format!("  - [{}] {}:{} {}: {} -> {}", f.rule, f.file, f.line, f.symbol, f.expected, f.actual)));
+        if !fits_a_record(&lines.join("\n")) {
+            lines.pop();
+        }
     }
-    if checked.verdict.hard_fails.len() > 17 {
-        lines.push(format!("  ... ({} more; run `goodfence check` for full output)", checked.verdict.hard_fails.len() - 17));
+    let rest = checked.verdict.hard_fails.len() + 1 - lines.len();
+    if rest > 0 {
+        lines.push(format!("  ... ({rest} more; run `goodfence check` for full output)"));
     }
     StopOutcome {
         exit_code: 2, halt_cause: None, child_pid, report_digest, session_id: Some(sess),
-        block_counts: Some(counts), stderr_summary: lines.into_iter().take(20).collect::<Vec<_>>().join("\n"),
+        block_counts: Some(counts), stderr_summary: lines.join("\n"),
     }
 }

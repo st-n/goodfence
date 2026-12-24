@@ -13,11 +13,13 @@ from typing import Any
 from urllib.parse import quote_from_bytes
 
 from goodfence import __version__
-from goodfence.agent.safeio import UnsafePathError, _replace_at, safe_write_output_file
+from goodfence.agent.safeio import UnsafePathError, _identity, _replace_at, safe_write_output_file
 from goodfence.cycles import format_scc
+from goodfence.git_io import _admin_hint, _nearest_worktree
 from goodfence.layers import evaluate_layers, layer_stale_keys
 from goodfence.lease import LEASE_RULES, LeaseInputError, LeasedOutput, serialize_lease_path
 from goodfence.model import CloneFamily, CycleSummary, Finding, LayerKey, LayerMeasurement, LayerRule, ScanSnapshot
+from goodfence.review.storage import follow_links
 from goodfence.terminal import safe_display_text as safe_display_text
 
 SARIF_SCHEMA = "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json"
@@ -227,6 +229,28 @@ def format_sarif(
     """Serializes a deterministic SARIF 2.1.0 JSON string with trailing newline."""
     log = build_sarif_log(findings, notices=notices, fatal_error=fatal_error, tool_version=tool_version)
     return json.dumps(log, indent=2) + "\n"
+
+
+def report_path(path: Path, root: Path, *, foreign: bool = True) -> Path:
+    """Resolve a report path. A symlink in `root`, its Git worktree or an outer one of the same project is refused."""
+    real, links = follow_links(path, foreign=foreign)
+    if not links:
+        return real
+    folder, root_links = follow_links(root)
+    project = {_identity(folder.stat())} if folder.is_dir() else set()
+    todo = [next(p for p in (folder, *folder.parents) if p.is_dir()), *(link.parent for link in root_links)]
+    while todo:
+        if top := _nearest_worktree(todo.pop()):
+            project.add(_identity(top.stat()))
+            admin = _admin_hint(top / ".git", b"gitdir: ")
+            outer = _nearest_worktree(top.parent) if admin else None
+            outer_admin = outer and (_admin_hint(outer / ".git", b"gitdir: ") or (outer / ".git").resolve())
+            if outer and admin.is_relative_to(_admin_hint(outer_admin / "commondir") or outer_admin):
+                todo.append(outer)
+    for link in links:
+        if project & {_identity(parent.stat()) for parent in link.parents}:
+            raise UnsafePathError(f"refusing symlink of the checked project: {link}")
+    return real
 
 
 def _publish_output(text: str, output_path: Path | LeasedOutput | None) -> bool:

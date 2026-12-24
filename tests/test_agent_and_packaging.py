@@ -5,6 +5,7 @@ from __future__ import annotations
 import email
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -20,7 +21,7 @@ from goodfence.agent.doctor import run_doctor
 from goodfence.agent import hook, launch
 from goodfence.agent.hook import run_hook_stop
 from goodfence.agent.skills import BEGIN_MARKER, END_MARKER, install_skills, read_bundled_skill_text
-from tests._kit import git_commit_all, git_init_and_commit, git_run, run_antigravity as agy, stop_team_repo, stop_verdict as verdict
+from tests._kit import git_commit_all, git_init_and_commit, git_run, run_antigravity as agy, stop_answer_holds, stop_team_repo, stop_verdict as verdict
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -189,7 +190,7 @@ def test_policy_mixed_escapes_and_bounds_hostile_names(tmp_path: Path, capsys, m
     cause = hook.policy_mixed(tmp_path / hostile, "a" * 40, hostile, "b" * 40, True)
     assert cause.count(r"bad\n\r\x1b[31m\u202e\u06dd") == 2 and len(cause) <= 1024
     assert "... bbbbbbbbbbbb" in cause and "git remote set-head origin -a" in cause
-    monkeypatch.setattr(hook, "_supervise", lambda: (2, cause))
+    monkeypatch.setattr(hook, "_supervise", lambda **kw: (2, cause))
     assert hook.stop_transport("codex") == 0
     record = capsys.readouterr().out
     assert record.isascii() and len(record) <= 4096
@@ -204,7 +205,7 @@ def test_policy_mixed_escapes_and_bounds_hostile_names(tmp_path: Path, capsys, m
     ("\x1b" * 1088, r"\x1b" * 256),
 ])
 def test_halt_bounds_escaped_bytes_and_unicode(monkeypatch, capsys, host, raw, expected):
-    monkeypatch.setattr(hook, "_supervise", lambda: (2, raw))
+    monkeypatch.setattr(hook, "_supervise", lambda **kw: (2, raw))
     assert hook.stop_transport(host) == 0
     record = capsys.readouterr().out.encode("ascii")
     assert len(record) <= 4096 and record.endswith(b"\n")
@@ -526,6 +527,60 @@ def team(tmp_path, monkeypatch):
     return stop_team_repo(tmp_path / "repo")
 
 
+def broken_pipe(_data):
+    raise BrokenPipeError(32, "can't open")
+
+
+@pytest.mark.parametrize("host", ["claude-code", "claude", "codex", None])
+@pytest.mark.parametrize("text", ["test_x[can't open]", "tests/No Such File/test_a.py"])
+@pytest.mark.parametrize("answer", ["block", "halt"])
+@pytest.mark.parametrize("stdout", ["open", "broken"])
+def test_no_text_releases_the_agent(team, monkeypatch, capsys, host, text, answer, stdout):
+    found = verdict("test-skip-added")
+    if answer == "block":
+        found.stdout = found.stdout.replace('"symbol": "x"', f'"symbol": {json.dumps(text)}')
+        assert text in found.stdout
+    else:
+        found = subprocess.CompletedProcess([], 2, "", text)
+    monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **k: found)
+    capsys.readouterr()
+    if stdout == "broken":
+        monkeypatch.setattr(sys.stdout, "write", broken_pipe)
+    rc = hook.stop_transport(host, repo=team, payload={}) if host else hook.run_hook_stop(repo=team, payload={})
+    out, err = capsys.readouterr()
+    assert stop_answer_holds(rc, out, err), (rc, out, err)
+    assert (text in out + err) == (stdout == "open")
+    assert rc == (0 if host and stdout == "open" else 2)
+
+
+@pytest.mark.parametrize("host", ["claude-code", "antigravity", "cursor"])
+@pytest.mark.parametrize("total, name", [
+    (2, lambda i: "short"), (17, lambda i: "short"), (25, lambda i: "short"), (25, lambda i: "long/" * 40 + "t.py"),
+    (25, lambda i: "\u0442\u0435\u0441\u0442 \U0001f600" * 12), (25, lambda i: "\u540d" * (1000 if i % 2 else 9)),
+    (3, lambda i: "x" * 5000),
+])
+def test_a_long_block_shows_whole_findings_and_counts_the_rest(team, monkeypatch, capsys, host, total, name):
+    rows = [{"severity": "HARD FAIL", "rule": "goodfence-test-skip-added", "line": i, "file": name(i), "symbol": "x",
+             "expected": "clean", "actual": "violation", "detail": ""} for i in range(1, total + 1)]
+    result = json.dumps({"ok": False, "mode": "team", "hard_fail": total, "findings": rows})
+    monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **k: subprocess.CompletedProcess([], 1, result, ""))
+    capsys.readouterr()
+    assert hook.stop_transport(host, repo=team, payload={"cwd": str(team), "status": "completed"}) == 0
+    out = capsys.readouterr().out
+    assert len(out) <= 4096
+    record = json.loads(out)
+    head, *shown = (record.get("reason") or record["followup_message"]).split("\n")
+    assert f": {total} HARD FAIL(s) detected" in head
+    rest = re.fullmatch(r"  \.\.\. \((\d+) more; run `goodfence check` for full output\)", shown[-1] if shown else "")
+    shown = shown[:-1] if rest else shown
+    assert len(shown) + int(rest[1] if rest else 0) == total
+    assert set(shown) <= {f"  - [{r['rule']}] {r['file']}:{r['line']} x: clean -> violation" for r in rows}
+    if len(name(1)) < 20:
+        assert len(shown) == min(total, 17)
+    elif total == 25:  # As many as fit, not just a few.
+        assert len(shown) >= 5
+
+
 def test_antigravity_clean_block_and_session_caps(team, monkeypatch, capsys):
     rule = []
     monkeypatch.setattr(hook, "run_goodfence_subprocess", lambda *a, **k: verdict(*rule))
@@ -595,9 +650,9 @@ def test_antigravity_record_is_at_most_4096_bytes(team, monkeypatch, capsys):
     capsys.readouterr()
     assert hook.stop_transport("antigravity", payload={"cwd": str(team)}) == 0
     out, err = capsys.readouterr()
-    assert out.isascii() and 4000 < len(out.encode()) <= 4096 and out.endswith("}\n")
+    assert out.isascii() and 3500 < len(out.encode()) <= 4096 and out.endswith("}\n")
     reason = json.loads(out)["reason"]
-    assert reason and err.startswith(reason) and len(reason) < len(err)
+    assert err == reason + "\n" and reason.endswith(" more; run `goodfence check` for full output)")
 
 
 def test_antigravity_broken_stderr_still_delivers_the_block(team, monkeypatch, capsys):

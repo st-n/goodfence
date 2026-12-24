@@ -15,6 +15,7 @@ from goodfence.langs._script_common import Match, ScriptFacts
 from goodfence.langs._shell_lex import ShellLimit, unescape_ansi
 from goodfence.langs.shell import dialect, lex, scan
 from goodfence.script_config import DEFAULT_SCRIPT_CONFIG, ScriptConfig
+from tests._kit import assert_flat_cost
 
 CASES_PATH = Path(__file__).with_name("shell_cases.json")
 CASES_DATA = json.loads(CASES_PATH.read_text(encoding="utf-8"))
@@ -270,27 +271,20 @@ def test_lex_linearity_20k_vs_80k_bytes() -> None:
         spb80 = r80.steps / len(s80)
         assert spb80 <= max(spb20 * 1.5, 4.0), f"{name}: steps/byte grew {spb20:.2f} -> {spb80:.2f}"
 
-        def _best_us_per_byte(src: str) -> float:
-            best = float("inf")
-            for _ in range(5):
-                gc.collect()
-                was_enabled = gc.isenabled()
-                gc.disable()
-                try:
-                    t0 = time.process_time()
-                    lex(src)
-                    dt = max(time.process_time() - t0, 1e-6)
-                finally:
-                    if was_enabled:
-                        gc.enable()
-                best = min(best, dt / len(src))
-            return best
+        assert_flat_cost(name, _cpu_seconds_per_char, s20, s80, limit=2.0)
 
-        us_per_byte_20 = _best_us_per_byte(s20)
-        us_per_byte_80 = _best_us_per_byte(s80)
-        assert us_per_byte_80 < us_per_byte_20 * 2.0, (
-            f"{name}: cpu time/byte doubled ({us_per_byte_20*1e6:.2f} -> {us_per_byte_80*1e6:.2f} us/B)"
-        )
+
+def _cpu_seconds_per_char(src: str) -> float:
+    gc.collect()
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        t0 = time.process_time()
+        lex(src)
+        return max(time.process_time() - t0, 1e-6) / len(src)
+    finally:
+        if was_enabled:
+            gc.enable()
 
 
 def test_deterministic_lexer_fuzzer() -> None:

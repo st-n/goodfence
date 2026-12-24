@@ -16,7 +16,7 @@ These counts are never uploaded. Turn off anytime: goodfence impact --disable-lo
 The public CI Scoreboard is separate and stays off unless you set it up in a repository.
 ```
 
-- **Stays on the machine.** `goodfence impact --enable-local` has no network code path, now or later. A test scans the Python and the Rust sources for network and process code and fails if any appears. The promise covers local counts only: other commands, such as `goodfence review`, make network calls when you ask for them.
+- **Stays on the machine.** `goodfence impact --enable-local` has no network code path, now or later. A test scans the Python and the Rust sources for network and process code and fails if any appears. Goodfence ships zero network transport modules across the CLI (including `goodfence review pack`).
 - **Where.** `$GOODFENCE_STATE_DIR/impact`, else `$XDG_STATE_HOME/goodfence/impact`, else `~/.local/state/goodfence/impact`, mode `0700`, files `0600`, twelve months of monthly counts. The files hold counts and months, no paths, commits or code.
 - **Vetoes.** Counting is off whatever the consent file says when `CI` or `GOODFENCE_NO_LOCAL_METRICS` is set, or the repository carries a `.goodfence-no-local-metrics` marker in the worktree or in `HEAD`. Enabling is refused under a veto.
 - **Admin verbs.** `--disable-local` removes consent and keeps the counts; `--reset-local` removes the counts and keeps consent. Neither needs a TTY, neither creates state.

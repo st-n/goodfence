@@ -1,6 +1,6 @@
 //! Pin status for live checks and verified object snapshots for immutable checks.
 use crate::{
-    authority::{Config, FILES},
+    authority::{Config, FILES, refuse_newer},
     cache::{self, Cache, Key},
     custody,
     facts_types::FileFacts,
@@ -15,8 +15,7 @@ use crate::{
     lease::witness::Witness,
     resolvers::Offsets,
     resolvers::{Sources, classify},
-    types::FenceResult as Result,
-    types::FileIdentity,
+    types::{ErrorKind, FenceError, FenceResult as Result, FileIdentity},
 };
 use gix_hash::ObjectId as Id;
 use gix_object::Kind;
@@ -406,7 +405,17 @@ pub(super) fn snapshot(
             }
         }
     }
+    out.data.get(FILES[0]).map_or(Ok(()), |raw| refuse_newer(raw))?;
     Ok(out)
+}
+/// Runs before any message about refs or merges: only an update helps.
+fn refuse_newer_tree(db: &pack::Database, tree: &git::Tree) -> Result<()> {
+    match tree.get(FILES[0]) {
+        Some(leaf) if matches!(leaf.mode, 0o100644 | 0o100755) => {
+            refuse_newer(&db.batch().get(parse(&leaf.oid)?, Kind::Blob)?)
+        }
+        _ => Ok(()),
+    }
 }
 fn view(a: &Admin, db: &pack::Database, spec: &str) -> Result<View> {
     let mut witness = Witness::load(&a.root, b"", false, true);
@@ -436,10 +445,27 @@ impl Inputs {
         std::mem::take(&mut self.candidate.hits)
     }
 }
+
+pub(super) const TARGET_MISSING: &str = "goodfence-target-missing";
+
+pub(super) fn target_error(message: &str) -> FenceError {
+    FenceError::new(ErrorKind::UnsafeConfig, TARGET_MISSING, message)
+}
+
+fn missing_target() -> FenceError {
+    target_error("ambiguous or missing target")
+}
+
+fn missing_default() -> FenceError {
+    target_error("cannot determine protected target ref: pass `--target <ref>`, \
+        set `target` in `.goodfence/config.toml`, or configure `refs/remotes/origin/HEAD` \
+        (refusing unsafe HEAD~1/@{upstream} fallback)")
+}
+
 fn live_inputs(
     a: &Admin,
     db: &pack::Database,
-    spec: &str,
+    spec: Option<&str>,
     pool: &rayon::ThreadPool,
     cache: &Cache,
     enabled: bool,
@@ -450,17 +476,19 @@ fn live_inputs(
     };
     let options = Live {
         keep,
+        missing_target: if spec.is_some() { missing_target } else { missing_default },
         bytes: Sources::new(),
         pack_first: enabled,
     };
     let (first, (base, candidate)) = scan_with(
         a,
         db,
-        spec,
+        spec.unwrap_or(git::admin::ORIGIN_HEAD),
         &mut witness,
         a.root.dir_identity()?,
         Some(options),
         |v, files, options| {
+            refuse_newer_tree(db, &v.base)?;
             let target = parse(&v.base_id)?;
             if git::admin::Ancestry::new(db, target).bases(parse(&v.head_id)?)? != [target] {
                 return Err(crate::graph::invalid(
@@ -538,8 +566,11 @@ fn acquire(
     check(git::entry(&a.common, "shallow")?.is_none())?;
     let db = pack::Database::open(&a.common, a.cfg.hash, !ci, budget)?;
     if !ci {
+        if let Ok(Some(raw)) = git::optional(&a.root, FILES[0], MAX as u64) {
+            refuse_newer(&raw)?;
+        }
         let (target, bound_head) = match spec {
-            Some(target) => (target.to_owned(), None),
+            Some(target) => (Some(target.to_owned()), None),
             None => {
                 let (target, head) = configured_target(&a, &db)?;
                 (target, Some(head))
@@ -548,7 +579,7 @@ fn acquire(
         if enabled {
             *cache = Cache::open(&a);
         }
-        let input = live_inputs(&a, &db, &target, pool, cache, enabled)?;
+        let input = live_inputs(&a, &db, target.as_deref(), pool, cache, enabled)?;
         if let Some(head) = bound_head
             && parse(&input.head)? != head
         {
@@ -557,7 +588,7 @@ fn acquire(
         return Ok(input);
     }
     let spec = spec.ok_or_else(invalid)?;
-    let target = a.resolve(spec)?;
+    let target = a.try_resolve(spec)?.ok_or_else(missing_target)?;
     let head = a.resolve("HEAD")?;
     let id = db.peel(target.oid)?;
     let bases = git::admin::Ancestry::new(&db, id).bases(head.oid)?;
@@ -566,6 +597,7 @@ fn acquire(
     }
     let original = git::status::tree(&db, head.oid)?;
     let mut authority = git::status::tree(&db, id)?;
+    refuse_newer_tree(&db, &authority)?;
     git::status::audit(&a, &db, &authority)?;
     git::status::audit(&a, &db, &original)?;
     let base = snapshot(&db, &authority, None, pool, cache, false)?;
@@ -615,7 +647,7 @@ fn assemble(first: View, base: Snapshot, candidate: Snapshot, head_records: Opti
 }
 /// The default target comes from the committed configuration, never an
 /// uncommitted edit. Bind it to the same HEAD as the eventual live scan.
-fn configured_target(admin: &Admin, db: &pack::Database) -> Result<(String, Id)> {
+fn configured_target(admin: &Admin, db: &pack::Database) -> Result<(Option<String>, Id)> {
     let head = admin.resolve("HEAD")?.oid;
     let tree = git::status::tree(db, head)?;
     let mut data = Sources::new();
@@ -626,7 +658,7 @@ fn configured_target(admin: &Admin, db: &pack::Database) -> Result<(String, Id)>
     }
     db.recheck(&admin.common)?;
     let cfg = Config::parse(&data)?;
-    Ok((cfg.target.unwrap_or_else(|| git::admin::ORIGIN_HEAD.into()), head))
+    Ok((cfg.target, head))
 }
 #[cfg(test)]
 pub(super) fn inputs(root: &Path, spec: &str, ci: bool) -> Result<Inputs> {

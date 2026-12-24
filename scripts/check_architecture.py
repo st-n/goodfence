@@ -18,8 +18,8 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 SRC = "src/goodfence/"
 # Pin the semantic tables independently of comments, whitespace and S10 activation.
-RANK_HASH = "19481808c025d6f49653719f04d1386ceed1817cef05ecb21f08ea011fd72352"
-LOC_HASH = "ec4dae30b9d9d74ae77bc2168eb4aec8f6fe77b1cd3dbf4771d975b0b310ece3"
+RANK_HASH = "5fb216f631610b9bf9d9daf76589ef0c7eb01b113c01327414024542563d2f0e"
+LOC_HASH = "d2b1b32313fd9c74aca70856e8a95e93dcefaf63309a4e10af28854aef6805bf"
 CACHE_API = {
     "__future__": {"annotations"},
     "hashlib": {"sha256"},
@@ -40,6 +40,26 @@ LOADERS = {
 }
 
 
+_RANK_KEYS = frozenset(f"{i:02}" for i in range(16))
+
+
+def _parse_rank_table(raw, section):
+    if not isinstance(raw, dict):
+        raise ValueError(f"[{section}] must be a table of rank -> module list")
+    parsed = {}
+    for rank_key, group in raw.items():
+        if rank_key not in _RANK_KEYS:
+            raise ValueError(f"invalid rank {rank_key!r} in [{section}]")
+        if not isinstance(group, list) or not all(isinstance(p, str) for p in group):
+            raise ValueError(f"[{section}].{rank_key} must be a list of module paths")
+        rank = int(rank_key)
+        for mod in group:
+            if mod in parsed:
+                raise ValueError(f"duplicate module {mod!r} in [{section}]")
+            parsed[mod] = rank
+    return parsed
+
+
 def manifest(root):
     arch = tomllib.loads((root / "scripts/architecture.toml").read_text("utf-8"))
     limits = tomllib.loads((root / "scripts/loc_limits.toml").read_text("utf-8"))
@@ -50,7 +70,11 @@ def manifest(root):
         raise ValueError("stale rank or defense table (including initializer ranks)")
     if sha256(json.dumps(limits, sort_keys=True).encode()).hexdigest() != LOC_HASH:
         raise ValueError("stale LOC ceiling table")
-    ranks = {p: int(r) for r, group in arch["ranks"].items() for p in group}
+    ranks = _parse_rank_table(arch["ranks"], "ranks")
+    retired = _parse_rank_table(arch.get("retired", {}), "retired")
+    if overlap := ranks.keys() & retired.keys():
+        raise ValueError(f"retired modules still in [ranks]: {sorted(overlap)}")
+    limits["retired"] = retired
     limits["test_suites"] = {p: limits["test_suite_max"][k] for k, p in arch["test_suites"].items()}
     return ranks, arch["defense"], pending, limits
 
@@ -74,8 +98,9 @@ def generate(ranks, defense):
 def sources(root, ranks, pending, limits):
     runtime = root / SRC
     present = {p.relative_to(runtime).as_posix() for p in runtime.rglob("*.py")}
-    missing = ranks.keys() - present
-    extra = present - ranks.keys()
+    expected = ranks.keys() | limits.get("retired", {}).keys()
+    missing = expected - present
+    extra = present - expected
     if missing or extra:
         raise ValueError(f"missing runtime {sorted(missing)}, unlisted runtime {sorted(extra)}")
     paths = {SRC + p for p in present}
@@ -166,7 +191,8 @@ def parents(path):
         yield (parent / "__init__.py").as_posix()
 
 
-def graph(files, ranks, defense):
+def graph(files, ranks, defense, retired=None):
+    all_ranks = {**ranks, **(retired or {})}
     modules = {}
     initializers = {}
     for path in files:
@@ -209,13 +235,13 @@ def graph(files, ranks, defense):
     for src, dst in sorted(explicit | implicit):
         deps[src].add(dst)
         if (src, dst) in explicit:
-            if ranks[dst] >= ranks[src]:
+            if all_ranks[dst] >= all_ranks[src]:
                 errors.append(f"rank inversion {src} -> {dst}")
             for rule, (a, b) in defense.items():
                 if fnmatchcase(SRC + src, a) and fnmatchcase(SRC + dst, b):
                     errors.append(f"{rule}: {src} -> {dst}")
         if (src, dst) in implicit:
-            if ranks[dst] != 0 or (src in initializers and dst not in set(parents(src))):
+            if all_ranks[dst] != 0 or (src in initializers and dst not in set(parents(src))):
                 errors.append(f"implicit initializer rank {src} -> {dst}")
     try:
         tuple(TopologicalSorter(deps).static_order())
@@ -239,7 +265,7 @@ def main():
         print(section, end="")
         return
     files, runtime, repo = sources(ROOT, ranks, pending, limits)
-    edges = graph(files, ranks, defense)
+    edges = graph(files, ranks, defense, limits["retired"])
     config = (ROOT / ".goodfence/config.toml").read_bytes().decode("utf-8")
     wanted = tomllib.loads(section)["layers"]["forbid"]
     actual = tomllib.loads(config)["layers"]["forbid"]

@@ -55,7 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_check.add_argument("--as-of", default=None, help="Override YYYY-MM-DD date for waiver expiry checks")
     p_check.add_argument("--format", choices=("text", "json", "sarif"), dest="fmt", default=None, help="Output format (default: text)")
     p_check.add_argument("--json", action="store_true", dest="as_json", help="Alias for --format json")
-    p_check.add_argument("--output", default=None, help="Write output atomically to PATH (refuses symlinks/dirs)")
+    p_check.add_argument("--output", default=None, help="Write output atomically to PATH (refuses symlinks of the checked project, and any symlink or directory in place of the file)")
     p_check.add_argument("--lease", action=_OnceAction, default=None, metavar="PATH", help="Enforce an out-of-tree task-scope lease")
     p_check.add_argument("--junit", action=_OnceAction, default=None, metavar="PATH", help="Verify active tests against a workspace JUnit XML report")
 
@@ -88,19 +88,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep_format.add_argument("--json", action="store_true", dest="as_json")
     p_rep_format.add_argument("--layer-baseline", action="store_true", help="Export candidate layer baseline rows")
 
-    p_rev = sub.add_parser("review", help="Build sealed Evidence Pack v2 and run blind multi-provider code review")
-    p_rev.add_argument("--with", dest="with_providers", default=None,
-                       help="Comma-separated provider names from ~/.config/goodfence/providers.toml")
+    p_rev = sub.add_parser("review", help="Build offline Evidence Pack v2 (`review pack`)",
+                           description="Use `goodfence review pack [--dry-run]` (`review --dry-run` compatibility alias).")
     p_rev.add_argument("--target", "--base", dest="target", default=None, help="Protected git target ref")
     p_rev.add_argument("--out", type=Path, default=None, help="Output directory strictly outside git repo/admin dirs")
-    p_rev.add_argument("--timeout", type=float, default=120.0,
-                       help="Per-provider wall-clock deadline in seconds (default: 120)")
-    p_rev.add_argument("--dry-run", action="store_true",
-                       help="Seal pack, scan secrets, verify budget, print digest, send nothing")
-
+    p_rev.add_argument("--dry-run", action="store_true", help="Alias for `review pack --dry-run` (seal, scan, print digest)")
     p_rev.add_argument("--include-context", action="store_true", help="Include unchanged context in the evidence pack")
-    p_rev.add_argument("--arbitrate", metavar="PROVIDER", default=None, help="Advisory Round 2: adjudicate the --with findings")
-    p_rev.add_argument("--allow-self-arbitration", action="store_true", help="Allow an adjudicator that is also a reviewer")
     sub.add_parser("allowlist-hash", help="Read fixture bytes from stdin and print review allowlist entries")
 
     p_mig = sub.add_parser("migrate",
@@ -172,7 +165,7 @@ def build_parser() -> argparse.ArgumentParser:
         cmd.add_argument("--shell", choices=("cmd", "powershell", "pwsh", "git-bash"))
     for cmd in (config, test):
         cmd.add_argument("--host", choices=CONFIG_HOST_IDS, required=True)
-    p_stop.add_argument("--host", choices=TRANSPORT_HOST_IDS)
+    p_stop.add_argument("--host", choices=(*TRANSPORT_HOST_IDS, "claude"))  # An older name of claude-code.
     p_stop.add_argument("--repo", type=Path, default=None, help="Repository path (default: .)")
     p_stop.add_argument("--timeout", type=int, default=DEFAULT_STOP_TIMEOUT_S, help="Timeout budget in seconds")
     p_pp = hook_sub.add_parser("pre-push", help="Git pre-push hook (exits 0 silently on unattached worktrees)")

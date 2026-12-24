@@ -7,6 +7,8 @@ from dataclasses import fields
 import datetime
 import hashlib
 import json
+import os
+import subprocess
 import tempfile
 import tokenize
 import tomllib
@@ -590,6 +592,44 @@ def test_accept_tightening_with_code(guard_root, capsys) -> None:
     assert rc == 0 and data["findings"] == []
     notice, = data["notices"]
     assert notice.startswith("[TIGHTENED] ") and "suppression" in notice
+
+
+_REQUIRE_NATIVE = os.environ.get("GOODFENCE_REQUIRE_NATIVE") == "1"
+_INST_GLOBS = (".ruff.toml", "**/AGENTS.md", "**/AGENTS.override.md", "**/CLAUDE.md",
+               "**/CLAUDE.local.md", "**/GEMINI.md", "**/.claude/rules/**", "**/.agents/rules/**")
+@pytest.mark.parametrize("path, action, extra, expected_rc, want_notice", [
+    *((p, "write", "app.py", 1, False) for p in ("AGENTS.md", "pkg/AGENTS.md", "CLAUDE.md", "CLAUDE.local.md",
+        "GEMINI.md", "AGENTS.override.md", ".claude/rules/x.md", ".agents/rules/a.md", "agents.md")),
+    ("AGENTS.md", "delete", "app.py", 1, False), ("AGENTS.md", "rename", "app.py", 1, False),
+    ("AGENTS.md", "write", "", 0, True), ("AGENTS.md", "write", ".ruff.toml", 0, True),
+    ("README.md", "write", "app.py", 0, False)])
+def test_protected_instruction_parity(guard_root, capsys, native_binary,
+                                      path, action, extra, expected_rc, want_notice) -> None:
+    if _REQUIRE_NATIVE or os.environ.get("GOODFENCE_REQUIRE_NATIVE") == "1" or "GOODFENCE_NATIVE_BIN" in os.environ:
+        assert native_binary is not None and os.environ.get("GOODFENCE_NATIVE_BIN", "1")
+    base = {"app.py": "x = 1\n", ".ruff.toml": "[lint]\n", **({} if path == "agents.md" else {"AGENTS.md": "rules\n"})}
+    _guard_repo(guard_root, capsys, _INST_GLOBS, files=base)
+    target = guard_root / path
+    if action == "delete":
+        target.unlink()
+    elif action == "rename":
+        git_run(guard_root, "mv", path, "notes.md")
+    else:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("updated\n", encoding="utf-8")
+    if extra:
+        (guard_root / extra).write_text("x = 2\n" if extra == "app.py" else "[lint]\n# ok\n", encoding="utf-8")
+    runs = [_check_guard_ci(guard_root, capsys)]
+    if native_binary is not None:
+        cmd = [str(native_binary), "check", "--root", ".", "--ci", "--target", "main", "--json", "--no-cache"]
+        proc = subprocess.run(cmd, cwd=guard_root, capture_output=True, text=True, check=False, timeout=30)
+        assert proc.stdout.lstrip().startswith("{"), (proc.stdout, proc.stderr)
+        runs.append((proc.returncode, json.loads(proc.stdout)))
+    assert len(runs) == (2 if native_binary is not None else 1)
+    for rc, data in runs:
+        assert rc == expected_rc and bool(data["notices"]) is want_notice
+        assert {f["severity"] for f in data["findings"]} == ({"HARD FAIL"} if expected_rc else set())
+        assert {f["rule"] for f in data["findings"]} == ({"goodfence-policy-mixed"} if expected_rc else set())
 
 
 @pytest.mark.parametrize("before, after, reasons", [

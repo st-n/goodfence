@@ -207,7 +207,7 @@ where
 #[test]
 fn static_safety_invariants_for_supervisor_and_stop() {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let sup_src = std::fs::read_to_string(manifest_dir.join("src/supervisor/mod.rs")).unwrap();
+    let sup_src = std::fs::read_to_string(manifest_dir.join("src/supervisor/process.rs")).unwrap();
     assert!(sup_src.contains("#![forbid(unsafe_code)]"));
     assert_eq!(
         sup_src.matches("#[allow(clippy::disallowed_methods)]").count(),
@@ -216,7 +216,8 @@ fn static_safety_invariants_for_supervisor_and_stop() {
     );
     assert_eq!(sup_src.matches("Command::new").count(), 1);
 
-    for rel in ["src/stop/mod.rs", "src/stop/adapter.rs", "src/stop/authority.rs", "src/stop/state.rs"] {
+    for rel in ["src/supervisor/mod.rs", "src/supervisor/runtime.rs", "src/supervisor/contract.rs",
+                "src/stop/mod.rs", "src/stop/adapter.rs", "src/stop/authority.rs", "src/stop/state.rs"] {
         let src = std::fs::read_to_string(manifest_dir.join(rel)).unwrap();
         assert!(src.contains("#![forbid(unsafe_code)]"), "missing forbid(unsafe_code) in {rel}");
         assert!(!src.contains("Command::new"), "Command::new forbidden in {rel}");

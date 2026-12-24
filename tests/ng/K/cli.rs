@@ -558,7 +558,7 @@ fn stop_deadline_includes_inspection_and_host_flush() {
         "stop_inspect=sleep:2500",
     );
     assert_eq!(out.exit_code, Some(2));
-    assert!(out.stdout.is_empty() && out.elapsed < Duration::from_secs(2));
+    assert!(out.stdout == b"goodfence: Stop refused, the reason is on stderr\n" && out.elapsed < Duration::from_secs(2));
 }
 
 #[cfg(feature = "failpoints")]

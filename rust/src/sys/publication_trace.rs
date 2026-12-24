@@ -29,6 +29,8 @@ struct Rows {
 struct Log {
     run: Arc<Capture>,
     rows: Rows,
+    // When the active write reached the queue. The ring may drop that event.
+    entered: Option<u64>,
 }
 thread_local! {
     static LOG: RefCell<Option<Log>> = const { RefCell::new(None) };
@@ -51,6 +53,7 @@ impl Capture {
         LOG.set(Some(Log {
             run: self.clone(),
             rows,
+            entered: None,
         }));
         Worker(writer)
     }
@@ -101,7 +104,7 @@ fn record(at: Option<Instant>, tag: &'static str, data: [u64; 4]) -> u32 {
         } else {
             0
         };
-        // Each writer stops on its first error. Keep that terminal status and
+        // Each writer stops on its first unexpected error. Keep that terminal status and
         // error together even on overflow. Any drop invalidates queue replay.
         if log.rows.events.len() == CAP {
             log.rows.events.pop_front();
@@ -109,10 +112,16 @@ fn record(at: Option<Instant>, tag: &'static str, data: [u64; 4]) -> u32 {
         }
         let elapsed = at
             .unwrap_or_else(Instant::now)
-            .checked_duration_since(log.run.start);
+            .checked_duration_since(log.run.start)
+            .map_or(u64::MAX, ns);
+        match tag {
+            "creating" => log.entered = None,
+            "queue" | "take" => _ = log.entered.get_or_insert(elapsed),
+            _ => {}
+        }
         log.rows
             .events
-            .push_back((elapsed.map_or(u64::MAX, ns), seq, tag, data));
+            .push_back((elapsed, seq, tag, data));
         seq
     })
 }
@@ -123,6 +132,19 @@ pub(crate) fn locked(at: Instant, tag: &'static str, data: [u64; 4]) -> u32 {
 
 pub(crate) fn mark(tag: &'static str, value: u64) {
     record(None, tag, [value, 0, 0, 0]);
+}
+
+/// Time from the active write reaching the queue to its expiry there, once.
+/// Creating and flushing the temporary do not count. None if the refused
+/// attempt still had time left before its own deadline.
+pub(crate) fn waited() -> Option<Duration> {
+    LOG.with_borrow_mut(|log| {
+        let log = log.as_mut()?;
+        let entered = log.entered.take()?;
+        let (expired, _, _, [_, left, ..]) = log.rows.events.iter().rfind(|e| e.2 == "expire")?;
+        let waited = expired.checked_sub(entered)?;
+        (*left == 0).then(|| Duration::from_nanos(waited))
+    })
 }
 
 pub(crate) struct OnFailure<'a>(&'a Capture, usize, u16);

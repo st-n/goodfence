@@ -16,8 +16,8 @@
     "model.py",
     "review/__init__.py",
     "review/contract.py",
-    "review/http_child.py",
     "review/secrets.py",
+    "review/storage.py",
     "source_io.py",
     "terminal.py",
     "yaml_subset.py",
@@ -28,6 +28,7 @@
     "blob_facts.py",
     "cache_ir.py",
     "clones.py",
+    "config_sections.py",
     "cycles.py",
     "engine_config.py",
     "langs/_cfamily_lex.py",
@@ -37,13 +38,12 @@
     "langs/_shell_lex.py",
     "layer_config.py",
     "lockfile_config.py",
-    "review/arbitration_contract.py",
-    "review/egress_policy.py",
     "script_config.py",
     "suppressions.py",
 ]
 02 = [
     "config.py",
+    "gate_workflow_facts.py",
     "langs/_cpp_scan.py",
     "langs/_kotlin_expr.py",
     "langs/_pwsh_gate.py",
@@ -78,6 +78,7 @@
 ]
 05 = [
     "agent/drift.py",
+    "agent/session_state.py",
     "baseline.py",
     "langs/cpp.py",
     "langs/csharp.py",
@@ -101,6 +102,7 @@
     "policy_paths.py",
     "ratchet.py",
     "upgrade.py",
+    "verdict_contract.py",
 ]
 07 = [
     "compdb.py",
@@ -124,18 +126,16 @@
     "policy_eval.py",
     "policy_pins.py",
     "policy_rename.py",
-    "review/providers.py",
+    "review/offline.py",
 ]
 10 = [
     "import_session.py",
     "policy.py",
-    "review/runner.py",
 ]
 11 = [
     "bootstrap.py",
     "cpp_import.py",
     "facts.py",
-    "review/arbitrate.py",
     "unity_import.py",
 ]
 12 = [
