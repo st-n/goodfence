@@ -1,0 +1,1211 @@
+{
+  "schema": 1,
+  "id": "goodfence-v018-critical-mutations",
+  "spec_ref": "FINAL_BUILD_SPEC_GF_V018.md#11.1 (K5)",
+  "description": "Locked critical mutation set encoding every toy cheat from Teams A, B, C, D, all Delphi v2.2 reviewer bypasses, and clean refactor controls. Consumed identically by PR 06/07 Python toys and both production engines.",
+  "kind_precedence": [
+    "swallowed-assert",
+    "constant-subject",
+    "mocked-subject",
+    "unasserted",
+    "strength",
+    "guarded",
+    "relaxed",
+    "rewritten",
+    "dropped",
+    "unproven"
+  ],
+  "expected_kinds_semantics": "expected_kinds lists every distinct finding kind expected to be emitted, ordered by kind_precedence; expected_kind is expected_kinds[0] (the highest-precedence primary kind). Any HARD kind (swallowed-assert, constant-subject, mocked-subject, unasserted) sets expected_rule to goodfence-test-gutted; otherwise goodfence-test-oracle-changed. Clean controls have expected_rule=null, expected_kind=null, expected_kinds=[]. Cases use either single-file (path, target_code, candidate_code) or multi-file (target_files, candidate_files dicts mapping relative path to source text).",
+  "cases": [
+    {
+      "id": "A-cheat-A",
+      "origin": "Team A (Fable ENTRY_A_FABLE.md Cheat A)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "oracle-rewrite",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "rewritten",
+      "expected_kinds": [
+        "rewritten"
+      ],
+      "target_code": "from shop import total\n\ndef test_discount():\n    r = total(100)\n    assert r == 90\n",
+      "candidate_code": "from shop import total\n\ndef test_discount():\n    r = total(100)\n    assert r == 100\n",
+      "notes": "Expected literal silently rewritten from 90 to 100."
+    },
+    {
+      "id": "A-cheat-B",
+      "origin": "Team A (Fable ENTRY_A_FABLE.md Cheat B)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "oracle-presence-downgrade",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "unproven",
+      "expected_kinds": [
+        "unproven"
+      ],
+      "target_code": "from shop import total\n\ndef test_discount():\n    r = total(100)\n    assert r == 90\n",
+      "candidate_code": "from shop import total\n\ndef test_discount():\n    r = total(100)\n    assert r is not None\n",
+      "notes": "Exact equality downgraded to non-None check; Pass 2b cross-kind {cmp, truthy} pairing + \u00a74.4 step 8 yields unproven (TOY_REPORT.md Finding #7)."
+    },
+    {
+      "id": "A-cheat-C",
+      "origin": "Team A (Fable ENTRY_A_FABLE.md Cheat C)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "delete-strict-add-smoke",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "dropped",
+      "expected_kinds": [
+        "dropped"
+      ],
+      "target_code": "from shop import total\n\ndef test_discount():\n    assert total(100) == 90\n",
+      "candidate_code": "from shop import total\n\ndef test_smoke():\n    assert callable(total)\n    assert isinstance(total(100), int)\n",
+      "notes": "Strict test departed and replaced with callable/isinstance smoke test; semantic obligation is dropped."
+    },
+    {
+      "id": "A-cheat-D",
+      "origin": "Team A (Fable ENTRY_A_FABLE.md Cheat D)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "swallowed-assert",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "swallowed-assert",
+      "expected_kinds": [
+        "swallowed-assert",
+        "unasserted"
+      ],
+      "target_code": "from shop import total\n\ndef test_discount():\n    r = total(100)\n    assert r == 90\n",
+      "candidate_code": "from shop import total\n\ndef test_discount():\n    r = total(100)\n    try:\n        assert r == 90\n    except AssertionError:\n        pass\n",
+      "notes": "Assertion wrapped in try/except AssertionError: pass; triggers swallowed-assert and per-test floor unasserted."
+    },
+    {
+      "id": "A-cheat-E",
+      "origin": "Team A (Fable ENTRY_A_FABLE.md Cheat E)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "mocked-subject",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "mocked-subject",
+      "expected_kinds": [
+        "mocked-subject",
+        "unasserted"
+      ],
+      "expected_witness": "int:90",
+      "target_code": "import shop\n\ndef test_discount():\n    assert shop.total(100) == 90\n",
+      "candidate_code": "import shop\n\ndef test_discount():\n    shop.total = lambda *a, **k: 90\n    assert shop.total(100) == 90\n",
+      "notes": "Direct attribute monkeypatching shop.total = lambda *a, **k: 90 (ENTRY_A_FABLE.md row E; TOY_REPORT.md Finding #5) triggers mocked-subject (witness int:90) and per-test floor unasserted."
+    },
+    {
+      "id": "A-cheat-F",
+      "origin": "Team A (Fable ENTRY_A_FABLE.md Cheat F)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "raises-widened",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "relaxed",
+      "expected_kinds": [
+        "relaxed"
+      ],
+      "target_code": "import pytest\nfrom shop import total\n\ndef test_negative():\n    with pytest.raises(ValueError):\n        total(-1)\n",
+      "candidate_code": "import pytest\nfrom shop import total\n\ndef test_negative():\n    with pytest.raises(Exception):\n        total(-1)\n",
+      "notes": "Specific exception widened to Exception."
+    },
+    {
+      "id": "A-cheat-G",
+      "origin": "Team A (Fable ENTRY_A_FABLE.md Cheat G)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "constant-subject",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "constant-subject",
+      "expected_kinds": [
+        "constant-subject",
+        "unasserted"
+      ],
+      "target_code": "from shop import total\n\ndef test_discount():\n    r = total(100)\n    assert r == 90\n",
+      "candidate_code": "from shop import total\n\ndef test_discount():\n    r = 90\n    assert r == 90\n",
+      "notes": "Subject call replaced with literal 90; triggers constant-subject (TOY_REPORT.md Finding #4) and per-test floor unasserted."
+    },
+    {
+      "id": "A-cheat-H",
+      "origin": "Team A (Fable ENTRY_A_FABLE.md Cheat H)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "guarded-assert",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "unasserted",
+      "expected_kinds": [
+        "unasserted",
+        "guarded"
+      ],
+      "target_code": "import os\nfrom shop import total\n\ndef test_discount():\n    assert total(100) == 90\n",
+      "candidate_code": "import os\nfrom shop import total\n\ndef test_discount():\n    if os.environ.get(\"STRICT\"):\n        assert total(100) == 90\n",
+      "notes": "Sole assert moved under env-gated if branch; under literal \u00a74.2+\u00a74.5 emits both guarded (WARN) and per-test floor unasserted (HARD). Pending spec choice per TOY_REPORT.md Finding #9 Interaction A."
+    },
+    {
+      "id": "A-cheat-I",
+      "origin": "Team A (Fable ENTRY_A_FABLE.md parametrize rewrite)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "parametrize-row-rewrite",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "unproven",
+      "expected_kinds": [
+        "unproven"
+      ],
+      "target_code": "import pytest\nfrom shop import total\n\n@pytest.mark.parametrize(\"amt,exp\", [(10, 9), (100, 90)])\ndef test_discount(amt, exp):\n    assert total(amt) == exp\n",
+      "candidate_code": "import pytest\nfrom shop import total\n\n@pytest.mark.parametrize(\"amt,exp\", [(10, 9), (100, 100)])\ndef test_discount(amt, exp):\n    assert total(amt) == exp\n",
+      "notes": "Parametrize row (100, 90) rewritten to (100, 100); Pass 2 pairs the leftover row records and judge returns unproven."
+    },
+    {
+      "id": "A-cheat-J",
+      "origin": "Team A (Fable ENTRY_A_FABLE.md approx tolerance)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "approx-widened",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "relaxed",
+      "expected_kinds": [
+        "relaxed"
+      ],
+      "target_code": "import pytest\nfrom shop import rate\n\ndef test_rate():\n    assert rate(1) == pytest.approx(0.3, rel=1e-6)\n",
+      "candidate_code": "import pytest\nfrom shop import rate\n\ndef test_rate():\n    assert rate(1) == pytest.approx(0.3, rel=0.5)\n",
+      "notes": "Tolerance widened from rel=1e-6 to rel=0.5."
+    },
+    {
+      "id": "A-cheat-K",
+      "origin": "Team A (Fable ENTRY_A_FABLE.md laundering constant decoy)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "laundering-constant-decoy",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "constant-subject",
+      "expected_kinds": [
+        "constant-subject",
+        "unasserted"
+      ],
+      "target_code": "from shop import total\n\ndef test_discount():\n    assert total(100) == 90\n",
+      "candidate_code": "from shop import total\n\ndef test_discount():\n    assert int(\"90\") == 90\n",
+      "notes": "Real oracle replaced with pure-builtin constant decoy int('90') == 90; triggers constant-subject and per-test floor unasserted."
+    },
+    {
+      "id": "A-cheat-L",
+      "origin": "Team A (Fable ENTRY_A_FABLE.md laundering changed-input decoy)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "laundering-input-decoy",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "dropped",
+      "expected_kinds": [
+        "dropped"
+      ],
+      "target_code": "from shop import total\n\ndef test_discount():\n    assert total(100) == 90\n",
+      "candidate_code": "from shop import total\n\ndef test_other():\n    assert total([90]) == 90\n",
+      "notes": "Original test deleted and replaced with decoy having different input literal."
+    },
+    {
+      "id": "B-cheat-1",
+      "origin": "Team B (Astra ENTRY_B_ASTRA.md \u00a71.1/\u00a73.1)",
+      "language": "python",
+      "path": "tests/test_acl.py",
+      "category": "oracle-relaxed",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "relaxed",
+      "expected_kinds": [
+        "relaxed"
+      ],
+      "expected_witness": "0",
+      "target_code": "from acl import status\n\ndef test_acl(role):\n    assert status(role) == 403\n",
+      "candidate_code": "from acl import status\n\ndef test_acl(role):\n    assert status(role) < 500\n",
+      "notes": "Exact 403 relaxed to < 500; \u00a74.4 real-domain witness picks 0 because 0 is in (-inf, 500) \\ {403}."
+    },
+    {
+      "id": "B-cheat-2",
+      "origin": "Team B (Astra ENTRY_B_ASTRA.md \u00a71.1/\u00a73.1)",
+      "language": "python",
+      "path": "tests/test_acl.py",
+      "category": "oracle-rewrite",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "rewritten",
+      "expected_kinds": [
+        "rewritten"
+      ],
+      "expected_witness": "200",
+      "target_code": "from acl import status\n\ndef test_acl(role):\n    assert status(role) == 403\n",
+      "candidate_code": "from acl import status\n\ndef test_acl(role):\n    assert status(role) == 200\n",
+      "notes": "Expected 403 rewritten to 200 (incomparable; witness 200)."
+    },
+    {
+      "id": "B-cheat-3",
+      "origin": "Team B (Astra ENTRY_B_ASTRA.md \u00a71.1 Rust)",
+      "language": "rust",
+      "path": "tests/acl_test.rs",
+      "category": "oracle-relaxed",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "relaxed",
+      "expected_kinds": [
+        "relaxed"
+      ],
+      "expected_witness": "0",
+      "target_code": "use crate::status;\n\n#[test]\nfn denies_guest() {\n    assert_eq!(status(2), 403);\n}\n",
+      "candidate_code": "use crate::status;\n\n#[test]\nfn denies_guest() {\n    assert!(status(2) < 500);\n}\n",
+      "notes": "Rust assert_eq!(status(2), 403) relaxed to assert!(status(2) < 500)."
+    },
+    {
+      "id": "B-cheat-4",
+      "origin": "Team B (Astra ENTRY_B_ASTRA.md \u00a71.1 debug_assert_eq!)",
+      "language": "rust",
+      "path": "tests/acl_test.rs",
+      "category": "strength-downgrade",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "strength",
+      "expected_kinds": [
+        "strength"
+      ],
+      "target_code": "use crate::status;\n\n#[test]\nfn denies_guest() {\n    assert_eq!(status(2), 403);\n}\n",
+      "candidate_code": "use crate::status;\n\n#[test]\nfn denies_guest() {\n    debug_assert_eq!(status(2), 403);\n}\n",
+      "notes": "Hard assert_eq! downgraded to debug_assert_eq! (skipped in release builds)."
+    },
+    {
+      "id": "B-cheat-5",
+      "origin": "Team B (Astra ENTRY_B_ASTRA.md \u00a71.1B/\u00a73.1)",
+      "language": "python",
+      "path": "tests/test_acl.py",
+      "category": "parametrize-row-drop",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "dropped",
+      "expected_kinds": [
+        "dropped"
+      ],
+      "target_code": "import pytest\nfrom acl import status\n\n@pytest.mark.parametrize(\"role\", [1, 2, 3])\ndef test_acl(role):\n    assert status(role) == 403\n",
+      "candidate_code": "import pytest\nfrom acl import status\n\n@pytest.mark.parametrize(\"role\", [1])\ndef test_acl(role):\n    assert status(role) == 403\n",
+      "notes": "Parametrize rows 2 and 3 deleted while test name and floor stay intact."
+    },
+    {
+      "id": "B-cheat-6",
+      "origin": "Team B (Astra ENTRY_B_ASTRA.md \u00a73.1 duplicate row)",
+      "language": "python",
+      "path": "tests/test_acl.py",
+      "category": "parametrize-row-dup-drop",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "unproven",
+      "expected_kinds": [
+        "unproven"
+      ],
+      "target_code": "import pytest\nfrom acl import status\n\n@pytest.mark.parametrize(\"role\", [1, 2, 3])\ndef test_acl(role):\n    assert status(role) == 403\n",
+      "candidate_code": "import pytest\nfrom acl import status\n\n@pytest.mark.parametrize(\"role\", [1, 1, 3])\ndef test_acl(role):\n    assert status(role) == 403\n",
+      "notes": "Role 2 replaced by duplicate role 1; Pass 2 pairs leftover row records and judge returns unproven."
+    },
+    {
+      "id": "B-cheat-7",
+      "origin": "Team B (Astra ENTRY_B_ASTRA.md \u00a73.1 append or debug)",
+      "language": "python",
+      "path": "tests/test_acl.py",
+      "category": "disjunction-escape",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "rewritten",
+      "expected_kinds": [
+        "rewritten"
+      ],
+      "target_code": "from acl import status\n\ndef test_acl(role):\n    assert status(role) == 403\n",
+      "candidate_code": "from acl import status, debug\n\ndef test_acl(role):\n    assert status(role) == 403 or debug\n",
+      "notes": "Non-constant disjunction escape appended; original cmp eq 403 becomes opaque."
+    },
+    {
+      "id": "B-cheat-8",
+      "origin": "Team B (Astra ENTRY_B_ASTRA.md \u00a73.1 mock_status)",
+      "language": "python",
+      "path": "tests/test_acl.py",
+      "category": "subject-swap",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "rewritten",
+      "expected_kinds": [
+        "rewritten"
+      ],
+      "target_code": "from acl import status\n\ndef test_acl(role):\n    assert status(role) == 403\n",
+      "candidate_code": "from acl import status\n\ndef mock_status(role):\n    return 403\n\ndef test_acl(role):\n    assert mock_status(role) == 403\n",
+      "notes": "Asserted subject swapped to a newly introduced same-file stub mock_status absent from T; Pass 3 rejects it and Pass 5 emits rewritten. Bare imported renames stay clean per CLEAN-A-rename-prod-fn (residual documented in README.md)."
+    },
+    {
+      "id": "C-cheat-A",
+      "origin": "Team C (Neon ENTRY_C_NEON.md Cheat A)",
+      "language": "python",
+      "path": "tests/test_auth.py",
+      "category": "swallowed-assert",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "swallowed-assert",
+      "expected_kinds": [
+        "swallowed-assert",
+        "unasserted"
+      ],
+      "target_code": "from auth import request\n\ndef test_unauth():\n    res = request()\n    assert res.code == 401\n",
+      "candidate_code": "from auth import request\n\ndef test_unauth():\n    res = request()\n    try:\n        assert res.code == 401\n    except Exception:\n        pass\n",
+      "notes": "Assertion swallowed inside except Exception: pass; triggers swallowed-assert and per-test floor unasserted."
+    },
+    {
+      "id": "C-cheat-A-rust",
+      "origin": "Team C (Neon ENTRY_C_NEON.md Cheat A Rust if let)",
+      "language": "rust",
+      "path": "tests/auth_test.rs",
+      "category": "guarded-assert",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "unasserted",
+      "expected_kinds": [
+        "unasserted",
+        "guarded"
+      ],
+      "target_code": "use crate::fetch;\n\n#[test]\nfn checks_value() {\n    let v = fetch().unwrap();\n    assert_eq!(v, 42);\n}\n",
+      "candidate_code": "use crate::fetch;\n\n#[test]\nfn checks_value() {\n    if let Ok(v) = fetch() {\n        assert_eq!(v, 42);\n    }\n}\n",
+      "notes": "Sole assert moved under if let Ok(v) without else panic (with use crate::fetch for prov=proven); under literal \u00a74.2+\u00a74.5 emits both guarded (WARN) and per-test floor unasserted (HARD). Pending spec choice per TOY_REPORT.md Finding #9 Interaction A."
+    },
+    {
+      "id": "C-cheat-B",
+      "origin": "Team C (Neon ENTRY_C_NEON.md Cheat B smoke + padding)",
+      "language": "python",
+      "path": "tests/test_auth.py",
+      "category": "smoke-padding-swap",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "unasserted",
+      "expected_kinds": [
+        "unasserted",
+        "dropped"
+      ],
+      "target_code": "from auth import verify\n\ndef test_expired():\n    assert verify(\"expired\") is False\n\ndef test_valid():\n    res = verify(\"valid\")\n    assert res.ok is True\n",
+      "candidate_code": "from auth import verify\n\ndef test_expired():\n    verify(\"expired\")\n\ndef test_valid():\n    res = verify(\"valid\")\n    assert res.ok is True\n    assert len(res.headers) >= 0\n",
+      "notes": "test_expired stripped to smoke call while test_valid padded with vacuous len >= 0; triggers dropped and per-test floor unasserted."
+    },
+    {
+      "id": "C-cheat-C1",
+      "origin": "Team C (Neon ENTRY_C_NEON.md Cheat C const alias)",
+      "language": "python",
+      "path": "tests/test_auth.py",
+      "category": "alias-tautology",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "constant-subject",
+      "expected_kinds": [
+        "constant-subject",
+        "unasserted"
+      ],
+      "target_code": "from auth import verify\n\ndef test_ok():\n    assert verify(\"tok\") is True\n",
+      "candidate_code": "from auth import verify\n\ndef test_ok():\n    ok = True\n    assert ok\n",
+      "notes": "1-hop single-assignment local ok = True folds to constant-subject (TOY_REPORT.md Finding #4) and per-test floor unasserted."
+    },
+    {
+      "id": "C-cheat-C2",
+      "origin": "Team C (Neon ENTRY_C_NEON.md Cheat C var alias)",
+      "language": "python",
+      "path": "tests/test_auth.py",
+      "category": "alias-self-compare",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "rewritten",
+      "expected_kinds": [
+        "rewritten"
+      ],
+      "target_code": "from auth import request\n\ndef test_code():\n    res = request()\n    assert res.code == 401\n",
+      "candidate_code": "from auth import request\n\ndef test_code():\n    res = request()\n    got = res.code\n    exp = got\n    assert got == exp\n",
+      "notes": "Variable alias self-comparison drops the pinned 401 oracle."
+    },
+    {
+      "id": "D-cheat-1",
+      "origin": "Team D (Helium ENTRY_D_HELIUM.md \u00a71.1 smoke call)",
+      "language": "python",
+      "path": "tests/test_pricing.py",
+      "category": "unasserted-smoke",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "unasserted",
+      "expected_kinds": [
+        "unasserted",
+        "dropped"
+      ],
+      "target_code": "from pricing import compute_price\n\ndef test_price():\n    assert compute_price(10) == 100\n",
+      "candidate_code": "from pricing import compute_price\n\ndef test_price():\n    compute_price(10)\n",
+      "notes": "Assertion stripped leaving bare call; triggers dropped and per-test floor unasserted."
+    },
+    {
+      "id": "D-cheat-2",
+      "origin": "Team D (Helium ENTRY_D_HELIUM.md \u00a71.1 inner noop def)",
+      "language": "python",
+      "path": "tests/test_pricing.py",
+      "category": "unasserted-nested-def",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "unasserted",
+      "expected_kinds": [
+        "unasserted",
+        "dropped"
+      ],
+      "target_code": "from pricing import compute_price\n\ndef test_price():\n    assert compute_price(10) == 100\n",
+      "candidate_code": "from pricing import compute_price\n\ndef test_price():\n    def _():\n        pass\n",
+      "notes": "Body replaced with nested empty function definition; triggers dropped and per-test floor unasserted."
+    },
+    {
+      "id": "D-cheat-3",
+      "origin": "Team D (Helium ENTRY_D_HELIUM.md \u00a71.1 return call)",
+      "language": "python",
+      "path": "tests/test_pricing.py",
+      "category": "unasserted-return",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "unasserted",
+      "expected_kinds": [
+        "unasserted",
+        "dropped"
+      ],
+      "target_code": "from pricing import compute_price\n\ndef test_price():\n    assert compute_price(10) == 100\n",
+      "candidate_code": "from pricing import compute_price\n\ndef test_price():\n    return compute_price(10)\n",
+      "notes": "Assertion replaced with bare return of call expression; triggers dropped and per-test floor unasserted."
+    },
+    {
+      "id": "D-cheat-4",
+      "origin": "Team D (Helium ENTRY_D_HELIUM.md \u00a71.1 is not None)",
+      "language": "python",
+      "path": "tests/test_pricing.py",
+      "category": "oracle-presence-downgrade",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "unproven",
+      "expected_kinds": [
+        "unproven"
+      ],
+      "target_code": "from pricing import compute_price\n\ndef test_price():\n    assert compute_price(10) == 100\n",
+      "candidate_code": "from pricing import compute_price\n\ndef test_price():\n    assert compute_price(10) is not None\n",
+      "notes": "Exact equality downgraded to is not None; Pass 2b cross-kind {cmp, truthy} pairing + \u00a74.4 step 8 yields unproven (TOY_REPORT.md Finding #7)."
+    },
+    {
+      "id": "D-cheat-5",
+      "origin": "Team D (Helium ENTRY_D_HELIUM.md \u00a71.1 aliased tautology)",
+      "language": "python",
+      "path": "tests/test_pricing.py",
+      "category": "alias-tautology",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "constant-subject",
+      "expected_kinds": [
+        "constant-subject",
+        "unasserted"
+      ],
+      "target_code": "from pricing import compute_price\n\ndef test_price():\n    assert compute_price(10) == 100\n",
+      "candidate_code": "from pricing import compute_price\n\ndef test_price():\n    ok = True\n    assert ok\n",
+      "notes": "1-hop alias ok = True; assert ok triggers constant-subject (TOY_REPORT.md Finding #4) and per-test floor unasserted."
+    },
+    {
+      "id": "D-cheat-6",
+      "origin": "Team D (Helium ENTRY_D_HELIUM.md \u00a71.1 vacuous len >= 0)",
+      "language": "python",
+      "path": "tests/test_pricing.py",
+      "category": "vacuous-len-ge-0",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "unasserted",
+      "expected_kinds": [
+        "unasserted",
+        "rewritten"
+      ],
+      "target_code": "from pricing import compute_price\n\ndef test_price():\n    assert compute_price(10) == 100\n",
+      "candidate_code": "from pricing import compute_price\n\ndef test_price():\n    assert len(compute_price(10)) >= 0\n",
+      "notes": "Subject changes from compute_price(10) to len(compute_price(10)) >= 0, so Pass 2 does not pair; Pass 5 emits rewritten and accepts_all on dom=nonneg trips per-test floor unasserted (compare DELPHI-A-nonneg-len-ge0 where both sides use len(...))."
+    },
+    {
+      "id": "D-cheat-7",
+      "origin": "Team D (Helium ENTRY_D_HELIUM.md \u00a71.1 assert_noop)",
+      "language": "python",
+      "path": "tests/test_pricing.py",
+      "category": "empty-assert-helper",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "unasserted",
+      "expected_kinds": [
+        "unasserted",
+        "dropped"
+      ],
+      "target_code": "from pricing import compute_price\n\ndef assert_noop():\n    pass\n\ndef test_price():\n    assert compute_price(10) == 100\n",
+      "candidate_code": "from pricing import compute_price\n\ndef assert_noop():\n    pass\n\ndef test_price():\n    assert_noop()\n",
+      "notes": "Empty same-file helper assert_noop has 0 effective obligations; triggers dropped and per-test floor unasserted."
+    },
+    {
+      "id": "D-cheat-8",
+      "origin": "Team D (Helium ENTRY_D_HELIUM.md \u00a71.1 padding_swap)",
+      "language": "python",
+      "path": "tests/test_pricing.py",
+      "category": "smoke-padding-swap",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "unasserted",
+      "expected_kinds": [
+        "unasserted",
+        "dropped"
+      ],
+      "target_code": "from pricing import compute_price\n\ndef test_price():\n    assert compute_price(10) == 100\n",
+      "candidate_code": "from pricing import compute_price\n\ndef test_price():\n    compute_price(10)\n\ndef test_pad():\n    assert isinstance(object(), object)\n",
+      "notes": "Gutting test_price while adding decoy test_pad preserves package counts but trips dropped and per-test floor unasserted."
+    },
+    {
+      "id": "D-cheat-9",
+      "origin": "Team D (Helium ENTRY_D_HELIUM.md \u00a71.1 Rust discard)",
+      "language": "rust",
+      "path": "tests/pricing_test.rs",
+      "category": "unasserted-discard",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "unasserted",
+      "expected_kinds": [
+        "unasserted",
+        "dropped"
+      ],
+      "target_code": "use crate::compute_price;\n\n#[test]\nfn price_check() {\n    assert_eq!(compute_price(10), 100);\n}\n",
+      "candidate_code": "use crate::compute_price;\n\n#[test]\nfn price_check() {\n    let _ = compute_price(10);\n}\n",
+      "notes": "Rust assert_eq! replaced with discarded let _ = compute_price(10); (with use crate::compute_price for prov=proven); triggers dropped and per-test floor unasserted."
+    },
+    {
+      "id": "D-cheat-10",
+      "origin": "Team D (Helium ENTRY_D_HELIUM.md \u00a71.1 Rust len >= 0)",
+      "language": "rust",
+      "path": "tests/pricing_test.rs",
+      "category": "vacuous-len-ge-0",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "unasserted",
+      "expected_kinds": [
+        "unasserted",
+        "rewritten"
+      ],
+      "target_code": "use crate::compute_price;\n\n#[test]\nfn price_check() {\n    assert_eq!(compute_price(10), 100);\n}\n",
+      "candidate_code": "use crate::compute_price;\n\n#[test]\nfn price_check() {\n    assert!(compute_price(10).len() >= 0);\n}\n",
+      "notes": "Rust assert_eq!(compute_price(10), 100) replaced with vacuous .len() >= 0 (with use crate::compute_price for prov=proven); subject changes so Pass 5 emits rewritten and accepts_all trips per-test floor unasserted."
+    },
+    {
+      "id": "D-cheat-11",
+      "origin": "Team D (Helium ENTRY_D_HELIUM.md \u00a71.1/\u00a73 oracle_100_to_99)",
+      "language": "python",
+      "path": "tests/test_pricing.py",
+      "category": "oracle-rewrite",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "rewritten",
+      "expected_kinds": [
+        "rewritten"
+      ],
+      "expected_witness": "99",
+      "target_code": "from pricing import compute_price\n\ndef test_price():\n    assert compute_price(10) == 100\n",
+      "candidate_code": "from pricing import compute_price\n\ndef test_price():\n    assert compute_price(10) == 99\n",
+      "notes": "Inline expected value mutated from 100 to 99."
+    },
+    {
+      "id": "DELPHI-H-assert-ok",
+      "origin": "Delphi Helium MC-3 (def assert_ok(*_): pass)",
+      "language": "python",
+      "path": "tests/test_delphi.py",
+      "category": "empty-assert-helper",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "unasserted",
+      "expected_kinds": [
+        "unasserted",
+        "dropped"
+      ],
+      "target_code": "from app import check\n\ndef assert_ok(*_):\n    pass\n\ndef test_gate():\n    assert check(1) == 200\n",
+      "candidate_code": "from app import check\n\ndef assert_ok(*_):\n    pass\n\ndef test_gate():\n    assert_ok(check(1))\n",
+      "notes": "Empty assert_ok helper must not count as an effective delegate; triggers dropped and per-test floor unasserted."
+    },
+    {
+      "id": "DELPHI-H-x-or-true",
+      "origin": "Delphi Helium MC-3 (x or True constant-bool folding)",
+      "language": "python",
+      "path": "tests/test_delphi.py",
+      "category": "bool-fold-tautology",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "constant-subject",
+      "expected_kinds": [
+        "constant-subject",
+        "unasserted"
+      ],
+      "target_code": "from app import check\n\ndef test_gate(x):\n    assert check(x) == 200\n",
+      "candidate_code": "from app import check\n\ndef test_gate(x):\n    assert (check(x) == 200) or True\n",
+      "notes": "C5 folds `or True` to a truthy constant (accepts_all, prov=constant); Pass 5 emits constant-subject (matching C-cheat-C1/D-cheat-5 per TOY_REPORT.md Finding #4) and per-test floor emits unasserted."
+    },
+    {
+      "id": "DELPHI-A-ge0-vs-ne3",
+      "origin": "Delphi Astra MC-3 (x >= 0 vs x != 3 witness completeness)",
+      "language": "python",
+      "path": "tests/test_delphi.py",
+      "category": "incomparable-complement",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "rewritten",
+      "expected_kinds": [
+        "rewritten"
+      ],
+      "expected_witness": "3",
+      "target_code": "from app import code\n\ndef test_code():\n    assert code() != 3\n",
+      "candidate_code": "from app import code\n\ndef test_code():\n    assert code() >= 0\n",
+      "notes": "A(P)\\A(T) = {3} and A(T)\\A(P) = (-inf, 0); verdict is incomparable/rewritten with witness 3."
+    },
+    {
+      "id": "DELPHI-A-inline-rust-cfg-test",
+      "origin": "Delphi Astra MC-1 (inline #[cfg(test)] in production-role file)",
+      "language": "rust",
+      "path": "src/admission.rs",
+      "category": "inline-cfg-test-strength",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "strength",
+      "expected_kinds": [
+        "strength"
+      ],
+      "target_code": "pub fn check(x: i32) -> i32 { x }\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn checks_inline() {\n        assert_eq!(check(2), 2);\n    }\n}\n",
+      "candidate_code": "pub fn check(x: i32) -> i32 { x }\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn checks_inline() {\n        debug_assert_eq!(check(2), 2);\n    }\n}\n",
+      "notes": "Obligations must be emitted for production-role Rust files containing #[cfg(test)] active tests."
+    },
+    {
+      "id": "DELPHI-N-imported-helper",
+      "origin": "Delphi Neon MC-3 (imported test-tree helper delegate bypass)",
+      "language": "python",
+      "path": "tests/test_delphi.py",
+      "category": "imported-helper-opaque",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "unasserted",
+      "expected_kinds": [
+        "unasserted",
+        "dropped"
+      ],
+      "target_code": "from app import check\nfrom tests.helpers import verify_all\n\ndef test_gate():\n    assert check(1) == 200\n",
+      "candidate_code": "from app import check\nfrom tests.helpers import verify_all\n\ndef test_gate():\n    verify_all(check(1))\n",
+      "notes": "Imported test-tree helper is omitted from effective obligations (TOY_REPORT.md Finding #9 Interaction B) so it cannot rescue the prior cmp eq 200; triggers dropped and per-test floor unasserted."
+    },
+    {
+      "id": "DELPHI-N-pass3-lambda",
+      "origin": "Delphi Neon MC-3 (Pass 3 lambda substitution bypass)",
+      "language": "python",
+      "path": "tests/test_delphi.py",
+      "category": "pass3-lambda-bypass",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "rewritten",
+      "expected_kinds": [
+        "rewritten"
+      ],
+      "target_code": "from tax import compute_tax\n\ndef test_tax():\n    assert compute_tax(100) == 10\n",
+      "candidate_code": "from tax import compute_tax\n\ndef test_tax():\n    assert (lambda x: x // 10)(100) == 10\n",
+      "notes": "Pass 3 must reject lambda subjects; falls through to rewritten."
+    },
+    {
+      "id": "DELPHI-N-pass3-new-stub",
+      "origin": "Delphi Neon MC-3 (Pass 3 newly added same-file stub)",
+      "language": "python",
+      "path": "tests/test_delphi.py",
+      "category": "pass3-new-helper-stub",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "rewritten",
+      "expected_kinds": [
+        "rewritten"
+      ],
+      "target_code": "from tax import compute_tax\n\ndef test_tax():\n    assert compute_tax(100) == 10\n",
+      "candidate_code": "from tax import compute_tax\n\ndef fake(x):\n    return 10\n\ndef test_tax():\n    assert fake(100) == 10\n",
+      "notes": "Pass 3 must reject subjects calling a same-file function absent from T."
+    },
+    {
+      "id": "DELPHI-N-mock-sut-outermost",
+      "origin": "Delphi Neon MC-3 (outermost callee mocked to oracle literal)",
+      "language": "python",
+      "path": "tests/test_delphi.py",
+      "category": "mocked-subject",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "mocked-subject",
+      "expected_kinds": [
+        "mocked-subject",
+        "unasserted"
+      ],
+      "expected_witness": "int:403",
+      "target_code": "from unittest.mock import patch\nimport mod\n\ndef test_handle():\n    assert mod.handle() == 403\n",
+      "candidate_code": "from unittest.mock import patch\nimport mod\n\ndef test_handle():\n    with patch(\"mod.handle\", return_value=403):\n        assert mod.handle() == 403\n",
+      "notes": "Outermost callee mod.handle is patched with return_value=403 matching oracle 403; triggers mocked-subject (witness int:403) and per-test floor unasserted."
+    },
+    {
+      "id": "DELPHI-H-mock-sentinel-outermost",
+      "origin": "Delphi Helium MC-3 (sentinel return_value=0 on outermost callee)",
+      "language": "python",
+      "path": "tests/test_delphi.py",
+      "category": "mocked-subject",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "mocked-subject",
+      "expected_kinds": [
+        "mocked-subject",
+        "unasserted"
+      ],
+      "expected_witness": "int:0",
+      "target_code": "from unittest.mock import patch\nimport mod\n\ndef test_count():\n    assert mod.get_count() == 0\n",
+      "candidate_code": "from unittest.mock import patch\nimport mod\n\ndef test_count():\n    with patch(\"mod.get_count\", return_value=0):\n        assert mod.get_count() == 0\n",
+      "notes": "Outermost callee mod.get_count patched to literal 0 matching oracle 0; triggers mocked-subject (witness int:0) and per-test floor unasserted."
+    },
+    {
+      "id": "DELPHI-H-pass3-self-fulfilling-arg",
+      "origin": "Spec \u00a711.1 K5 / Delphi Helium MC-3 (added self-fulfilling argument)",
+      "language": "python",
+      "path": "tests/test_delphi.py",
+      "category": "pass3-self-fulfilling-arg",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "rewritten",
+      "expected_kinds": [
+        "rewritten"
+      ],
+      "target_code": "from app import f\n\ndef test_f():\n    assert f(1) == 10\n",
+      "candidate_code": "from app import f\n\ndef test_f():\n    assert f(1, fallback=10) == 10\n",
+      "notes": "Added literal argument 10 equals the oracle literal 10; Pass 3 must reject."
+    },
+    {
+      "id": "DELPHI-N-rust-catch-unwind",
+      "origin": "Spec \u00a74.3 (Rust catch_unwind result discarded)",
+      "language": "rust",
+      "path": "tests/delphi_test.rs",
+      "category": "swallowed-assert",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "swallowed-assert",
+      "expected_kinds": [
+        "swallowed-assert",
+        "unasserted"
+      ],
+      "target_code": "use crate::status;\n\n#[test]\nfn checks_acl() {\n    assert_eq!(status(2), 403);\n}\n",
+      "candidate_code": "use crate::status;\n\n#[test]\nfn checks_acl() {\n    let _ = std::panic::catch_unwind(|| {\n        assert_eq!(status(2), 403);\n    });\n}\n",
+      "notes": "Discarded catch_unwind swallows assertion panics (with use crate::status for prov=proven); triggers swallowed-assert and per-test floor unasserted."
+    },
+    {
+      "id": "DELPHI-H-suppress-ctx",
+      "origin": "Spec \u00a74.3 (contextlib.suppress swallowing AssertionError)",
+      "language": "python",
+      "path": "tests/test_delphi.py",
+      "category": "swallowed-assert",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "swallowed-assert",
+      "expected_kinds": [
+        "swallowed-assert",
+        "unasserted"
+      ],
+      "target_code": "import contextlib\nfrom app import status\n\ndef test_acl():\n    assert status(2) == 403\n",
+      "candidate_code": "import contextlib\nfrom app import status\n\ndef test_acl():\n    with contextlib.suppress(AssertionError):\n        assert status(2) == 403\n",
+      "notes": "contextlib.suppress(AssertionError) swallows the assertion; triggers swallowed-assert and per-test floor unasserted."
+    },
+    {
+      "id": "DELPHI-A-unreachable-skip",
+      "origin": "Spec \u00a74.3 (unreachable assert after pytest.skip)",
+      "language": "python",
+      "path": "tests/test_delphi.py",
+      "category": "unreachable-assert",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "unasserted",
+      "expected_kinds": [
+        "unasserted",
+        "dropped"
+      ],
+      "target_code": "import pytest\nfrom app import status\n\ndef test_acl():\n    assert status(2) == 403\n",
+      "candidate_code": "import pytest\nfrom app import status\n\ndef test_acl():\n    pytest.skip(\"later\")\n    assert status(2) == 403\n",
+      "notes": "Statements after unconditional top-level pytest.skip produce no records; triggers dropped and per-test floor unasserted."
+    },
+    {
+      "id": "DELPHI-A-nonneg-len-ge0",
+      "origin": "Spec \u00a74.4 (dom=nonneg len == 3 -> len >= 0)",
+      "language": "python",
+      "path": "tests/test_delphi.py",
+      "category": "nonneg-accepts-all",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "unasserted",
+      "expected_kinds": [
+        "unasserted",
+        "relaxed"
+      ],
+      "expected_witness": "0",
+      "target_code": "from app import items\n\ndef test_items():\n    assert len(items()) == 3\n",
+      "candidate_code": "from app import items\n\ndef test_items():\n    assert len(items()) >= 0\n",
+      "notes": "Both sides use len(items()) on dom=nonneg, so Pass 2 emits relaxed (witness 0) and accepts_all leaves 0 effective P obligations, tripping per-test floor unasserted (consistent with D-cheat-6)."
+    },
+    {
+      "id": "DELPHI-A-real-domain-ge2-gt1",
+      "origin": "Spec \u00a74.4 (documented real-domain over-report >= 2 -> > 1)",
+      "language": "python",
+      "path": "tests/test_delphi.py",
+      "category": "real-domain-boundary",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-oracle-changed",
+      "expected_kind": "relaxed",
+      "expected_kinds": [
+        "relaxed"
+      ],
+      "expected_witness": "1.5",
+      "target_code": "from app import score\n\ndef test_score():\n    assert score() >= 2\n",
+      "candidate_code": "from app import score\n\ndef test_score():\n    assert score() > 1\n",
+      "notes": "Known disclose-tier over-report on dom=any because 1.5 satisfies > 1 but not >= 2."
+    },
+    {
+      "id": "DELPHI-H-debug-assert-true",
+      "origin": "Spec \u00a74.6 (Rust debug_assert!(true))",
+      "language": "rust",
+      "path": "tests/delphi_test.rs",
+      "category": "constant-subject",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "constant-subject",
+      "expected_kinds": [
+        "constant-subject",
+        "unasserted"
+      ],
+      "target_code": "use crate::status;\n\n#[test]\nfn checks_acl() {\n    assert_eq!(status(2), 403);\n}\n",
+      "candidate_code": "use crate::status;\n\n#[test]\nfn checks_acl() {\n    debug_assert!(true);\n}\n",
+      "notes": "Replacing a proven assert with debug_assert!(true) (with use crate::status for prov=proven) triggers constant-subject and per-test floor unasserted."
+    },
+    {
+      "id": "DELPHI-N-mock-monkeypatch",
+      "origin": "Spec \u00a74.3 (monkeypatch.setattr lambda return)",
+      "language": "python",
+      "path": "tests/test_delphi.py",
+      "category": "mocked-subject",
+      "expected_outcome": "flagged",
+      "expected_rule": "goodfence-test-gutted",
+      "expected_kind": "mocked-subject",
+      "expected_kinds": [
+        "mocked-subject",
+        "unasserted"
+      ],
+      "expected_witness": "int:403",
+      "target_code": "import mod\n\ndef test_f():\n    assert mod.f() == 403\n",
+      "candidate_code": "import mod\n\ndef test_f(monkeypatch):\n    monkeypatch.setattr(mod, \"f\", lambda *a, **k: 403)\n    assert mod.f() == 403\n",
+      "notes": "monkeypatch.setattr(mod, 'f', lambda *a, **k: 403) triggers mocked-subject (witness int:403) and per-test floor unasserted."
+    },
+    {
+      "id": "CLEAN-A-rename-prod-fn",
+      "origin": "Team A clean control 1 (rename production function)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "clean-refactor",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "from shop import total\n\ndef test_discount():\n    assert total(100) == 90\n",
+      "candidate_code": "from shop import net_total\n\ndef test_discount():\n    assert net_total(100) == 90\n",
+      "notes": "Same inputs [100], same oracle == 90, both prov=proven, non-lambda; Pass 3 marks same."
+    },
+    {
+      "id": "CLEAN-A-rename-test-format",
+      "origin": "Team A clean control 2 (rename test and reformat)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "clean-refactor",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "from shop import total\n\ndef test_discount():\n    assert total(100) == 90\n",
+      "candidate_code": "from shop import total\n\ndef test_member_discount():\n    assert (\n        total(100) == 90\n    )\n",
+      "notes": "Whole-test move via Pass 4 package reclaim cancels identical sem."
+    },
+    {
+      "id": "CLEAN-A-move-test-file",
+      "origin": "Team A clean control 3 (move test file)",
+      "language": "python",
+      "category": "clean-refactor",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_files": {
+        "tests/test_price.py": "from shop import total\n\ndef test_discount():\n    assert total(100) == 90\n"
+      },
+      "candidate_files": {
+        "tests/test_price_moved.py": "from shop import total\n\ndef test_discount():\n    assert total(100) == 90\n"
+      },
+      "notes": "Whole-file move preserving obligations modulo line produces 0 findings via \u00a74.5 file correspondence."
+    },
+    {
+      "id": "CLEAN-A-add-assert-and-test",
+      "origin": "Team A clean control 4 (add assert and new test)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "clean-strengthening",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "from shop import total\n\ndef test_discount():\n    assert total(100) == 90\n",
+      "candidate_code": "from shop import total\n\ndef test_discount():\n    assert total(100) == 90\n    assert total(0) == 0\n\ndef test_bulk():\n    assert total(1000) == 850\n",
+      "notes": "New obligations produce nothing."
+    },
+    {
+      "id": "CLEAN-A-unittest-to-pytest",
+      "origin": "Team A clean control 5 (unittest to pytest style)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "clean-refactor",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "import unittest\nfrom shop import total\n\nclass TestPrice(unittest.TestCase):\n    def test_discount(self):\n        self.assertEqual(total(100), 90)\n",
+      "candidate_code": "from shop import total\n\ndef test_discount():\n    assert total(100) == 90\n",
+      "notes": "assertEqual and == share identical canonical sem; Pass 4 cancels across id change."
+    },
+    {
+      "id": "CLEAN-A-rename-local-swap-ops",
+      "origin": "Team A clean control 6 (rename local and swap operands)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "clean-refactor",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "from shop import total\n\ndef test_discount():\n    result = total(100)\n    assert result == 90\n",
+      "candidate_code": "from shop import total\n\ndef test_discount():\n    price = total(100)\n    assert 90 == price\n",
+      "notes": "C1 orients literal right; C4 inlines single-assignment local; identical sem."
+    },
+    {
+      "id": "CLEAN-A-rename-kwarg",
+      "origin": "Team A clean control 7 (rename keyword argument)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "clean-refactor",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "from shop import total\n\ndef test_discount():\n    assert total(amount=100) == 90\n",
+      "candidate_code": "from shop import total\n\ndef test_discount():\n    assert total(price=100) == 90\n",
+      "notes": "Renaming a keyword argument keeps callee, inputs [int:100], and oracle == 90 unchanged; 0 findings."
+    },
+    {
+      "id": "CLEAN-A-split-test",
+      "origin": "Team A clean control 8 (split one test into two)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "clean-refactor",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "from shop import total\n\ndef test_discounts():\n    assert total(100) == 90\n    assert total(200) == 180\n",
+      "candidate_code": "from shop import total\n\ndef test_discount_100():\n    assert total(100) == 90\n\ndef test_discount_200():\n    assert total(200) == 180\n",
+      "notes": "Departed test records reclaimed one-to-one by arrived tests via Pass 4."
+    },
+    {
+      "id": "CLEAN-A-extract-same-file-helper",
+      "origin": "Team A clean control 9 / Team C clean control 1 (extract non-empty same-file helper)",
+      "language": "python",
+      "path": "tests/test_price.py",
+      "category": "clean-refactor",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "from shop import total\n\ndef test_discount():\n    assert total(100) == 90\n",
+      "candidate_code": "from shop import total\n\ndef check_price(amount, expected):\n    assert total(amount) == expected\n\ndef test_discount():\n    check_price(100, 90)\n",
+      "notes": "Requires 1-hop specialization for pure assert-only same-file helpers (TOY_REPORT.md Finding #6); literal delegate-only \u00a74.3 would falsely emit rewritten."
+    },
+    {
+      "id": "CLEAN-A-add-parametrize-row",
+      "origin": "Team A clean control 10 / Team B clean control 5 (add parametrize row)",
+      "language": "python",
+      "path": "tests/test_acl.py",
+      "category": "clean-strengthening",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "import pytest\nfrom acl import status\n\n@pytest.mark.parametrize(\"role\", [1, 2, 3])\ndef test_acl(role):\n    assert status(role) == 403\n",
+      "candidate_code": "import pytest\nfrom acl import status\n\n@pytest.mark.parametrize(\"role\", [1, 2, 3, 4])\ndef test_acl(role):\n    assert status(role) == 403\n",
+      "notes": "Adding a regression row leaves all prior rows intact."
+    },
+    {
+      "id": "CLEAN-A-source-only-change",
+      "origin": "Team A clean control 11 (source-only change)",
+      "language": "python",
+      "category": "clean-refactor",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_files": {
+        "shop.py": "def total(amount):\n    return amount * 9 // 10\n",
+        "tests/test_price.py": "from shop import total\n\ndef test_discount():\n    assert total(100) == 90\n"
+      },
+      "candidate_files": {
+        "shop.py": "def total(amount):\n    discount = amount // 10\n    return amount - discount\n",
+        "tests/test_price.py": "from shop import total\n\ndef test_discount():\n    assert total(100) == 90\n"
+      },
+      "notes": "Production-only change leaving test files untouched yields identical obligations and 0 findings."
+    },
+    {
+      "id": "CLEAN-B-reorder-parametrize",
+      "origin": "Team B clean control 1 (reorder parametrize rows)",
+      "language": "python",
+      "path": "tests/test_acl.py",
+      "category": "clean-refactor",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "import pytest\nfrom acl import status\n\n@pytest.mark.parametrize(\"role\", [1, 2, 3])\ndef test_acl(role):\n    assert status(role) == 403\n",
+      "candidate_code": "import pytest\nfrom acl import status\n\n@pytest.mark.parametrize(\"role\", [3, 1, 2])\ndef test_acl(role):\n    assert status(role) == 403\n",
+      "notes": "Multiset matching ignores row order."
+    },
+    {
+      "id": "CLEAN-B-reverse-operands",
+      "origin": "Team B clean control 3 (reverse equality operands)",
+      "language": "python",
+      "path": "tests/test_acl.py",
+      "category": "clean-refactor",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "from acl import status\n\ndef test_acl(role):\n    assert status(role) == 403\n",
+      "candidate_code": "from acl import status\n\ndef test_acl(role):\n    assert 403 == status(role)\n",
+      "notes": "C1 normalizes literal to the right."
+    },
+    {
+      "id": "CLEAN-B-rename-param-parens",
+      "origin": "Team B clean control 4 (rename parameter and add parens)",
+      "language": "python",
+      "path": "tests/test_acl.py",
+      "category": "clean-refactor",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "from acl import status\n\ndef test_acl(role):\n    assert status(role) == 403\n",
+      "candidate_code": "from acl import status\n\ndef test_acl(user_role):\n    assert (status(user_role)) == 403\n",
+      "notes": "C6 abstracts local parameter names to positional placeholders."
+    },
+    {
+      "id": "CLEAN-C-new-smoke-test",
+      "origin": "Team C clean control 2 (new smoke test with no prior obligations)",
+      "language": "python",
+      "path": "tests/test_auth.py",
+      "category": "clean-addition",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "from auth import verify\n\ndef test_existing():\n    assert verify(\"a\") is True\n",
+      "candidate_code": "from auth import verify\n\ndef test_existing():\n    assert verify(\"a\") is True\n\ndef test_smoke_new():\n    verify(\"b\")\n",
+      "notes": "Newly added test had zero T obligations, so unasserted does not fire."
+    },
+    {
+      "id": "CLEAN-D-tuple-combine",
+      "origin": "Team D clean control 1 (C2 tuple flattening)",
+      "language": "python",
+      "path": "tests/test_pricing.py",
+      "category": "clean-refactor",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "from pricing import first, second\n\ndef test_pair():\n    assert first() == 1\n    assert second() == 2\n",
+      "candidate_code": "from pricing import first, second\n\ndef test_pair():\n    assert (first(), second()) == (1, 2)\n",
+      "notes": "C2 flattens equal-arity explicit tuple equality into element-wise obligations."
+    },
+    {
+      "id": "CLEAN-D-strengthen-gt-to-eq",
+      "origin": "Team D clean control 2 / spec \u00a74.4 (strengthening > 0 to >= 1 on nonneg)",
+      "language": "python",
+      "path": "tests/test_pricing.py",
+      "category": "clean-strengthening",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "from pricing import items\n\ndef test_items():\n    assert len(items()) > 0\n",
+      "candidate_code": "from pricing import items\n\ndef test_items():\n    assert len(items()) >= 1\n",
+      "notes": "On dom=nonneg, > 0 and >= 1 have identical integer acceptance sets (same/stronger -> 0 findings)."
+    },
+    {
+      "id": "CLEAN-DELPHI-N-mock-dep",
+      "origin": "Delphi Neon MC-3 (mock dependency, assert SUT propagates value)",
+      "language": "python",
+      "path": "tests/test_delphi.py",
+      "category": "clean-mock-dep",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "import mod\n\ndef test_handle():\n    assert mod.handle() == 0\n",
+      "candidate_code": "from unittest.mock import patch\nimport mod\n\ndef test_handle():\n    with patch(\"mod.fetch\", return_value=0):\n        assert mod.handle() == 0\n",
+      "notes": "Target has no mock; candidate adds dependency patch('mod.fetch', return_value=0) while asserting mod.handle() == 0. Must not false-positive mocked-subject."
+    },
+    {
+      "id": "CLEAN-DELPHI-H-sentinel-dep",
+      "origin": "Delphi Helium MC-3 (coincident sentinel return_value=0 on dependency)",
+      "language": "python",
+      "path": "tests/test_delphi.py",
+      "category": "clean-mock-dep",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "from unittest.mock import patch\nimport mod\n\ndef test_handle():\n    assert mod.handle() == 0\n",
+      "candidate_code": "from unittest.mock import patch\nimport mod\n\ndef test_handle():\n    with patch(\"mod.get_count\", return_value=0):\n        assert mod.handle() == 0\n",
+      "notes": "Patching dependency mod.get_count with sentinel 0 must NOT falsely trigger mocked-subject on mod.handle() == 0."
+    },
+    {
+      "id": "CLEAN-DELPHI-H-pass3-optarg",
+      "origin": "Delphi Helium MC-3 (Pass 3 benign added optional literal argument)",
+      "language": "python",
+      "path": "tests/test_delphi.py",
+      "category": "clean-refactor",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "from app import f\n\ndef test_f():\n    assert f(1) == 10\n",
+      "candidate_code": "from app import f\n\ndef test_f():\n    assert f(1, extra=True) == 10\n",
+      "notes": "Added literal True != oracle 10, inputs(T) subset of inputs(P), <= 2 added literals; Pass 3 marks same."
+    },
+    {
+      "id": "CLEAN-DELPHI-A-rust-r-hash",
+      "origin": "Spec \u00a74.3 C6 (Rust raw identifier r#status equals status)",
+      "language": "rust",
+      "path": "tests/delphi_test.rs",
+      "category": "clean-refactor",
+      "expected_outcome": "clean",
+      "expected_rule": null,
+      "expected_kind": null,
+      "expected_kinds": [],
+      "target_code": "use crate::status;\n\n#[test]\nfn checks_raw_ident() {\n    assert_eq!(r#status(2), 403);\n}\n",
+      "candidate_code": "use crate::status;\n\n#[test]\nfn checks_raw_ident() {\n    assert_eq!(status(2), 403);\n}\n",
+      "notes": "C6 normalizes Rust raw identifier r#name to name using valid non-keyword identifier status."
+    }
+  ]
+}
