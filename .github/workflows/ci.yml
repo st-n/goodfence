@@ -423,10 +423,13 @@ jobs:
         shell: bash
         env:
           PYTHONDONTWRITEBYTECODE: "1"
+          GOODFENCE_REQUIRE_NATIVE: "1"
         run: |
           set -euo pipefail
+          export GOODFENCE_NATIVE_BIN="$PWD/rust/target/debug/goodfence"
+          test -x "$GOODFENCE_NATIVE_BIN"
           JUNIT="$RUNNER_TEMP/native-diff-junit.xml"
-          uv run --locked --no-sync pytest -v --junitxml="$JUNIT" tests/ng/O tests/ng/Y tests/ng/F
+          uv run --locked --no-sync pytest -v --junitxml="$JUNIT" tests/ng/O tests/ng/Y tests/ng/F tests/test_ratchet_and_cli.py::test_protected_instruction_parity
           python3.14 -I -S - "$JUNIT" <<'PY'
           import sys, xml.etree.ElementTree as ET
           root = ET.parse(sys.argv[1]).getroot()
@@ -434,9 +437,11 @@ jobs:
           total = sum(int(s.attrib.get("tests", 0)) for s in suites)
           failed = sum(int(s.attrib.get("failures", 0)) + int(s.attrib.get("errors", 0)) for s in suites)
           skipped = sum(int(s.attrib.get("skipped", 0)) for s in suites)
-          print(f"pytest differential corpus: tests={total} failed={failed} skipped={skipped}")
+          parity_cases = [tc for tc in root.iter("testcase") if "test_protected_instruction_parity" in (tc.attrib.get("name") or "")]
+          print(f"pytest differential corpus: tests={total} failed={failed} skipped={skipped} parity={len(parity_cases)}")
           assert total > 0, "differential pytest corpus must be strictly nonzero"
           assert failed == 0 and skipped == 0, f"unexpected failures={failed} or skipped={skipped}"
+          assert len(parity_cases) == 14, f"expected 14 protected instruction parity cases, got {len(parity_cases)}"
           PY
           PY_ORACLE_LOG="$RUNNER_TEMP/python-v2-parity.log"
           python3.14 -I -S tests/ng/Y/test_python_v2_parity.py | tee "$PY_ORACLE_LOG"

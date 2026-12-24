@@ -24,6 +24,7 @@ goodfence/agent/next_steps.py
 goodfence/agent/prepush.py
 goodfence/agent/prepush_refs.py
 goodfence/agent/safeio.py
+goodfence/agent/session_state.py
 goodfence/agent/setup.py
 goodfence/agent/skills.py
 goodfence/baseline.py
@@ -41,6 +42,7 @@ goodfence/compdb.py
 goodfence/compression.py
 goodfence/compression_streams.py
 goodfence/config.py
+goodfence/config_sections.py
 goodfence/config_values.py
 goodfence/cpp_import.py
 goodfence/cycles.py
@@ -48,6 +50,7 @@ goodfence/engine_config.py
 goodfence/facts.py
 goodfence/gate_configs.py
 goodfence/gate_slices.py
+goodfence/gate_workflow_facts.py
 goodfence/git_diff_parse.py
 goodfence/git_io.py
 goodfence/git_records.py
@@ -108,15 +111,11 @@ goodfence/policy_pins.py
 goodfence/policy_rename.py
 goodfence/ratchet.py
 goodfence/review/__init__.py
-goodfence/review/arbitrate.py
-goodfence/review/arbitration_contract.py
 goodfence/review/contract.py
-goodfence/review/egress_policy.py
-goodfence/review/http_child.py
+goodfence/review/offline.py
 goodfence/review/pack.py
-goodfence/review/providers.py
-goodfence/review/runner.py
 goodfence/review/secrets.py
+goodfence/review/storage.py
 goodfence/sarif.py
 goodfence/script_config.py
 goodfence/script_ratchet.py
@@ -127,6 +126,7 @@ goodfence/test_integrity.py
 goodfence/ue.py
 goodfence/unity_import.py
 goodfence/upgrade.py
+goodfence/verdict_contract.py
 goodfence/waivers.py
 goodfence/yaml_subset.py
 
@@ -179,6 +179,7 @@ goodfence-<VERSION>/src/goodfence/agent/next_steps.py
 goodfence-<VERSION>/src/goodfence/agent/prepush.py
 goodfence-<VERSION>/src/goodfence/agent/prepush_refs.py
 goodfence-<VERSION>/src/goodfence/agent/safeio.py
+goodfence-<VERSION>/src/goodfence/agent/session_state.py
 goodfence-<VERSION>/src/goodfence/agent/setup.py
 goodfence-<VERSION>/src/goodfence/agent/skills.py
 goodfence-<VERSION>/src/goodfence/baseline.py
@@ -196,6 +197,7 @@ goodfence-<VERSION>/src/goodfence/compdb.py
 goodfence-<VERSION>/src/goodfence/compression.py
 goodfence-<VERSION>/src/goodfence/compression_streams.py
 goodfence-<VERSION>/src/goodfence/config.py
+goodfence-<VERSION>/src/goodfence/config_sections.py
 goodfence-<VERSION>/src/goodfence/config_values.py
 goodfence-<VERSION>/src/goodfence/cpp_import.py
 goodfence-<VERSION>/src/goodfence/cycles.py
@@ -203,6 +205,7 @@ goodfence-<VERSION>/src/goodfence/engine_config.py
 goodfence-<VERSION>/src/goodfence/facts.py
 goodfence-<VERSION>/src/goodfence/gate_configs.py
 goodfence-<VERSION>/src/goodfence/gate_slices.py
+goodfence-<VERSION>/src/goodfence/gate_workflow_facts.py
 goodfence-<VERSION>/src/goodfence/git_diff_parse.py
 goodfence-<VERSION>/src/goodfence/git_io.py
 goodfence-<VERSION>/src/goodfence/git_records.py
@@ -263,15 +266,11 @@ goodfence-<VERSION>/src/goodfence/policy_pins.py
 goodfence-<VERSION>/src/goodfence/policy_rename.py
 goodfence-<VERSION>/src/goodfence/ratchet.py
 goodfence-<VERSION>/src/goodfence/review/__init__.py
-goodfence-<VERSION>/src/goodfence/review/arbitrate.py
-goodfence-<VERSION>/src/goodfence/review/arbitration_contract.py
 goodfence-<VERSION>/src/goodfence/review/contract.py
-goodfence-<VERSION>/src/goodfence/review/egress_policy.py
-goodfence-<VERSION>/src/goodfence/review/http_child.py
+goodfence-<VERSION>/src/goodfence/review/offline.py
 goodfence-<VERSION>/src/goodfence/review/pack.py
-goodfence-<VERSION>/src/goodfence/review/providers.py
-goodfence-<VERSION>/src/goodfence/review/runner.py
 goodfence-<VERSION>/src/goodfence/review/secrets.py
+goodfence-<VERSION>/src/goodfence/review/storage.py
 goodfence-<VERSION>/src/goodfence/sarif.py
 goodfence-<VERSION>/src/goodfence/script_config.py
 goodfence-<VERSION>/src/goodfence/script_ratchet.py
@@ -282,6 +281,7 @@ goodfence-<VERSION>/src/goodfence/test_integrity.py
 goodfence-<VERSION>/src/goodfence/ue.py
 goodfence-<VERSION>/src/goodfence/unity_import.py
 goodfence-<VERSION>/src/goodfence/upgrade.py
+goodfence-<VERSION>/src/goodfence/verdict_contract.py
 goodfence-<VERSION>/src/goodfence/waivers.py
 goodfence-<VERSION>/src/goodfence/yaml_subset.py
 goodfence-<VERSION>/tests/__init__.py
@@ -326,6 +326,7 @@ goodfence-<VERSION>/tests/ng/L/oracle.rs
 goodfence-<VERSION>/tests/ng/L/test_l1_native_vs_oracle.py
 goodfence-<VERSION>/tests/ng/O/corpus_runner.py
 goodfence-<VERSION>/tests/ng/O/test_facts_oracle.py
+goodfence-<VERSION>/tests/ng/O/test_target_parity.py
 goodfence-<VERSION>/tests/ng/P/native_prepush.rs
 goodfence-<VERSION>/tests/ng/P/prepush_cases.json
 goodfence-<VERSION>/tests/ng/P/test_hooks_upgrade_v013.py
@@ -356,6 +357,7 @@ goodfence-<VERSION>/tests/ng/Y/native.rs
 goodfence-<VERSION>/tests/ng/Y/oracle.rs
 goodfence-<VERSION>/tests/ng/Y/test_python_v2_parity.py
 goodfence-<VERSION>/tests/ng/conftest.py
+goodfence-<VERSION>/tests/parity/contract_vectors.json
 goodfence-<VERSION>/tests/test_0100_authority.py
 goodfence-<VERSION>/tests/test_0100_cache.py
 goodfence-<VERSION>/tests/test_0100_compatibility.py
@@ -420,6 +422,7 @@ goodfence-<VERSION>/tests/test_hermetic_hygiene.py
 goodfence-<VERSION>/tests/test_impact_history.py
 goodfence-<VERSION>/tests/test_impact_local.py
 goodfence-<VERSION>/tests/test_jsts_v090.py
+goodfence-<VERSION>/tests/test_k13_zero_network.py
 goodfence-<VERSION>/tests/test_layer_listing_stack.py
 goodfence-<VERSION>/tests/test_layers_authority.py
 goodfence-<VERSION>/tests/test_layers_cli.py
@@ -437,13 +440,9 @@ goodfence-<VERSION>/tests/test_polyglot_cycles_and_suppressions.py
 goodfence-<VERSION>/tests/test_ratchet_and_cli.py
 goodfence-<VERSION>/tests/test_release_supply_chain.py
 goodfence-<VERSION>/tests/test_review_appsec_data.py
-goodfence-<VERSION>/tests/test_review_appsec_egress.py
-goodfence-<VERSION>/tests/test_review_arbitrate.py
-goodfence-<VERSION>/tests/test_review_arbitration_contract.py
 goodfence-<VERSION>/tests/test_review_contract.py
+goodfence-<VERSION>/tests/test_review_offline.py
 goodfence-<VERSION>/tests/test_review_pack.py
-goodfence-<VERSION>/tests/test_review_providers.py
-goodfence-<VERSION>/tests/test_review_runner.py
 goodfence-<VERSION>/tests/test_review_secrets.py
 goodfence-<VERSION>/tests/test_safe_launch_safeio_hooks.py
 goodfence-<VERSION>/tests/test_sarif.py
@@ -454,3 +453,4 @@ goodfence-<VERSION>/tests/test_upgrade_and_bug_report.py
 goodfence-<VERSION>/tests/test_v017_e2e_installed.py
 goodfence-<VERSION>/tests/test_v017_hosts_and_splice.py
 goodfence-<VERSION>/tests/test_v017_setup_and_t2.py
+goodfence-<VERSION>/tests/test_verdict_contract.py
