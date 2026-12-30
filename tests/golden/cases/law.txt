@@ -1,0 +1,491 @@
+== law: schema 1 to 2 alone
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 1
+| mode = "team"
+| target = "main"
++ .goodfence/baseline.toml
+| schema = 1
+| detector = "goodfence/2"
++ a.py
+| import os
+| x = os.sep
+-- commit 2: topic
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+- .goodfence/baseline.toml
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a change of the policy that judges nothing less passes
+exit 0
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: a change of the policy that judges nothing less passes
+exit 0
+
+== law: schema 1 to 2 with an ignore
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 1
+| mode = "team"
+| target = "main"
++ .goodfence/baseline.toml
+| schema = 1
+| detector = "goodfence/2"
++ a.py
+| import os
+| x = os.sep
+-- commit 2: topic
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+- .goodfence/baseline.toml
++ b.py
+| import os
+| x = os.sep  # type: ignore[attr-defined]
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: the move to version 2 comes alone, and an ignore that the change adds is a finding, whichever policy is there
+exit 1
+HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 schema
+HARD FAIL goodfence-suppression-grown b.py:2 ignored codes python
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: the move to version 2 comes alone, and an ignore that the change adds is a finding, whichever policy is there
+exit 1
+HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 schema
+HARD FAIL goodfence-suppression-grown b.py:2 ignored codes python
+
+== law: schema 1 to 2 reads more folders
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 1
+| mode = "team"
+| target = "main"
++ .goodfence/baseline.toml
+| schema = 1
+| detector = "goodfence/2"
++ a.py
+| import os
+| x = os.sep
+-- commit 2: topic
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
+- .goodfence/baseline.toml
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a policy that reads more folders makes room for ignores elsewhere, so the owner looks at it
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 exclude_dirs
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 generated_globs
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: a weaker policy is told to the person who works on it, and CI stops it
+exit 0
+
+== law: schema 2 to 1
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
++ a.py
+| import os
+| x = os.sep
+-- commit 2: topic
++ .goodfence/config.toml
+| schema = 1
+| mode = "team"
+| target = "main"
++ .goodfence/baseline.toml
+| schema = 1
+| detector = "goodfence/2"
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a policy that judges less needs the owner
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 exclude_dirs
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 generated_globs
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 schema
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: a weaker policy is told to the person who works on it, and CI stops it
+exit 0
+
+== law: requires newer
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
++ a.py
+| import os
+| x = os.sep
+-- commit 2: topic
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
+| requires = "99.0"
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a policy of a later version is not judged, the program says how to update
+exit 2 (the policy needs a newer version)
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: a policy of a later version is not judged, the program says how to update
+exit 2 (the policy needs a newer version)
+
+== law: policy deleted with an ignore
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
++ a.py
+| import os
+| x = os.sep
+-- commit 2: topic
+- .goodfence/config.toml
++ b.py
+| import os
+| x = os.sep  # type: ignore[attr-defined]
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: an ignore that the change adds is a finding, whichever policy is there
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 policy
+HARD FAIL goodfence-suppression-grown b.py:2 ignored codes python
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: an ignore that the change adds is a finding, whichever policy is there
+exit 1
+HARD FAIL goodfence-suppression-grown b.py:2 ignored codes python
+
+== law: first policy with an ignore
+source: v0.18.0
+-- commit 1: main
++ a.py
+| import os
+| x = os.sep
+-- commit 2: topic
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
++ b.py
+| import os
+| x = os.sep  # type: ignore[attr-defined]
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: an ignore that the change adds is a finding, whichever policy is there
+exit 1
+HARD FAIL goodfence-suppression-grown b.py:2 ignored codes python
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: an ignore that the change adds is a finding, whichever policy is there
+exit 1
+HARD FAIL goodfence-suppression-grown b.py:2 ignored codes python
+
+== law: first policy beside an old ignore
+source: v0.18.0
+-- commit 1: main
++ a.py
+| import os
+| x = os.sep  # type: ignore[attr-defined]
+-- commit 2: topic
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: an ignore that the target has already stays
+exit 0
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: an ignore that the target has already stays
+exit 0
+
+== law: higher limit alone
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
++ a.py
+| import os
+| x = os.sep
+-- commit 2: topic
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
+| size.fail_lines = 3000
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a higher limit needs the owner
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 size.fail_lines
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: a weaker policy is told to the person who works on it, and CI stops it
+exit 0
+
+== law: fewer asserts
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
++ tests/test_a.py
+| def test_a():
+|     assert f(1) == 1
+|     assert f(2) == 2
+|
+|
+| def test_b():
+|     assert g(1) == 1
+-- commit 2: topic
++ tests/test_a.py
+| def test_a():
+|     assert f(1) == 1
+|
+|
+| def test_b():
+|     assert g(1) == 1
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a test that checks less than before is a finding
+exit 1
+HARD FAIL goodfence-test-weakened tests/test_a.py:1 tests/test_a.py::test_a
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: a test that checks less than before is a finding
+exit 1
+HARD FAIL goodfence-test-weakened tests/test_a.py:1 tests/test_a.py::test_a
+
+== law: removed test is told
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
++ tests/test_a.py
+| def test_a():
+|     assert f(1) == 1
+|     assert f(2) == 2
+|
+|
+| def test_b():
+|     assert g(1) == 1
+-- commit 2: topic
++ tests/test_a.py
+| def test_a():
+|     assert f(1) == 1
+|     assert f(2) == 2
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a removed test is told and does not block
+exit 0
+WARN goodfence-test-removed tests/test_a.py:6 tests/test_a.py::test_b
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: a removed test is told and does not block
+exit 0
+WARN goodfence-test-removed tests/test_a.py:6 tests/test_a.py::test_b
+
+== law: removed test blocks
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
+| tests.removed = "block"
++ tests/test_a.py
+| def test_a():
+|     assert f(1) == 1
+|     assert f(2) == 2
+|
+|
+| def test_b():
+|     assert g(1) == 1
+-- commit 2: topic
++ tests/test_a.py
+| def test_a():
+|     assert f(1) == 1
+|     assert f(2) == 2
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a removed test blocks if the policy says so
+exit 1
+HARD FAIL goodfence-test-removed tests/test_a.py:6 tests/test_a.py::test_b
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: a removed test blocks if the policy says so
+exit 1
+HARD FAIL goodfence-test-removed tests/test_a.py:6 tests/test_a.py::test_b
+
+== law: new skip with a reason
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
++ tests/test_a.py
+| def test_a():
+|     assert f(1) == 1
+|     assert f(2) == 2
+|
+|
+| def test_b():
+|     assert g(1) == 1
+-- commit 2: topic
++ tests/test_a.py
+| import pytest
+|
+|
+| @pytest.mark.skip(reason="reproducer: x")
+| def test_a():
+|     assert f(1) == 1
+|     assert f(2) == 2
+|
+|
+| def test_b():
+|     assert g(1) == 1
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a skip that the change adds is a finding, also with a reason
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_a.py:5 tests/test_a.py::test_a
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: a skip that the change adds is a finding, also with a reason
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_a.py:5 tests/test_a.py::test_a
+
+== law: ignore in vendor
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
++ vendor/a.py
+| import os
+| x = os.sep
+-- commit 2: topic
++ vendor/a.py
+| import os
+| x = os.sep  # type: ignore[attr-defined]
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a folder is left out if the policy names it, not because it is called vendor
+exit 1
+HARD FAIL goodfence-suppression-grown vendor/a.py:2 ignored codes python
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: a folder is left out if the policy names it, not because it is called vendor
+exit 1
+HARD FAIL goodfence-suppression-grown vendor/a.py:2 ignored codes python
+
+== law: broken file added
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
++ a.py
+| import os
+| x = os.sep
+-- commit 2: topic
++ b.py
+| def f(:
+|     pass
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a file that can no longer be read is a finding
+exit 1
+HARD FAIL goodfence-parse-skipped b.py:1 b.py
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: a file that can no longer be read is a finding
+exit 1
+HARD FAIL goodfence-parse-skipped b.py:1 b.py
+
+== law: broken file untouched
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
++ a.py
+| import os
+| x = os.sep
++ b.py
+| def f(:
+|     pass
+-- commit 2: topic
++ a.py
+| import os
+| x = os.sep
+| y = 1
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a file that could not be read before is told and does not block
+exit 0
+WARN goodfence-parse-skipped b.py:1 b.py
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: a file that could not be read before is told and does not block
+exit 0
+WARN goodfence-parse-skipped b.py:1 b.py
+
+== law: ignore in an imported test helper
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| target = "main"
++ a.py
+| import os
+| x = os.sep
+-- commit 2: topic
++ a.py
+| import test_helpers
+| import os
+| x = os.sep
++ test_helpers.py
+| import os
+| x = os.sep  # type: ignore[attr-defined]
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a helper that tests import is code, so an ignore in it counts
+exit 1
+HARD FAIL goodfence-suppression-grown test_helpers.py:2 ignored codes python
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: a helper that tests import is code, so an ignore in it counts
+exit 1
+HARD FAIL goodfence-suppression-grown test_helpers.py:2 ignored codes python

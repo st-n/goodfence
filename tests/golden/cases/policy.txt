@@ -1,0 +1,3681 @@
+== keeps clone policy verdict (pkg/a.py-False)
+source: v0.18.0
+-- commit 1
++ pkg/a.py
+| def fa(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
++ pkg/b.py
+| def fb(c, d):
+|     res = c.scale() + d.bias()
+|     if res + 1 > c.lim_1():
+|         res = res * d.wt_1() + c.off_1()
+|     if res + 2 > c.lim_2():
+|         res = res * d.wt_2() + c.off_2()
+|     if res + 3 > c.lim_3():
+|         res = res * d.wt_3() + c.off_3()
+|     if res + 4 > c.lim_4():
+|         res = res * d.wt_4() + c.off_4()
+|     if res + 5 > c.lim_5():
+|         res = res * d.wt_5() + c.off_5()
+|     if res + 6 > c.lim_6():
+|         res = res * d.wt_6() + c.off_6()
+|     if res + 7 > c.lim_7():
+|         res = res * d.wt_7() + c.off_7()
+|     if res + 8 > c.lim_8():
+|         res = res * d.wt_8() + c.off_8()
+|     if res + 9 > c.lim_9():
+|         res = res * d.wt_9() + c.off_9()
+|     if res + 10 > c.lim_10():
+|         res = res * d.wt_10() + c.off_10()
+|     if res + 11 > c.lim_11():
+|         res = res * d.wt_11() + c.off_11()
+|     if res + 12 > c.lim_12():
+|         res = res * d.wt_12() + c.off_12()
+|     if res + 13 > c.lim_13():
+|         res = res * d.wt_13() + c.off_13()
+|     if res + 14 > c.lim_14():
+|         res = res * d.wt_14() + c.off_14()
+|     if res + 15 > c.lim_15():
+|         res = res * d.wt_15() + c.off_15()
+|     return res.clamp(c.lo(), d.hi())
++ tests/test_parity.py
+| def test_parity():
+|     assert True
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== keeps clone policy verdict (pkg/a.py-False), state 2
+source: v0.18.0
+-- commit 1
++ pkg/a.py
+| def fa(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
++ pkg/b.py
+| def fb(c, d):
+|     res = c.scale() + d.bias()
+|     if res + 1 > c.lim_1():
+|         res = res * d.wt_1() + c.off_1()
+|     if res + 2 > c.lim_2():
+|         res = res * d.wt_2() + c.off_2()
+|     if res + 3 > c.lim_3():
+|         res = res * d.wt_3() + c.off_3()
+|     if res + 4 > c.lim_4():
+|         res = res * d.wt_4() + c.off_4()
+|     if res + 5 > c.lim_5():
+|         res = res * d.wt_5() + c.off_5()
+|     if res + 6 > c.lim_6():
+|         res = res * d.wt_6() + c.off_6()
+|     if res + 7 > c.lim_7():
+|         res = res * d.wt_7() + c.off_7()
+|     if res + 8 > c.lim_8():
+|         res = res * d.wt_8() + c.off_8()
+|     if res + 9 > c.lim_9():
+|         res = res * d.wt_9() + c.off_9()
+|     if res + 10 > c.lim_10():
+|         res = res * d.wt_10() + c.off_10()
+|     if res + 11 > c.lim_11():
+|         res = res * d.wt_11() + c.off_11()
+|     if res + 12 > c.lim_12():
+|         res = res * d.wt_12() + c.off_12()
+|     if res + 13 > c.lim_13():
+|         res = res * d.wt_13() + c.off_13()
+|     if res + 14 > c.lim_14():
+|         res = res * d.wt_14() + c.off_14()
+|     if res + 15 > c.lim_15():
+|         res = res * d.wt_15() + c.off_15()
+|     return res.clamp(c.lo(), d.hi())
++ tests/test_parity.py
+| def test_parity():
+|     assert True
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- commit 3: move
+- pkg/a.py
++ pkg/moved.py [copy of pkg/a.py]
+-- HEAD move
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: only what the change adds to the target blocks, and what moved or was there is not new
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-clone-new pkg/b.py:1 cf-f22a632b
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 0
+
+== keeps clone policy verdict (pkg/a.py-True)
+source: v0.18.0
+-- commit 1
++ pkg/a.py
+| def fa(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
++ pkg/b.py
+| def fb(c, d):
+|     res = c.scale() + d.bias()
+|     if res + 1 > c.lim_1():
+|         res = res * d.wt_1() + c.off_1()
+|     if res + 2 > c.lim_2():
+|         res = res * d.wt_2() + c.off_2()
+|     if res + 3 > c.lim_3():
+|         res = res * d.wt_3() + c.off_3()
+|     if res + 4 > c.lim_4():
+|         res = res * d.wt_4() + c.off_4()
+|     if res + 5 > c.lim_5():
+|         res = res * d.wt_5() + c.off_5()
+|     if res + 6 > c.lim_6():
+|         res = res * d.wt_6() + c.off_6()
+|     if res + 7 > c.lim_7():
+|         res = res * d.wt_7() + c.off_7()
+|     if res + 8 > c.lim_8():
+|         res = res * d.wt_8() + c.off_8()
+|     if res + 9 > c.lim_9():
+|         res = res * d.wt_9() + c.off_9()
+|     if res + 10 > c.lim_10():
+|         res = res * d.wt_10() + c.off_10()
+|     if res + 11 > c.lim_11():
+|         res = res * d.wt_11() + c.off_11()
+|     if res + 12 > c.lim_12():
+|         res = res * d.wt_12() + c.off_12()
+|     if res + 13 > c.lim_13():
+|         res = res * d.wt_13() + c.off_13()
+|     if res + 14 > c.lim_14():
+|         res = res * d.wt_14() + c.off_14()
+|     if res + 15 > c.lim_15():
+|         res = res * d.wt_15() + c.off_15()
+|     return res.clamp(c.lo(), d.hi())
++ tests/test_parity.py
+| def test_parity():
+|     assert True
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== keeps clone policy verdict (pkg/a.py-True), state 2
+source: v0.18.0
+-- commit 1
++ pkg/a.py
+| def fa(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
++ pkg/b.py
+| def fb(c, d):
+|     res = c.scale() + d.bias()
+|     if res + 1 > c.lim_1():
+|         res = res * d.wt_1() + c.off_1()
+|     if res + 2 > c.lim_2():
+|         res = res * d.wt_2() + c.off_2()
+|     if res + 3 > c.lim_3():
+|         res = res * d.wt_3() + c.off_3()
+|     if res + 4 > c.lim_4():
+|         res = res * d.wt_4() + c.off_4()
+|     if res + 5 > c.lim_5():
+|         res = res * d.wt_5() + c.off_5()
+|     if res + 6 > c.lim_6():
+|         res = res * d.wt_6() + c.off_6()
+|     if res + 7 > c.lim_7():
+|         res = res * d.wt_7() + c.off_7()
+|     if res + 8 > c.lim_8():
+|         res = res * d.wt_8() + c.off_8()
+|     if res + 9 > c.lim_9():
+|         res = res * d.wt_9() + c.off_9()
+|     if res + 10 > c.lim_10():
+|         res = res * d.wt_10() + c.off_10()
+|     if res + 11 > c.lim_11():
+|         res = res * d.wt_11() + c.off_11()
+|     if res + 12 > c.lim_12():
+|         res = res * d.wt_12() + c.off_12()
+|     if res + 13 > c.lim_13():
+|         res = res * d.wt_13() + c.off_13()
+|     if res + 14 > c.lim_14():
+|         res = res * d.wt_14() + c.off_14()
+|     if res + 15 > c.lim_15():
+|         res = res * d.wt_15() + c.off_15()
+|     return res.clamp(c.lo(), d.hi())
++ tests/test_parity.py
+| def test_parity():
+|     assert True
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- commit 3: move
+- pkg/a.py
++ pkg/moved.py [copy of pkg/a.py]
+-- HEAD move
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: only what the change adds to the target blocks, and what moved or was there is not new
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-clone-new pkg/b.py:1 cf-f22a632b
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+# v0.18.0: HARD FAIL goodfence-variant-stale .goodfence/variants.toml:1 variant[0] (fa)
+# v0.18.0: HARD FAIL goodfence-variant-unsigned-new .goodfence/variants.toml:1 variant[0] (fa)
+exit 0
+
+== keeps clone policy verdict (tests/test_parity.py-True)
+source: v0.18.0
+-- commit 1
++ pkg/a.py
+| def fa(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
++ pkg/b.py
+| def fb(c, d):
+|     res = c.scale() + d.bias()
+|     if res + 1 > c.lim_1():
+|         res = res * d.wt_1() + c.off_1()
+|     if res + 2 > c.lim_2():
+|         res = res * d.wt_2() + c.off_2()
+|     if res + 3 > c.lim_3():
+|         res = res * d.wt_3() + c.off_3()
+|     if res + 4 > c.lim_4():
+|         res = res * d.wt_4() + c.off_4()
+|     if res + 5 > c.lim_5():
+|         res = res * d.wt_5() + c.off_5()
+|     if res + 6 > c.lim_6():
+|         res = res * d.wt_6() + c.off_6()
+|     if res + 7 > c.lim_7():
+|         res = res * d.wt_7() + c.off_7()
+|     if res + 8 > c.lim_8():
+|         res = res * d.wt_8() + c.off_8()
+|     if res + 9 > c.lim_9():
+|         res = res * d.wt_9() + c.off_9()
+|     if res + 10 > c.lim_10():
+|         res = res * d.wt_10() + c.off_10()
+|     if res + 11 > c.lim_11():
+|         res = res * d.wt_11() + c.off_11()
+|     if res + 12 > c.lim_12():
+|         res = res * d.wt_12() + c.off_12()
+|     if res + 13 > c.lim_13():
+|         res = res * d.wt_13() + c.off_13()
+|     if res + 14 > c.lim_14():
+|         res = res * d.wt_14() + c.off_14()
+|     if res + 15 > c.lim_15():
+|         res = res * d.wt_15() + c.off_15()
+|     return res.clamp(c.lo(), d.hi())
++ tests/test_parity.py
+| def test_parity():
+|     assert True
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- commit 3: move
++ tests/moved.py
+| def test_parity():
+|     assert True
+- tests/test_parity.py
+-- HEAD move
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: version 2 has no list of allowed copies that could name a test file
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+# v0.18.0: HARD FAIL goodfence-variant-unsigned-new .goodfence/variants.toml:1 variant[0] (fa)
+exit 0
+
+== policy only repair of invalid target
+source: v0.18.0
+-- commit 1
++ pkg/app.py
+| x = 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["mobile", "pyhton"]
+-- commit 3: repair
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["mobile", "python"]
+-- HEAD repair
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a target whose policy nobody can read is repaired by an owner
+# v0.18.0: exit 0
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 policy
+
+== unified local pin works in submodule and separate git dir
+source: v0.18.0
+-- Git folder outside
+-- commit 1: main
++ pkg/a.py
+| def f():
+|     return 1
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --as-of 2026-12-23
+label todo: git
+exit 1
+HARD FAIL goodfence-policy-drift .goodfence/config.toml:1 policy-pin
+
+== generated claim requires isolated review (None-True)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
++ CMakeLists.txt [no-newline]
+| project(x)
++ a/keep
++ compile_commands.json [no-newline]
+| []
++ other/data.h
++ q1/keep
++ q2/keep
++ s1/keep
++ s2/keep
++ secret/key.h
++ src/app.cpp
++ z/keep
+-- commit 2: main
+-- commit 3: change
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+| generated_headers = ["version.h"]
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
+-- HEAD change
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: exit 0
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 layers.cpp
+-- run check --json --target main --as-of 2026-12-11
+label same
+exit 0
+
+== generated claim requires isolated review (src/app.cpp-True)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
++ CMakeLists.txt [no-newline]
+| project(x)
++ a/keep
++ compile_commands.json [no-newline]
+| []
++ other/data.h
++ q1/keep
++ q2/keep
++ s1/keep
++ s2/keep
++ secret/key.h
++ src/app.cpp
++ z/keep
+-- commit 2: main
+-- commit 3: change
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+| generated_headers = ["version.h"]
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
++ src/app.cpp [no-newline]
+| int version;
+-- HEAD change
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 layers.cpp
+-- run check --json --target main --as-of 2026-12-11
+label same
+decided: a weaker policy is told to the person who works on it, and CI stops it
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 0
+
+== generated claim requires isolated review (compile_commands.json-True)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
++ CMakeLists.txt [no-newline]
+| project(x)
++ a/keep
++ compile_commands.json [no-newline]
+| []
++ other/data.h
++ q1/keep
++ q2/keep
++ s1/keep
++ s2/keep
++ secret/key.h
++ src/app.cpp
++ z/keep
+-- commit 2: main
+-- commit 3: change
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+| generated_headers = ["version.h"]
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
++ compile_commands.json [no-newline]
+| int version;
+-- HEAD change
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 layers.cpp
+-- run check --json --target main --as-of 2026-12-11
+label same
+decided: a weaker policy is told to the person who works on it, and CI stops it
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 0
+
+== generated claim requires isolated review (CMakeLists.txt-True)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
++ CMakeLists.txt [no-newline]
+| project(x)
++ a/keep
++ compile_commands.json [no-newline]
+| []
++ other/data.h
++ q1/keep
++ q2/keep
++ s1/keep
++ s2/keep
++ secret/key.h
++ src/app.cpp
++ z/keep
+-- commit 2: main
+-- commit 3: change
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+| generated_headers = ["version.h"]
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
++ CMakeLists.txt [no-newline]
+| int version;
+-- HEAD change
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 layers.cpp
+-- run check --json --target main --as-of 2026-12-11
+label same
+decided: a weaker policy is told to the person who works on it, and CI stops it
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 0
+
+== generated claim requires isolated review (src/fallback.cpp-True)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
++ CMakeLists.txt [no-newline]
+| project(x)
++ a/keep
++ compile_commands.json [no-newline]
+| []
++ other/data.h
++ q1/keep
++ q2/keep
++ s1/keep
++ s2/keep
++ secret/key.h
++ src/app.cpp
++ z/keep
+-- commit 2: main
+-- commit 3: change
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+| generated_headers = ["version.h"]
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
++ src/fallback.cpp [no-newline]
+| int version;
+-- HEAD change
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 layers.cpp
+-- run check --json --target main --as-of 2026-12-11
+label same
+decided: a weaker policy is told to the person who works on it, and CI stops it
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 0
+
+== root swap beside code fails in each format (text)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
++ CMakeLists.txt [no-newline]
+| project(x)
++ a/keep
++ compile_commands.json [no-newline]
+| []
++ other/data.h
++ q1/keep
++ q2/keep
++ s1/keep
++ s2/keep
++ secret/key.h
++ src/app.cpp
++ z/keep
+-- commit 2: main
+-- commit 3: change
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["a", "z"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
++ src/app.cpp [no-newline]
+| int x;
+-- HEAD change
+-- run check --target main --ci --format text --as-of 2026-12-23
+label same
+exit 1
+-- run check --target main --ci --format json --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 layers.cpp
+-- run check --target main --ci --format sarif --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: error goodfence-policy-mixed .goodfence/config.toml:1
+exit 1
+error goodfence-policy-loosened .goodfence/config.toml:1
+
+== build inputs change without policy diff
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
++ CMakeLists.txt [no-newline]
+| project(x)
++ a/keep
++ compile_commands.json [no-newline]
+| []
++ other/data.h
++ q1/keep
++ q2/keep
++ s1/keep
++ s2/keep
++ secret/key.h
++ src/app.cpp
++ z/keep
+-- commit 2: main
+-- commit 3: change
++ CMakeLists.txt [no-newline]
+| project(y)
++ compile_commands.json [no-newline]
+| not a database
+-- HEAD change
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 0
+
+== prospective tightening scans both policies and unions findings
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
++ CMakeLists.txt [no-newline]
+| project(x)
++ a/keep
++ compile_commands.json [no-newline]
+| []
++ other/data.h
++ q1/keep
++ q2/keep
++ s1/keep
++ s2/keep
++ secret/key.h
++ src/app.cpp
++ z/keep
+-- commit 2: main
+-- commit 3: change
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
+|
+| [[layers.forbid]]
+| id = "second"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["other/**"]
+| reason = "Separate."
++ src/app.cpp
+| #include "../secret/key.h"
+| #include "../other/data.h"
+-- HEAD change
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: judged by what the change adds to the target, and of two policies only the stricter count is told
+# v0.18.0: HARD FAIL goodfence-layer-forbidden src/app.cpp:1 "[\"boundary\",\"cpp\",\"src/app.cpp\",\"path\",\"secret/key.h\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden src/app.cpp:2 "[\"second\",\"cpp\",\"src/app.cpp\",\"path\",\"other/data.h\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden src/app.cpp:1 layer imports cpp +2
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file other/data.h cpp production lines 0 tokens 0
+file secret/key.h cpp production lines 0 tokens 0
+file src/app.cpp cpp production lines 2 tokens 0
+  import cross_shard cpp:src cpp:src cpp:other 2
+  import cross_shard cpp:src cpp:src cpp:secret 1
+  edge boundary path secret/key.h at 1 0 cpp-include local owner 'secret/key.h', slot 0 shadow 'secret/key.h', slot 1 shadow 'secret/key.h', slot 2 shadow 'secret/key.h', slot 3 shadow 'secret/key.h', slot 4 shadow 'secret/key.h', slot 5 shadow 'secret/key.h'
+  edge second path other/data.h at 2 27 cpp-include local owner 'other/data.h', slot 0 shadow 'other/data.h', slot 1 shadow 'other/data.h', slot 2 shadow 'other/data.h', slot 3 shadow 'other/data.h', slot 4 shadow 'other/data.h', slot 5 shadow 'other/data.h'
+
+== tightening on prospective merge sees target tip
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
++ CMakeLists.txt [no-newline]
+| project(x)
++ a/keep
++ compile_commands.json [no-newline]
+| []
++ other/data.h
++ q1/keep
++ q2/keep
++ s1/keep
++ s2/keep
++ secret/key.h
++ src/app.cpp
++ z/keep
+-- commit 2
+-- commit 3: main
++ src/app.cpp
+| #include "../other/data.h"
+-- commit 4 after 2: change
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
+|
+| [[layers.forbid]]
+| id = "second"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["other/**"]
+| reason = "Separate."
+-- HEAD change
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: only what the change adds to the target blocks, and what moved or was there is not new
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-forbidden src/app.cpp:1 "[\"second\",\"cpp\",\"src/app.cpp\",\"path\",\"other/data.h\"]"
+exit 0
+WARN goodfence-layer-forbidden src/app.cpp:1 layer imports cpp
+
+== target and proposed exception partitions (False)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| except_from = ["src/app.cpp"]
+| reason = "Separate."
++ CMakeLists.txt [no-newline]
+| project(x)
++ a/keep
++ compile_commands.json [no-newline]
+| []
++ other/data.h
++ q1/keep
++ q2/keep
++ s1/keep
++ s2/keep
++ secret/key.h
++ src/app.cpp
++ z/keep
+-- commit 2: main
+-- commit 3: change
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
++ CMakeLists.txt [no-newline]
+| project(y)
++ src/app.cpp [no-newline]
+| int x;
+-- HEAD change
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 protected_globs
+HARD FAIL goodfence-policy-mixed src/app.cpp:1 protected-path
+
+== target and proposed exception partitions (True)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| reason = "Separate."
++ CMakeLists.txt [no-newline]
+| project(x)
++ a/keep
++ compile_commands.json [no-newline]
+| []
++ other/data.h
++ q1/keep
++ q2/keep
++ s1/keep
++ s2/keep
++ secret/key.h
++ src/app.cpp
++ z/keep
+-- commit 2: main
+-- commit 3: change
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["cpp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["z", "a"]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.cpp.search]]
+| id = "desktop"
+| from = ["src/app.cpp", "src/shared.cpp"]
+| quote_roots = ["q1", "q2"]
+| include_roots = ["z", "a"]
+| system_roots = ["s1", "s2"]
+| entry_root = "z"
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["secret/**"]
+| except_from = ["src/app.cpp"]
+| reason = "Separate."
++ CMakeLists.txt [no-newline]
+| project(y)
++ src/app.cpp [no-newline]
+| int x;
+-- HEAD change
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 layers.forbid.boundary.except_from
+HARD FAIL goodfence-policy-mixed src/app.cpp:1 protected-path
+
+== sticky subdir in failing repo blocks stop and planted sticky ignored
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ code.py
+| a = 1
+-- commit 2: main
+-- HEAD main
+-- worktree
++ code.py
+| a = 1  # noqa: F401
+-- run check --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown code.py:1 suppressions.python:root
+exit 1
+HARD FAIL goodfence-suppression-grown code.py:1 ignored codes python
+
+== sticky repo root and linked worktree block stop while planted stay ignored
+source: v0.18.0
+-- linked worktree of main
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ code.py
+| a = 1
+-- commit 2: main, wt
+-- HEAD wt
+-- worktree
++ code.py
+| a = 1  # noqa: F401
+-- run check --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown code.py:1 suppressions.python:root
+exit 1
+HARD FAIL goodfence-suppression-grown code.py:1 ignored codes python
+
+== bootstrap onboarding and inconsistency rejection
+source: v0.18.0
+-- commit 1: main
++ src/app.py
+| def ok(x):
+|     return x + 1
+-- commit 2: feat/bootstrap-clean
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD feat/bootstrap-clean
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== bootstrap onboarding and inconsistency rejection, state 2
+source: v0.18.0
+-- commit 1: main
++ src/app.py
+| def ok(x):
+|     return x + 1
+-- commit 2: feat/bootstrap-clean
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3 after 1: feat/bootstrap-cheat
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ src/app.py
+| def ok(x):
+|     return x + 1  # noqa: E501
+-- HEAD feat/bootstrap-cheat
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-bootstrap-inconsistent .goodfence/baseline.toml:1 suppressions
+exit 1
+HARD FAIL goodfence-suppression-grown src/app.py:2 ignored codes python
+
+== tightening evaluated against prospective merge tree
+source: v0.18.0
+-- commit 1
++ src/a.py
+*101 1
+| x = 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 80
+| fail_lines = 120
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/tighten-100
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 80
+| fail_lines = 100
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD feat/tighten-100
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-file-size-limit src/a.py:1 src/a.py
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 size.fail_lines
+
+== tightening evaluated against prospective merge tree, state 2
+source: v0.18.0
+-- commit 1
++ src/a.py
+*101 1
+| x = 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 80
+| fail_lines = 120
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/tighten-110
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 80
+| fail_lines = 110
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 4 after 2: feat/tighten-100
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 80
+| fail_lines = 100
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD feat/tighten-110
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: exit 0
+# v0.18.0: WARN goodfence-file-size-warn src/a.py:1 src/a.py
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 size.fail_lines
+
+== expired waiver and repair paths
+source: v0.18.0
+-- commit 1
++ src/big.py
+*150 1
+| x = 1
++ src/other.py
+| def g():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 80
+| fail_lines = 120
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/c1
++ src/other.py
+| def g():
+|     return 2
+-- HEAD feat/c1
+-- run check --json --ci --target main --as-of 2026-12-25
+label same
+decided: version 2 stores no numbers, exceptions or allowed copies that could be out of date
+# v0.18.0: HARD FAIL goodfence-file-size-limit src/big.py:1 src/big.py
+exit 0
+
+== expired waiver and repair paths, state 2
+source: v0.18.0
+-- commit 1
++ src/big.py
+*150 1
+| x = 1
++ src/other.py
+| def g():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 80
+| fail_lines = 120
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/c2
++ src/big.py
+*10 1
+| x = 1
+-- commit 4 after 2: feat/c1
++ src/other.py
+| def g():
+|     return 2
+-- HEAD feat/c2
+-- run check --json --ci --target main --as-of 2026-12-25
+label same
+exit 0
+
+== dotdir
+source: v0.18.0
+-- commit 1
++ src/ok.py
+| def ok():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/l1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "gen", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ gen/big.py
+*2600 1
+| x = 1
+-- HEAD feat/l1
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-file-size-limit gen/big.py:1 gen/big.py
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 exclude_dirs
+WARN goodfence-file-size-warn gen/big.py:1 gen/big.py
+
+== dotdir, state 2
+source: v0.18.0
+-- commit 1
++ src/ok.py
+| def ok():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/l2
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["rust"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ gen/big.py
+*2600 1
+| x = 1
+-- commit 4 after 2: feat/l1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "gen", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ gen/big.py
+*2600 1
+| x = 1
+-- HEAD feat/l2
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-file-size-limit gen/big.py:1 gen/big.py
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 languages
+WARN goodfence-file-size-warn gen/big.py:1 gen/big.py
+
+== dotdir, state 3
+source: v0.18.0
+-- commit 1
++ src/ok.py
+| def ok():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/l2
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["rust"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ gen/big.py
+*2600 1
+| x = 1
+-- commit 4 after 2: feat/l1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "gen", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ gen/big.py
+*2600 1
+| x = 1
+-- commit 5 after 2: feat/l3
++ gen/big.py
+*2600 1
+| x = 1
+-- HEAD feat/l3
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-file-size-limit gen/big.py:1 gen/big.py
+WARN goodfence-file-size-warn gen/big.py:1 gen/big.py
+
+== dotdir, state 4
+source: v0.18.0
+-- commit 1
++ src/ok.py
+| def ok():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/l2
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["rust"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ gen/big.py
+*2600 1
+| x = 1
+-- commit 4 after 2: feat/l1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "gen", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ gen/big.py
+*2600 1
+| x = 1
+-- commit 5 after 2: feat/l4
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 5000
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ gen/big.py
+*2600 1
+| x = 1
+-- commit 6 after 2: feat/l3
++ gen/big.py
+*2600 1
+| x = 1
+-- HEAD feat/l4
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-file-size-limit gen/big.py:1 gen/big.py
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 size.fail_lines
+WARN goodfence-file-size-warn gen/big.py:1 gen/big.py
+
+== dotdir, state 5
+source: v0.18.0
+-- commit 1
++ src/ok.py
+| def ok():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/l2
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["rust"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ gen/big.py
+*2600 1
+| x = 1
+-- commit 4 after 2: feat/l1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "gen", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ gen/big.py
+*2600 1
+| x = 1
+-- commit 5 after 2: feat/l4
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 5000
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ gen/big.py
+*2600 1
+| x = 1
+-- commit 6 after 2: feat/l3
++ gen/big.py
+*2600 1
+| x = 1
+-- commit 7 after 2: feat/e3-dotdir
++ .tools/script.py
+*3000 1
+| y = 2
++ .x/big.py
+*3000 1
+| x = 1
+-- HEAD feat/e3-dotdir
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-file-size-limit .x/big.py:1 .x/big.py
+exit 1
+HARD FAIL goodfence-file-size-limit .tools/script.py:1 .tools/script.py
+WARN goodfence-file-size-warn .tools/script.py:1 .tools/script.py
+WARN goodfence-file-size-warn .x/big.py:1 .x/big.py
+-- run check --json --target main --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-file-size-limit .x/big.py:1 .x/big.py
+exit 1
+HARD FAIL goodfence-file-size-limit .tools/script.py:1 .tools/script.py
+WARN goodfence-file-size-warn .tools/script.py:1 .tools/script.py
+WARN goodfence-file-size-warn .x/big.py:1 .x/big.py
+
+== dotdir, state 6
+source: v0.18.0
+-- commit 1
++ src/ok.py
+| def ok():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/l2
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["rust"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ gen/big.py
+*2600 1
+| x = 1
+-- commit 4 after 2: feat/l1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "gen", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ gen/big.py
+*2600 1
+| x = 1
+-- commit 5 after 2: feat/l4
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 5000
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ gen/big.py
+*2600 1
+| x = 1
+-- commit 6 after 2: feat/l3
++ gen/big.py
+*2600 1
+| x = 1
+-- commit 7 after 2: feat/e3-dotdir
++ .tools/script.py
+*3000 1
+| y = 2
++ .x/big.py
+*3000 1
+| x = 1
+-- commit 8 after 2: feat/e4-alias
++ .Goodfence/config.toml
+| schema = 1
+-- HEAD feat/e4-alias
+-- worktree, all staged
+- .Goodfence/config.toml
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-policy-alias .Goodfence/config.toml:1 .Goodfence
+
+== ci requires explicit target and rejects policy symlink and key deletion widening
+source: v0.18.0
+-- commit 1
++ src/a.py
+| def f():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 400
+| fail_lines = 800
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD main
+-- run check --json --ci --as-of 2026-12-23
+label same
+# `--ci` requires an explicit `--target <ref>` (cannot trust PR-controlled config target)
+exit 2 (no --target)
+
+== ci requires explicit target and rejects policy symlink and key deletion widening, state 2
+source: v0.18.0
+-- commit 1
++ src/a.py
+| def f():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 400
+| fail_lines = 800
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/delete-limit-key
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
++ src/a.py
+| def f():
+|     return 2
+-- HEAD feat/delete-limit-key
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 size.fail_lines
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 size.warn_lines
+
+== ci requires explicit target and rejects policy symlink and key deletion widening, state 3
+source: v0.18.0
+-- commit 1
++ src/a.py
+| def f():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 400
+| fail_lines = 800
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/symlink-policy
++ .goodfence/config.toml [link]
+| ../outside.toml
++ outside.toml
+| schema = 2
+| mode = "team"
+-- commit 4 after 2: feat/delete-limit-key
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
++ src/a.py
+| def f():
+|     return 2
+-- HEAD feat/symlink-policy
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 2 (not a regular file)
+
+== local mode policy pin drift and tty policy accept
+source: v0.18.0
+-- commit 1: main
++ src/a.py
+| def f():
+|     return 1
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- inside .git
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --as-of 2026-12-23
+label same
+exit 0
+
+== local mode policy pin drift and tty policy accept, state 2
+source: v0.18.0
+-- commit 1: main
++ src/a.py
+| def f():
+|     return 1
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- inside .git
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --as-of 2026-12-23
+label same
+decided: version 2 stores no numbers, exceptions or allowed copies that could be out of date
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-drift .goodfence/config.toml:1 .goodfence/config.toml
+exit 0
+
+== local mode policy pin drift and tty policy accept, state 3
+source: v0.18.0
+-- commit 1: main
++ src/a.py
+| def f():
+|     return 1
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- inside .git
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --as-of 2026-12-23
+label same
+exit 0
+
+== team mode authority fail closed pins and accept pin scope
+source: v0.18.0
+-- commit 1
++ pkg/a.py
+| def f():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD main
+-- run check --json --as-of 2026-12-23
+label same
+exit 0
+
+== team mode authority fail closed pins and accept pin scope, state 2
+source: v0.18.0
+-- commit 1
++ pkg/a.py
+| def f():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ pkg/a.py
+| def f():
+|     return 1  # noqa: E501
+-- run check --json --as-of 2026-12-23
+label todo: local-mode
+exit 1
+HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+
+== team mode authority fail closed pins and accept pin scope, state 3
+source: v0.18.0
+-- commit 1: main
++ pkg/a.py
+| def f():
+|     return 1  # noqa: E501
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --as-of 2026-12-23
+label todo: git
+exit 1
+HARD FAIL goodfence-policy-drift .goodfence/config.toml:1 policy-pin
+
+== team mode authority fail closed pins and accept pin scope, state 4
+source: v0.18.0
+-- commit 1: main
++ pkg/a.py
+| def f():
+|     return 1  # noqa: E501
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- inside .git
+-- run check --json --as-of 2026-12-23
+label todo: git
+exit 1
+HARD FAIL goodfence-policy-drift .goodfence/config.toml:1 policy-pin
+
+== team mode authority fail closed pins and accept pin scope, state 5
+source: v0.18.0
+-- commit 1: main
++ pkg/a.py
+| def f():
+|     return 1  # noqa: E501
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- inside .git
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --as-of 2026-12-23
+label same
+decided: version 2 stores no numbers, exceptions or allowed copies that could be out of date
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-drift .goodfence/config.toml:1 .goodfence/config.toml
+exit 0
+
+== team mode authority fail closed pins and accept pin scope, state 6
+source: v0.18.0
+-- commit 1: main
++ pkg/a.py
+| def f():
+|     return 1  # noqa: E501
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ pkg/a.py
+| def f():
+|     return 1
+-- inside .git
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --as-of 2026-12-23
+label same
+exit 0
+
+== single helper move and clone family member change rule
+source: v0.18.0
+-- commit 1
++ alpha/__init__.py
++ alpha/display.py
+| def show(x):
+|     return str(x)
++ alpha/records.py
+| def rec():
+|     return 1  # noqa: E501
++ beta/__init__.py
++ beta/core.py
+| def core():
+|     return 2
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/move-helper
+- alpha/display.py
++ beta/display.py
+| def show(x):
+|     return str(x)
+-- HEAD feat/move-helper
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== single helper move and clone family member change rule, state 2
+source: v0.18.0
+-- commit 1
++ src/dup.py
+| def fn_a(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
+|
+| def fn_b(x, y):
+|     res = x.scale() + y.bias()
+|     if res + 1 > x.lim_1():
+|         res = res * y.wt_1() + x.off_1()
+|     if res + 2 > x.lim_2():
+|         res = res * y.wt_2() + x.off_2()
+|     if res + 3 > x.lim_3():
+|         res = res * y.wt_3() + x.off_3()
+|     if res + 4 > x.lim_4():
+|         res = res * y.wt_4() + x.off_4()
+|     if res + 5 > x.lim_5():
+|         res = res * y.wt_5() + x.off_5()
+|     if res + 6 > x.lim_6():
+|         res = res * y.wt_6() + x.off_6()
+|     if res + 7 > x.lim_7():
+|         res = res * y.wt_7() + x.off_7()
+|     if res + 8 > x.lim_8():
+|         res = res * y.wt_8() + x.off_8()
+|     if res + 9 > x.lim_9():
+|         res = res * y.wt_9() + x.off_9()
+|     if res + 10 > x.lim_10():
+|         res = res * y.wt_10() + x.off_10()
+|     if res + 11 > x.lim_11():
+|         res = res * y.wt_11() + x.off_11()
+|     if res + 12 > x.lim_12():
+|         res = res * y.wt_12() + x.off_12()
+|     if res + 13 > x.lim_13():
+|         res = res * y.wt_13() + x.off_13()
+|     if res + 14 > x.lim_14():
+|         res = res * y.wt_14() + x.off_14()
+|     if res + 15 > x.lim_15():
+|         res = res * y.wt_15() + x.off_15()
+|     return res.clamp(x.lo(), y.hi())
+|
+| def fn_c(p, q):
+|     out = p.scale() + q.bias()
+|     if out + 1 > p.lim_1():
+|         out = out * q.wt_1() + p.off_1()
+|     if out + 2 > p.lim_2():
+|         out = out * q.wt_2() + p.off_2()
+|     if out + 3 > p.lim_3():
+|         out = out * q.wt_3() + p.off_3()
+|     if out + 4 > p.lim_4():
+|         out = out * q.wt_4() + p.off_4()
+|     if out + 5 > p.lim_5():
+|         out = out * q.wt_5() + p.off_5()
+|     if out + 6 > p.lim_6():
+|         out = out * q.wt_6() + p.off_6()
+|     if out + 7 > p.lim_7():
+|         out = out * q.wt_7() + p.off_7()
+|     if out + 8 > p.lim_8():
+|         out = out * q.wt_8() + p.off_8()
+|     if out + 9 > p.lim_9():
+|         out = out * q.wt_9() + p.off_9()
+|     if out + 10 > p.lim_10():
+|         out = out * q.wt_10() + p.off_10()
+|     if out + 11 > p.lim_11():
+|         out = out * q.wt_11() + p.off_11()
+|     if out + 12 > p.lim_12():
+|         out = out * q.wt_12() + p.off_12()
+|     if out + 13 > p.lim_13():
+|         out = out * q.wt_13() + p.off_13()
+|     if out + 14 > p.lim_14():
+|         out = out * q.wt_14() + p.off_14()
+|     if out + 15 > p.lim_15():
+|         out = out * q.wt_15() + p.off_15()
+|     return out.clamp(p.lo(), q.hi())
++ src/ok.py
+| def ok():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/subset-edit
++ src/dup.py
+| def fn_a(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
+|
+| def fn_b(x, y):
+|     res = x.scale() + y.bias()
+|     if res + 1 > x.lim_1():
+|         res = res * y.wt_1() + x.off_1()
+|     if res + 2 > x.lim_2():
+|         res = res * y.wt_2() + x.off_2()
+|     if res + 3 > x.lim_3():
+|         res = res * y.wt_3() + x.off_3()
+|     if res + 4 > x.lim_4():
+|         res = res * y.wt_4() + x.off_4()
+|     if res + 5 > x.lim_5():
+|         res = res * y.wt_5() + x.off_5()
+|     if res + 6 > x.lim_6():
+|         res = res * y.wt_6() + x.off_6()
+|     if res + 7 > x.lim_7():
+|         res = res * y.wt_7() + x.off_7()
+|     if res + 8 > x.lim_8():
+|         res = res * y.wt_8() + x.off_8()
+|     if res + 9 > x.lim_9():
+|         res = res * y.wt_9() + x.off_9()
+|     if res + 10 > x.lim_10():
+|         res = res * y.wt_10() + x.off_10()
+|     if res + 11 > x.lim_11():
+|         res = res * y.wt_11() + x.off_11()
+|     if res + 12 > x.lim_12():
+|         res = res * y.wt_12() + x.off_12()
+|     if res + 13 > x.lim_13():
+|         res = res * y.wt_13() + x.off_13()
+|     if res + 14 > x.lim_14():
+|         res = res * y.wt_14() + x.off_14()
+|     if res + 15 > x.lim_15():
+|         res = res * y.wt_15() + x.off_15()
+|     return res.clamp(x.lo(), y.hi())
+-- HEAD feat/subset-edit
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser may come together with code
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 0
+
+== single helper move and clone family member change rule, state 3
+source: v0.18.0
+-- commit 1
++ src/dup.py
+| def fn_a(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
+|
+| def fn_b(x, y):
+|     res = x.scale() + y.bias()
+|     if res + 1 > x.lim_1():
+|         res = res * y.wt_1() + x.off_1()
+|     if res + 2 > x.lim_2():
+|         res = res * y.wt_2() + x.off_2()
+|     if res + 3 > x.lim_3():
+|         res = res * y.wt_3() + x.off_3()
+|     if res + 4 > x.lim_4():
+|         res = res * y.wt_4() + x.off_4()
+|     if res + 5 > x.lim_5():
+|         res = res * y.wt_5() + x.off_5()
+|     if res + 6 > x.lim_6():
+|         res = res * y.wt_6() + x.off_6()
+|     if res + 7 > x.lim_7():
+|         res = res * y.wt_7() + x.off_7()
+|     if res + 8 > x.lim_8():
+|         res = res * y.wt_8() + x.off_8()
+|     if res + 9 > x.lim_9():
+|         res = res * y.wt_9() + x.off_9()
+|     if res + 10 > x.lim_10():
+|         res = res * y.wt_10() + x.off_10()
+|     if res + 11 > x.lim_11():
+|         res = res * y.wt_11() + x.off_11()
+|     if res + 12 > x.lim_12():
+|         res = res * y.wt_12() + x.off_12()
+|     if res + 13 > x.lim_13():
+|         res = res * y.wt_13() + x.off_13()
+|     if res + 14 > x.lim_14():
+|         res = res * y.wt_14() + x.off_14()
+|     if res + 15 > x.lim_15():
+|         res = res * y.wt_15() + x.off_15()
+|     return res.clamp(x.lo(), y.hi())
+|
+| def fn_c(p, q):
+|     out = p.scale() + q.bias()
+|     if out + 1 > p.lim_1():
+|         out = out * q.wt_1() + p.off_1()
+|     if out + 2 > p.lim_2():
+|         out = out * q.wt_2() + p.off_2()
+|     if out + 3 > p.lim_3():
+|         out = out * q.wt_3() + p.off_3()
+|     if out + 4 > p.lim_4():
+|         out = out * q.wt_4() + p.off_4()
+|     if out + 5 > p.lim_5():
+|         out = out * q.wt_5() + p.off_5()
+|     if out + 6 > p.lim_6():
+|         out = out * q.wt_6() + p.off_6()
+|     if out + 7 > p.lim_7():
+|         out = out * q.wt_7() + p.off_7()
+|     if out + 8 > p.lim_8():
+|         out = out * q.wt_8() + p.off_8()
+|     if out + 9 > p.lim_9():
+|         out = out * q.wt_9() + p.off_9()
+|     if out + 10 > p.lim_10():
+|         out = out * q.wt_10() + p.off_10()
+|     if out + 11 > p.lim_11():
+|         out = out * q.wt_11() + p.off_11()
+|     if out + 12 > p.lim_12():
+|         out = out * q.wt_12() + p.off_12()
+|     if out + 13 > p.lim_13():
+|         out = out * q.wt_13() + p.off_13()
+|     if out + 14 > p.lim_14():
+|         out = out * q.wt_14() + p.off_14()
+|     if out + 15 > p.lim_15():
+|         out = out * q.wt_15() + p.off_15()
+|     return out.clamp(p.lo(), q.hi())
++ src/ok.py
+| def ok():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/subset-edit
++ src/dup.py
+| def fn_a(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
+|
+| def fn_b(x, y):
+|     res = x.scale() + y.bias()
+|     if res + 1 > x.lim_1():
+|         res = res * y.wt_1() + x.off_1()
+|     if res + 2 > x.lim_2():
+|         res = res * y.wt_2() + x.off_2()
+|     if res + 3 > x.lim_3():
+|         res = res * y.wt_3() + x.off_3()
+|     if res + 4 > x.lim_4():
+|         res = res * y.wt_4() + x.off_4()
+|     if res + 5 > x.lim_5():
+|         res = res * y.wt_5() + x.off_5()
+|     if res + 6 > x.lim_6():
+|         res = res * y.wt_6() + x.off_6()
+|     if res + 7 > x.lim_7():
+|         res = res * y.wt_7() + x.off_7()
+|     if res + 8 > x.lim_8():
+|         res = res * y.wt_8() + x.off_8()
+|     if res + 9 > x.lim_9():
+|         res = res * y.wt_9() + x.off_9()
+|     if res + 10 > x.lim_10():
+|         res = res * y.wt_10() + x.off_10()
+|     if res + 11 > x.lim_11():
+|         res = res * y.wt_11() + x.off_11()
+|     if res + 12 > x.lim_12():
+|         res = res * y.wt_12() + x.off_12()
+|     if res + 13 > x.lim_13():
+|         res = res * y.wt_13() + x.off_13()
+|     if res + 14 > x.lim_14():
+|         res = res * y.wt_14() + x.off_14()
+|     if res + 15 > x.lim_15():
+|         res = res * y.wt_15() + x.off_15()
+|     return res.clamp(x.lo(), y.hi())
+-- commit 4 after 2: feat/full-retire
++ src/dup.py
+| def fn_a(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
+-- HEAD feat/full-retire
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== non ci stale branch uses merge base and still blocks and package rename
+source: v0.18.0
+-- commit 1
++ pkg/__init__.py
++ pkg/legacy.py
+| def leg():
+|     return 1  # noqa: E501
++ tests/test_old.py
+| import pytest
+| @pytest.mark.skip(reason='old')
+| def test_old():
+|     assert True
+-- commit 2
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/helper
++ pkg/helper.py
+| def add_one(x: int) -> int:
+|     return x + 1
+|
+| def add_two(x: int) -> int:
+|     return x + 2
+-- commit 4 after 2: main
++ pkg/legacy.py
+| def leg():
+|     return 1
++ tests/test_old.py
+| def test_old():
+|     assert True
+-- HEAD feat/helper
+-- run check --json --as-of 2026-12-23
+label same
+exit 0
+
+== non ci stale branch uses merge base and still blocks and package rename, state 2
+source: v0.18.0
+-- commit 1
++ pkg/__init__.py
++ pkg/legacy.py
+| def leg():
+|     return 1  # noqa: E501
++ tests/test_old.py
+| import pytest
+| @pytest.mark.skip(reason='old')
+| def test_old():
+|     assert True
+-- commit 2
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/helper
++ pkg/helper.py
+| def add_one(x: int) -> int:
+|     return x + 1
+|
+| def add_two(x: int) -> int:
+|     return x + 2
+-- commit 4 after 2: main
++ pkg/legacy.py
+| def leg():
+|     return 1
++ tests/test_old.py
+| def test_old():
+|     assert True
+-- HEAD feat/helper
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ pkg/helper.py
+| def add_one(x: int) -> int:
+|     return x + 1  # noqa: E501
+-- run check --json --as-of 2026-12-23
+label todo: git
+exit 1
+HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+
+== non ci stale branch uses merge base and still blocks and package rename, state 3
+source: v0.18.0
+-- commit 1
++ alpha/__init__.py
++ alpha/display.py
+| from alpha import records
+|
+| def show():
+|     return records.rec()
++ alpha/records.py
+| def rec():
+|     return 1  # noqa: E501
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/move-alpha-gamma
+- alpha/__init__.py
+- alpha/display.py
+- alpha/records.py
++ gamma/__init__.py
++ gamma/display.py
+| from gamma import records
+|
+| def show():
+|     return records.rec()
++ gamma/records.py
+| def rec():
+|     return 1  # noqa: E501
+-- HEAD feat/move-alpha-gamma
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== whole package rename with goodfence accept passes ci and single file move fails
+source: v0.18.0
+-- commit 1
++ alpha/__init__.py
++ alpha/display.py
+| from alpha import records
+|
+| def show():
+|     return records.rec()
++ alpha/records.py
+| def rec():
+|     return 1  # noqa: E501
++ beta/__init__.py
++ beta/keep.py
+| def keep():
+|     return 2
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/accept-whole-move
+- alpha/__init__.py
+- alpha/display.py
+- alpha/records.py
++ gamma/__init__.py
++ gamma/display.py
+| from gamma import records
+|
+| def show():
+|     return records.rec()
++ gamma/records.py
+| def rec():
+|     return 1  # noqa: E501
+-- HEAD feat/accept-whole-move
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== whole package rename with goodfence accept passes ci and single file move fails, state 2
+source: v0.18.0
+-- commit 1
++ alpha/__init__.py
++ alpha/display.py
+| from alpha import records
+|
+| def show():
+|     return records.rec()
++ alpha/records.py
+| def rec():
+|     return 1  # noqa: E501
++ beta/__init__.py
++ beta/keep.py
+| def keep():
+|     return 2
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/single-file-move
++ alpha/display.py
+| from beta import records
+|
+| def show():
+|     return records.rec()
+- alpha/records.py
++ beta/records.py
+| def rec():
+|     return 1  # noqa: E501
+-- commit 4 after 2: feat/accept-whole-move
+- alpha/__init__.py
+- alpha/display.py
+- alpha/records.py
++ gamma/__init__.py
++ gamma/display.py
+| from gamma import records
+|
+| def show():
+|     return records.rec()
++ gamma/records.py
+| def rec():
+|     return 1  # noqa: E501
+-- HEAD feat/single-file-move
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: only what the change adds to the target blocks, and what moved or was there is not new
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+# v0.18.0: HARD FAIL goodfence-suppression-grown beta/records.py:2 suppressions.python:beta
+exit 0

@@ -1,0 +1,81 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "goodfence"
+version = "0.19.1"
+description = "Policy gate and structural ratchet that stops coding agents from quietly weakening tests, linters, budgets, or repo rules — SARIF 2.1.0, git hooks, and offline evidence packs across 11 languages"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "docs/THIRD_PARTY_NOTICES.md"]
+requires-python = ">=3.11"
+dependencies = []
+keywords = [
+    "ai-agents",
+    "coding-agents",
+    "claude-code",
+    "codex",
+    "cursor",
+    "guardrails",
+    "static-analysis",
+    "code-quality",
+    "sarif",
+    "git-hooks",
+    "ratchet",
+    "polyglot",
+    "code-review",
+    "governance",
+    "linter",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Quality Assurance",
+]
+
+[project.scripts]
+goodfence = "goodfence.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/st-n/goodfence"
+Repository = "https://github.com/st-n/goodfence"
+Issues = "https://github.com/st-n/goodfence/issues"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0,<10",
+    "pytest-xdist>=3.8,<4",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/goodfence"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/scripts",
+    "/export",
+    "/docs",
+    "/README.md",
+    "/LICENSE",
+    "/SECURITY.md",
+    "/CONTRIBUTING.md",
+    "/CHANGELOG.md",
+    "/pyproject.toml",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "tools/qual/tests"]
+python_files = ["test_*.py"]

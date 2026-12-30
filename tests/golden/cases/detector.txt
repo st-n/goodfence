@@ -1,0 +1,205 @@
+== init accept and report keep the unit of an existing policy
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ pkg/x.py
+| def ap_x(a, b, c):
+|     vp0 = ((a.mp0(b)) + (c * 2))
+|     vp1 = ((a.mp1(b)) + (c * 2))
+|     vp2 = ((a.mp2(b)) + (c * 2))
+|     vp3 = ((a.mp3(b)) + (c * 2))
+|     vp4 = ((a.mp4(b)) + (c * 2))
+|     vp5 = ((a.mp5(b)) + (c * 2))
+|     vp6 = ((a.mp6(b)) + (c * 2))
+|     vp7 = ((a.mp7(b)) + (c * 2))
+|     vp8 = ((a.mp8(b)) + (c * 2))
+|     vp9 = ((a.mp9(b)) + (c * 2))
+|     vp10 = ((a.mp10(b)) + (c * 2))
+|     vp11 = ((a.mp11(b)) + (c * 2))
+|     vp12 = ((a.mp12(b)) + (c * 2))
+|     vp13 = ((a.mp13(b)) + (c * 2))
+|
+|
+| def va_x(a, b, c):
+|     vw0 = kw0(g(h(a, b), c), a, b, c)
+|     vw1 = kw1(g(h(a, b), c), a, b, c)
+|     vw2 = kw2(g(h(a, b), c), a, b, c)
+|     vw3 = kw3(g(h(a, b), c), a, b, c)
+|     vw4 = kw4(g(h(a, b), c), a, b, c)
+|     vw5 = kw5(g(h(a, b), c), a, b, c)
+|     vw6 = kw6(g(h(a, b), c), a, b, c)
+|     vw7 = kw7(g(h(a, b), c), a, b, c)
+|
+|
+| def sh_x(a, b, c):
+|     vs0 = ks0(g(h(a, b), c), a, b, c)
+|     vs1 = ks1(g(h(a, b), c), a, b, c)
+|     vs2 = ks2(g(h(a, b), c), a, b, c)
+|     vs3 = ks3(g(h(a, b), c), a, b, c)
+|     vs4 = ks4(g(h(a, b), c), a, b, c)
+|     vs5 = ks5(g(h(a, b), c), a, b, c)
+|     vs6 = ks6(g(h(a, b), c), a, b, c)
+|     vs7 = ks7(g(h(a, b), c), a, b, c)
+|     vs8 = ks8(g(h(a, b), c), a, b, c)
+|     vs9 = ks9(g(h(a, b), c), a, b, c)
+|     vs10 = ks10(g(h(a, b), c), a, b, c)
+|     vs11 = ks11(g(h(a, b), c), a, b, c)
+|
+|
+| def ex_x(a, b, c):
+|     ve0 = ((a.me0(b)) + (c * 2))
+|     ve1 = ((a.me1(b)) + (c * 2))
+|     ve2 = ((a.me2(b)) + (c * 2))
+|     ve3 = ((a.me3(b)) + (c * 2))
+|     ve4 = ((a.me4(b)) + (c * 2))
+|     ve5 = ((a.me5(b)) + (c * 2))
+|     vf0 = kf0(g(h(a, b), c), a, b, c)
+|     vf1 = kf1(g(h(a, b), c), a, b, c)
+|     vf2 = kf2(g(h(a, b), c), a, b, c)
+|     vf3 = kf3(g(h(a, b), c), a, b, c)
+|     vf4 = kf4(g(h(a, b), c), a, b, c)
+|     vf5 = kf5(g(h(a, b), c), a, b, c)
++ pkg/y.py
+| def ap_y(a, b, c):
+|     vp0 = ((a.mp0(b)) + (c * 2))
+|     vp1 = ((a.mp1(b)) + (c * 2))
+|     vp2 = ((a.mp2(b)) + (c * 2))
+|     vp3 = ((a.mp3(b)) + (c * 2))
+|     vp4 = ((a.mp4(b)) + (c * 2))
+|     vp5 = ((a.mp5(b)) + (c * 2))
+|     vp6 = ((a.mp6(b)) + (c * 2))
+|     vp7 = ((a.mp7(b)) + (c * 2))
+|     vp8 = ((a.mp8(b)) + (c * 2))
+|     vp9 = ((a.mp9(b)) + (c * 2))
+|     vp10 = ((a.mp10(b)) + (c * 2))
+|     vp11 = ((a.mp11(b)) + (c * 2))
+|     vp12 = ((a.mp12(b)) + (c * 2))
+|     vp13 = ((a.mp13(b)) + (c * 2))
+|
+|
+| def va_y(a, b, c):
+|     vw0 = kw0(g(h(a, b), c), a, b, c)
+|     vw1 = kw1(g(h(a, b), c), a, b, c)
+|     vw2 = kw2(g(h(a, b), c), a, b, c)
+|     vw3 = kw3(g(h(a, b), c), a, b, c)
+|     vw4 = kw4(g(h(a, b), c), a, b, c)
+|     vw5 = kw5(g(h(a, b), c), a, b, c)
+|     vw6 = kw6(g(h(a, b), c), a, b, c)
+|     vw7 = kw7(g(h(a, b), c), a, b, c)
+|
+|
+| def sh_y(a, b, c):
+|     vs0 = ks0(g(h(a, b), c), a, b, c)
+|     vs1 = ks1(g(h(a, b), c), a, b, c)
+|     vs2 = ks2(g(h(a, b), c), a, b, c)
+|     vs3 = ks3(g(h(a, b), c), a, b, c)
+|     vs4 = ks4(g(h(a, b), c), a, b, c)
+|     vs5 = ks5(g(h(a, b), c), a, b, c)
+|     vs6 = ks6(g(h(a, b), c), a, b, c)
+|     vs7 = ks7(g(h(a, b), c), a, b, c)
+|     vs8 = ks8(g(h(a, b), c), a, b, c)
+|     vs9 = ks9(g(h(a, b), c), a, b, c)
+|     vs10 = ks10(g(h(a, b), c), a, b, c)
+|     vs11 = ks11(g(h(a, b), c), a, b, c)
+|
+|
+| def ex_y(a, b, c):
+|     ve0 = ((a.me0(b)) + (c * 2))
+|     ve1 = ((a.me1(b)) + (c * 2))
+|     ve2 = ((a.me2(b)) + (c * 2))
+|     ve3 = ((a.me3(b)) + (c * 2))
+|     ve4 = ((a.me4(b)) + (c * 2))
+|     ve5 = ((a.me5(b)) + (c * 2))
+|     vf0 = kf0(g(h(a, b), c), a, b, c)
+|     vf1 = kf1(g(h(a, b), c), a, b, c)
+|     vf2 = kf2(g(h(a, b), c), a, b, c)
+|     vf3 = kf3(g(h(a, b), c), a, b, c)
+|     vf4 = kf4(g(h(a, b), c), a, b, c)
+|     vf5 = kf5(g(h(a, b), c), a, b, c)
++ pkg/z.py
+| def ex_z(a, b, c):
+|     ve0 = ((a.me0(b)) + (c * 2))
+|     ve1 = ((a.me1(b)) + (c * 2))
+|     ve2 = ((a.me2(b)) + (c * 2))
+|     ve3 = ((a.me3(b)) + (c * 2))
+|     ve4 = ((a.me4(b)) + (c * 2))
+|     ve5 = ((a.me5(b)) + (c * 2))
+|     uu0 = a
++ web/x.js
+| export function web_x(a, b, c) {
+|   const v0 = k0(g(h(a, b), c), a, b, c);
+|   const v1 = k1(g(h(a, b), c), a, b, c);
+|   const v2 = k2(g(h(a, b), c), a, b, c);
+|   const v3 = k3(g(h(a, b), c), a, b, c);
+|   const v4 = k4(g(h(a, b), c), a, b, c);
+|   const v5 = k5(g(h(a, b), c), a, b, c);
+|   const v6 = k6(g(h(a, b), c), a, b, c);
+|   const v7 = k7(g(h(a, b), c), a, b, c);
+|   const v8 = k8(g(h(a, b), c), a, b, c);
+|   const v9 = k9(g(h(a, b), c), a, b, c);
+|   const v10 = k10(g(h(a, b), c), a, b, c);
+|   const v11 = k11(g(h(a, b), c), a, b, c);
+|   return v0;
+| }
++ web/y.js
+| export function web_y(a, b, c) {
+|   const v0 = k0(g(h(a, b), c), a, b, c);
+|   const v1 = k1(g(h(a, b), c), a, b, c);
+|   const v2 = k2(g(h(a, b), c), a, b, c);
+|   const v3 = k3(g(h(a, b), c), a, b, c);
+|   const v4 = k4(g(h(a, b), c), a, b, c);
+|   const v5 = k5(g(h(a, b), c), a, b, c);
+|   const v6 = k6(g(h(a, b), c), a, b, c);
+|   const v7 = k7(g(h(a, b), c), a, b, c);
+|   const v8 = k8(g(h(a, b), c), a, b, c);
+|   const v9 = k9(g(h(a, b), c), a, b, c);
+|   const v10 = k10(g(h(a, b), c), a, b, c);
+|   const v11 = k11(g(h(a, b), c), a, b, c);
+|   return v0;
+| }
+-- commit 2: feat, main
+-- HEAD feat
+-- run check --json --target main --as-of 2026-12-23
+label same
+exit 0
+
+== bootstrap policy must be in the current unit
+source: v0.18.0
+-- commit 1: main
++ pkg/a.py
+| def f():
+|     return 1
+-- commit 2: feat
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD feat
+-- run check --json --target main --as-of 2026-12-23
+label same
+exit 0

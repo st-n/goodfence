@@ -1,0 +1,1933 @@
+# Imports of cpp that lead to a file, and the language itself opens the same one. Recorded from v0.18.0.
+# No case looks up the same thing as another one.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+
+== relative header, core from app
++ core/part.h
+| int part();
++ app/main.cpp
+| #include "../core/part.h"
+label same
+exit 0
+file app/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  edge all path core/part.h at 1 0 cpp-include primary owner 'core/part.h'
+file core/part.h cpp production lines 1 tokens 5
+
+== guard ifndef A, core from app
++ core/part.h
+| int part();
++ app/main.cpp
+| #ifndef A
+| #include "../core/part.h"
+| #endif
+label same
+exit 0
+file app/main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 2
+  edge all path core/part.h at 2 10 cpp-include primary owner 'core/part.h'
+file core/part.h cpp production lines 1 tokens 5
+
+== two owners in a chain, core from app
++ core/part.h
+| #include "next.h"
++ core/next.h
+| int next();
++ app/main.cpp
+| #include "../core/part.h"
+label same
+exit 0
+file app/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  edge all path core/part.h at 1 0 cpp-include primary owner 'core/part.h'
+file core/next.h cpp production lines 1 tokens 5
+file core/part.h cpp production lines 1 tokens 0
+  import graph cpp:core core/part.h core/next.h 1
+  edge all path core/next.h at 1 0 cpp-include primary owner 'core/next.h'
+
+== header unit "", core from app
++ core/part.h
+| int part();
++ app/main.cpp
+| import "../core/part.h";
+label same
+exit 0
+file app/main.cpp cpp production lines 1 tokens 3
+  edge all path core/part.h at 1 0 cpp-header-unit primary owner 'core/part.h'
+file core/part.h cpp production lines 1 tokens 5
+
+== guard __has_include, core from app
++ core/part.h
+| int part();
++ app/main.cpp
+| #if __has_include("../core/part.h")
+| #include "../core/part.h"
+| #endif
+label same
+exit 0
+file app/main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 2
+  edge all path core/part.h at 2 36 cpp-include primary owner 'core/part.h'
+file core/part.h cpp production lines 1 tokens 5
+
+== relative header in c, core from app
++ core/part.h
+| int part();
++ app/main.c
+| #include "../core/part.h"
+label same
+exit 0
+file app/main.c cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  edge all path core/part.h at 1 0 cpp-include primary owner 'core/part.h'
+file core/part.h cpp production lines 1 tokens 5
+
+== include folder in c, core from app
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["core"]
++ core/part.h
+| int part();
++ app/main.c
+| #include <part.h>
+label same
+exit 0
+file app/main.c cpp production lines 1 tokens 0
+  edge all path core/part.h at 1 0 cpp-include primary owner 'core/part.h'
+file core/part.h cpp production lines 1 tokens 5
+
+== relative header, core from app/ui
++ core/part.h
+| int part();
++ app/ui/main.cpp
+| #include "../../core/part.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  edge all path core/part.h at 1 0 cpp-include primary owner 'core/part.h'
+file core/part.h cpp production lines 1 tokens 5
+
+== include folder "", core from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["core"]
++ core/part.h
+| int part();
++ app/ui/main.cpp
+| #include "part.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  edge all path core/part.h at 1 0 cpp-include primary owner 'core/part.h'
+file core/part.h cpp production lines 1 tokens 5
+
+== search profile "", core from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = ["core"]
++ core/part.h
+| int part();
++ app/ui/main.cpp
+| #include "part.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  edge all path core/part.h at 1 0 cpp-include slot 0 owner 'core/part.h'
+file core/part.h cpp production lines 1 tokens 5
+
+== include folder <>, core from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["core"]
++ core/part.h
+| int part();
++ app/ui/main.cpp
+| #include <part.h>
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  edge all path core/part.h at 1 0 cpp-include primary owner 'core/part.h'
+file core/part.h cpp production lines 1 tokens 5
+
+== search profile <>, core from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = ["core"]
++ core/part.h
+| int part();
++ app/ui/main.cpp
+| #include <part.h>
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  edge all path core/part.h at 1 0 cpp-include slot 0 owner 'core/part.h'
+file core/part.h cpp production lines 1 tokens 5
+
+== quote folder, core from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = []
+| quote_roots = ["core"]
++ core/part.h
+| int part();
++ app/ui/main.cpp
+| #include "part.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  edge all path core/part.h at 1 0 cpp-include slot 0 owner 'core/part.h'
+file core/part.h cpp production lines 1 tokens 5
+
+== guard ifndef A, core from app/ui
++ core/part.h
+| int part();
++ app/ui/main.cpp
+| #ifndef A
+| #include "../../core/part.h"
+| #endif
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 2
+  edge all path core/part.h at 2 10 cpp-include primary owner 'core/part.h'
+file core/part.h cpp production lines 1 tokens 5
+
+== two owners in a chain, core from app/ui
++ core/part.h
+| #include "next.h"
++ core/next.h
+| int next();
++ app/ui/main.cpp
+| #include "../../core/part.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  edge all path core/part.h at 1 0 cpp-include primary owner 'core/part.h'
+file core/next.h cpp production lines 1 tokens 5
+file core/part.h cpp production lines 1 tokens 0
+  import graph cpp:core core/part.h core/next.h 1
+  edge all path core/next.h at 1 0 cpp-include primary owner 'core/next.h'
+
+== header unit "", core from app/ui
++ core/part.h
+| int part();
++ app/ui/main.cpp
+| import "../../core/part.h";
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 3
+  edge all path core/part.h at 1 0 cpp-header-unit primary owner 'core/part.h'
+file core/part.h cpp production lines 1 tokens 5
+
+== header unit <>, core from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["core"]
++ core/part.h
+| int part();
++ app/ui/main.cpp
+| import <part.h>;
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 7
+  edge all path core/part.h at 1 0 cpp-header-unit primary owner 'core/part.h'
+file core/part.h cpp production lines 1 tokens 5
+
+== guard __has_include, core from app/ui
++ core/part.h
+| int part();
++ app/ui/main.cpp
+| #if __has_include("../../core/part.h")
+| #include "../../core/part.h"
+| #endif
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 2
+  edge all path core/part.h at 2 39 cpp-include primary owner 'core/part.h'
+file core/part.h cpp production lines 1 tokens 5
+
+== relative header, core from .
++ core/part.h
+| int part();
++ main.cpp
+| #include "core/part.h"
+label same
+exit 0
+file core/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:root cpp:root cpp:core 1
+  edge all path core/part.h at 1 0 cpp-include primary owner 'core/part.h'
+
+== include folder "", core from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["core"]
++ core/part.h
+| int part();
++ main.cpp
+| #include "part.h"
+label same
+exit 0
+file core/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:root cpp:root cpp:core 1
+  edge all path core/part.h at 1 0 cpp-include primary owner 'core/part.h'
+
+== search profile "", core from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = ["core"]
++ core/part.h
+| int part();
++ main.cpp
+| #include "part.h"
+label same
+exit 0
+file core/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:root cpp:root cpp:core 1
+  edge all path core/part.h at 1 0 cpp-include slot 0 owner 'core/part.h'
+
+== include folder <>, core from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["core"]
++ core/part.h
+| int part();
++ main.cpp
+| #include <part.h>
+label same
+exit 0
+file core/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  edge all path core/part.h at 1 0 cpp-include primary owner 'core/part.h'
+
+== search profile <>, core from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = ["core"]
++ core/part.h
+| int part();
++ main.cpp
+| #include <part.h>
+label same
+exit 0
+file core/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  edge all path core/part.h at 1 0 cpp-include slot 0 owner 'core/part.h'
+
+== quote folder, core from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = []
+| quote_roots = ["core"]
++ core/part.h
+| int part();
++ main.cpp
+| #include "part.h"
+label same
+exit 0
+file core/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:root cpp:root cpp:core 1
+  edge all path core/part.h at 1 0 cpp-include slot 0 owner 'core/part.h'
+
+== guard ifndef A, core from .
++ core/part.h
+| int part();
++ main.cpp
+| #ifndef A
+| #include "core/part.h"
+| #endif
+label same
+exit 0
+file core/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:root cpp:root cpp:core 2
+  edge all path core/part.h at 2 10 cpp-include primary owner 'core/part.h'
+
+== two owners in a chain, core from .
++ core/part.h
+| #include "next.h"
++ core/next.h
+| int next();
++ main.cpp
+| #include "core/part.h"
+label same
+exit 0
+file core/next.h cpp production lines 1 tokens 5
+file core/part.h cpp production lines 1 tokens 0
+  import graph cpp:core core/part.h core/next.h 1
+  edge all path core/next.h at 1 0 cpp-include primary owner 'core/next.h'
+file main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:root cpp:root cpp:core 1
+  edge all path core/part.h at 1 0 cpp-include primary owner 'core/part.h'
+
+== header unit "", core from .
++ core/part.h
+| int part();
++ main.cpp
+| import "core/part.h";
+label same
+exit 0
+file core/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 3
+  edge all path core/part.h at 1 0 cpp-header-unit primary owner 'core/part.h'
+
+== header unit <>, core from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["core"]
++ core/part.h
+| int part();
++ main.cpp
+| import <part.h>;
+label same
+exit 0
+file core/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 7
+  edge all path core/part.h at 1 0 cpp-header-unit primary owner 'core/part.h'
+
+== guard __has_include, core from .
++ core/part.h
+| int part();
++ main.cpp
+| #if __has_include("core/part.h")
+| #include "core/part.h"
+| #endif
+label same
+exit 0
+file core/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:root cpp:root cpp:core 2
+  edge all path core/part.h at 2 33 cpp-include primary owner 'core/part.h'
+
+== relative header, core/io from app
++ core/io/part.h
+| int part();
++ app/main.cpp
+| #include "../core/io/part.h"
+label same
+exit 0
+file app/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  edge all path core/io/part.h at 1 0 cpp-include primary owner 'core/io/part.h'
+file core/io/part.h cpp production lines 1 tokens 5
+
+== guard ifndef A, core/io from app
++ core/io/part.h
+| int part();
++ app/main.cpp
+| #ifndef A
+| #include "../core/io/part.h"
+| #endif
+label same
+exit 0
+file app/main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 2
+  edge all path core/io/part.h at 2 10 cpp-include primary owner 'core/io/part.h'
+file core/io/part.h cpp production lines 1 tokens 5
+
+== two owners in a chain, core/io from app
++ core/io/part.h
+| #include "next.h"
++ core/io/next.h
+| int next();
++ app/main.cpp
+| #include "../core/io/part.h"
+label same
+exit 0
+file app/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  edge all path core/io/part.h at 1 0 cpp-include primary owner 'core/io/part.h'
+file core/io/next.h cpp production lines 1 tokens 5
+file core/io/part.h cpp production lines 1 tokens 0
+  import graph cpp:core core/io/part.h core/io/next.h 1
+  edge all path core/io/next.h at 1 0 cpp-include primary owner 'core/io/next.h'
+
+== header unit "", core/io from app
++ core/io/part.h
+| int part();
++ app/main.cpp
+| import "../core/io/part.h";
+label same
+exit 0
+file app/main.cpp cpp production lines 1 tokens 3
+  edge all path core/io/part.h at 1 0 cpp-header-unit primary owner 'core/io/part.h'
+file core/io/part.h cpp production lines 1 tokens 5
+
+== guard __has_include, core/io from app
++ core/io/part.h
+| int part();
++ app/main.cpp
+| #if __has_include("../core/io/part.h")
+| #include "../core/io/part.h"
+| #endif
+label same
+exit 0
+file app/main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 2
+  edge all path core/io/part.h at 2 39 cpp-include primary owner 'core/io/part.h'
+file core/io/part.h cpp production lines 1 tokens 5
+
+== relative header, core/io from app/ui
++ core/io/part.h
+| int part();
++ app/ui/main.cpp
+| #include "../../core/io/part.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  edge all path core/io/part.h at 1 0 cpp-include primary owner 'core/io/part.h'
+file core/io/part.h cpp production lines 1 tokens 5
+
+== include folder "", core/io from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["core/io"]
++ core/io/part.h
+| int part();
++ app/ui/main.cpp
+| #include "part.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  edge all path core/io/part.h at 1 0 cpp-include primary owner 'core/io/part.h'
+file core/io/part.h cpp production lines 1 tokens 5
+
+== search profile "", core/io from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = ["core/io"]
++ core/io/part.h
+| int part();
++ app/ui/main.cpp
+| #include "part.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  edge all path core/io/part.h at 1 0 cpp-include slot 0 owner 'core/io/part.h'
+file core/io/part.h cpp production lines 1 tokens 5
+
+== include folder <>, core/io from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["core/io"]
++ core/io/part.h
+| int part();
++ app/ui/main.cpp
+| #include <part.h>
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  edge all path core/io/part.h at 1 0 cpp-include primary owner 'core/io/part.h'
+file core/io/part.h cpp production lines 1 tokens 5
+
+== search profile <>, core/io from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = ["core/io"]
++ core/io/part.h
+| int part();
++ app/ui/main.cpp
+| #include <part.h>
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  edge all path core/io/part.h at 1 0 cpp-include slot 0 owner 'core/io/part.h'
+file core/io/part.h cpp production lines 1 tokens 5
+
+== quote folder, core/io from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = []
+| quote_roots = ["core/io"]
++ core/io/part.h
+| int part();
++ app/ui/main.cpp
+| #include "part.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  edge all path core/io/part.h at 1 0 cpp-include slot 0 owner 'core/io/part.h'
+file core/io/part.h cpp production lines 1 tokens 5
+
+== guard ifndef A, core/io from app/ui
++ core/io/part.h
+| int part();
++ app/ui/main.cpp
+| #ifndef A
+| #include "../../core/io/part.h"
+| #endif
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 2
+  edge all path core/io/part.h at 2 10 cpp-include primary owner 'core/io/part.h'
+file core/io/part.h cpp production lines 1 tokens 5
+
+== two owners in a chain, core/io from app/ui
++ core/io/part.h
+| #include "next.h"
++ core/io/next.h
+| int next();
++ app/ui/main.cpp
+| #include "../../core/io/part.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  edge all path core/io/part.h at 1 0 cpp-include primary owner 'core/io/part.h'
+file core/io/next.h cpp production lines 1 tokens 5
+file core/io/part.h cpp production lines 1 tokens 0
+  import graph cpp:core core/io/part.h core/io/next.h 1
+  edge all path core/io/next.h at 1 0 cpp-include primary owner 'core/io/next.h'
+
+== header unit "", core/io from app/ui
++ core/io/part.h
+| int part();
++ app/ui/main.cpp
+| import "../../core/io/part.h";
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 3
+  edge all path core/io/part.h at 1 0 cpp-header-unit primary owner 'core/io/part.h'
+file core/io/part.h cpp production lines 1 tokens 5
+
+== header unit <>, core/io from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["core/io"]
++ core/io/part.h
+| int part();
++ app/ui/main.cpp
+| import <part.h>;
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 7
+  edge all path core/io/part.h at 1 0 cpp-header-unit primary owner 'core/io/part.h'
+file core/io/part.h cpp production lines 1 tokens 5
+
+== guard __has_include, core/io from app/ui
++ core/io/part.h
+| int part();
++ app/ui/main.cpp
+| #if __has_include("../../core/io/part.h")
+| #include "../../core/io/part.h"
+| #endif
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 2
+  edge all path core/io/part.h at 2 42 cpp-include primary owner 'core/io/part.h'
+file core/io/part.h cpp production lines 1 tokens 5
+
+== relative header in c, core/io from app/ui
++ core/io/part.h
+| int part();
++ app/ui/main.c
+| #include "../../core/io/part.h"
+label same
+exit 0
+file app/ui/main.c cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  edge all path core/io/part.h at 1 0 cpp-include primary owner 'core/io/part.h'
+file core/io/part.h cpp production lines 1 tokens 5
+
+== include folder in c, core/io from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["core/io"]
++ core/io/part.h
+| int part();
++ app/ui/main.c
+| #include <part.h>
+label same
+exit 0
+file app/ui/main.c cpp production lines 1 tokens 0
+  edge all path core/io/part.h at 1 0 cpp-include primary owner 'core/io/part.h'
+file core/io/part.h cpp production lines 1 tokens 5
+
+== relative header, core/io from .
++ core/io/part.h
+| int part();
++ main.cpp
+| #include "core/io/part.h"
+label same
+exit 0
+file core/io/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:root cpp:root cpp:core 1
+  edge all path core/io/part.h at 1 0 cpp-include primary owner 'core/io/part.h'
+
+== include folder "", core/io from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["core/io"]
++ core/io/part.h
+| int part();
++ main.cpp
+| #include "part.h"
+label same
+exit 0
+file core/io/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:root cpp:root cpp:core 1
+  edge all path core/io/part.h at 1 0 cpp-include primary owner 'core/io/part.h'
+
+== search profile "", core/io from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = ["core/io"]
++ core/io/part.h
+| int part();
++ main.cpp
+| #include "part.h"
+label same
+exit 0
+file core/io/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:root cpp:root cpp:core 1
+  edge all path core/io/part.h at 1 0 cpp-include slot 0 owner 'core/io/part.h'
+
+== include folder <>, core/io from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["core/io"]
++ core/io/part.h
+| int part();
++ main.cpp
+| #include <part.h>
+label same
+exit 0
+file core/io/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  edge all path core/io/part.h at 1 0 cpp-include primary owner 'core/io/part.h'
+
+== search profile <>, core/io from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = ["core/io"]
++ core/io/part.h
+| int part();
++ main.cpp
+| #include <part.h>
+label same
+exit 0
+file core/io/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  edge all path core/io/part.h at 1 0 cpp-include slot 0 owner 'core/io/part.h'
+
+== quote folder, core/io from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = []
+| quote_roots = ["core/io"]
++ core/io/part.h
+| int part();
++ main.cpp
+| #include "part.h"
+label same
+exit 0
+file core/io/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:root cpp:root cpp:core 1
+  edge all path core/io/part.h at 1 0 cpp-include slot 0 owner 'core/io/part.h'
+
+== guard ifndef A, core/io from .
++ core/io/part.h
+| int part();
++ main.cpp
+| #ifndef A
+| #include "core/io/part.h"
+| #endif
+label same
+exit 0
+file core/io/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:root cpp:root cpp:core 2
+  edge all path core/io/part.h at 2 10 cpp-include primary owner 'core/io/part.h'
+
+== two owners in a chain, core/io from .
++ core/io/part.h
+| #include "next.h"
++ core/io/next.h
+| int next();
++ main.cpp
+| #include "core/io/part.h"
+label same
+exit 0
+file core/io/next.h cpp production lines 1 tokens 5
+file core/io/part.h cpp production lines 1 tokens 0
+  import graph cpp:core core/io/part.h core/io/next.h 1
+  edge all path core/io/next.h at 1 0 cpp-include primary owner 'core/io/next.h'
+file main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:root cpp:root cpp:core 1
+  edge all path core/io/part.h at 1 0 cpp-include primary owner 'core/io/part.h'
+
+== header unit "", core/io from .
++ core/io/part.h
+| int part();
++ main.cpp
+| import "core/io/part.h";
+label same
+exit 0
+file core/io/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 3
+  edge all path core/io/part.h at 1 0 cpp-header-unit primary owner 'core/io/part.h'
+
+== header unit <>, core/io from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["core/io"]
++ core/io/part.h
+| int part();
++ main.cpp
+| import <part.h>;
+label same
+exit 0
+file core/io/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 7
+  edge all path core/io/part.h at 1 0 cpp-header-unit primary owner 'core/io/part.h'
+
+== guard __has_include, core/io from .
++ core/io/part.h
+| int part();
++ main.cpp
+| #if __has_include("core/io/part.h")
+| #include "core/io/part.h"
+| #endif
+label same
+exit 0
+file core/io/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:root cpp:root cpp:core 2
+  edge all path core/io/part.h at 2 36 cpp-include primary owner 'core/io/part.h'
+
+== relative header, lib/deep/er from app
++ lib/deep/er/part.h
+| int part();
++ app/main.cpp
+| #include "../lib/deep/er/part.h"
+label same
+exit 0
+file app/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:lib 1
+  edge all path lib/deep/er/part.h at 1 0 cpp-include primary owner 'lib/deep/er/part.h'
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+
+== guard ifndef A, lib/deep/er from app
++ lib/deep/er/part.h
+| int part();
++ app/main.cpp
+| #ifndef A
+| #include "../lib/deep/er/part.h"
+| #endif
+label same
+exit 0
+file app/main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:app cpp:app cpp:lib 2
+  edge all path lib/deep/er/part.h at 2 10 cpp-include primary owner 'lib/deep/er/part.h'
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+
+== two owners in a chain, lib/deep/er from app
++ lib/deep/er/part.h
+| #include "next.h"
++ lib/deep/er/next.h
+| int next();
++ app/main.cpp
+| #include "../lib/deep/er/part.h"
+label same
+exit 0
+file app/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:lib 1
+  edge all path lib/deep/er/part.h at 1 0 cpp-include primary owner 'lib/deep/er/part.h'
+file lib/deep/er/next.h cpp production lines 1 tokens 5
+file lib/deep/er/part.h cpp production lines 1 tokens 0
+  import graph cpp:lib lib/deep/er/part.h lib/deep/er/next.h 1
+  edge all path lib/deep/er/next.h at 1 0 cpp-include primary owner 'lib/deep/er/next.h'
+
+== header unit "", lib/deep/er from app
++ lib/deep/er/part.h
+| int part();
++ app/main.cpp
+| import "../lib/deep/er/part.h";
+label same
+exit 0
+file app/main.cpp cpp production lines 1 tokens 3
+  edge all path lib/deep/er/part.h at 1 0 cpp-header-unit primary owner 'lib/deep/er/part.h'
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+
+== guard __has_include, lib/deep/er from app
++ lib/deep/er/part.h
+| int part();
++ app/main.cpp
+| #if __has_include("../lib/deep/er/part.h")
+| #include "../lib/deep/er/part.h"
+| #endif
+label same
+exit 0
+file app/main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:app cpp:app cpp:lib 2
+  edge all path lib/deep/er/part.h at 2 43 cpp-include primary owner 'lib/deep/er/part.h'
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+
+== relative header, lib/deep/er from app/ui
++ lib/deep/er/part.h
+| int part();
++ app/ui/main.cpp
+| #include "../../lib/deep/er/part.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:lib 1
+  edge all path lib/deep/er/part.h at 1 0 cpp-include primary owner 'lib/deep/er/part.h'
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+
+== include folder "", lib/deep/er from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["lib/deep/er"]
++ lib/deep/er/part.h
+| int part();
++ app/ui/main.cpp
+| #include "part.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:lib 1
+  edge all path lib/deep/er/part.h at 1 0 cpp-include primary owner 'lib/deep/er/part.h'
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+
+== search profile "", lib/deep/er from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = ["lib/deep/er"]
++ lib/deep/er/part.h
+| int part();
++ app/ui/main.cpp
+| #include "part.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:lib 1
+  edge all path lib/deep/er/part.h at 1 0 cpp-include slot 0 owner 'lib/deep/er/part.h'
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+
+== include folder <>, lib/deep/er from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["lib/deep/er"]
++ lib/deep/er/part.h
+| int part();
++ app/ui/main.cpp
+| #include <part.h>
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  edge all path lib/deep/er/part.h at 1 0 cpp-include primary owner 'lib/deep/er/part.h'
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+
+== search profile <>, lib/deep/er from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = ["lib/deep/er"]
++ lib/deep/er/part.h
+| int part();
++ app/ui/main.cpp
+| #include <part.h>
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  edge all path lib/deep/er/part.h at 1 0 cpp-include slot 0 owner 'lib/deep/er/part.h'
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+
+== quote folder, lib/deep/er from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = []
+| quote_roots = ["lib/deep/er"]
++ lib/deep/er/part.h
+| int part();
++ app/ui/main.cpp
+| #include "part.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:lib 1
+  edge all path lib/deep/er/part.h at 1 0 cpp-include slot 0 owner 'lib/deep/er/part.h'
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+
+== guard ifndef A, lib/deep/er from app/ui
++ lib/deep/er/part.h
+| int part();
++ app/ui/main.cpp
+| #ifndef A
+| #include "../../lib/deep/er/part.h"
+| #endif
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:app cpp:app cpp:lib 2
+  edge all path lib/deep/er/part.h at 2 10 cpp-include primary owner 'lib/deep/er/part.h'
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+
+== two owners in a chain, lib/deep/er from app/ui
++ lib/deep/er/part.h
+| #include "next.h"
++ lib/deep/er/next.h
+| int next();
++ app/ui/main.cpp
+| #include "../../lib/deep/er/part.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:lib 1
+  edge all path lib/deep/er/part.h at 1 0 cpp-include primary owner 'lib/deep/er/part.h'
+file lib/deep/er/next.h cpp production lines 1 tokens 5
+file lib/deep/er/part.h cpp production lines 1 tokens 0
+  import graph cpp:lib lib/deep/er/part.h lib/deep/er/next.h 1
+  edge all path lib/deep/er/next.h at 1 0 cpp-include primary owner 'lib/deep/er/next.h'
+
+== header unit "", lib/deep/er from app/ui
++ lib/deep/er/part.h
+| int part();
++ app/ui/main.cpp
+| import "../../lib/deep/er/part.h";
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 3
+  edge all path lib/deep/er/part.h at 1 0 cpp-header-unit primary owner 'lib/deep/er/part.h'
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+
+== header unit <>, lib/deep/er from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["lib/deep/er"]
++ lib/deep/er/part.h
+| int part();
++ app/ui/main.cpp
+| import <part.h>;
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 1 tokens 7
+  edge all path lib/deep/er/part.h at 1 0 cpp-header-unit primary owner 'lib/deep/er/part.h'
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+
+== guard __has_include, lib/deep/er from app/ui
++ lib/deep/er/part.h
+| int part();
++ app/ui/main.cpp
+| #if __has_include("../../lib/deep/er/part.h")
+| #include "../../lib/deep/er/part.h"
+| #endif
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:app cpp:app cpp:lib 2
+  edge all path lib/deep/er/part.h at 2 46 cpp-include primary owner 'lib/deep/er/part.h'
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+
+== relative header, lib/deep/er from .
++ lib/deep/er/part.h
+| int part();
++ main.cpp
+| #include "lib/deep/er/part.h"
+label same
+exit 0
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:root cpp:root cpp:lib 1
+  edge all path lib/deep/er/part.h at 1 0 cpp-include primary owner 'lib/deep/er/part.h'
+
+== include folder "", lib/deep/er from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["lib/deep/er"]
++ lib/deep/er/part.h
+| int part();
++ main.cpp
+| #include "part.h"
+label same
+exit 0
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:root cpp:root cpp:lib 1
+  edge all path lib/deep/er/part.h at 1 0 cpp-include primary owner 'lib/deep/er/part.h'
+
+== search profile "", lib/deep/er from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = ["lib/deep/er"]
++ lib/deep/er/part.h
+| int part();
++ main.cpp
+| #include "part.h"
+label same
+exit 0
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:root cpp:root cpp:lib 1
+  edge all path lib/deep/er/part.h at 1 0 cpp-include slot 0 owner 'lib/deep/er/part.h'
+
+== include folder <>, lib/deep/er from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["lib/deep/er"]
++ lib/deep/er/part.h
+| int part();
++ main.cpp
+| #include <part.h>
+label same
+exit 0
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  edge all path lib/deep/er/part.h at 1 0 cpp-include primary owner 'lib/deep/er/part.h'
+
+== search profile <>, lib/deep/er from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = ["lib/deep/er"]
++ lib/deep/er/part.h
+| int part();
++ main.cpp
+| #include <part.h>
+label same
+exit 0
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  edge all path lib/deep/er/part.h at 1 0 cpp-include slot 0 owner 'lib/deep/er/part.h'
+
+== quote folder, lib/deep/er from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| [[layers.cpp.search]]
+| id = "p"
+| from = ["**/*.cpp", "*.cpp"]
+| include_roots = []
+| quote_roots = ["lib/deep/er"]
++ lib/deep/er/part.h
+| int part();
++ main.cpp
+| #include "part.h"
+label same
+exit 0
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:root cpp:root cpp:lib 1
+  edge all path lib/deep/er/part.h at 1 0 cpp-include slot 0 owner 'lib/deep/er/part.h'
+
+== guard ifndef A, lib/deep/er from .
++ lib/deep/er/part.h
+| int part();
++ main.cpp
+| #ifndef A
+| #include "lib/deep/er/part.h"
+| #endif
+label same
+exit 0
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:root cpp:root cpp:lib 2
+  edge all path lib/deep/er/part.h at 2 10 cpp-include primary owner 'lib/deep/er/part.h'
+
+== two owners in a chain, lib/deep/er from .
++ lib/deep/er/part.h
+| #include "next.h"
++ lib/deep/er/next.h
+| int next();
++ main.cpp
+| #include "lib/deep/er/part.h"
+label same
+exit 0
+file lib/deep/er/next.h cpp production lines 1 tokens 5
+file lib/deep/er/part.h cpp production lines 1 tokens 0
+  import graph cpp:lib lib/deep/er/part.h lib/deep/er/next.h 1
+  edge all path lib/deep/er/next.h at 1 0 cpp-include primary owner 'lib/deep/er/next.h'
+file main.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:root cpp:root cpp:lib 1
+  edge all path lib/deep/er/part.h at 1 0 cpp-include primary owner 'lib/deep/er/part.h'
+
+== header unit "", lib/deep/er from .
++ lib/deep/er/part.h
+| int part();
++ main.cpp
+| import "lib/deep/er/part.h";
+label same
+exit 0
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 3
+  edge all path lib/deep/er/part.h at 1 0 cpp-header-unit primary owner 'lib/deep/er/part.h'
+
+== header unit <>, lib/deep/er from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["lib/deep/er"]
++ lib/deep/er/part.h
+| int part();
++ main.cpp
+| import <part.h>;
+label same
+exit 0
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 1 tokens 7
+  edge all path lib/deep/er/part.h at 1 0 cpp-header-unit primary owner 'lib/deep/er/part.h'
+
+== guard __has_include, lib/deep/er from .
++ lib/deep/er/part.h
+| int part();
++ main.cpp
+| #if __has_include("lib/deep/er/part.h")
+| #include "lib/deep/er/part.h"
+| #endif
+label same
+exit 0
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 3 tokens 0
+  import cross_shard cpp:root cpp:root cpp:lib 2
+  edge all path lib/deep/er/part.h at 2 40 cpp-include primary owner 'lib/deep/er/part.h'
+
+== relative header in c, lib/deep/er from .
++ lib/deep/er/part.h
+| int part();
++ main.c
+| #include "lib/deep/er/part.h"
+label same
+exit 0
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+file main.c cpp production lines 1 tokens 0
+  import cross_shard cpp:root cpp:root cpp:lib 1
+  edge all path lib/deep/er/part.h at 1 0 cpp-include primary owner 'lib/deep/er/part.h'
+
+== include folder in c, lib/deep/er from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = ["lib/deep/er"]
++ lib/deep/er/part.h
+| int part();
++ main.c
+| #include <part.h>
+label same
+exit 0
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+file main.c cpp production lines 1 tokens 0
+  edge all path lib/deep/er/part.h at 1 0 cpp-include primary owner 'lib/deep/er/part.h'
+
+== generated header that is there, core from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| generated_headers = ["made/list.gen.h"]
++ core/part.h
+| int part();
++ made/list.gen.h
+| int made();
++ app/ui/main.cpp
+| #include "../../core/part.h"
+| #include "../../made/list.gen.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 2 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  import cross_shard cpp:app cpp:app cpp:made 2
+  edge all path core/part.h at 1 0 cpp-include primary owner 'core/part.h'
+  edge all path made/list.gen.h at 2 29 cpp-include primary owner 'made/list.gen.h'
+file core/part.h cpp production lines 1 tokens 5
+file made/list.gen.h cpp production lines 1 tokens 5
+
+== generated header that is there, core from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| generated_headers = ["made/list.gen.h"]
++ core/part.h
+| int part();
++ made/list.gen.h
+| int made();
++ main.cpp
+| #include "core/part.h"
+| #include "made/list.gen.h"
+label same
+exit 0
+file core/part.h cpp production lines 1 tokens 5
+file made/list.gen.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 2 tokens 0
+  import cross_shard cpp:root cpp:root cpp:core 1
+  import cross_shard cpp:root cpp:root cpp:made 2
+  edge all path core/part.h at 1 0 cpp-include primary owner 'core/part.h'
+  edge all path made/list.gen.h at 2 23 cpp-include primary owner 'made/list.gen.h'
+
+== generated header that is there, core/io from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| generated_headers = ["made/list.gen.h"]
++ core/io/part.h
+| int part();
++ made/list.gen.h
+| int made();
++ app/ui/main.cpp
+| #include "../../core/io/part.h"
+| #include "../../made/list.gen.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 2 tokens 0
+  import cross_shard cpp:app cpp:app cpp:core 1
+  import cross_shard cpp:app cpp:app cpp:made 2
+  edge all path core/io/part.h at 1 0 cpp-include primary owner 'core/io/part.h'
+  edge all path made/list.gen.h at 2 32 cpp-include primary owner 'made/list.gen.h'
+file core/io/part.h cpp production lines 1 tokens 5
+file made/list.gen.h cpp production lines 1 tokens 5
+
+== generated header that is there, core/io from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| generated_headers = ["made/list.gen.h"]
++ core/io/part.h
+| int part();
++ made/list.gen.h
+| int made();
++ main.cpp
+| #include "core/io/part.h"
+| #include "made/list.gen.h"
+label same
+exit 0
+file core/io/part.h cpp production lines 1 tokens 5
+file made/list.gen.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 2 tokens 0
+  import cross_shard cpp:root cpp:root cpp:core 1
+  import cross_shard cpp:root cpp:root cpp:made 2
+  edge all path core/io/part.h at 1 0 cpp-include primary owner 'core/io/part.h'
+  edge all path made/list.gen.h at 2 26 cpp-include primary owner 'made/list.gen.h'
+
+== generated header that is there, lib/deep/er from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| generated_headers = ["made/list.gen.h"]
++ lib/deep/er/part.h
+| int part();
++ made/list.gen.h
+| int made();
++ app/ui/main.cpp
+| #include "../../lib/deep/er/part.h"
+| #include "../../made/list.gen.h"
+label same
+exit 0
+file app/ui/main.cpp cpp production lines 2 tokens 0
+  import cross_shard cpp:app cpp:app cpp:lib 1
+  import cross_shard cpp:app cpp:app cpp:made 2
+  edge all path lib/deep/er/part.h at 1 0 cpp-include primary owner 'lib/deep/er/part.h'
+  edge all path made/list.gen.h at 2 36 cpp-include primary owner 'made/list.gen.h'
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+file made/list.gen.h cpp production lines 1 tokens 5
+
+== generated header that is there, lib/deep/er from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["cpp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["cpp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.cpp]
+| include_roots = []
+| generated_headers = ["made/list.gen.h"]
++ lib/deep/er/part.h
+| int part();
++ made/list.gen.h
+| int made();
++ main.cpp
+| #include "lib/deep/er/part.h"
+| #include "made/list.gen.h"
+label same
+exit 0
+file lib/deep/er/part.h cpp production lines 1 tokens 5
+file made/list.gen.h cpp production lines 1 tokens 5
+file main.cpp cpp production lines 2 tokens 0
+  import cross_shard cpp:root cpp:root cpp:lib 1
+  import cross_shard cpp:root cpp:root cpp:made 2
+  edge all path lib/deep/er/part.h at 1 0 cpp-include primary owner 'lib/deep/er/part.h'
+  edge all path made/list.gen.h at 2 30 cpp-include primary owner 'made/list.gen.h'

@@ -1,0 +1,1078 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency: {group: "release-${{ github.ref }}", cancel-in-progress: false}
+
+# Shared, reviewed constants and scripts (v0.14.0 spec P2.7, P2.8). Single copy so the native jobs cannot drift.
+env:
+  # Pinned Rust toolchain (>= 1.85, edition 2024). Identity is asserted from `rustc -vV` in every native job.
+  RUST_VERSION: "1.99.1"
+  RUST_COMMIT: "58cf8f9c35b355199727627d07ae34a4e2846d67"
+  # Highest glibc symbol version a Linux archive may require; libstdc++ symbols are forbidden.
+  GLIBC_MAX: "2.28"
+  # Deterministic archive writer: python3 -I -S -c "$GF_ARCHIVE_PY" <stage-dir> <archive>   (env: VERSION, PLATFORM, SOURCE_DATE_EPOCH)
+  GF_ARCHIVE_PY: |
+    import gzip, io, os, sys, tarfile
+    ver, plat, src, out = os.environ["VERSION"], os.environ["PLATFORM"], sys.argv[1], sys.argv[2]
+    epoch, top = int(os.environ["SOURCE_DATE_EPOCH"]), f"goodfence-{ver}-{plat}"
+    names = ["COPYRIGHT-library.html", "LICENSE", "THIRD_PARTY_NOTICES.md", "goodfence"]
+    assert names == sorted(names) and sorted(os.listdir(src)) == names, sorted(os.listdir(src))
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w", format=tarfile.USTAR_FORMAT) as tf:
+        d = tarfile.TarInfo(top + "/")
+        d.type, d.mode, d.mtime = tarfile.DIRTYPE, 0o755, epoch
+        tf.addfile(d)
+        for n in names:
+            with open(os.path.join(src, n), "rb") as fh:
+                data = fh.read()
+            assert data, f"empty file {n}"
+            ti = tarfile.TarInfo(f"{top}/{n}")
+            ti.size, ti.mtime, ti.mode, ti.uid, ti.gid, ti.uname, ti.gname = len(data), epoch, 0o755 if n == "goodfence" else 0o644, 0, 0, "", ""
+            tf.addfile(ti, io.BytesIO(data))
+    with open(out, "wb") as fh:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=fh, compresslevel=9, mtime=0) as gz:
+            gz.write(raw.getvalue())
+  # ELF check: bash -c "$GF_ELF_CHECK_SH" _ <binary>; highest GLIBC_ <= GLIBC_MAX and zero GLIBCXX_.
+  GF_ELF_CHECK_SH: |
+    set -euo pipefail
+    bin="$1"
+    vers="$(readelf -V "$bin")"
+    syms="$(grep -o 'GLIBC_[0-9][0-9.]*' <<<"$vers" | sort -uV || true)"
+    [[ -n "$syms" ]] || { echo "::error::No GLIBC_ version needs found in $bin (static or not an ELF?)"; exit 1; }
+    max="$(tail -n 1 <<<"$syms")"; max="${max#GLIBC_}"
+    echo "highest glibc symbol: GLIBC_$max (ceiling GLIBC_$GLIBC_MAX)"
+    [[ "$(printf '%s\n' "$GLIBC_MAX" "$max" | sort -V | tail -n 1)" == "$GLIBC_MAX" ]] || { echo "::error::GLIBC_$max exceeds GLIBC_$GLIBC_MAX"; exit 1; }
+    if grep -q 'GLIBCXX_' <<<"$vers"; then echo "::error::GLIBCXX_ symbols are forbidden"; exit 1; fi
+    echo "OK: max GLIBC_$max, zero GLIBCXX_"
+  # Runs inside the digest-pinned manylinux_2_28 container (env: RUST_VERSION, RUST_COMMIT, RUST_TARGET, RUST_SHA256, SOURCE_DATE_EPOCH, OUT_DIR).
+  GF_MANYLINUX_BUILD_SH: |
+    set -euo pipefail
+    export HOME=/tmp/gfhome; mkdir -p "$HOME"
+    cd /src
+    curl --proto '=https' --tlsv1.2 -fsSLo "$HOME/rust.tar.xz" "https://static.rust-lang.org/dist/rust-${RUST_VERSION}-${RUST_TARGET}.tar.xz"
+    echo "${RUST_SHA256}  $HOME/rust.tar.xz" | sha256sum -c --strict -
+    tar -xJf "$HOME/rust.tar.xz" -C "$HOME"
+    "$HOME/rust-${RUST_VERSION}-${RUST_TARGET}/install.sh" --prefix="$HOME/rust" --components="rustc,cargo,rust-std-${RUST_TARGET}" --disable-ldconfig > /dev/null
+    export PATH="$HOME/rust/bin:$PATH"
+    rustc -vV | tee "$HOME/rustc-vV.txt"
+    grep -qx "release: ${RUST_VERSION}" "$HOME/rustc-vV.txt"
+    grep -qx "commit-hash: ${RUST_COMMIT}" "$HOME/rustc-vV.txt"
+    rm -rf "$OUT_DIR"
+    /opt/python/cp313-cp313/bin/python -I -B packaging/native/build_native.py --rust-dir rust --out-dir "$OUT_DIR" \
+      --target "$RUST_TARGET" --source-date-epoch "$SOURCE_DATE_EPOCH" --json > "$OUT_DIR.receipt.json"
+    cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$OUT_DIR/COPYRIGHT-library.html"
+
+jobs:
+  verify-tag:
+    name: Verify signed annotated release tag
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tag shape, object type, ancestry, version and signature
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          TAG="$GITHUB_REF_NAME"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Release tag must match ^v[0-9]+.[0-9]+.[0-9]+$"
+          git fetch --no-tags --force origin "refs/tags/$TAG:refs/tags/$TAG" "refs/heads/main:refs/remotes/origin/main"
+          [ "$(git cat-file -t "refs/tags/$TAG")" = "tag" ] || fail "Release tag must be an annotated tag object"
+          [ "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA" ] || fail "Tag does not point at the triggering commit"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || fail "Tag commit is not an ancestor of origin/main"
+          # The Python package names its version a third time for as long as it exists.
+          VERSIONS="$(python3 -I -S -c 'import ast, pathlib, tomllib
+          load = lambda path: tomllib.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+          found = [load("rust/Cargo.toml")["package"]["version"], load("pyproject.toml")["project"]["version"]]
+          init = pathlib.Path("src/goodfence/__init__.py")
+          if init.exists():
+              named = [n.value.value for n in ast.parse(init.read_text(encoding="utf-8")).body
+                       if isinstance(n, ast.Assign) and [getattr(t, "id", None) for t in n.targets] == ["__version__"]]
+              found += named or ["no __version__"]
+          print(*sorted(set(found)))')"
+          [ "$VERSIONS" = "${TAG#v}" ] || fail "Tag $TAG != Cargo.toml, pyproject.toml, __version__ ($VERSIONS)"
+          TAG_OBJECT="$(git rev-parse "refs/tags/$TAG")"
+          VERIFIED="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$TAG_OBJECT" --jq .verification.verified)"
+          [ "$VERIFIED" = "true" ] || fail "Release tag signature is not verified by GitHub"
+
+  ci:
+    name: Full CI matrix and protected gates
+    needs: verify-tag
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Component list and release notes
+    needs: verify-tag
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.verify-tag.result == 'success') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Python (stdlib-only release tooling)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Resolve version and SOURCE_DATE_EPOCH
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          VERSION="$(python3 -I -S -c 'import tomllib; print(tomllib.load(open("rust/Cargo.toml", "rb"))["package"]["version"])')"
+          [[ "$GITHUB_REF_TYPE" != "tag" || "$GITHUB_REF_NAME" == "v$VERSION" ]] || fail "Version $VERSION != tag $GITHUB_REF_NAME"
+          { echo "RELEASE_VERSION=$VERSION"; echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)"; } >> "$GITHUB_ENV"
+      - name: Install the pinned Rust toolchain and assert its identity
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
+          RUSTUP_TOOLCHAIN="$RUST_VERSION" rustc -vV | tee "$RUNNER_TEMP/rustc-vV.txt"
+          grep -qx "release: $RUST_VERSION" "$RUNNER_TEMP/rustc-vV.txt"
+          grep -qx "commit-hash: $RUST_COMMIT" "$RUNNER_TEMP/rustc-vV.txt"
+      - name: Generate the deterministic CycloneDX SBOM twice and write SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          (cd rust && cargo fetch --locked)
+          for n in 1 2; do python3 -I -B packaging/native/native_sbom.py --root . --out "$RUNNER_TEMP/native-$n.cdx.json"; done
+          cmp "$RUNNER_TEMP/native-1.cdx.json" "$RUNNER_TEMP/native-2.cdx.json"
+          mkdir dist
+          cp "$RUNNER_TEMP/native-1.cdx.json" "dist/goodfence-$RELEASE_VERSION-native.cdx.json"
+          (cd dist && sha256sum goodfence-* | LC_ALL=C sort -k2 > SHA256SUMS.txt)
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          set -euo pipefail
+          NOTES="$RUNNER_TEMP/release-notes/RELEASE_NOTES.md"; mkdir -p "${NOTES%/*}"
+          awk -v want="## [$RELEASE_VERSION]" '/^## / { if (found) exit; found = (index($0, want) == 1); next } found' \
+            CHANGELOG.md > "$NOTES"
+          grep -q '[^[:space:]]' "$NOTES" || { echo "::error::CHANGELOG.md has no notes for $RELEASE_VERSION"; exit 1; }
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload release notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes/RELEASE_NOTES.md
+          if-no-files-found: error
+          retention-days: 7
+
+  build-native-linux-x64:
+    name: Reproducible native Linux x86_64 archive (glibc 2.28 baseline)
+    needs: verify-tag
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.verify-tag.result == 'success') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      PLATFORM: linux-x64
+      RUST_TARGET: x86_64-unknown-linux-gnu
+      RUST_SHA256: 231fcae47ee950621374725b5fc3b5441d2fbda2955ac45dd7dc816d8876cfe7
+      # quay.io/pypa/manylinux_2_28_x86_64:latest, schema-2 manifest digest resolved 2026-12-17
+      MANYLINUX_IMAGE: quay.io/pypa/manylinux_2_28_x86_64@sha256:a68affc83eb85ea2d53c3ae9a72166148da53633b0a0e78b09b4ada08d958f5e
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python (stdlib-only packaging driver)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Resolve version and SOURCE_DATE_EPOCH
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          VERSION="$(python3 -I -S -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          CARGO_VERSION="$(python3 -I -S -c 'import tomllib; print(tomllib.load(open("rust/Cargo.toml", "rb"))["package"]["version"])')"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Unexpected release version $VERSION"
+          [[ "$CARGO_VERSION" == "$VERSION" ]] || fail "rust/Cargo.toml $CARGO_VERSION != pyproject $VERSION"
+          [[ "$GITHUB_REF_TYPE" != "tag" || "$GITHUB_REF_NAME" == "v$VERSION" ]] || fail "Version $VERSION != tag $GITHUB_REF_NAME"
+          { echo "VERSION=$VERSION"; echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)"; } >> "$GITHUB_ENV"
+      - name: Stage LF-exact notices from git blobs
+        run: |
+          set -euo pipefail
+          mkdir -p stage
+          git show HEAD:LICENSE > stage/LICENSE
+          git show HEAD:docs/THIRD_PARTY_NOTICES.md > stage/THIRD_PARTY_NOTICES.md
+      - name: Build twice in the digest-pinned manylinux_2_28 container and compare bytes
+        run: |
+          set -euo pipefail
+          for n in a b; do
+            docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src \
+              -e RUST_VERSION -e RUST_COMMIT -e RUST_TARGET -e RUST_SHA256 -e SOURCE_DATE_EPOCH -e "OUT_DIR=build-$n" \
+              "$MANYLINUX_IMAGE" bash -euo pipefail -c "$GF_MANYLINUX_BUILD_SH"
+          done
+          cmp build-a/goodfence build-b/goodfence
+          cmp build-a/COPYRIGHT-library.html build-b/COPYRIGHT-library.html
+          sha256sum build-a/goodfence
+      - name: Verify glibc ceiling and absence of libstdc++ symbols
+        run: bash -c "$GF_ELF_CHECK_SH" _ build-a/goodfence
+      - name: Smoke the binary on the glibc 2.28 image
+        run: |
+          set -euo pipefail
+          OUT="$(docker run --rm -v "$PWD/build-a:/t:ro" "$MANYLINUX_IMAGE" /t/goodfence --version)"
+          [[ "$OUT" == "goodfence $VERSION" ]] || { echo "::error::Unexpected version output: $OUT"; exit 1; }
+      - name: Check system, version, digest and private paths of the program, and that it has no failpoints
+        run: |
+          set -euo pipefail
+          DIGEST="$(sha256sum build-a/goodfence | awk '{print $1}')"
+          python3 -I -B packaging/native/verify_release.py --program build-a/goodfence --platform "$PLATFORM" --sha256 "$DIGEST" --version "$VERSION"
+      - name: Bundle binary and notices deterministically, verify by re-extraction
+        run: |
+          set -euo pipefail
+          cp build-a/goodfence build-a/COPYRIGHT-library.html stage/
+          ARCHIVE="goodfence-$VERSION-$PLATFORM.tar.gz"
+          python3 -I -S -c "$GF_ARCHIVE_PY" stage "$ARCHIVE"
+          python3 -I -S -c "$GF_ARCHIVE_PY" stage "$RUNNER_TEMP/again.tar.gz"
+          cmp "$ARCHIVE" "$RUNNER_TEMP/again.tar.gz"
+          mkdir "$RUNNER_TEMP/extract" && tar -xzf "$ARCHIVE" -C "$RUNNER_TEMP/extract"
+          for f in goodfence LICENSE THIRD_PARTY_NOTICES.md COPYRIGHT-library.html; do cmp "stage/$f" "$RUNNER_TEMP/extract/goodfence-$VERSION-$PLATFORM/$f"; done
+          sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
+          sha256sum -c --strict "$ARCHIVE.sha256"
+      - name: Upload native Linux x86_64 archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-linux-x64
+          path: |
+            goodfence-*-linux-x64.tar.gz
+            goodfence-*-linux-x64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  build-native-linux-arm64:
+    name: Reproducible native Linux aarch64 archive (glibc 2.28 baseline)
+    needs: verify-tag
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.verify-tag.result == 'success') }}
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      PLATFORM: linux-arm64
+      RUST_TARGET: aarch64-unknown-linux-gnu
+      RUST_SHA256: a48fb1e853be56ce9b8e2751f5464dbd5e16440cd81e237920f3a5e7e806333e
+      # quay.io/pypa/manylinux_2_28_aarch64:latest, schema-2 manifest digest resolved 2026-12-17
+      MANYLINUX_IMAGE: quay.io/pypa/manylinux_2_28_aarch64@sha256:daedec8eee37001857cff8e048a301ccb6b70ac8e3c7200b6c431a8748028e96
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python (stdlib-only packaging driver)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Resolve version and SOURCE_DATE_EPOCH
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          VERSION="$(python3 -I -S -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          CARGO_VERSION="$(python3 -I -S -c 'import tomllib; print(tomllib.load(open("rust/Cargo.toml", "rb"))["package"]["version"])')"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Unexpected release version $VERSION"
+          [[ "$CARGO_VERSION" == "$VERSION" ]] || fail "rust/Cargo.toml $CARGO_VERSION != pyproject $VERSION"
+          [[ "$GITHUB_REF_TYPE" != "tag" || "$GITHUB_REF_NAME" == "v$VERSION" ]] || fail "Version $VERSION != tag $GITHUB_REF_NAME"
+          { echo "VERSION=$VERSION"; echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)"; } >> "$GITHUB_ENV"
+      - name: Stage LF-exact notices from git blobs
+        run: |
+          set -euo pipefail
+          mkdir -p stage
+          git show HEAD:LICENSE > stage/LICENSE
+          git show HEAD:docs/THIRD_PARTY_NOTICES.md > stage/THIRD_PARTY_NOTICES.md
+      - name: Build twice in the digest-pinned manylinux_2_28 container and compare bytes
+        run: |
+          set -euo pipefail
+          for n in a b; do
+            docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src \
+              -e RUST_VERSION -e RUST_COMMIT -e RUST_TARGET -e RUST_SHA256 -e SOURCE_DATE_EPOCH -e "OUT_DIR=build-$n" \
+              "$MANYLINUX_IMAGE" bash -euo pipefail -c "$GF_MANYLINUX_BUILD_SH"
+          done
+          cmp build-a/goodfence build-b/goodfence
+          cmp build-a/COPYRIGHT-library.html build-b/COPYRIGHT-library.html
+          sha256sum build-a/goodfence
+      - name: Verify glibc ceiling and absence of libstdc++ symbols
+        run: bash -c "$GF_ELF_CHECK_SH" _ build-a/goodfence
+      - name: Smoke the binary on the glibc 2.28 image
+        run: |
+          set -euo pipefail
+          OUT="$(docker run --rm -v "$PWD/build-a:/t:ro" "$MANYLINUX_IMAGE" /t/goodfence --version)"
+          [[ "$OUT" == "goodfence $VERSION" ]] || { echo "::error::Unexpected version output: $OUT"; exit 1; }
+      - name: Check system, version, digest and private paths of the program, and that it has no failpoints
+        run: |
+          set -euo pipefail
+          DIGEST="$(sha256sum build-a/goodfence | awk '{print $1}')"
+          python3 -I -B packaging/native/verify_release.py --program build-a/goodfence --platform "$PLATFORM" --sha256 "$DIGEST" --version "$VERSION"
+      - name: Bundle binary and notices deterministically, verify by re-extraction
+        run: |
+          set -euo pipefail
+          cp build-a/goodfence build-a/COPYRIGHT-library.html stage/
+          ARCHIVE="goodfence-$VERSION-$PLATFORM.tar.gz"
+          python3 -I -S -c "$GF_ARCHIVE_PY" stage "$ARCHIVE"
+          python3 -I -S -c "$GF_ARCHIVE_PY" stage "$RUNNER_TEMP/again.tar.gz"
+          cmp "$ARCHIVE" "$RUNNER_TEMP/again.tar.gz"
+          mkdir "$RUNNER_TEMP/extract" && tar -xzf "$ARCHIVE" -C "$RUNNER_TEMP/extract"
+          for f in goodfence LICENSE THIRD_PARTY_NOTICES.md COPYRIGHT-library.html; do cmp "stage/$f" "$RUNNER_TEMP/extract/goodfence-$VERSION-$PLATFORM/$f"; done
+          sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
+          sha256sum -c --strict "$ARCHIVE.sha256"
+      - name: Upload native Linux aarch64 archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-linux-arm64
+          path: |
+            goodfence-*-linux-arm64.tar.gz
+            goodfence-*-linux-arm64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  build-native-macos-arm64:
+    name: Reproducible native macOS arm64 archive (ad-hoc signed)
+    needs: verify-tag
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.verify-tag.result == 'success') }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      PLATFORM: macos-arm64
+      RUST_TARGET: aarch64-apple-darwin
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python (stdlib-only native build driver)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Resolve version and SOURCE_DATE_EPOCH
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          VERSION="$(python3 -I -S -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          CARGO_VERSION="$(python3 -I -S -c 'import tomllib; print(tomllib.load(open("rust/Cargo.toml", "rb"))["package"]["version"])')"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Unexpected release version $VERSION"
+          [[ "$CARGO_VERSION" == "$VERSION" ]] || fail "rust/Cargo.toml $CARGO_VERSION != pyproject $VERSION"
+          [[ "$GITHUB_REF_TYPE" != "tag" || "$GITHUB_REF_NAME" == "v$VERSION" ]] || fail "Version $VERSION != tag $GITHUB_REF_NAME"
+          { echo "VERSION=$VERSION"; echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)"; } >> "$GITHUB_ENV"
+      - name: Install the pinned Rust toolchain and assert its identity
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target "$RUST_TARGET" --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
+          RUSTUP_TOOLCHAIN="$RUST_VERSION" rustc -vV | tee "$RUNNER_TEMP/rustc-vV.txt"
+          grep -qx "release: $RUST_VERSION" "$RUNNER_TEMP/rustc-vV.txt"
+          grep -qx "commit-hash: $RUST_COMMIT" "$RUNNER_TEMP/rustc-vV.txt"
+      - name: Stage LF-exact notices from git blobs
+        run: |
+          set -euo pipefail
+          mkdir -p stage
+          git show HEAD:LICENSE > stage/LICENSE
+          git show HEAD:docs/THIRD_PARTY_NOTICES.md > stage/THIRD_PARTY_NOTICES.md
+          cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" stage/COPYRIGHT-library.html
+      - name: Build twice (deployment target 13.0) and compare bytes
+        run: |
+          set -euo pipefail
+          for n in a b; do
+            python3 -I -B packaging/native/build_native.py --rust-dir rust --out-dir "build-$n" --target "$RUST_TARGET" \
+              --source-date-epoch "$SOURCE_DATE_EPOCH" --json > "build-$n.receipt.json"
+          done
+          cmp build-a/goodfence build-b/goodfence
+          vtool -show-build build-a/goodfence | tee "$RUNNER_TEMP/vtool.txt"
+          grep -Eq '^[[:space:]]+minos 13\.0$' "$RUNNER_TEMP/vtool.txt"
+      - name: Strip, then ad-hoc codesign AFTER strip, then verify strictly
+        run: |
+          set -euo pipefail
+          for n in a b; do
+            strip -x "build-$n/goodfence"
+            codesign --force --sign - "build-$n/goodfence"
+            codesign --verify --strict --verbose=2 "build-$n/goodfence"
+          done
+          cmp build-a/goodfence build-b/goodfence
+          OUT="$(build-a/goodfence --version)"
+          [[ "$OUT" == "goodfence $VERSION" ]] || { echo "::error::Unexpected version output: $OUT"; exit 1; }
+      - name: Check system, version, digest and private paths of the program, and that it has no failpoints
+        run: |
+          set -euo pipefail
+          DIGEST="$(shasum -a 256 build-a/goodfence | awk '{print $1}')"
+          python3 -I -B packaging/native/verify_release.py --program build-a/goodfence --platform "$PLATFORM" --sha256 "$DIGEST" --version "$VERSION"
+      - name: Bundle binary and notices deterministically, verify by re-extraction
+        run: |
+          set -euo pipefail
+          cp build-a/goodfence stage/goodfence
+          ARCHIVE="goodfence-$VERSION-$PLATFORM.tar.gz"
+          python3 -I -S -c "$GF_ARCHIVE_PY" stage "$ARCHIVE"
+          python3 -I -S -c "$GF_ARCHIVE_PY" stage "$RUNNER_TEMP/again.tar.gz"
+          cmp "$ARCHIVE" "$RUNNER_TEMP/again.tar.gz"
+          mkdir "$RUNNER_TEMP/extract" && tar -xzf "$ARCHIVE" -C "$RUNNER_TEMP/extract"
+          for f in goodfence LICENSE THIRD_PARTY_NOTICES.md COPYRIGHT-library.html; do cmp "stage/$f" "$RUNNER_TEMP/extract/goodfence-$VERSION-$PLATFORM/$f"; done
+          codesign --verify --strict --verbose=2 "$RUNNER_TEMP/extract/goodfence-$VERSION-$PLATFORM/goodfence"
+          shasum -a 256 "$ARCHIVE" > "$ARCHIVE.sha256"
+          shasum -a 256 -c "$ARCHIVE.sha256"
+      - name: Upload native macOS arm64 archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-macos-arm64
+          path: |
+            goodfence-*-macos-arm64.tar.gz
+            goodfence-*-macos-arm64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  build-native-win-x64:
+    name: Reproducible native Windows x64 binary (unsigned) and notices
+    needs: verify-tag
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.verify-tag.result == 'success') }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python (stdlib-only native build driver)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the pinned Rust toolchain and assert its identity
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-pc-windows-msvc --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
+          RUSTUP_TOOLCHAIN="$RUST_VERSION" rustc -vV | tee "$RUNNER_TEMP/rustc-vV.txt"
+          grep -qx "release: $RUST_VERSION" "$RUNNER_TEMP/rustc-vV.txt"
+          grep -qx "commit-hash: $RUST_COMMIT" "$RUNNER_TEMP/rustc-vV.txt"
+      - name: Double-build reproducible Windows native binary
+        run: |
+          set -euo pipefail
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          rustc -vV
+          cargo --version
+          python -I -B packaging/native/build_native.py \
+            --rust-dir rust \
+            --out-dir dist-win-unsigned \
+            --target x86_64-pc-windows-msvc \
+            --source-date-epoch "$SOURCE_DATE_EPOCH" \
+            --json > dist-win-unsigned-receipt.json
+          test -f dist-win-unsigned/goodfence.exe
+          test -f dist-win-unsigned/goodfence.exe.sha256
+          (cd dist-win-unsigned && sha256sum -c --strict goodfence.exe.sha256)
+      - name: Check system, version, digest and private paths of the program, and that it has no failpoints
+        run: |
+          set -euo pipefail
+          VERSION="$(python -I -S -c 'import tomllib; print(tomllib.load(open("rust/Cargo.toml", "rb"))["package"]["version"])')"
+          DIGEST="$(awk '{print $1}' dist-win-unsigned/goodfence.exe.sha256)"
+          python -I -B packaging/native/verify_release.py --program dist-win-unsigned/goodfence.exe --platform win-x64 --sha256 "$DIGEST" --version "$VERSION"
+      - name: Stage the three notices (LF-exact git blobs and the toolchain's library notice)
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          git show HEAD:LICENSE > dist-win-unsigned/LICENSE
+          git show HEAD:docs/THIRD_PARTY_NOTICES.md > dist-win-unsigned/THIRD_PARTY_NOTICES.md
+          cp "$(cygpath -u "$(rustc --print sysroot)")/share/doc/rust/COPYRIGHT-library.html" dist-win-unsigned/COPYRIGHT-library.html
+          cd dist-win-unsigned
+          for f in LICENSE THIRD_PARTY_NOTICES.md COPYRIGHT-library.html; do test -s "$f" || fail "Empty or missing notice $f"; done
+          sha256sum -b COPYRIGHT-library.html LICENSE THIRD_PARTY_NOTICES.md > notices.sha256
+          (( $(awk '{print $1}' notices.sha256 | sort -u | wc -l) == 3 )) || fail "The three notices must be distinct files"
+          sha256sum -c --strict notices.sha256
+      - name: Upload unsigned native Windows binary and notices
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-win-unsigned
+          path: |
+            dist-win-unsigned/goodfence.exe
+            dist-win-unsigned/goodfence.exe.sha256
+            dist-win-unsigned/LICENSE
+            dist-win-unsigned/THIRD_PARTY_NOTICES.md
+            dist-win-unsigned/COPYRIGHT-library.html
+            dist-win-unsigned/notices.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  sign-windows:
+    name: Sign native Windows binary with Azure Artifact Signing
+    needs: [build-native-win-x64, ci]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-2025
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download unsigned native Windows binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-win-unsigned
+          path: native-win
+      - name: Verify exact unsigned Windows artifact, notices and pre-sign digest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $entries = @(Get-ChildItem -Force native-win)
+          $expected = @('COPYRIGHT-library.html', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'goodfence.exe', 'goodfence.exe.sha256', 'notices.sha256')
+          if ($entries.Count -ne $expected.Count -or (Compare-Object -CaseSensitive $expected @($entries.Name))) {
+            throw "Expected exactly: $($expected -join ', ')"
+          }
+          foreach ($e in $entries) {
+            if ($e.PSIsContainer -or ($e.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+              throw "Refusing directory or reparse point: $($e.Name)"
+            }
+          }
+          $notices = @('COPYRIGHT-library.html', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
+          $listed = @(Get-Content native-win\notices.sha256 | Where-Object { $_ -ne '' })
+          if ($listed.Count -ne 3) { throw "notices.sha256 must list exactly 3 files" }
+          $seen = @{}
+          foreach ($line in $listed) {
+            if ($line -cnotmatch '^([0-9a-f]{64}) [ *](\S+)$') { throw "Malformed notices.sha256 line: $line" }
+            $digest, $name = $Matches[1], $Matches[2]
+            if ($notices -cnotcontains $name) { throw "Unexpected notice file: $name" }
+            $file = Get-Item (Join-Path native-win $name)
+            if ($file.Length -eq 0) { throw "Empty notice file: $name" }
+            if ((Get-FileHash -Algorithm SHA256 $file.FullName).Hash.ToLowerInvariant() -ne $digest) { throw "Notice digest mismatch: $name" }
+            $seen[$digest] = $name
+          }
+          if ($seen.Count -ne 3) { throw "The three notices must be distinct files" }
+          $expectedExe = (Get-Content -Raw native-win\goodfence.exe.sha256).Trim().Split(' ', [StringSplitOptions]::RemoveEmptyEntries)[0].ToLowerInvariant()
+          $actual = (Get-FileHash -Algorithm SHA256 native-win\goodfence.exe).Hash.ToLowerInvariant()
+          if ($actual -ne $expectedExe) { throw "Pre-sign SHA-256 mismatch: $actual != $expectedExe" }
+          "PRE_SIGN_SHA256=$actual" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Azure OIDC login
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign goodfence.exe via Azure Artifact Signing
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\native-win\goodfence.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Verify Authenticode signature, RFC 3161 timestamp, and write checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw "signtool.exe not found on runner" }
+          & $signtool.FullName verify /pa /tw /v native-win\goodfence.exe
+          if ($LASTEXITCODE -ne 0) { throw "signtool verify failed ($LASTEXITCODE)" }
+          $post = (Get-FileHash -Algorithm SHA256 native-win\goodfence.exe).Hash.ToLowerInvariant()
+          if ($post -eq $env:PRE_SIGN_SHA256) { throw "Binary digest unchanged after signing" }
+          New-Item -ItemType Directory -Force native-win-signed | Out-Null
+          $dest = (Resolve-Path native-win-signed).Path
+          $lines = @()
+          foreach ($name in @('COPYRIGHT-library.html', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'goodfence.exe')) {
+            Copy-Item (Join-Path native-win $name) (Join-Path $dest $name)
+            $lines += "$((Get-FileHash -Algorithm SHA256 (Join-Path $dest $name)).Hash.ToLowerInvariant())  $name"
+          }
+          [IO.File]::WriteAllText((Join-Path $dest "SHA256SUMS-win.txt"), (($lines -join "`n") + "`n"))
+      - name: Upload signed native Windows binary and notices
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-win-signed
+          path: native-win-signed/
+          if-no-files-found: error
+          retention-days: 7
+
+  package-win-zip:
+    name: Pack the WinGet zip from the signed binary (no signing credentials)
+    needs: sign-windows
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Download signed native Windows binary and notices
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-win-signed
+          path: native-win-signed
+      - name: Verify the signed set, pack the zip after signing, re-extract and compare every file
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Unexpected tag $TAG"
+          VERSION="${TAG#v}"; ZIP="goodfence-$VERSION-win-x64.zip"
+          shopt -s nullglob dotglob
+          cd native-win-signed
+          all=(*)
+          (( ${#all[@]} == 5 )) || fail "Expected exactly 5 signed Windows files"
+          for f in COPYRIGHT-library.html LICENSE THIRD_PARTY_NOTICES.md goodfence.exe SHA256SUMS-win.txt; do
+            [[ -f "$f" && ! -L "$f" && -s "$f" ]] || fail "Missing, empty or non-regular: $f"
+          done
+          [[ "$(awk '{print $2}' SHA256SUMS-win.txt | LC_ALL=C sort | paste -sd' ')" == "COPYRIGHT-library.html LICENSE THIRD_PARTY_NOTICES.md goodfence.exe" ]] || fail "SHA256SUMS-win.txt must list exactly the exe and 3 notices"
+          sha256sum -c --strict SHA256SUMS-win.txt
+          # Deterministic zip: fixed 1980-01-01 timestamps, sorted flat entries, no directories, packed twice and compared.
+          ZIP_PY='import sys, zipfile
+          out = sys.argv[1]
+          with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+              for n in ["COPYRIGHT-library.html", "LICENSE", "THIRD_PARTY_NOTICES.md", "goodfence.exe"]:
+                  zi = zipfile.ZipInfo(n, date_time=(1980, 1, 1, 0, 0, 0))
+                  zi.compress_type, zi.create_system, zi.external_attr = zipfile.ZIP_DEFLATED, 3, 0o100644 << 16
+                  with open(n, "rb") as fh:
+                      z.writestr(zi, fh.read(), zipfile.ZIP_DEFLATED, 9)'
+          python3 -I -S -c "$ZIP_PY" "$ZIP"
+          python3 -I -S -c "$ZIP_PY" "$RUNNER_TEMP/again.zip"
+          cmp "$ZIP" "$RUNNER_TEMP/again.zip"
+          # Re-extract into a temp dir and compare every file against SHA256SUMS-win.txt.
+          mkdir "$RUNNER_TEMP/zipcheck"
+          unzip -q "$ZIP" -d "$RUNNER_TEMP/zipcheck"
+          [[ "$(cd "$RUNNER_TEMP/zipcheck" && find . -mindepth 1 | LC_ALL=C sort | paste -sd' ')" == "./COPYRIGHT-library.html ./LICENSE ./THIRD_PARTY_NOTICES.md ./goodfence.exe" ]] || fail "Unexpected zip contents"
+          (cd "$RUNNER_TEMP/zipcheck" && sha256sum -c --strict "$OLDPWD/SHA256SUMS-win.txt")
+          # Record the zip in SHA256SUMS-win.txt and stage the final Windows set.
+          mkdir ../native-win-final
+          cp COPYRIGHT-library.html LICENSE THIRD_PARTY_NOTICES.md goodfence.exe "$ZIP" ../native-win-final/
+          { cat SHA256SUMS-win.txt; sha256sum "$ZIP"; } | LC_ALL=C sort -k2 > ../native-win-final/SHA256SUMS-win.txt
+          (cd ../native-win-final && sha256sum -c --strict SHA256SUMS-win.txt && (( $(wc -l < SHA256SUMS-win.txt) == 5 )))
+      - name: Upload final Windows release set
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-win-final
+          path: native-win-final/
+          if-no-files-found: error
+          retention-days: 7
+
+  # On Windows, because no other system can judge the signature. The job holds no credential, so it may run our scripts.
+  # Its answer is the list of accepted digests, and `attest` goes on only with exactly those files.
+  verify-native:
+    name: Accept the four native programs and pack them for PyPI
+    needs: [build-native-linux-x64, build-native-linux-arm64, build-native-macos-arm64, package-win-zip]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      digests: ${{ steps.pack.outputs.digests }}
+      programs: ${{ steps.accept.outputs.programs }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python (stdlib-only verifier)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Download Linux x86_64 native archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-linux-x64
+          path: candidate
+      - name: Download Linux aarch64 native archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-linux-arm64
+          path: candidate
+      - name: Download macOS arm64 native archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-macos-arm64
+          path: candidate
+      - name: Download final Windows release set
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-win-final
+          path: candidate
+      - name: Check system, version, digest, signature and contents of every program
+        id: accept
+        run: |
+          set -euo pipefail
+          python -I -B packaging/native/verify_release.py --folder candidate --version "${GITHUB_REF_NAME#v}" --digests-out accepted.txt \
+            --programs-out programs.txt
+          { echo "programs<<END_OF_PROGRAMS"; cat programs.txt; echo "END_OF_PROGRAMS"; } >> "$GITHUB_OUTPUT"
+      # These scripts only pack the accepted programs. Here, because each wheel for Windows is judged with its signature again.
+      - name: Write the packages for PyPI twice and compare bytes
+        id: pack
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          export LC_ALL=C; v="goodfence-${GITHUB_REF_NAME#v}"; epoch="$(git log -1 --format=%ct)"
+          for n in a b; do
+            python -I -B packaging/native/wheels.py --archives candidate --version "${GITHUB_REF_NAME#v}" --source-date-epoch "$epoch" \
+              --out-dir "packages-$n" --digests-out "packages-$n.txt"
+          done
+          diff -r packages-a packages-b
+          shopt -s nullglob dotglob
+          wanted=("$v"-py3-none-{macosx_13_0_arm64,manylinux_2_28_aarch64,manylinux_2_28_x86_64,win_amd64}.whl "$v.tar.gz")
+          [[ "$(cd packages-a && echo *)" == "${wanted[*]}" ]] || fail "Expected exactly these files: ${wanted[*]}"
+          for f in "${wanted[@]}"; do [[ -f "packages-a/$f" && ! -L "packages-a/$f" && -s "packages-a/$f" ]] || fail "Empty, or not a plain file: $f"; done
+          { echo "digests<<END_OF_DIGESTS"; cat accepted.txt packages-a.txt; echo "END_OF_DIGESTS"; } >> "$GITHUB_OUTPUT"
+      - name: Upload the packages for PyPI
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: packages-a/
+          if-no-files-found: error
+          retention-days: 7
+
+  try-packages:
+    name: Install the package / ${{ matrix.os }}
+    needs: verify-native
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        os: [ubuntu-26.04, ubuntu-26.04-arm, macos-15, windows-2025]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Download the packages for PyPI
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: packages
+      # The verifier comes from the main branch, not from the tag. It lets the tagged commit pack each program again and
+      # compares the whole packages: every name, their order, modes, dates and contents. The programs and the notices of
+      # their compilers must be the accepted ones. It cannot open files on Windows.
+      - name: Verify the form of every package
+        if: runner.os != 'Windows'
+        env:
+          PROGRAMS: ${{ needs.verify-native.outputs.programs }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --force --depth=1 origin "refs/heads/main:refs/remotes/origin/main"
+          git show origin/main:scripts/verify_export.py > "$RUNNER_TEMP/verify_export.py"
+          echo "$PROGRAMS" > "$RUNNER_TEMP/programs.txt"
+          for wheel in packages/*.whl; do
+            python3 -I -S "$RUNNER_TEMP/verify_export.py" --platform-wheel --source . --source-date-epoch "$(git log -1 --format=%ct)" \
+              --accepted "$RUNNER_TEMP/programs.txt" --wheel "$wheel" --sdist packages/goodfence-*.tar.gz
+          done
+      - name: Install the packages with pip and start the program both ways
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"  # away from the checkout
+          pip() { python -m pip install --no-index --find-links "$GITHUB_WORKSPACE/packages" "$@" goodfence; }
+          # Without a wheel that fits, pip takes the source package. It must end with our sentence.
+          if said="$(pip --no-binary :all: 2>&1)" || ! grep -q "there is no program for this system" <<< "$said"; then echo "::error::$said"; exit 1; fi
+          pip
+          for call in "goodfence" "python -P -m goodfence"; do
+            out="$($call --version | tr -d '\r')"
+            [[ "$out" == "goodfence ${GITHUB_REF_NAME#v}" ]] || { echo "::error::$call: $out"; exit 1; }
+          done
+
+  attest:
+    name: Attest build provenance and CycloneDX SBOM
+    needs: [build, ci, build-native-linux-x64, build-native-linux-arm64, build-native-macos-arm64, package-win-zip, verify-native, try-packages]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: release-dist
+      - name: Download Linux x86_64 native archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-linux-x64
+          path: native-linux-x64
+      - name: Download Linux aarch64 native archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-linux-arm64
+          path: native-linux-arm64
+      - name: Download macOS arm64 native archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-macos-arm64
+          path: native-macos-arm64
+      - name: Download final Windows release set
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-win-final
+          path: native-win-final
+      - name: Download the packages for PyPI
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: release-dist
+      # SHA256SUMS.txt comes with the component list alone. The packages join it here; their digests are compared below.
+      - name: Verify exact release artifact set and checksums
+        id: files
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          export LC_ALL=C; VERSION="${GITHUB_REF_NAME#v}"; v="goodfence-$VERSION"; native_bom="$v-native.cdx.json"
+          cd release-dist
+          shopt -s nullglob dotglob
+          all=(*)
+          wanted=(SHA256SUMS.txt "$native_bom" "$v"-py3-none-{macosx_13_0_arm64,manylinux_2_28_aarch64,manylinux_2_28_x86_64,win_amd64}.whl "$v.tar.gz")
+          [[ "${all[*]}" == "${wanted[*]}" ]] || fail "Expected exactly these files: ${wanted[*]}"
+          for f in "${wanted[@]}"; do [[ -f "$f" && ! -L "$f" && -s "$f" ]] || fail "Empty, or not a plain file: $f"; done
+          [[ "$(awk '{print $2}' SHA256SUMS.txt)" == "$native_bom" ]] || fail "SHA256SUMS.txt must list exactly the component list"
+          sha256sum -c --strict SHA256SUMS.txt
+          sums="$(sha256sum -- "${wanted[@]:1}")"
+          echo "$sums" > SHA256SUMS.txt
+          echo "native-sbom=release-dist/$native_bom" >> "$GITHUB_OUTPUT"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Verify native archives and collect them with SHA256SUMS-native.txt
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          shopt -s nullglob dotglob
+          mkdir release-native
+          for plat in linux-x64 linux-arm64 macos-arm64; do
+            all=("native-$plat"/*)
+            archive="goodfence-$VERSION-$plat.tar.gz"
+            (( ${#all[@]} == 2 )) || fail "Expected exactly 2 files in native-$plat"
+            [[ -f "native-$plat/$archive" && ! -L "native-$plat/$archive" && -f "native-$plat/$archive.sha256" && ! -L "native-$plat/$archive.sha256" ]] || fail "Missing or irregular $archive"
+            [[ "$(awk '{print $2}' "native-$plat/$archive.sha256")" == "$archive" ]] || fail "$archive.sha256 must list only $archive"
+            (cd "native-$plat" && sha256sum -c --strict "$archive.sha256")
+            cp "native-$plat/$archive" release-native/
+          done
+          (cd release-native && sha256sum goodfence-*.tar.gz | LC_ALL=C sort -k2 > SHA256SUMS-native.txt && sha256sum -c --strict SHA256SUMS-native.txt)
+          (( $(wc -l < release-native/SHA256SUMS-native.txt) == 3 )) || fail "SHA256SUMS-native.txt must list exactly the 3 archives"
+      - name: Verify the final Windows release set and checksums
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          cd native-win-final
+          shopt -s nullglob dotglob
+          all=(*)
+          (( ${#all[@]} == 6 )) || fail "Expected exactly 6 Windows release files"
+          for f in COPYRIGHT-library.html LICENSE THIRD_PARTY_NOTICES.md goodfence.exe "goodfence-$VERSION-win-x64.zip" SHA256SUMS-win.txt; do
+            [[ -f "$f" && ! -L "$f" && -s "$f" ]] || fail "Missing, empty or non-regular: $f"
+          done
+          listed="$(awk '{print $2}' SHA256SUMS-win.txt | LC_ALL=C sort)"
+          wanted="$(printf '%s\n' COPYRIGHT-library.html LICENSE THIRD_PARTY_NOTICES.md goodfence.exe "goodfence-$VERSION-win-x64.zip" | LC_ALL=C sort)"
+          [[ "$listed" == "$wanted" ]] || fail "SHA256SUMS-win.txt must list the exe, 3 notices and the zip"
+          sha256sum -c --strict SHA256SUMS-win.txt
+      - name: Compare the native files with the accepted digests
+        env:
+          ACCEPTED: ${{ needs.verify-native.outputs.digests }}
+        run: |
+          set -euo pipefail
+          { grep -v -F "  goodfence-$VERSION-native.cdx.json" release-dist/SHA256SUMS.txt
+            (cd release-native && sha256sum goodfence-*.tar.gz)
+            (cd native-win-final && sha256sum COPYRIGHT-library.html LICENSE THIRD_PARTY_NOTICES.md goodfence.exe goodfence-*-win-x64.zip)
+          } | LC_ALL=C sort -k2 > "$RUNNER_TEMP/present.txt"
+          LC_ALL=C sort -k2 <<< "$ACCEPTED" | diff - "$RUNNER_TEMP/present.txt" || { echo "::error::Files differ from the accepted ones"; exit 1; }
+      - name: Attest build provenance (packages, checksums, native archives, signed Windows files and zip)
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        env:
+          NODE_OPTIONS: "--max-http-header-size=32768"
+        with:
+          subject-path: |
+            release-dist/goodfence-*.whl
+            release-dist/goodfence-*.tar.gz
+            release-dist/SHA256SUMS.txt
+            release-native/goodfence-*.tar.gz
+            release-native/SHA256SUMS-native.txt
+            native-win-final/goodfence.exe
+            native-win-final/LICENSE
+            native-win-final/THIRD_PARTY_NOTICES.md
+            native-win-final/COPYRIGHT-library.html
+            native-win-final/goodfence-*-win-x64.zip
+            native-win-final/SHA256SUMS-win.txt
+      - name: Attest CycloneDX SBOM (native programs)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        env:
+          NODE_OPTIONS: "--max-http-header-size=32768"
+        with:
+          subject-path: |
+            release-dist/goodfence-*.whl
+            release-native/goodfence-*.tar.gz
+            native-win-final/goodfence.exe
+            native-win-final/goodfence-*-win-x64.zip
+          sbom-path: ${{ steps.files.outputs.native-sbom }}
+      # With this file anybody can check the origin without a GitHub account or the GitHub CLI.
+      - name: Put the provenance beside the files that it covers
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          jq -e '.dsseEnvelope.payload and .verificationMaterial' "$BUNDLE" > /dev/null
+          cp "$BUNDLE" "release-native/goodfence-$VERSION.sigstore.json"
+      - name: Upload the attested packages with the finished SHA256SUMS.txt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-packages
+          path: release-dist/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload attested native archives
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-native
+          path: release-native/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-release:
+    name: Create draft GitHub Release
+    needs: [attest, verify-native]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download the attested packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-packages
+          path: release-dist
+      - name: Download attested native archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-native
+          path: release-native
+      - name: Download final Windows release set
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-win-final
+          path: native-win-final
+      - name: Download release notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: release-notes
+      # The 18 names are written out here. Each list must hold exactly the lines that sha256sum writes for its files, the
+      # packages and native files must be the accepted ones, and the provenance must name the 16 files that were attested.
+      - name: Compare every file with the fixed list
+        env:
+          TAG: ${{ github.ref_name }}
+          ACCEPTED: ${{ needs.verify-native.outputs.digests }}
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          export LC_ALL=C; v="goodfence-${TAG#v}"; native="release-native/SHA256SUMS-native.txt"; win="native-win-final/SHA256SUMS-win.txt"
+          lines() { (cd "$1" && shift && sha256sum -- "$@" | sort -k2); }
+          exact() { diff "$1/$2" <(lines "$1" "${@:3}") || fail "$1/$2 is not exactly the list of its files"; }
+          exact release-dist SHA256SUMS.txt "$v.tar.gz" "$v-native.cdx.json" \
+            "$v"-py3-none-{manylinux_2_28_x86_64,manylinux_2_28_aarch64,macosx_13_0_arm64,win_amd64}.whl
+          exact release-native SHA256SUMS-native.txt "$v-linux-x64.tar.gz" "$v-linux-arm64.tar.gz" "$v-macos-arm64.tar.gz"
+          exact native-win-final SHA256SUMS-win.txt COPYRIGHT-library.html LICENSE THIRD_PARTY_NOTICES.md goodfence.exe "$v-win-x64.zip"
+          diff <(sort -k2 <<< "$ACCEPTED") <(grep -hv 'cdx\.json$' release-dist/SHA256SUMS.txt "$native" "$win" | sort -k2) || fail "Files differ from the accepted ones"
+          jq -r '.dsseEnvelope.payload | @base64d | fromjson | .subject[] | "\(.digest.sha256)  \(.name)"' "release-native/$v.sigstore.json" | sort -k2 > "$RUNNER_TEMP/attested.txt"
+          { grep -v 'cdx\.json$' release-dist/SHA256SUMS.txt; cat "$native" "$win"; lines release-dist SHA256SUMS.txt
+            lines release-native SHA256SUMS-native.txt; lines native-win-final SHA256SUMS-win.txt; } | sort -k2 | diff "$RUNNER_TEMP/attested.txt" - || fail "The provenance is not that of these files"
+          shopt -s nullglob dotglob
+          files=(release-dist/* release-native/* native-win-final/*)
+          (( ${#files[@]} == 18 )) || fail "Expected exactly 18 release files"
+          for f in "${files[@]}" release-notes/RELEASE_NOTES.md; do [[ -f "$f" && ! -L "$f" && -s "$f" ]] || fail "Empty, or not a plain file: $f"; done
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob dotglob
+          files=(release-dist/* release-native/* native-win-final/*)
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$TAG" \
+            --notes-file release-notes/RELEASE_NOTES.md "${files[@]}"
+
+  publish-pypi:
+    name: Publish the packages to PyPI (after the release is undrafted)
+    needs: [publish-release]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    environment:
+      name: pypi
+      url: https://pypi.org/p/goodfence
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      PUBLISH_ACTION_SHA: 7245906fb61fa33a13554f9d5fb856fe61758086
+      # Reviewed digest of ghcr.io/pypa/gh-action-pypi-publish:<PUBLISH_ACTION_SHA> (v1.14.3); the action runs the image by this SHA tag.
+      # Recorded 2026-12-17. Re-resolve and re-review when the action pin changes.
+      PUBLISH_IMAGE_DIGEST: sha256:411241df99067c98b6d08fd8e26d14e86740a22460599c2af571e6dc26e27ffc
+    steps:
+      - name: Fail closed unless the GitHub release is published (not a draft)
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Unexpected tag $TAG"
+          view="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,tagName)" || fail "Release $TAG is not visible: it is still a draft or does not exist"
+          [[ "$(jq -r .isDraft <<<"$view")" == "false" ]] || fail "Release $TAG is still a draft; undraft it first"
+          [[ "$(jq -r .tagName <<<"$view")" == "$TAG" ]] || fail "Release tag mismatch"
+      - name: Download the packages and SHA256SUMS.txt from the published release
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          VERSION="${TAG#v}"
+          mkdir verify dist
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir verify \
+            --pattern "goodfence-$VERSION-py3-none-*.whl" --pattern "goodfence-$VERSION.tar.gz" --pattern SHA256SUMS.txt
+          shopt -s nullglob dotglob
+          got=(verify/*)
+          (( ${#got[@]} == 6 )) || fail "Expected exactly four wheels, the source package and SHA256SUMS.txt"
+      - name: Verify attestations and match the packages to the attested digests
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          gh --version
+          for f in verify/*; do
+            gh attestation verify "$f" --repo st-n/goodfence \
+              --signer-workflow st-n/goodfence/.github/workflows/release.yml \
+              --source-ref "refs/tags/$TAG" --deny-self-hosted-runners
+          done
+          mv verify/SHA256SUMS.txt .
+          diff <(grep -v 'cdx\.json$' SHA256SUMS.txt) <(cd verify && sha256sum -- * | LC_ALL=C sort -k2) || fail "The packages are not exactly those of the attested SHA256SUMS.txt"
+          mv verify/* dist/
+          shopt -s nullglob dotglob
+          out=(dist/*)
+          (( ${#out[@]} == 5 )) || fail "dist/ must hold exactly four wheels and the source package"
+      - name: Verify the publish action's container digest against the reviewed value
+        run: |
+          set -euo pipefail; fail() { echo "::error::$1"; exit 1; }
+          repo=pypa/gh-action-pypi-publish
+          token="$(curl --proto '=https' --tlsv1.2 -fsS "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token)"
+          [[ -n "$token" && "$token" != "null" ]] || fail "Could not obtain a registry pull token"
+          digest="$(curl --proto '=https' --tlsv1.2 -fsSI \
+            -H "Authorization: Bearer $token" \
+            -H 'Accept: application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json' \
+            "https://ghcr.io/v2/$repo/manifests/$PUBLISH_ACTION_SHA" | tr -d '\r' | awk 'tolower($1) == "docker-content-digest:" {print $2}')"
+          echo "container $repo:$PUBLISH_ACTION_SHA resolves to ${digest:-<none>} (reviewed: $PUBLISH_IMAGE_DIGEST)"
+          [[ "$digest" == "$PUBLISH_IMAGE_DIGEST" ]] || fail "Publish action container digest differs from the reviewed value"
+      - name: Publish to PyPI (trusted publishing with PEP 740 attestations)
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/
+          attestations: true
+          verify-metadata: true
+          skip-existing: false

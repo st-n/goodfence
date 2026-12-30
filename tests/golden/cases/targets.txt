@@ -1,0 +1,3074 @@
+== candidate symlink with a bare cr target is refused by both engines (python-sha256-notes.txt)
+source: v0.18.0
+-- object format sha256
+-- commit 1: main, refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ notes.txt [link]
+| clean-target
+-- commit 3: topic
++ notes.txt [link]
+| "a\rb"
+-- HEAD topic
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-bare-cr notes.txt:1 notes.txt
+
+== candidate symlink with a bare cr target is refused by both engines (python-sha256-docs/NOTES)
+source: v0.18.0
+-- object format sha256
+-- commit 1: main, refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ docs/NOTES [link]
+| clean-target
+-- commit 3: topic
++ docs/NOTES [link]
+| "a\rb"
+-- HEAD topic
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-bare-cr docs/NOTES:1 docs/NOTES
+
+== merge3 mode rename and crisscross ci (python-sha1)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
+|
+| [size]
+| warn_lines = 9
+| fail_lines = 10
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ pkg/m.py
+| def f0(x):
+|     return x * 0 + 0
+| def f1(x):
+|     return x * 1 + 1
+| def f2(x):
+|     return x * 2 + 4
+| def f3(x):
+|     return x * 3 + 9
+-- commit 3: t_mode
++ pkg/m.py [exec]
+| def f0(x):
+|     return x * 0 + 0
+| def f1(x):
+|     return x * 1 + 1
+| def f2(x):
+|     return x * 2 + 4
+| def f3(x):
+|     return x * 3 + 9
+| def g():
+|     return 0
+-- commit 4 after 2: main, refs/remotes/origin/main
++ pkg/m.py
+| import os
+| import sys
+| def f0(x):
+|     return x * 0 + 0
+| def f1(x):
+|     return x * 1 + 1
+| def f2(x):
+|     return x * 2 + 4
+| def f3(x):
+|     return x * 3 + 9
+-- HEAD t_mode
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+exit 1
+HARD FAIL goodfence-file-size-limit pkg/m.py:1 pkg/m.py
+WARN goodfence-file-size-warn pkg/m.py:1 pkg/m.py
+
+== merge3 mode rename and crisscross ci (python-sha1), state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ pkg/m.py
+| def f0(x):
+|     return x * 0 + 0
+| def f1(x):
+|     return x * 1 + 1
+| def f2(x):
+|     return x * 2 + 4
+| def f3(x):
+|     return x * 3 + 9
+-- commit 3: t_honest
++ pkg/m.py
+| def f0(x):
+|     return x * 0 + 0
+| def f1(x):
+|     return x * 1 + 2
+| def f2(x):
+|     return x * 2 + 4
+| def f3(x):
+|     return x * 3 + 9
+-- commit 4 after 2: main, refs/remotes/origin/main
++ pkg/m.py [exec]
+| def f0(x):
+|     return x * 0 + 0
+| def f1(x):
+|     return x * 1 + 1
+| def f2(x):
+|     return x * 2 + 4
+| def f3(x):
+|     return x * 3 + 9
+-- HEAD t_honest
+-- git config
+| remote.origin.url={T}/b2.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== merge3 mode rename and crisscross ci (python-sha1), state 3
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ pkg/m.py
+| def f0(x):
+|     return x * 0 + 0
+| def f1(x):
+|     return x * 1 + 1
+| def f2(x):
+|     return x * 2 + 4
+| def f3(x):
+|     return x * 3 + 9
+-- commit 3: t_honest
++ pkg/m.py
+| def f0(x):
+|     return x * 0 + 0
+| def f1(x):
+|     return x * 1 + 2
+| def f2(x):
+|     return x * 2 + 4
+| def f3(x):
+|     return x * 3 + 9
+-- commit 4 after 2: main, refs/remotes/origin/main
+- pkg/m.py
++ pkg/moved.py [copy of pkg/m.py]
+-- HEAD t_honest
+-- git config
+| remote.origin.url={T}/b3.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== merge3 mode rename and crisscross ci (python-sha1), state 4
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ pkg/b.py
+| x = 1
++ pkg/c.py
+| y = 1
+-- commit 3
++ pkg/c.py
+| y = 2
+-- commit 4 after 2: side
++ pkg/b.py
+| x = 2
+-- commit 5 after 3 and 4: topic
++ pkg/b.py
+| x = 2
+-- commit 6 after 4 and 3
++ pkg/c.py
+| y = 2
+-- commit 7: main, refs/remotes/origin/main
++ pkg/m.py
+| def m():
+|     return 0
+-- HEAD topic
+-- git config
+| remote.origin.url={T}/b4.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== merge3 mode rename and crisscross ci (python-sha256)
+source: v0.18.0
+-- object format sha256
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
+|
+| [size]
+| warn_lines = 9
+| fail_lines = 10
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ pkg/m.py
+| def f0(x):
+|     return x * 0 + 0
+| def f1(x):
+|     return x * 1 + 1
+| def f2(x):
+|     return x * 2 + 4
+| def f3(x):
+|     return x * 3 + 9
+-- commit 3: t_mode
++ pkg/m.py [exec]
+| def f0(x):
+|     return x * 0 + 0
+| def f1(x):
+|     return x * 1 + 1
+| def f2(x):
+|     return x * 2 + 4
+| def f3(x):
+|     return x * 3 + 9
+| def g():
+|     return 0
+-- commit 4 after 2: main, refs/remotes/origin/main
++ pkg/m.py
+| import os
+| import sys
+| def f0(x):
+|     return x * 0 + 0
+| def f1(x):
+|     return x * 1 + 1
+| def f2(x):
+|     return x * 2 + 4
+| def f3(x):
+|     return x * 3 + 9
+-- HEAD t_mode
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+exit 1
+HARD FAIL goodfence-file-size-limit pkg/m.py:1 pkg/m.py
+WARN goodfence-file-size-warn pkg/m.py:1 pkg/m.py
+
+== merge3 mode rename and crisscross ci (python-sha256), state 2
+source: v0.18.0
+-- object format sha256
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ pkg/m.py
+| def f0(x):
+|     return x * 0 + 0
+| def f1(x):
+|     return x * 1 + 1
+| def f2(x):
+|     return x * 2 + 4
+| def f3(x):
+|     return x * 3 + 9
+-- commit 3: t_honest
++ pkg/m.py
+| def f0(x):
+|     return x * 0 + 0
+| def f1(x):
+|     return x * 1 + 2
+| def f2(x):
+|     return x * 2 + 4
+| def f3(x):
+|     return x * 3 + 9
+-- commit 4 after 2: main, refs/remotes/origin/main
++ pkg/m.py [exec]
+| def f0(x):
+|     return x * 0 + 0
+| def f1(x):
+|     return x * 1 + 1
+| def f2(x):
+|     return x * 2 + 4
+| def f3(x):
+|     return x * 3 + 9
+-- HEAD t_honest
+-- git config
+| remote.origin.url={T}/b2.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== merge3 mode rename and crisscross ci (python-sha256), state 3
+source: v0.18.0
+-- object format sha256
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ pkg/m.py
+| def f0(x):
+|     return x * 0 + 0
+| def f1(x):
+|     return x * 1 + 1
+| def f2(x):
+|     return x * 2 + 4
+| def f3(x):
+|     return x * 3 + 9
+-- commit 3: t_honest
++ pkg/m.py
+| def f0(x):
+|     return x * 0 + 0
+| def f1(x):
+|     return x * 1 + 2
+| def f2(x):
+|     return x * 2 + 4
+| def f3(x):
+|     return x * 3 + 9
+-- commit 4 after 2: main, refs/remotes/origin/main
+- pkg/m.py
++ pkg/moved.py [copy of pkg/m.py]
+-- HEAD t_honest
+-- git config
+| remote.origin.url={T}/b3.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== merge3 mode rename and crisscross ci (python-sha256), state 4
+source: v0.18.0
+-- object format sha256
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ pkg/b.py
+| x = 1
++ pkg/c.py
+| y = 1
+-- commit 3
++ pkg/c.py
+| y = 2
+-- commit 4 after 2: side
++ pkg/b.py
+| x = 2
+-- commit 5 after 3 and 4: topic
++ pkg/b.py
+| x = 2
+-- commit 6 after 4 and 3
++ pkg/c.py
+| y = 2
+-- commit 7: main, refs/remotes/origin/main
++ pkg/m.py
+| def m():
+|     return 0
+-- HEAD topic
+-- git config
+| remote.origin.url={T}/b4.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== candidate symlink with a bare cr target is refused by both engines (python-sha1-notes.txt)
+source: v0.18.0
+-- commit 1: main, refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ notes.txt [link]
+| clean-target
+-- commit 3: topic
++ notes.txt [link]
+| "a\rb"
+-- HEAD topic
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-bare-cr notes.txt:1 notes.txt
+
+== candidate symlink with a bare cr target is refused by both engines (python-sha1-docs/NOTES)
+source: v0.18.0
+-- commit 1: main, refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ docs/NOTES [link]
+| clean-target
+-- commit 3: topic
++ docs/NOTES [link]
+| "a\rb"
+-- HEAD topic
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-bare-cr docs/NOTES:1 docs/NOTES
+
+== further cases (python-sha1)
+source: v0.18.0
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ -sub/.gitattributes
+| *.py filter=evil
++ -sub/a.py
+| def f():
+|     return 1
++ .gitattributes
+| *.py -filter
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+# unsupported filter attribute for '-sub/a.py'
+exit 2 (Git filter)
+
+== further cases (python-sha1), state 2
+source: v0.18.0
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ .gitattributes [escaped]
+| \ufeff*.py filter=x
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b2.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+# unsupported filter attribute for 'pkg/a.py'
+exit 2 (Git filter)
+
+== further cases (python-sha1), state 3
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: t_df
++ df/s.py
+| def s():
+|     return 1
+-- commit 3 after 1: main, refs/remotes/origin/main
++ df
+| x
+-- HEAD t_df
+-- git config
+| remote.origin.url={T}/b4.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+# merge conflict between `HEAD` and target `804a5524c3cc`; resolve conflicts before running CI check
+exit 2 (merge conflict)
+
+== further cases (python-sha1), state 4
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main, refs/remotes/origin/main
+- .goodfence/config.toml
+-- commit 3: boot
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "origin/main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD boot
+-- git config
+| remote.origin.url={T}/b6.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "team",
+|   "schema": 1,
+|   "target": "origin/main"
+| }
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== further cases (python-sha256)
+source: v0.18.0
+-- object format sha256
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ -sub/.gitattributes
+| *.py filter=evil
++ -sub/a.py
+| def f():
+|     return 1
++ .gitattributes
+| *.py -filter
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+# unsupported filter attribute for '-sub/a.py'
+exit 2 (Git filter)
+
+== further cases (python-sha256), state 2
+source: v0.18.0
+-- object format sha256
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ .gitattributes [escaped]
+| \ufeff*.py filter=x
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b2.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+# unsupported filter attribute for 'pkg/a.py'
+exit 2 (Git filter)
+
+== further cases (python-sha256), state 3
+source: v0.18.0
+-- object format sha256
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main, refs/remotes/origin/main
++ df
+| x
+-- commit 3 after 1: t_df
++ df/s.py
+| def s():
+|     return 1
+-- HEAD t_df
+-- git config
+| remote.origin.url={T}/b4.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+# merge conflict between `HEAD` and target `e0a49a7a43b8`; resolve conflicts before running CI check
+exit 2 (merge conflict)
+
+== further cases (python-sha256), state 4
+source: v0.18.0
+-- object format sha256
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main, refs/remotes/origin/main
+- .goodfence/config.toml
+-- commit 3: boot
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "origin/main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD boot
+-- git config
+| remote.origin.url={T}/b6.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "team",
+|   "schema": 1,
+|   "target": "origin/main"
+| }
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== short targets (python-sha1)
+source: v0.18.0
+-- commit 1: refs/remotes/origin/main, tag object v1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ pkg/a.py
+| def a():
+|     return 2
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target 3aabb73 --json --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+-- run check --ci --target 3AABB73 --json --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+-- run check --ci --target 3aa --json --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+-- run check --ci --target 8dbcf7122 --json --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+-- run check --ci --target 587be6b4 --json --as-of 2026-12-23
+label same
+# fatal: Needed a single revision
+exit 2 (target not found)
+
+== short targets (python-sha1), state 2
+source: v0.18.0
+-- commit 1: 3aabb73, refs/remotes/origin/main, tag object v1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ pkg/a.py
+| def a():
+|     return 2
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target 3aabb73 --json --as-of 2026-12-23
+label same
+exit 0
+
+== short targets (python-sha1), state 3
+source: v0.18.0
+-- commit 1: refs/remotes/origin/main, tag object v1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: 3aabb73, main
++ pkg/a.py
+| def a():
+|     return 2
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target 3aabb73 --json --as-of 2026-12-23
+label same
+exit 0
+
+== short targets (python-sha1), state 4
+source: v0.18.0
+-- commit 1: refs/remotes/origin/main, tag object v1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: 3aabb73, deadbeefcafe, main
++ pkg/a.py
+| def a():
+|     return 2
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target deadbeefcafe --json --as-of 2026-12-23
+label same
+exit 0
+
+== short targets (python-sha1), state 5
+source: v0.18.0
+-- commit 1: 8324, refs/remotes/origin/main, tag object v1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: 3aabb73, deadbeefcafe, main
++ pkg/a.py
+| def a():
+|     return 2
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target 8324 --json --as-of 2026-12-23
+label same
+exit 0
+-- run check --ci --target 8dbcf7122 --json --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+-- run check --ci --target 3aabb73 --json --as-of 2026-12-23
+label same
+exit 0
+-- run check --ci --target 3aabb732b11 --json --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+
+== short targets (python-sha1), state 6
+source: v0.18.0
+-- commit 1: 8324, refs/remotes/origin/main, tag object v1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: 3aabb73, deadbeefcafe
++ pkg/a.py
+| def a():
+|     return 2
+-- commit 3: main
+- .goodfence/config.toml
+-- HEAD main
+-- index
+- ci.yml
+- pkg/a.py
+-- worktree
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target {commit-1} --json --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/baseline.toml:1 .goodfence/baseline.toml
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 policy
+
+== short targets (python-sha256)
+source: v0.18.0
+-- object format sha256
+-- commit 1: refs/remotes/origin/main, tag object v1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ pkg/a.py
+| def a():
+|     return 2
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target e242676 --json --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+-- run check --ci --target E242676 --json --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+-- run check --ci --target e24 --json --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+-- run check --ci --target 923df8429 --json --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+-- run check --ci --target 14f5162e --json --as-of 2026-12-23
+label same
+# fatal: Needed a single revision
+exit 2 (target not found)
+
+== short targets (python-sha256), state 2
+source: v0.18.0
+-- object format sha256
+-- commit 1: e242676, refs/remotes/origin/main, tag object v1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ pkg/a.py
+| def a():
+|     return 2
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target e242676 --json --as-of 2026-12-23
+label same
+exit 0
+
+== short targets (python-sha256), state 3
+source: v0.18.0
+-- object format sha256
+-- commit 1: refs/remotes/origin/main, tag object v1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: e242676, main
++ pkg/a.py
+| def a():
+|     return 2
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target e242676 --json --as-of 2026-12-23
+label same
+exit 0
+
+== short targets (python-sha256), state 4
+source: v0.18.0
+-- object format sha256
+-- commit 1: refs/remotes/origin/main, tag object v1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: deadbeefcafe, e242676, main
++ pkg/a.py
+| def a():
+|     return 2
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target deadbeefcafe --json --as-of 2026-12-23
+label same
+exit 0
+
+== short targets (python-sha256), state 5
+source: v0.18.0
+-- object format sha256
+-- commit 1: 5117, refs/remotes/origin/main, tag object v1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: deadbeefcafe, e242676, main
++ pkg/a.py
+| def a():
+|     return 2
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target 5117 --json --as-of 2026-12-23
+label same
+exit 0
+-- run check --ci --target 923df8429 --json --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+-- run check --ci --target e242676 --json --as-of 2026-12-23
+label same
+exit 0
+-- run check --ci --target e2426763b9c --json --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+
+== short targets (python-sha256), state 6
+source: v0.18.0
+-- object format sha256
+-- commit 1: 5117, refs/remotes/origin/main, tag object v1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: deadbeefcafe, e242676
++ pkg/a.py
+| def a():
+|     return 2
+-- commit 3: main
+- .goodfence/config.toml
+-- HEAD main
+-- index
+- ci.yml
+- pkg/a.py
+-- worktree
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target {commit-1} --json --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/baseline.toml:1 .goodfence/baseline.toml
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 policy
+
+== tip authority clean merge and conflict (python-sha1)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ readme
+| one
+| two
+| three
+-- commit 3: topic
++ pkg/a.py
+| def a():
+|     return 2
++ readme
+| one
+| two
+| end
+-- commit 4 after 2: main, refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
+| [size]
+| warn_lines=5
+| fail_lines=10
++ readme
+| target
+| two
+| three
+-- HEAD topic
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target {commit-4} --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== tip authority clean merge and conflict (python-sha1), state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ readme
+| one
+| two
+| three
+-- commit 3: main, refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
+| [size]
+| warn_lines=5
+| fail_lines=10
++ readme
+| target
+| two
+| three
+-- commit 4 after 2
++ pkg/a.py
+| def a():
+|     return 2
++ readme
+| one
+| two
+| end
+-- commit 5: topic
++ pkg/a.py [no-newline]
+| def a():
+|     return 2
+| n0 = 0
+| n1 = 1
+| n2 = 2
+| n3 = 3
+| n4 = 4
+| n5 = 5
+| n6 = 6
+| n7 = 7
+| n8 = 8
+| n9 = 9
+| n10 = 10
+| n11 = 11
+| n12 = 12
+| n13 = 13
+| n14 = 14
+-- HEAD topic
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target {commit-3} --no-cache --json --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+exit 1
+HARD FAIL goodfence-file-size-limit pkg/a.py:1 pkg/a.py
+WARN goodfence-file-size-warn pkg/a.py:1 pkg/a.py
+
+== tip authority clean merge and conflict (python-sha1), state 3
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ readme
+| one
+| two
+| three
+-- commit 3: main, refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
+| [size]
+| warn_lines=5
+| fail_lines=10
++ readme
+| target
+| two
+| three
+-- commit 4 after 2
++ pkg/a.py
+| def a():
+|     return 2
++ readme
+| one
+| two
+| end
+-- commit 5
++ pkg/a.py [no-newline]
+| def a():
+|     return 2
+| n0 = 0
+| n1 = 1
+| n2 = 2
+| n3 = 3
+| n4 = 4
+| n5 = 5
+| n6 = 6
+| n7 = 7
+| n8 = 8
+| n9 = 9
+| n10 = 10
+| n11 = 11
+| n12 = 12
+| n13 = 13
+| n14 = 14
+-- commit 6: topic
++ pkg/a.py
+| def a():
+|     return 2
++ readme
+| topic
+| two
+| end
+-- HEAD topic
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target {commit-3} --no-cache --json --as-of 2026-12-23
+label same
+# merge conflict between `HEAD` and target `5aa86f5cd2b1`; resolve conflicts before running CI check
+exit 2 (merge conflict)
+
+== tip authority clean merge and conflict (python-sha1), state 4
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ readme
+| one
+| two
+| three
+-- commit 3: main, refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
+| [size]
+| warn_lines=5
+| fail_lines=10
++ readme
+| target
+| two
+| three
+-- commit 4 after 2
++ pkg/a.py
+| def a():
+|     return 2
++ readme
+| one
+| two
+| end
+-- commit 5
++ pkg/a.py [no-newline]
+| def a():
+|     return 2
+| n0 = 0
+| n1 = 1
+| n2 = 2
+| n3 = 3
+| n4 = 4
+| n5 = 5
+| n6 = 6
+| n7 = 7
+| n8 = 8
+| n9 = 9
+| n10 = 10
+| n11 = 11
+| n12 = 12
+| n13 = 13
+| n14 = 14
+-- commit 6
++ pkg/a.py
+| def a():
+|     return 2
++ readme
+| topic
+| two
+| end
+-- commit 7: topic
++ pkg/a.py [no-newline]
+| def a():
+|     return 2
+| n0 = 0
+| n1 = 1
+| n2 = 2
+| n3 = 3
+| n4 = 4
+| n5 = 5
+| n6 = 6
+| n7 = 7
+| n8 = 8
+| n9 = 9
+| n10 = 10
+| n11 = 11
+| n12 = 12
+| n13 = 13
+| n14 = 14
+-- HEAD topic
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target {commit-3} --no-cache --json --as-of 2026-12-23
+label same
+# merge conflict between `HEAD` and target `5aa86f5cd2b1`; resolve conflicts before running CI check
+exit 2 (merge conflict)
+
+== tip authority clean merge and conflict (python-sha256)
+source: v0.18.0
+-- object format sha256
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ readme
+| one
+| two
+| three
+-- commit 3: topic
++ pkg/a.py
+| def a():
+|     return 2
++ readme
+| one
+| two
+| end
+-- commit 4 after 2: main, refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
+| [size]
+| warn_lines=5
+| fail_lines=10
++ readme
+| target
+| two
+| three
+-- HEAD topic
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target {commit-4} --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== tip authority clean merge and conflict (python-sha256), state 2
+source: v0.18.0
+-- object format sha256
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ readme
+| one
+| two
+| three
+-- commit 3: main, refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
+| [size]
+| warn_lines=5
+| fail_lines=10
++ readme
+| target
+| two
+| three
+-- commit 4 after 2
++ pkg/a.py
+| def a():
+|     return 2
++ readme
+| one
+| two
+| end
+-- commit 5: topic
++ pkg/a.py [no-newline]
+| def a():
+|     return 2
+| n0 = 0
+| n1 = 1
+| n2 = 2
+| n3 = 3
+| n4 = 4
+| n5 = 5
+| n6 = 6
+| n7 = 7
+| n8 = 8
+| n9 = 9
+| n10 = 10
+| n11 = 11
+| n12 = 12
+| n13 = 13
+| n14 = 14
+-- HEAD topic
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target {commit-3} --no-cache --json --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+exit 1
+HARD FAIL goodfence-file-size-limit pkg/a.py:1 pkg/a.py
+WARN goodfence-file-size-warn pkg/a.py:1 pkg/a.py
+
+== tip authority clean merge and conflict (python-sha256), state 3
+source: v0.18.0
+-- object format sha256
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ readme
+| one
+| two
+| three
+-- commit 3: main, refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
+| [size]
+| warn_lines=5
+| fail_lines=10
++ readme
+| target
+| two
+| three
+-- commit 4 after 2
++ pkg/a.py
+| def a():
+|     return 2
++ readme
+| one
+| two
+| end
+-- commit 5
++ pkg/a.py [no-newline]
+| def a():
+|     return 2
+| n0 = 0
+| n1 = 1
+| n2 = 2
+| n3 = 3
+| n4 = 4
+| n5 = 5
+| n6 = 6
+| n7 = 7
+| n8 = 8
+| n9 = 9
+| n10 = 10
+| n11 = 11
+| n12 = 12
+| n13 = 13
+| n14 = 14
+-- commit 6: topic
++ pkg/a.py
+| def a():
+|     return 2
++ readme
+| topic
+| two
+| end
+-- HEAD topic
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target {commit-3} --no-cache --json --as-of 2026-12-23
+label same
+# merge conflict between `HEAD` and target `7efacf96dd08`; resolve conflicts before running CI check
+exit 2 (merge conflict)
+
+== tip authority clean merge and conflict (python-sha256), state 4
+source: v0.18.0
+-- object format sha256
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ readme
+| one
+| two
+| three
+-- commit 3: main, refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
+| [size]
+| warn_lines=5
+| fail_lines=10
++ readme
+| target
+| two
+| three
+-- commit 4 after 2
++ pkg/a.py
+| def a():
+|     return 2
++ readme
+| one
+| two
+| end
+-- commit 5
++ pkg/a.py [no-newline]
+| def a():
+|     return 2
+| n0 = 0
+| n1 = 1
+| n2 = 2
+| n3 = 3
+| n4 = 4
+| n5 = 5
+| n6 = 6
+| n7 = 7
+| n8 = 8
+| n9 = 9
+| n10 = 10
+| n11 = 11
+| n12 = 12
+| n13 = 13
+| n14 = 14
+-- commit 6
++ pkg/a.py
+| def a():
+|     return 2
++ readme
+| topic
+| two
+| end
+-- commit 7: topic
++ pkg/a.py [no-newline]
+| def a():
+|     return 2
+| n0 = 0
+| n1 = 1
+| n2 = 2
+| n3 = 3
+| n4 = 4
+| n5 = 5
+| n6 = 6
+| n7 = 7
+| n8 = 8
+| n9 = 9
+| n10 = 10
+| n11 = 11
+| n12 = 12
+| n13 = 13
+| n14 = 14
+-- HEAD topic
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target {commit-3} --no-cache --json --as-of 2026-12-23
+label same
+# merge conflict between `HEAD` and target `7efacf96dd08`; resolve conflicts before running CI check
+exit 2 (merge conflict)
+
+== qualified remote and bare ambiguity (python-sha1)
+source: v0.18.0
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ pkg/a.py
+| def a():
+|     return 2  # noqa: E501
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown pkg/a.py:2 suppressions.python:pkg
+exit 1
+HARD FAIL goodfence-suppression-grown pkg/a.py:2 ignored codes python
+
+== qualified remote and bare ambiguity (python-sha1), state 2
+source: v0.18.0
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main, refs/tags/origin/main
++ pkg/a.py
+| def a():
+|     return 2  # noqa: E501
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown pkg/a.py:2 suppressions.python:pkg
+exit 1
+HARD FAIL goodfence-suppression-grown pkg/a.py:2 ignored codes python
+
+== qualified remote and bare ambiguity (python-sha1), state 3
+source: v0.18.0
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main, refs/tags/main, refs/tags/origin/main
++ pkg/a.py
+| def a():
+|     return 2  # noqa: E501
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target main --no-cache --json --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+
+== qualified remote and bare ambiguity (python-sha1), state 4
+source: v0.18.0
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main, refs/tags/origin/main
++ pkg/a.py
+| def a():
+|     return 2  # noqa: E501
+-- HEAD main
+-- ref refs/remotes/origin/HEAD -> refs/heads/main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/HEAD --no-cache --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown pkg/a.py:2 suppressions.python:pkg
+exit 1
+HARD FAIL goodfence-suppression-grown pkg/a.py:2 ignored codes python
+
+== qualified remote and bare ambiguity (python-sha256)
+source: v0.18.0
+-- object format sha256
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ pkg/a.py
+| def a():
+|     return 2  # noqa: E501
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown pkg/a.py:2 suppressions.python:pkg
+exit 1
+HARD FAIL goodfence-suppression-grown pkg/a.py:2 ignored codes python
+
+== qualified remote and bare ambiguity (python-sha256), state 2
+source: v0.18.0
+-- object format sha256
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main, refs/tags/origin/main
++ pkg/a.py
+| def a():
+|     return 2  # noqa: E501
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown pkg/a.py:2 suppressions.python:pkg
+exit 1
+HARD FAIL goodfence-suppression-grown pkg/a.py:2 ignored codes python
+
+== qualified remote and bare ambiguity (python-sha256), state 3
+source: v0.18.0
+-- object format sha256
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main, refs/tags/main, refs/tags/origin/main
++ pkg/a.py
+| def a():
+|     return 2  # noqa: E501
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target main --no-cache --json --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+
+== qualified remote and bare ambiguity (python-sha256), state 4
+source: v0.18.0
+-- object format sha256
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main, refs/tags/origin/main
++ pkg/a.py
+| def a():
+|     return 2  # noqa: E501
+-- HEAD main
+-- ref refs/remotes/origin/HEAD -> refs/heads/main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/HEAD --no-cache --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown pkg/a.py:2 suppressions.python:pkg
+exit 1
+HARD FAIL goodfence-suppression-grown pkg/a.py:2 ignored codes python
+
+== candidate link and removal (python-sha1-pkg/code.ps1)
+source: v0.18.0
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ pkg/code.ps1 [link]
+| a.py
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+decided: an entry that nobody can read is a finding with its path, and it does not stop the rest of the check
+# monitored path is not a regular file: `pkg/code.ps1`
+# v0.18.0: exit 2 (not a regular file)
+exit 1
+HARD FAIL goodfence-entry-unreadable pkg/code.ps1:1 it is a link, and goodfence follows none: put a copy of the file in its place, or remove it
+
+== candidate link and removal (python-sha1-pkg/code.ps1), state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: refs/remotes/origin/main
++ pkg/code.ps1 [link]
+| a.py
+-- commit 3: main
+- pkg/code.ps1
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target {commit-2} --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== candidate link and removal (python-sha1-.goodfence/waivers.toml)
+source: v0.18.0
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ .goodfence/waivers.toml [link]
+| a.py
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+exit 2 (not a regular file)
+
+== candidate link and removal (python-sha1-.goodfence/waivers.toml), state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: refs/remotes/origin/main
++ .goodfence/waivers.toml [link]
+| a.py
+-- commit 3: main
+- .goodfence/waivers.toml
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target {commit-2} --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== candidate link and removal (python-sha1-proj.uplugin)
+source: v0.18.0
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ proj.uplugin [link]
+| a.py
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+decided: an entry that nobody can read is a finding with its path, and it does not stop the rest of the check
+# monitored path is not a regular file: `proj.uplugin`
+# v0.18.0: exit 2 (not a regular file)
+exit 1
+HARD FAIL goodfence-entry-unreadable proj.uplugin:1 it is a link, and goodfence follows none: put a copy of the file in its place, or remove it
+
+== candidate link and removal (python-sha1-proj.uplugin), state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: refs/remotes/origin/main
++ proj.uplugin [link]
+| a.py
+-- commit 3: main
+- proj.uplugin
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target {commit-2} --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== candidate link and removal (python-sha256-pkg/code.ps1)
+source: v0.18.0
+-- object format sha256
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ pkg/code.ps1 [link]
+| a.py
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+decided: an entry that nobody can read is a finding with its path, and it does not stop the rest of the check
+# monitored path is not a regular file: `pkg/code.ps1`
+# v0.18.0: exit 2 (not a regular file)
+exit 1
+HARD FAIL goodfence-entry-unreadable pkg/code.ps1:1 it is a link, and goodfence follows none: put a copy of the file in its place, or remove it
+
+== candidate link and removal (python-sha256-pkg/code.ps1), state 2
+source: v0.18.0
+-- object format sha256
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: refs/remotes/origin/main
++ pkg/code.ps1 [link]
+| a.py
+-- commit 3: main
+- pkg/code.ps1
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target {commit-2} --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== candidate link and removal (python-sha256-.goodfence/waivers.toml)
+source: v0.18.0
+-- object format sha256
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ .goodfence/waivers.toml [link]
+| a.py
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+exit 2 (not a regular file)
+
+== candidate link and removal (python-sha256-.goodfence/waivers.toml), state 2
+source: v0.18.0
+-- object format sha256
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: refs/remotes/origin/main
++ .goodfence/waivers.toml [link]
+| a.py
+-- commit 3: main
+- .goodfence/waivers.toml
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target {commit-2} --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== candidate link and removal (python-sha256-proj.uplugin)
+source: v0.18.0
+-- object format sha256
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ proj.uplugin [link]
+| a.py
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+decided: an entry that nobody can read is a finding with its path, and it does not stop the rest of the check
+# monitored path is not a regular file: `proj.uplugin`
+# v0.18.0: exit 2 (not a regular file)
+exit 1
+HARD FAIL goodfence-entry-unreadable proj.uplugin:1 it is a link, and goodfence follows none: put a copy of the file in its place, or remove it
+
+== candidate link and removal (python-sha256-proj.uplugin), state 2
+source: v0.18.0
+-- object format sha256
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: refs/remotes/origin/main
++ proj.uplugin [link]
+| a.py
+-- commit 3: main
+- proj.uplugin
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target {commit-2} --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== object attributes (python-sha1)
+source: v0.18.0
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ .gitattributes
+| [attr]converted filter=driver
+| *.png filter=lfs
++ pkg/.gitattributes
+| *.py converted
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+# unsupported filter attribute for 'pkg/a.py'
+exit 2 (Git filter)
+
+== object attributes (python-sha1), state 2
+source: v0.18.0
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ .gitattributes
+| [attr]converted filter=driver
+| *.png filter=lfs
++ pkg/.gitattributes
+| *.py converted
+-- commit 3: main
++ pkg/.gitattributes
+| *.py working-tree-encoding=UTF-8
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+# unsupported working-tree-encoding attribute for 'pkg/a.py'
+exit 2 (encoding set for Git)
+
+== object attributes (python-sha1), state 3
+source: v0.18.0
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ .gitattributes
+| [attr]converted filter=driver
+| *.png filter=lfs
++ pkg/.gitattributes
+| *.py converted
+-- commit 3
++ pkg/.gitattributes
+| *.py working-tree-encoding=UTF-8
+-- commit 4: main
++ pkg/.gitattributes
+| *.py -filter -working-tree-encoding
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== object attributes (python-sha1), state 4
+source: v0.18.0
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ .gitattributes
+| [attr]converted filter=driver
+| *.png filter=lfs
++ pkg/.gitattributes
+| *.py converted
+-- commit 3
++ pkg/.gitattributes
+| *.py working-tree-encoding=UTF-8
+-- commit 4: main
++ pkg/.gitattributes
+| *.py -filter -working-tree-encoding
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- inside .git
++ info/attributes
+| *.py filter=driver
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+# unsupported filter attribute for 'pkg/a.py'
+exit 2 (Git filter)
+
+== object attributes (python-sha256)
+source: v0.18.0
+-- object format sha256
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2: main
++ .gitattributes
+| [attr]converted filter=driver
+| *.png filter=lfs
++ pkg/.gitattributes
+| *.py converted
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+# unsupported filter attribute for 'pkg/a.py'
+exit 2 (Git filter)
+
+== object attributes (python-sha256), state 2
+source: v0.18.0
+-- object format sha256
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ .gitattributes
+| [attr]converted filter=driver
+| *.png filter=lfs
++ pkg/.gitattributes
+| *.py converted
+-- commit 3: main
++ pkg/.gitattributes
+| *.py working-tree-encoding=UTF-8
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+# unsupported working-tree-encoding attribute for 'pkg/a.py'
+exit 2 (encoding set for Git)
+
+== object attributes (python-sha256), state 3
+source: v0.18.0
+-- object format sha256
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ .gitattributes
+| [attr]converted filter=driver
+| *.png filter=lfs
++ pkg/.gitattributes
+| *.py converted
+-- commit 3
++ pkg/.gitattributes
+| *.py working-tree-encoding=UTF-8
+-- commit 4: main
++ pkg/.gitattributes
+| *.py -filter -working-tree-encoding
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+exit 0
+
+== object attributes (python-sha256), state 4
+source: v0.18.0
+-- object format sha256
+-- commit 1: refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| protected_globs = ["ci.yml"]
++ ci.yml
+| x
++ pkg/a.py
+| def a():
+|     return 1
+-- commit 2
++ .gitattributes
+| [attr]converted filter=driver
+| *.png filter=lfs
++ pkg/.gitattributes
+| *.py converted
+-- commit 3
++ pkg/.gitattributes
+| *.py working-tree-encoding=UTF-8
+-- commit 4: main
++ pkg/.gitattributes
+| *.py -filter -working-tree-encoding
+-- HEAD main
+-- git config
+| remote.origin.url={T}/b1.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+-- inside .git
++ info/attributes
+| *.py filter=driver
+-- run check --ci --target origin/main --no-cache --json --as-of 2026-12-23
+label same
+# unsupported filter attribute for 'pkg/a.py'
+exit 2 (Git filter)
+
+== cli check bundle captures findings and exit code
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
++ pkg/__init__.py
++ pkg/core.py
+| def run(x):
+|     return x + 1
+-- HEAD main
+-- run check --json --target {commit-1} --as-of 2026-12-23
+label same
+exit 0
+
+== cli check bundle captures findings and exit code, state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
++ pkg/__init__.py
++ pkg/core.py
+| def run(x):
+|     return x + 1
+-- HEAD main
+-- worktree
++ pkg/core.py
+| def run(x):
+|     return x + 1  # noqa: E501
+-- run check --json --target {commit-1} --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown pkg/core.py:2 suppressions.python:pkg
+exit 1
+HARD FAIL goodfence-suppression-grown pkg/core.py:2 ignored codes python
+
+== planted violations through public cli
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema=2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode="team"
+| target="main"
+| languages=["python"]
+| [size]
+| warn_lines=100
+| fail_lines=150
+| [[layers.forbid]]
+| id="no-util"
+| langs=["python"]
+| from=["pkg/core.py"]
+| to=["pkg/util.py"]
+| reason="private API"
++ pkg/__init__.py
++ pkg/core.py
+| value = 1
++ pkg/util.py
+| other = 2
+-- commit 2
+-- commit 3: main
++ pkg/clones.py
+| def alpha(a, b, c, d, items):
+|     total = (a * 3 + b * 5 + c * 7 + d * 11) + len(items)
+|     scaled = [x * total + (a - b) * (c + d) for x in items if x > 0]
+|     folded = sum(scaled) + max(scaled, default=0) - min(scaled, default=0)
+|     bounded = (folded * 13 + total * 17 + a * 19 + b * 23) % 9973
+|     return bounded + len(scaled) + total + (a ^ b ^ c ^ d)
+|
+| def beta(a, b, c, d, items):
+|     total = (a * 3 + b * 5 + c * 7 + d * 11) + len(items)
+|     scaled = [x * total + (a - b) * (c + d) for x in items if x > 0]
+|     folded = sum(scaled) + max(scaled, default=0) - min(scaled, default=0)
+|     bounded = (folded * 13 + total * 17 + a * 19 + b * 23) % 9973
+|     return bounded + len(scaled) + total + (a ^ b ^ c ^ d)
+|
+| def gamma(a, b, c, d, items):
+|     total = (a * 3 + b * 5 + c * 7 + d * 11) + len(items)
+|     scaled = [x * total + (a - b) * (c + d) for x in items if x > 0]
+|     folded = sum(scaled) + max(scaled, default=0) - min(scaled, default=0)
+|     bounded = (folded * 13 + total * 17 + a * 19 + b * 23) % 9973
+|     return bounded + len(scaled) + total + (a ^ b ^ c ^ d)
+|
++ pkg/core.py
+| from . import util  # noqa: F401
++ pkg/large.py
+*151 1
+| value = 1
++ pkg/util.py
+| from . import core
++ tests/test_skip.py
+| import pytest
+| @pytest.mark.skip
+| def test_skip():
+|     assert True
+-- HEAD main
+-- run check --target {commit-2} --json --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-clone-new pkg/clones.py:1 cf-1224ce4c
+# v0.18.0: HARD FAIL goodfence-cycle-new pkg/util.py:1 python:pkg::pkg.util
+# v0.18.0: HARD FAIL goodfence-layer-forbidden pkg/core.py:1 "[\"no-util\",\"python\",\"pkg/core.py\",\"path\",\"pkg/util.py\"]"
+# v0.18.0: HARD FAIL goodfence-suppression-grown pkg/core.py:1 suppressions.python:pkg
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_skip.py:2 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-clone-new pkg/clones.py:1 copies python +3
+HARD FAIL goodfence-cycle-new pkg/core.py:1 python:pkg::pkg.core
+HARD FAIL goodfence-file-size-limit pkg/large.py:1 pkg/large.py
+HARD FAIL goodfence-layer-forbidden pkg/core.py:1 layer imports python
+HARD FAIL goodfence-suppression-grown pkg/core.py:1 ignored codes python
+HARD FAIL goodfence-test-skip-added tests/test_skip.py:3 tests/test_skip.py::test_skip
+WARN goodfence-file-size-warn pkg/large.py:1 pkg/large.py
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/clones.py python production lines 21 tokens 387
+  function ::alpha lines 1-6 statements 5 tokens 115 weight 115 body 586f92357401
+  function ::beta lines 8-13 statements 5 tokens 115 weight 115 body 586f92357401
+  function ::gamma lines 15-20 statements 5 tokens 115 weight 115 body 586f92357401
+file pkg/core.py python production lines 1 tokens 4
+  import graph python:pkg pkg.core pkg 1
+  import graph python:pkg pkg.core pkg.util 1
+  edge no-util path pkg/util.py at 1 0 py-from -
+  suppression 1 # noqa F401 python:pkg
+file pkg/large.py python production lines 151 tokens 453
+file pkg/util.py python production lines 1 tokens 4
+  import graph python:pkg pkg.util pkg 1
+  import graph python:pkg pkg.util pkg.core 1
+file tests/test_skip.py python test lines 4 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip
+
+== check target (unresolved)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
++ tests/test_demo.py
+| def test_demo():
+|     assert True
+-- commit 2: topic
++ tests/test_demo.py
+| import pytest
+| @pytest.mark.skip()
+| def test_demo():
+|     assert True
+-- HEAD topic
+-- run check --json --as-of 2026-12-23
+label same
+# cannot determine protected target ref: pass `--target <ref>`, set `target` in `.goodfence/config.toml`, or configure `refs/remotes/origin/HEAD` (refusing unsafe HEAD~1/@{upstream} fallback)
+exit 2 (no protected target)
+-- run check --json --target refs/remotes/origin/HEAD --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+-- run check --json --ci --as-of 2026-12-23
+label same
+# `--ci` requires an explicit `--target <ref>` (cannot trust PR-controlled config target)
+exit 2 (no --target)
+
+== check target (explicit-invalid)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
++ tests/test_demo.py
+| def test_demo():
+|     assert True
+-- commit 2: topic
++ tests/test_demo.py
+| import pytest
+| @pytest.mark.skip()
+| def test_demo():
+|     assert True
+-- HEAD topic
+-- run check --json --target nonexistent-ref-xyz --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+-- run check --json --ci --as-of 2026-12-23
+label same
+# `--ci` requires an explicit `--target <ref>` (cannot trust PR-controlled config target)
+exit 2 (no --target)
+-- run check --json --target {commit-2} --as-of 2026-12-23
+label same
+exit 0
+-- run check --json --target {commit-1} --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_demo.py:2 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_demo.py:3 tests/test_demo.py::test_demo
+-- run check --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_demo.py:2 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_demo.py:3 tests/test_demo.py::test_demo
+
+== check target (configured-origin-head)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "refs/remotes/origin/HEAD"
++ tests/test_demo.py
+| def test_demo():
+|     assert True
+-- commit 2: topic
++ tests/test_demo.py
+| import pytest
+| @pytest.mark.skip()
+| def test_demo():
+|     assert True
+-- HEAD topic
+-- run check --json --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+
+== check target (ci-with-origin-head)
+source: v0.18.0
+-- commit 1: main, refs/remotes/origin/stable
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
++ tests/test_demo.py
+| def test_demo():
+|     assert True
+-- commit 2: refs/remotes/origin/main, topic
++ tests/test_demo.py
+| import pytest
+| @pytest.mark.skip()
+| def test_demo():
+|     assert True
+-- HEAD topic
+-- ref refs/remotes/origin/HEAD -> refs/remotes/origin/stable
+-- run check --json --ci --as-of 2026-12-23
+label same
+# `--ci` requires an explicit `--target <ref>` (cannot trust PR-controlled config target)
+exit 2 (no --target)
+-- run check --json --target {commit-2} --as-of 2026-12-23
+label same
+exit 0
+-- run check --json --target {commit-1} --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_demo.py:2 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_demo.py:3 tests/test_demo.py::test_demo
+-- run check --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_demo.py:2 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_demo.py:3 tests/test_demo.py::test_demo
+
+== check target (ci-invalid)
+source: v0.18.0
+-- commit 1: main, refs/remotes/origin/stable
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
++ tests/test_demo.py
+| def test_demo():
+|     assert True
+-- commit 2: refs/remotes/origin/main, topic
++ tests/test_demo.py
+| import pytest
+| @pytest.mark.skip()
+| def test_demo():
+|     assert True
+-- HEAD topic
+-- ref refs/remotes/origin/HEAD -> refs/remotes/origin/stable
+-- run check --json --ci --target nonexistent-ref-xyz --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)

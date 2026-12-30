@@ -1,0 +1,8 @@
+[package]
+name = "wgsl-edges"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+naga_oil = "=0.23.0"

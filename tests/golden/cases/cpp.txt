@@ -1,0 +1,1699 @@
+== public invalid stops before measurement (bad0-invalid-utf8-False)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
++ CMakeLists.txt [no-newline]
+| project(x)
++ app/view.cpp
++ inc/unused
++ store/db.h
+-- commit 2: main
+-- commit 3: change
++ .goodfence/config.toml [hex]
+| 736368656d61203d20320a6d6f6465203d20227465616d220a746172676574203d20226d61696e220a6c616e67756167
+| 6573203d20226175746f220a6578636c7564655f64697273203d205b222e676974222c2022746172676574222c202262
+| 75696c64222c202264697374222c20226f7574222c202274686972645f7061727479222c202276656e646f72222c2022
+| 6e6f64655f6d6f64756c6573222c20222e76656e76222c202276656e76222c20225f5f707963616368655f5f222c2022
+| 2e6e657874222c20222e6275696c64222c20222e677261646c65222c2022506f6473222c202244657269766564446174
+| 61222c20226f626a222c202265787465726e616c225d0a67656e6572617465645f676c6f6273203d205b222a2a2f2a2e
+| 70622e68222c20222a2a2f2a2e70622e6363222c20222a2a2f2a5f7062322e7079222c20222a2a2f2a2e672e6373222c
+| 20222a2a2f2a2e6d696e2e6a73222c20222a2a2f6275696c642f67656e6572617465642f2a2a225d0a76656e646f725f
+| 676c6f6273203d205b5d0a0a5b73697a655d0a7761726e5f6c696e6573203d20313230300a6661696c5f6c696e657320
+| 3d20323530300a0a5b6379636c65735d0a67617465203d205b22707974686f6e222c202272757374222c20226a737473
+| 225d0a0a5b6c61796572732e6370705d0a696e636c7564655f726f6f7473203d205b222e225d0a696e7465726e616c5f
+| 68656164657273203d205b5d0a65787465726e616c5f68656164657273203d205b5d0a0a5b5b6c61796572732e666f72
+| 6269645d5d0a6964203d20227569220a6c616e6773203d205b22637070225d0a66726f6d203d205b226170702f2a2a22
+| 5d0a746f203d205b2273746f72652f2a2a225d0a726561736f6e203d20224f6e65207761792e220a23ff
+-- HEAD change
+-- run check --json --target main --as-of 2026-12-11
+label same
+decided: a policy that cannot be read is named as that, whatever is wrong in it
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/config.toml:1 .goodfence/config.toml
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 "[\"\",\"cpp\",\".goodfence/config.toml\",\"invalid-utf8\"]"
+exit 1
+HARD FAIL goodfence-policy-invalid .goodfence/config.toml:1 policy
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that cannot be read is named as that, whatever is wrong in it
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/config.toml:1 .goodfence/config.toml
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 "[\"\",\"cpp\",\".goodfence/config.toml\",\"invalid-utf8\"]"
+exit 1
+HARD FAIL goodfence-policy-invalid .goodfence/config.toml:1 policy
+
+== public invalid stops before measurement (bad1-invalid-config-False)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
++ CMakeLists.txt [no-newline]
+| project(x)
++ app/view.cpp
++ inc/unused
++ store/db.h
+-- commit 2: main
+-- commit 3: change
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = [".."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
+-- HEAD change
+-- run check --json --target main --as-of 2026-12-11
+label same
+decided: a policy that cannot be read is named as that, whatever is wrong in it
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/config.toml:1 .goodfence/config.toml
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 "[\"\",\"cpp\",\".goodfence/config.toml\",\"invalid-config\"]"
+exit 1
+HARD FAIL goodfence-policy-invalid .goodfence/config.toml:1 policy
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that cannot be read is named as that, whatever is wrong in it
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/config.toml:1 .goodfence/config.toml
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 "[\"\",\"cpp\",\".goodfence/config.toml\",\"invalid-config\"]"
+exit 1
+HARD FAIL goodfence-policy-invalid .goodfence/config.toml:1 policy
+
+== public invalid stops before measurement (bad2-invalid-config-False)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
++ CMakeLists.txt [no-newline]
+| project(x)
++ app/view.cpp
++ inc/unused
++ store/db.h
+-- commit 2: main
+-- commit 3: change
++ .goodfence/config.toml [no-newline]
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
+|
+| bad = 
+-- HEAD change
+-- run check --json --target main --as-of 2026-12-11
+label same
+decided: a policy that cannot be read is named as that, whatever is wrong in it
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/config.toml:1 .goodfence/config.toml
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 "[\"\",\"cpp\",\".goodfence/config.toml\",\"invalid-config\"]"
+exit 1
+HARD FAIL goodfence-policy-invalid .goodfence/config.toml:1 policy
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that cannot be read is named as that, whatever is wrong in it
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/config.toml:1 .goodfence/config.toml
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 "[\"\",\"cpp\",\".goodfence/config.toml\",\"invalid-config\"]"
+exit 1
+HARD FAIL goodfence-policy-invalid .goodfence/config.toml:1 policy
+
+== ownership authority (False-False)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
++ CMakeLists.txt [no-newline]
+| project(x)
++ app/view.cpp
++ inc/unused
++ store/db.h
+-- commit 2: main
+-- commit 3: change
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["inc", "."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
+-- HEAD change
+-- run check --json --target main --as-of 2026-12-11
+label same
+exit 0
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: exit 0
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 layers.cpp
+
+== ownership authority (True-False)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
++ CMakeLists.txt [no-newline]
+| project(x)
++ app/view.cpp
++ inc/unused
++ store/db.h
+-- commit 2: main
+-- commit 3: change
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["inc", "."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
++ app/view.cpp [no-newline]
+| int x;
+-- HEAD change
+-- run check --json --target main --as-of 2026-12-11
+label same
+decided: a weaker policy is told to the person who works on it, and CI stops it
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 0
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 layers.cpp
+
+== bootstrap without initial debt (False)
+source: v0.18.0
+-- commit 1: main
++ app/view.cpp
+-- commit 2: adopt
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
+-- HEAD adopt
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 0
+
+== bootstrap without initial debt (True)
+source: v0.18.0
+-- commit 1: main
++ app/view.cpp
+-- commit 2: adopt
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
++ app/view.cpp [no-newline]
+| int a;
+-- HEAD adopt
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that is not looser may come together with code
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 layers.cpp
+exit 0
+
+== protected endpoints (from)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+| protected_globs = ["CMakeLists.txt"]
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
++ CMakeLists.txt [no-newline]
+| project(x)
++ app/view.cpp
++ inc/unused
++ store/db.h
+-- commit 2: main
+-- commit 3: change
+- CMakeLists.txt
++ other [no-newline]
+| project(x)
+-- HEAD change
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 1
+HARD FAIL goodfence-policy-mixed CMakeLists.txt:1 protected-path
+
+== protected endpoints (to)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+| protected_globs = ["CMakeLists.txt"]
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
++ CMakeLists.txt [no-newline]
+| project(x)
++ app/view.cpp
++ inc/unused
++ store/db.h
+-- commit 2: main
+-- commit 3: change
++ CMakeLists.txt
+- inc/unused
+-- HEAD change
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 1
+HARD FAIL goodfence-policy-mixed CMakeLists.txt:1 protected-path
+
+== protected endpoints (none)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+| protected_globs = ["CMakeLists.txt"]
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
++ CMakeLists.txt [no-newline]
+| project(x)
++ app/view.cpp
++ inc/unused
++ store/db.h
+-- commit 2: main
+-- commit 3: change
++ CMakeLists.txt [no-newline]
+| project(y)
+-- HEAD change
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 0
+
+== proposed exception is protected
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
++ CMakeLists.txt [no-newline]
+| project(x)
++ app/view.cpp
++ inc/unused
++ store/db.h
+-- commit 2: main
+-- commit 3: change
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| except_from = ["app/view.cpp"]
+| reason = "One way."
++ app/view.cpp [no-newline]
+| int x;
++ other [no-newline]
+| other
+-- HEAD change
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 layers.forbid.ui.except_from
+HARD FAIL goodfence-policy-mixed app/view.cpp:1 protected-path
+
+== prospective generated bridge
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
++ CMakeLists.txt [no-newline]
+| project(x)
++ app/view.cpp
++ inc/unused
++ store/db.h
+-- commit 2
+-- commit 3: main
++ app/shim.pb.h
+|
+| #include <store/db.h>
+-- commit 4 after 2: change
++ app/view.cpp [no-newline]
+| #include "shim.pb.h"
+-- HEAD change
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/shim.pb.h:2 "[\"ui\",\"cpp\",\"app/shim.pb.h\",\"path\",\"store/db.h\"]"
+exit 0
+WARN goodfence-layer-forbidden app/shim.pb.h:2 layer imports cpp
+
+== unchanged shim is its own importer
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
++ CMakeLists.txt [no-newline]
+| project(x)
++ app/shim.pb.h [no-newline]
+| #include <store/db.h>
++ app/view.cpp
++ inc/unused
++ store/db.h
+-- commit 2: main
+-- commit 3: change
++ app/view.cpp [no-newline]
+| #include "shim.pb.h"
+-- HEAD change
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: only what the change adds is told, and version 2 stores nothing that could be out of date
+exit 0
+WARN goodfence-layer-forbidden app/shim.pb.h:1 layer imports cpp
+
+== check shadow and lang coverage
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["store/**"]
+| reason = "One way."
++ CMakeLists.txt [no-newline]
+| project(x)
++ app/view.cpp [no-newline]
+| #include <vector>
++ inc/unused
++ other/vector
++ store/db.h
+-- commit 2: change, main
+-- HEAD change
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 0
+-- run check --json --ci --target main --as-of 2026-12-11 --langs python
+label dropped: the program has no option --langs, the key languages of the settings names what is checked
+# --langs omits required layer language coverage (ui: cpp)
+exit 2 (language of a layer rule left out)
+
+== unicode ci (\\x85)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["**"]
+| reason = "Keep UI separate."
++ app/view.cpp
++ storage/secret.h
+-- commit 2
+-- commit 3: main
++ app/view.cpp [escaped]
+| \u0085#include \"storage/secret.h\"
+-- HEAD main
+-- run check --ci --target {commit-2} --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/view.cpp:1 "[\"ui\",\"cpp\",\"app/view.cpp\",\"path\",\"storage/secret.h\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/view.cpp:1 layer imports cpp
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/view.cpp cpp production lines 1 tokens 4
+  edge ui path storage/secret.h at 1 1 cpp-include primary owner 'storage/secret.h'
+file storage/secret.h cpp production lines 0 tokens 0
+
+== unicode ci (\\xa0)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["**"]
+| reason = "Keep UI separate."
++ app/view.cpp
++ storage/secret.h
+-- commit 2
+-- commit 3: main
++ app/view.cpp
+|  #include "storage/secret.h"
+-- HEAD main
+-- run check --ci --target {commit-2} --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/view.cpp:1 "[\"ui\",\"cpp\",\"app/view.cpp\",\"path\",\"storage/secret.h\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/view.cpp:1 layer imports cpp
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/view.cpp cpp production lines 1 tokens 4
+  edge ui path storage/secret.h at 1 1 cpp-include primary owner 'storage/secret.h'
+file storage/secret.h cpp production lines 0 tokens 0
+
+== unicode ci (\\u1680)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["**"]
+| reason = "Keep UI separate."
++ app/view.cpp
++ storage/secret.h
+-- commit 2
+-- commit 3: main
++ app/view.cpp
+|  #include "storage/secret.h"
+-- HEAD main
+-- run check --ci --target {commit-2} --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/view.cpp:1 "[\"ui\",\"cpp\",\"app/view.cpp\",\"path\",\"storage/secret.h\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/view.cpp:1 layer imports cpp
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/view.cpp cpp production lines 1 tokens 4
+  edge ui path storage/secret.h at 1 1 cpp-include primary owner 'storage/secret.h'
+file storage/secret.h cpp production lines 0 tokens 0
+
+== unicode ci (\\u2003)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["**"]
+| reason = "Keep UI separate."
++ app/view.cpp
++ storage/secret.h
+-- commit 2
+-- commit 3: main
++ app/view.cpp
+|  #include "storage/secret.h"
+-- HEAD main
+-- run check --ci --target {commit-2} --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/view.cpp:1 "[\"ui\",\"cpp\",\"app/view.cpp\",\"path\",\"storage/secret.h\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/view.cpp:1 layer imports cpp
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/view.cpp cpp production lines 1 tokens 4
+  edge ui path storage/secret.h at 1 1 cpp-include primary owner 'storage/secret.h'
+file storage/secret.h cpp production lines 0 tokens 0
+
+== unicode ci (\\u2028)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["**"]
+| reason = "Keep UI separate."
++ app/view.cpp
++ storage/secret.h
+-- commit 2
+-- commit 3: main
++ app/view.cpp [escaped]
+| \u2028#include \"storage/secret.h\"
+-- HEAD main
+-- run check --ci --target {commit-2} --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/view.cpp:1 "[\"ui\",\"cpp\",\"app/view.cpp\",\"path\",\"storage/secret.h\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/view.cpp:1 layer imports cpp
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/view.cpp cpp production lines 1 tokens 0
+  import cross_shard cpp:app cpp:app cpp:storage 1
+  edge ui path storage/secret.h at 1 1 cpp-include primary owner 'storage/secret.h'
+file storage/secret.h cpp production lines 0 tokens 0
+
+== unicode ci (\\u202f)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["**"]
+| reason = "Keep UI separate."
++ app/view.cpp
++ storage/secret.h
+-- commit 2
+-- commit 3: main
++ app/view.cpp
+|  #include "storage/secret.h"
+-- HEAD main
+-- run check --ci --target {commit-2} --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/view.cpp:1 "[\"ui\",\"cpp\",\"app/view.cpp\",\"path\",\"storage/secret.h\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/view.cpp:1 layer imports cpp
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/view.cpp cpp production lines 1 tokens 4
+  edge ui path storage/secret.h at 1 1 cpp-include primary owner 'storage/secret.h'
+file storage/secret.h cpp production lines 0 tokens 0
+
+== unicode ci (\\u205f)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["**"]
+| reason = "Keep UI separate."
++ app/view.cpp
++ storage/secret.h
+-- commit 2
+-- commit 3: main
++ app/view.cpp
+|  #include "storage/secret.h"
+-- HEAD main
+-- run check --ci --target {commit-2} --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/view.cpp:1 "[\"ui\",\"cpp\",\"app/view.cpp\",\"path\",\"storage/secret.h\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/view.cpp:1 layer imports cpp
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/view.cpp cpp production lines 1 tokens 4
+  edge ui path storage/secret.h at 1 1 cpp-include primary owner 'storage/secret.h'
+file storage/secret.h cpp production lines 0 tokens 0
+
+== unicode ci (\\u3000)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["app/**"]
+| to = ["**"]
+| reason = "Keep UI separate."
++ app/view.cpp
++ storage/secret.h
+-- commit 2
+-- commit 3: main
++ app/view.cpp
+| 　#include "storage/secret.h"
+-- HEAD main
+-- run check --ci --target {commit-2} --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/view.cpp:1 "[\"ui\",\"cpp\",\"app/view.cpp\",\"path\",\"storage/secret.h\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/view.cpp:1 layer imports cpp
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/view.cpp cpp production lines 1 tokens 4
+  edge ui path storage/secret.h at 1 1 cpp-include primary owner 'storage/secret.h'
+file storage/secret.h cpp production lines 0 tokens 0
+
+== write tty idempotence and db deletion
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- commit 2: main
++ .goodfence/config.toml [escaped]
+| schema = 2\r
+| exclude_dirs = [\".git\", \"target\", \"build\", \"dist\", \"out\", \"third_party\", \"vendor\", \"node_modules\", \".venv\", \"venv\", \"__pycache__\", \".next\", \".build\", \".gradle\", \"Pods\", \"DerivedData\", \"obj\", \"external\"]\r
+| generated_globs = [\"**/*.pb.h\", \"**/*.pb.cc\", \"**/*_pb2.py\", \"**/*.g.cs\", \"**/*.min.js\", \"**/build/generated/**\"]\r
+| # keep this comment\r
+| languages = [\"cpp\"]\r
+| [layers.cpp]\r
+| include_roots = []\r
+| [[layers.forbid]]\r
+| id = \"private\"\r
+| langs = [\"cpp\"]\r
+| from = [\"src/**\"]\r
+| to = [\"inc/**\"]\r
+| reason = \"Private implementation\"\r
+| \r
+| [[layers.cpp.search]]\r
+| id = \"db-d893a0d4e7d9da926955-001\"\r
+| from = [\"src/a.cpp\"]\r
+| include_roots = [\"inc\"]\r
+-- commit 3: pr
++ src/a.cpp
+| #include <secret.h>
+-- HEAD pr
+-- run check --target main --ci --format text --as-of 2026-12-23
+label same
+exit 1
+-- run check --target main --ci --format json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden src/a.cpp:1 "[\"private\",\"cpp\",\"src/a.cpp\",\"path\",\"inc/secret.h\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden src/a.cpp:1 layer imports cpp
+-- run check --target main --ci --format sarif --as-of 2026-12-23
+label same
+exit 1
+error goodfence-layer-forbidden src/a.cpp:1
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file inc/secret.h cpp production lines 0 tokens 0
+file other/a.h cpp production lines 0 tokens 0
+file src/a.cpp cpp production lines 1 tokens 0
+  edge private path inc/secret.h at 1 0 cpp-include slot 0 owner 'inc/secret.h'
+
+== config roundtrip and off no work
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["python"]
+| [size]
+| warn_lines = 90
+| fail_lines = 100
+| compression = "off"
++ app.py
+*90 1
+| x = 1
+-- commit 2: main
+-- commit 3: pr
++ app.py
+*90 1
+| x=1;y=2;z=3
+-- HEAD pr
+-- run check --target main --json --as-of 2026-12-23
+label same
+exit 0
+-- run check --target main --ci --json --as-of 2026-12-23
+label same
+exit 0
+
+== advisory formats waiver and ci cache veto
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["python"]
+| [size]
+| warn_lines = 90
+| fail_lines = 100
+| compression = "warn"
++ app.py
+*90 1
+| x = 1
+-- commit 2: main
+-- commit 3: pr
++ app.py
+*75 1
+| x = 1
+*15 1
+| x=1;y=2;z=3
++ broken.py
+| x = (
++ oversize.py
+*101 1
+| x=1;y=2;z=3
+-- HEAD pr
+-- run check --target main --ci --json --as-of 2026-12-23
+label same
+decided: a changed file that cannot be read blocks, and version 2 has no exceptions
+# v0.18.0: exit 0
+# v0.18.0: WARN goodfence-parse-skipped broken.py:1 python:root
+exit 1
+HARD FAIL goodfence-file-size-limit oversize.py:1 oversize.py
+HARD FAIL goodfence-parse-skipped broken.py:1 broken.py
+WARN goodfence-compression-unavailable broken.py:1 broken.py
+WARN goodfence-file-compression app.py:1 app.py
+WARN goodfence-file-compression oversize.py:1 oversize.py
+WARN goodfence-file-size-warn oversize.py:1 oversize.py
+-- run check --target main --ci --format sarif --as-of 2026-12-23
+label same
+decided: a changed file that cannot be read blocks, and version 2 has no exceptions
+# v0.18.0: exit 0
+# v0.18.0: warning goodfence-parse-skipped broken.py:1
+exit 1
+error goodfence-file-size-limit oversize.py:1
+error goodfence-parse-skipped broken.py:1
+warning goodfence-compression-unavailable broken.py:1
+warning goodfence-file-compression app.py:1
+warning goodfence-file-compression oversize.py:1
+warning goodfence-file-size-warn oversize.py:1
+
+== projection refill and dual policy
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["python"]
+| [size]
+| warn_lines = 90
+| fail_lines = 100
+| compression = "warn"
++ app.py
+*90 1
+| x = 1
+-- commit 2: main
+-- commit 3: pr
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["python"]
+| [size]
+| warn_lines = 85
+| fail_lines = 95
+| compression = "warn"
++ app.py
+*75 1
+| x = 1
+*15 1
+| x=1;y=2;z=3
+-- HEAD pr
+-- run check --target main --ci --json --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: exit 0
+# v0.18.0: WARN goodfence-file-size-warn app.py:1 app.py
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 size.fail_lines
+WARN goodfence-file-compression app.py:1 app.py
+
+== tightening loosen and target advance
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["python"]
+| [size]
+| warn_lines = 90
+| fail_lines = 100
+| compression = "off"
++ app.py
+*90 1
+| x = 1
+-- commit 2
+-- commit 3: pr
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["python"]
+| [size]
+| warn_lines = 90
+| fail_lines = 100
+| compression = "warn"
++ app.py
+*75 1
+| x = 1
+*15 1
+| x=1;y=2;z=3
+-- commit 4 after 2: main
++ advanced.py
+*10 1
+| x = 1
+-- HEAD pr
+-- run check --target main --ci --json --as-of 2026-12-23
+label same
+exit 0
+WARN goodfence-file-compression app.py:1 app.py
+
+== tightening loosen and target advance, state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["python"]
+| [size]
+| warn_lines = 90
+| fail_lines = 100
+| compression = "off"
++ app.py
+*90 1
+| x = 1
+-- commit 2
+-- commit 3: enabled
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["python"]
+| [size]
+| warn_lines = 90
+| fail_lines = 100
+| compression = "warn"
++ app.py
+*75 1
+| x = 1
+*15 1
+| x=1;y=2;z=3
+-- commit 4: pr
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["python"]
+| [size]
+| warn_lines = 90
+| fail_lines = 100
+| compression = "off"
+-- commit 5 after 2: main
++ advanced.py
+*10 1
+| x = 1
+-- HEAD pr
+-- run check --ci --target enabled --json --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: exit 0
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 size.compression
+
+== tightening loosen and target advance, state 3
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["python"]
+| [size]
+| warn_lines = 90
+| fail_lines = 100
+| compression = "off"
++ app.py
+*90 1
+| x = 1
+-- commit 2
+-- commit 3: enabled
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["python"]
+| [size]
+| warn_lines = 90
+| fail_lines = 100
+| compression = "warn"
++ app.py
+*75 1
+| x = 1
+*15 1
+| x=1;y=2;z=3
+-- commit 4
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["python"]
+| [size]
+| warn_lines = 90
+| fail_lines = 100
+| compression = "off"
+-- commit 5: pr
++ app.py
+*90 1
+| x=1;y=2;z=3
+-- commit 6 after 2: main
++ advanced.py
+*10 1
+| x = 1
+-- HEAD pr
+-- run check --ci --target enabled --json --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 size.compression
+WARN goodfence-file-compression app.py:1 app.py
+
+== unique rename and absolute untracked
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["python"]
+| [size]
+| warn_lines = 90
+| fail_lines = 100
+| compression = "warn"
++ app.py
+*90 1
+| x = 1
+-- commit 2: main, pr
+-- HEAD pr
+-- worktree, all staged
+- app.py
++ new.py [copy of app.py]
+-- run check --target main --json --as-of 2026-12-23
+label same
+exit 0
+
+== unique rename and absolute untracked, state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["python"]
+| [size]
+| warn_lines = 90
+| fail_lines = 100
+| compression = "warn"
++ app.py
+*90 1
+| x = 1
+-- commit 2: main, pr
+-- HEAD pr
+-- index
+- app.py
++ new.py [copy of app.py]
+-- worktree
+- app.py
++ new.py [copy of app.py]
++ tests/test_new.py
+~ ["", "x=1;", 400, ""]
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: only what the change adds is told, and version 2 stores nothing that could be out of date
+# v0.18.0: WARN goodfence-file-compression tests/test_new.py:1 tests/test_new.py
+exit 0
+
+== exact c dialect cold warm and ci
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+| [[layers.cpp.search]]
+| id="actual"
+| from=["src/**"]
+| include_roots=["inc"]
+| [size]
+| compression="warn"
++ inc/secret.h
++ src/first.cpp
+-- commit 2: main
+-- commit 3: pr
++ src/other.C
+| #define R ""
+| R"(x";
+| #include "secret.h"
+| GTEST_SKIP();
+| // )"
++ src/x.c
+| #define R ""
+| R"(x";
+| #include "secret.h"
+| GTEST_SKIP();
+| // )"
+-- HEAD pr
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "team",
+|   "schema": 1,
+|   "target": "main"
+| }
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden src/x.c:3 "[\"private\",\"cpp\",\"src/x.c\",\"path\",\"inc/secret.h\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden src/x.c:3 layer imports cpp
+HARD FAIL goodfence-layer-unresolved src/other.C:2 unresolved layer imports cpp +2
+HARD FAIL goodfence-test-skip-added src/x.c:4 C/C++ DISABLED_ / GTEST_SKIP
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file inc/secret.h cpp production lines 0 tokens 0
+file src/first.cpp cpp production lines 0 tokens 0
+file src/other.C cpp production lines 5 tokens 1
+  edge private unresolved "[\"cpp-include\",\"raw-string:e48ac780eb08f2ba8d5acc1bb71e75bf0a560f063178ee3f26999fe69d205c71\"]" at 2 13 cpp-include unsupported or computed dependency. Review literal include boundaries
+file src/x.c cpp production lines 5 tokens 7
+  import cross_shard cpp:src cpp:src cpp:inc 3
+  edge private path inc/secret.h at 3 20 cpp-include slot 0 owner 'inc/secret.h'
+  edge private unresolved "[\"cpp-include\",\"raw-string:e48ac780eb08f2ba8d5acc1bb71e75bf0a560f063178ee3f26999fe69d205c71\"]" at 2 13 cpp-include unsupported or computed dependency. Review literal include boundaries
+  skip 4 goodfence-test-skip-added C/C++ DISABLED_ / GTEST_SKIP GTEST_SKIP ( )

@@ -1,0 +1,21 @@
+# Read by cargo-deny. CI runs `cargo deny check bans licenses sources`; cargo-audit covers advisories in a job of its own,
+# because an advisory can appear overnight without a change here. Locally, plain `cargo deny check` runs all four.
+
+[advisories]
+yanked = "deny"
+
+# Every license here has its text in docs/THIRD_PARTY_NOTICES.md. packaging/native/gen_notices.py refuses a different list.
+[licenses]
+allow = ["Apache-2.0", "MIT", "BSD-3-Clause", "Unicode-3.0", "Zlib"]
+private = { ignore = true }
+
+[bans]
+# Two versions of a crate cost size, not safety, and the Git crates bring them in: shown, not refused.
+multiple-versions = "warn"
+wildcards = "deny"
+# These bring a C build into a program that is pure Rust, and with it a compiler that we neither pin nor list.
+deny = [{name = "cmake"}, {name = "bindgen"}, {name = "libz-sys"}, {name = "libz-ng-sys"}]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

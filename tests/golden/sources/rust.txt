@@ -1,0 +1,3820 @@
+# What `goodfence facts` reads from small rust sources. Recorded from v0.18.0.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["rust"]
+
+== synthetic corpus byte for byte determinism and hash seeds
++ a.rs
+| pub fn compute(x: i32, y: i32) -> i32 {
+|     let a = x.wrapping_mul(3).wrapping_add(y);
+|     let b = a.wrapping_mul(5).wrapping_sub(x);
+|     a + b
+| }
+label same
+exit 0
+file a.rs rust production lines 5 tokens 49
+  function ::compute lines 1-5 statements 2 tokens 33 weight 30 body cf9ca669e98d
+
+== synthetic corpus byte for byte determinism and hash seeds, text 2
++ a.rs
+| pub mod helper;
+| use crate::helper::compute;
+|
+| #[allow(dead_code)]
+| pub fn run(x: i32, y: i32) -> i32 {
+|     let v = compute(x, y);
+|     v + x + y
+| }
+label same
+exit 0
+file a.rs rust production lines 8 tokens 49
+  function ::run lines 5-8 statements 1 tokens 15 weight 10 body 97bd11a1f5a1
+  suppression 4 #[allow] dead_code rust:root
+
+== synthetic corpus byte for byte determinism and hash seeds, text 3
++ a.rs
+| #[test]
+| #[ignore]
+| fn skipped_no_repro() {}
+|
+| #[test]
+| #[ignore = "reproducer: issue-101"]
+| fn skipped_with_repro() {}
+label same
+exit 0
+file a.rs rust production lines 7 tokens 30
+  function ::skipped_no_repro lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::skipped_with_repro lines 7-7 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 2 goodfence-test-skip-added Rust #[ignore] # [ ignore ]
+
+== output matrix (goodfence/1)
++ a.rs
+| pub fn foo() { let café = 4; }
+label same
+exit 0
+file a.rs rust production lines 1 tokens 12
+  function ::foo lines 1-1 statements 0 tokens 5 weight 0 body e3b0c44298fc
+
+== output matrix (goodfence/1), text 2
++ a.rs
+| mod dep; use crate::dep::foo; #[cfg(test)] mod tests { fn t() {} }
+label same
+exit 0
+file a.rs rust production lines 1 tokens 10
+
+== rust scan restores gc after failure
++ src/lib.rs [no-newline]
+| mod x;
+label same
+exit 0
+file src/lib.rs rust production lines 1 tokens 3
+
+== rust views cfg path and cargo rebinding
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
++ src/dir/right.rs [no-newline]
+| use crate::peer;
++ src/lib.rs [escaped]
+| \ufeff// original\r
+| #[path=\"dir\\x2fright.rs\"] mod inner;\r
+| mod peer;\r
+| #[cfg(test)] mod tests { use crate::peer; fn hidden() {} }\r
+| #[allow(unused)] fn visible() { include!(\"data\"); }\r
++ src/main.rs [no-newline]
+| mod peer;
++ tests/case.rs [no-newline]
+| use std::io;
+label same
+decided: a byte order mark is no part of the source text, so it is no token and hides no directive
+# v0.18.0: file src/lib.rs rust production lines 5 tokens 32
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file src/dir/right.rs rust production lines 1 tokens 5
+  import graph rust:root inner crate 1
+file src/lib.rs rust production lines 5 tokens 31
+  function ::visible lines 5-5 statements 1 tokens 6 weight 6 body bc34615167a0
+  suppression 5 #[allow] unused rust:root
+file src/main.rs rust production lines 1 tokens 3
+file tests/case.rs rust test lines 1 tokens 0
+
+== rust views cfg path and cargo rebinding, text 2
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
++ src/dir/right.rs [no-newline]
+| use crate::peer;
++ src/lib.rs [escaped]
+| \ufeff// original\r
+| #[path=\"dir\\x2fright.rs\"] mod inner;\r
+| mod peer;\r
+| #[cfg(test)] mod tests { use crate::peer; fn hidden() {} }\r
+| #[allow(unused)] fn visible() { include!(\"data\"); }\r
++ src/main.rs [no-newline]
+| mod peer;
++ src/peer.rs [no-newline]
+| use crate::inner;
++ tests/case.rs [no-newline]
+| use std::io;
+label same
+decided: a byte order mark is no part of the source text, so it is no token and hides no directive
+# v0.18.0: file src/lib.rs rust production lines 5 tokens 32
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file src/dir/right.rs rust production lines 1 tokens 5
+  import graph rust:root inner peer 1
+file src/lib.rs rust production lines 5 tokens 31
+  function ::visible lines 5-5 statements 1 tokens 6 weight 6 body bc34615167a0
+  suppression 5 #[allow] unused rust:root
+file src/main.rs rust production lines 1 tokens 3
+file src/peer.rs rust production lines 1 tokens 5
+  import graph rust:root peer inner 1
+  import graph rust:root::main peer crate 1
+file tests/case.rs rust test lines 1 tokens 0
+
+== rust views cfg path and cargo rebinding, text 3
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/peer.rs"
+| [dependencies]
+| serde="1"
++ src/dir/right.rs [no-newline]
+| use crate::peer;
++ src/lib.rs [escaped]
+| \ufeff// original\r
+| #[path=\"dir\\x2fright.rs\"] mod inner;\r
+| mod peer;\r
+| #[cfg(test)] mod tests { use crate::peer; fn hidden() {} }\r
+| #[allow(unused)] fn visible() { include!(\"data\"); }\r
++ src/main.rs [no-newline]
+| mod peer;
++ src/peer.rs [no-newline]
+| use crate::inner;
++ tests/case.rs [no-newline]
+| use std::io;
+label same
+decided: a byte order mark is no part of the source text, so it is no token and hides no directive
+# v0.18.0: file src/lib.rs rust production lines 5 tokens 32
+exit 0
+file Cargo.toml rust manifest lines 6 tokens 0
+file src/dir/right.rs rust production lines 1 tokens 5
+file src/lib.rs rust production lines 5 tokens 31
+  function ::visible lines 5-5 statements 1 tokens 6 weight 6 body bc34615167a0
+  suppression 5 #[allow] unused rust:root
+file src/main.rs rust production lines 1 tokens 3
+file src/peer.rs rust production lines 1 tokens 5
+  import graph rust:root::main peer crate 1
+file tests/case.rs rust test lines 1 tokens 0
+
+== unguarded leaf retains module ownership
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
++ src/a.rs [no-newline]
+| use crate::b;
++ src/b.rs [no-newline]
+| pub const N: u8 = 0;
++ src/lib.rs [no-newline]
+| mod a; mod b;
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file src/a.rs rust production lines 1 tokens 5
+  import graph rust:root a b 1
+file src/b.rs rust production lines 1 tokens 8
+file src/lib.rs rust production lines 1 tokens 6
+
+== even backslashes allow closure (rust-a.rs)
++ a.rs [no-newline]
+| "abc\\"
+label same
+exit 0
+file a.rs rust production lines 1 tokens 1
+
+== truncated literals are unavailable (rust-broken.rs-\"abc\\\\\")
++ a.rs [no-newline]
+| "abc\"
+label same
+exit 0
+file a.rs rust production lines 1 tokens 1
+
+== truncated literals are unavailable (rust-broken.rs-b\"abc\\\\\")
++ a.rs [no-newline]
+| b"abc\"
+label same
+exit 0
+file a.rs rust production lines 1 tokens 1
+
+== leaf tokens and full facts released before next file
++ src/a.rs [no-newline]
+| use crate::b; fn f() {}
++ src/b.rs [no-newline]
+| #[cfg(test)] mod inner { use crate::a; }
++ src/lib.rs [no-newline]
+| mod a; mod b;
++ tests/test.rs [no-newline]
+| use std::io;
+label same
+exit 0
+file src/a.rs rust production lines 1 tokens 11
+  function ::f lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  import graph rust:root a b 1
+file src/b.rs rust production lines 1 tokens 0
+file src/lib.rs rust production lines 1 tokens 6
+file tests/test.rs rust test lines 1 tokens 0
+
+== multitarget multimount guarded parity
++ p/Cargo.toml
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
+| [[bin]]
+| name="tool"
+| path="src/entry.rs"
+| [dependencies]
+| serde="1"
++ p/src/entry.rs [no-newline]
+| #[path="right.rs"] mod alt; #[path="other.rs"] mod sink;
++ p/src/left.rs [no-newline]
+| #[path="shared.rs"] mod leaf; #[path="one.rs"] mod peer;
++ p/src/lib.rs [no-newline]
+| mod left; mod right; mod sink; mod inline { use super::left; }
++ p/src/one.rs [no-newline]
+| pub struct Item;
++ p/src/orphan.rs [no-newline]
+| use crate::sink;
++ p/src/other.rs [no-newline]
+| pub fn go() { include!("x"); }
++ p/src/right.rs [no-newline]
+| #[path="shared.rs"] mod leaf; #[path="two.rs"] mod peer;
++ p/src/shared.rs [escaped]
+| \ufeff// shared\r
+| use super::peer::{self, Item as I, Item};\r
+| use super::super::sink;\r
+| use self::Local;\r
+| #[cfg(test)] mod tests { use crate::sink as std; fn run() { std::go(); } }\r
+| #[allow(unused)] fn f() { crate::sink::go(); super::peer::go(); }\r
++ p/src/sink.rs [no-newline]
+| pub fn go() {}
++ p/src/two.rs
++ p/tests/run.rs [escaped no-newline]
+| \ufeffuse demo::sink as core;\r
+| fn test() { core::go();\r{ #[cfg_attr(x, cfg(y))] use demo::left as core; core::go(); } }\r
+| use broken::{A, B; } fn bad( { demo::sink::go();
+label same
+decided: a byte order mark is no part of the source text, so it is no token and hides no directive
+# v0.18.0: file p/src/shared.rs rust production lines 6 tokens 57
+exit 0
+file p/Cargo.toml rust manifest lines 9 tokens 0
+file p/src/entry.rs rust production lines 1 tokens 18
+file p/src/left.rs rust production lines 1 tokens 18
+file p/src/lib.rs rust production lines 1 tokens 18
+  import graph rust:p inline left 1
+file p/src/one.rs rust production lines 1 tokens 4
+file p/src/orphan.rs rust production lines 1 tokens 5
+file p/src/other.rs rust production lines 1 tokens 13
+  function ::go lines 1-1 statements 1 tokens 6 weight 6 body bc34615167a0
+file p/src/right.rs rust production lines 1 tokens 18
+file p/src/shared.rs rust production lines 6 tokens 56
+  function ::f lines 6-6 statements 2 tokens 16 weight 16 body 2d20bc5e2400
+  import graph rust:p left::leaf left::peer 2
+  import graph rust:p left::leaf sink 3
+  import graph rust:p right::leaf right::peer 2
+  import graph rust:p right::leaf sink 3
+  import graph rust:p::bin/tool alt::leaf alt::peer 2
+  import graph rust:p::bin/tool alt::leaf sink 3
+  suppression 6 #[allow] unused rust:p
+file p/src/sink.rs rust production lines 1 tokens 7
+  function ::go lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file p/src/two.rs rust production lines 0 tokens 0
+file p/tests/run.rs rust test lines 4 tokens 0
+  skip 1 goodfence-bare-cr p/tests/run.rs bare carriage return
+
+== shared iterator leaf once and each nonleaf slice
++ src/a.rs [no-newline]
+| #[cfg(test)] mod hidden; use r#mod::f; use crate::missing; crate::other();
++ src/ambiguous.rs [no-newline]
+| tokens!(mod);
++ src/lib.rs [no-newline]
+| mod inline { use crate::missing; } #[path="a.rs"] mod x; #[path="a.rs"] mod y;
++ src/main.rs [no-newline]
+| use crate::{missing,missing}; crate::other();
+label same
+exit 0
+file src/a.rs rust production lines 1 tokens 16
+  import graph rust:root x crate 1
+  import graph rust:root y crate 1
+file src/ambiguous.rs rust production lines 1 tokens 6
+file src/lib.rs rust production lines 1 tokens 27
+  import graph rust:root inline crate 1
+file src/main.rs rust production lines 1 tokens 15
+
+== dialect and new eligibility are absolute (rust-Cargo.toml-x.rs)
++ a.rs
+*40 1
+| x=1;y=2;z=3
+label same
+exit 0
+file a.rs rust production lines 40 tokens 440
+
+== nesting budget (rust-test.rs-[-])
++ a.rs [no-newline]
+~ ["", "[[", 64, "x]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"]
+label same
+exit 0
+file a.rs rust production lines 1 tokens 257
+
+== nesting budget (rust-test.rs-[-]), text 2
++ a.rs [no-newline]
+~ ["", "[[", 64, "[x]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"]
+label same
+exit 0
+file a.rs rust production lines 1 tokens 259
+
+== recovered lexer truncation is unavailable (rust-a.rs-let a = br##\"unfinished\"#)
++ a.rs [no-newline]
+| let a = br##"unfinished"#
+label same
+exit 0
+file a.rs rust production lines 1 tokens 4
+
+== format only and extraction (rust-a.rs-fn f() {\ a();\ }\ -fn f() { a(); }\)
++ a.rs
+*155 3
+| fn f() {
+|     a();
+| }
+label same
+exit 0
+file a.rs rust production lines 465 tokens 1550
+  function ::f lines 1-3 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#10 lines 28-30 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#100 lines 298-300 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#101 lines 301-303 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#102 lines 304-306 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#103 lines 307-309 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#104 lines 310-312 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#105 lines 313-315 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#106 lines 316-318 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#107 lines 319-321 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#108 lines 322-324 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#109 lines 325-327 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#11 lines 31-33 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#110 lines 328-330 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#111 lines 331-333 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#112 lines 334-336 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#113 lines 337-339 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#114 lines 340-342 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#115 lines 343-345 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#116 lines 346-348 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#117 lines 349-351 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#118 lines 352-354 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#119 lines 355-357 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#12 lines 34-36 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#120 lines 358-360 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#121 lines 361-363 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#122 lines 364-366 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#123 lines 367-369 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#124 lines 370-372 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#125 lines 373-375 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#126 lines 376-378 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#127 lines 379-381 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#128 lines 382-384 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#129 lines 385-387 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#13 lines 37-39 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#130 lines 388-390 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#131 lines 391-393 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#132 lines 394-396 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#133 lines 397-399 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#134 lines 400-402 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#135 lines 403-405 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#136 lines 406-408 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#137 lines 409-411 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#138 lines 412-414 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#139 lines 415-417 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#14 lines 40-42 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#140 lines 418-420 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#141 lines 421-423 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#142 lines 424-426 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#143 lines 427-429 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#144 lines 430-432 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#145 lines 433-435 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#146 lines 436-438 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#147 lines 439-441 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#148 lines 442-444 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#149 lines 445-447 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#15 lines 43-45 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#150 lines 448-450 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#151 lines 451-453 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#152 lines 454-456 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#153 lines 457-459 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#154 lines 460-462 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#155 lines 463-465 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#16 lines 46-48 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#17 lines 49-51 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#18 lines 52-54 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#19 lines 55-57 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#2 lines 4-6 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#20 lines 58-60 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#21 lines 61-63 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#22 lines 64-66 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#23 lines 67-69 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#24 lines 70-72 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#25 lines 73-75 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#26 lines 76-78 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#27 lines 79-81 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#28 lines 82-84 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#29 lines 85-87 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#3 lines 7-9 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#30 lines 88-90 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#31 lines 91-93 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#32 lines 94-96 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#33 lines 97-99 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#34 lines 100-102 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#35 lines 103-105 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#36 lines 106-108 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#37 lines 109-111 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#38 lines 112-114 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#39 lines 115-117 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#4 lines 10-12 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#40 lines 118-120 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#41 lines 121-123 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#42 lines 124-126 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#43 lines 127-129 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#44 lines 130-132 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#45 lines 133-135 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#46 lines 136-138 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#47 lines 139-141 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#48 lines 142-144 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#49 lines 145-147 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#5 lines 13-15 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#50 lines 148-150 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#51 lines 151-153 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#52 lines 154-156 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#53 lines 157-159 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#54 lines 160-162 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#55 lines 163-165 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#56 lines 166-168 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#57 lines 169-171 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#58 lines 172-174 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#59 lines 175-177 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#6 lines 16-18 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#60 lines 178-180 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#61 lines 181-183 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#62 lines 184-186 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#63 lines 187-189 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#64 lines 190-192 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#65 lines 193-195 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#66 lines 196-198 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#67 lines 199-201 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#68 lines 202-204 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#69 lines 205-207 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#7 lines 19-21 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#70 lines 208-210 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#71 lines 211-213 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#72 lines 214-216 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#73 lines 217-219 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#74 lines 220-222 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#75 lines 223-225 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#76 lines 226-228 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#77 lines 229-231 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#78 lines 232-234 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#79 lines 235-237 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#8 lines 22-24 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#80 lines 238-240 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#81 lines 241-243 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#82 lines 244-246 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#83 lines 247-249 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#84 lines 250-252 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#85 lines 253-255 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#86 lines 256-258 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#87 lines 259-261 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#88 lines 262-264 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#89 lines 265-267 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#9 lines 25-27 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#90 lines 268-270 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#91 lines 271-273 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#92 lines 274-276 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#93 lines 277-279 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#94 lines 280-282 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#95 lines 283-285 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#96 lines 286-288 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#97 lines 289-291 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#98 lines 292-294 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::f#99 lines 295-297 statements 0 tokens 4 weight 0 body e3b0c44298fc
+
+== lexical goldens (rust-a.rs-let n=42u32;-expected5)
++ a.rs [no-newline]
+| let n=42u32;
+label same
+exit 0
+file a.rs rust production lines 1 tokens 5
+
+== lexical goldens (rust-a.rs-let s = r#\"a;b\"#;-expected4)
++ a.rs [no-newline]
+| let s = r#"a;b"#;
+label same
+exit 0
+file a.rs rust production lines 1 tokens 5
+
+== rust and jsts unfiltered streams
++ a.rs [no-newline]
+| #[cfg(test)] macro_rules! m { () => { a();b();c(); } }
+label same
+exit 0
+file a.rs rust production lines 1 tokens 0
+
+== move to test path does not transfer suppression budget (legacy/src/old.rs-core/tests/old.rs-core/src/lib.rs-#![allow(dead_code)]\)
++ core/src/lib.rs
++ legacy/src/old.rs
+| #![allow(dead_code)]
+label same
+exit 0
+file core/src/lib.rs rust production lines 0 tokens 0
+file legacy/src/old.rs rust production lines 1 tokens 8
+  suppression 1 #![allow] dead_code rust:legacy
+
+== move to test path does not transfer suppression budget (legacy/src/old.rs-core/tests/old.rs-core/src/lib.rs-#![allow(dead_code)]\), text 2
++ a.rs
+| #![allow(dead_code)]
+label same
+exit 0
+file a.rs rust production lines 1 tokens 8
+  suppression 1 #![allow] dead_code rust:root
+
+== move to test path does not transfer suppression budget (legacy/src/old.rs-core/tests/old.rs-core/src/lib.rs-#![allow(dead_code)]\), text 3
++ core/src/lib.rs
+| #![allow(dead_code)]
++ core/tests/old.rs
+| #![allow(dead_code)]
+label same
+exit 0
+file core/src/lib.rs rust production lines 1 tokens 8
+  suppression 1 #![allow] dead_code rust:core
+file core/tests/old.rs rust test lines 1 tokens 0
+
+== rust binary rename preserves target cycle
++ src/bin/tool.rs
+| mod a { use crate::b; }
+| mod b { use crate::a; }
+| fn main() {}
++ src/lib.rs
+label same
+exit 0
+file src/bin/tool.rs rust production lines 3 tokens 24
+  function ::main lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  import graph rust:root::bin/tool a b 1
+  import graph rust:root::bin/tool b a 2
+file src/lib.rs rust production lines 0 tokens 0
+
+== rust binary rename preserves target cycle, text 2
++ a.rs
+| mod a { use crate::b; }
+| mod b { use crate::a; }
+| fn main() {}
+label same
+exit 0
+file a.rs rust production lines 3 tokens 24
+  function ::main lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== rust binary rename preserves target cycle, text 3
++ a.rs
+label same
+exit 0
+file a.rs rust production lines 0 tokens 0
+
+== rust binary rename preserves target cycle, text 4
++ src/bin/renamed.rs
+| mod a { use crate::b; }
+| mod b { use crate::a; }
+| fn main() {}
++ src/lib.rs
+label same
+exit 0
+file src/bin/renamed.rs rust production lines 3 tokens 24
+  function ::main lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  import graph rust:root::bin/renamed a b 1
+  import graph rust:root::bin/renamed b a 2
+file src/lib.rs rust production lines 0 tokens 0
+
+== rust per root cycle graph and src bin not excluded
++ crates/demo/src/a.rs
+| use crate::b;
+| pub fn fa() { b::fb(); }
++ crates/demo/src/b.rs
+| use crate::a;
+| pub fn fb() { a::fa(); }
++ crates/demo/src/lib.rs
+| pub fn empty_lib() -> i32 { 0 }
++ crates/demo/src/main.rs
+| mod a;
+| mod b;
+| fn main() { a::fa(); }
+label same
+exit 0
+file crates/demo/src/a.rs rust production lines 2 tokens 18
+  function ::fa lines 2-2 statements 1 tokens 6 weight 6 body 07562759dacc
+  import graph rust:crates/demo::main a b 1
+file crates/demo/src/b.rs rust production lines 2 tokens 18
+  function ::fb lines 2-2 statements 1 tokens 6 weight 6 body 07562759dacc
+  import graph rust:crates/demo::main b a 1
+file crates/demo/src/lib.rs rust production lines 1 tokens 10
+  function ::empty_lib lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+file crates/demo/src/main.rs rust production lines 3 tokens 18
+  function ::main lines 3-3 statements 1 tokens 6 weight 6 body 07562759dacc
+  import graph rust:crates/demo::main crate a 3
+
+== rust per root cycle graph and src bin not excluded, text 2
++ crates/app/src/bin/tool.rs
+| mod x { use super::y; pub fn fx() { y::fy(); } }
+| mod y { pub fn fy() {} }
+| fn main() { x::fx(); }
++ crates/app/src/lib.rs
+| pub fn ok() -> i32 { 1 }
+label same
+exit 0
+file crates/app/src/bin/tool.rs rust production lines 3 tokens 45
+  function ::main lines 3-3 statements 1 tokens 6 weight 6 body 07562759dacc
+  function ::mod:x::fx lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+  function ::mod:y::fy lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  import graph rust:crates/app::bin/tool crate x 3
+  import graph rust:crates/app::bin/tool x y 1
+file crates/app/src/lib.rs rust production lines 1 tokens 10
+  function ::ok lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust per root cycle graph and src bin not excluded, text 3
++ a.rs
+| mod x { use super::y; pub fn fx() { y::fy(); } }
+| mod y { pub fn fy() {} }
+| fn main() { x::fx(); }
+label same
+exit 0
+file a.rs rust production lines 3 tokens 45
+  function ::main lines 3-3 statements 1 tokens 6 weight 6 body 07562759dacc
+  function ::mod:x::fx lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+  function ::mod:y::fy lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== rust per root cycle graph and src bin not excluded, text 4
++ crates/app/src/bin/tool.rs
+| mod x { use super::y; pub fn fx() { y::fy(); } }
+| mod y { use super::x; pub fn fy() { x::fx(); } }
+| fn main() { x::fx(); }
++ crates/app/src/lib.rs
+| pub fn ok() -> i32 { 1 }
+label same
+exit 0
+file crates/app/src/bin/tool.rs rust production lines 3 tokens 56
+  function ::main lines 3-3 statements 1 tokens 6 weight 6 body 07562759dacc
+  function ::mod:x::fx lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+  function ::mod:y::fy lines 2-2 statements 1 tokens 6 weight 6 body 07562759dacc
+  import graph rust:crates/app::bin/tool crate x 3
+  import graph rust:crates/app::bin/tool x y 1
+  import graph rust:crates/app::bin/tool y x 2
+file crates/app/src/lib.rs rust production lines 1 tokens 10
+  function ::ok lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust per root cycle graph and src bin not excluded, text 5
++ a.rs
+| mod x { use super::y; pub fn fx() { y::fy(); } }
+| mod y { use super::x; pub fn fy() { x::fx(); } }
+| fn main() { x::fx(); }
+label same
+exit 0
+file a.rs rust production lines 3 tokens 56
+  function ::main lines 3-3 statements 1 tokens 6 weight 6 body 07562759dacc
+  function ::mod:x::fx lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+  function ::mod:y::fy lines 2-2 statements 1 tokens 6 weight 6 body 07562759dacc
+
+== rust rename across cargo targets and new cycle
++ src/a.rs
+| use crate::b;
++ src/b.rs
+| use crate::a;
++ src/c.rs
+| use crate::b;
++ src/lib.rs
+| mod a;
+| mod b;
+| mod c;
++ src/main.rs
+| mod a;
+| mod b;
+| fn main() {}
+label same
+exit 0
+file src/a.rs rust production lines 1 tokens 5
+  import graph rust:root a b 1
+  import graph rust:root::main a b 1
+file src/b.rs rust production lines 1 tokens 5
+  import graph rust:root b a 1
+  import graph rust:root::main b a 1
+file src/c.rs rust production lines 1 tokens 5
+  import graph rust:root c b 1
+file src/lib.rs rust production lines 3 tokens 9
+file src/main.rs rust production lines 3 tokens 12
+  function ::main lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== rust rename across cargo targets and new cycle, text 2
++ a.rs
+| use crate::b;
+label same
+exit 0
+file a.rs rust production lines 1 tokens 5
+
+== rust rename across cargo targets and new cycle, text 3
++ a.rs
+| use crate::a;
+label same
+exit 0
+file a.rs rust production lines 1 tokens 5
+
+== rust rename across cargo targets and new cycle, text 4
++ a.rs
+| mod a;
+| mod b;
+| mod c;
+label same
+exit 0
+file a.rs rust production lines 3 tokens 9
+
+== rust rename across cargo targets and new cycle, text 5
++ a.rs
+| mod a;
+| mod b;
+| fn main() {}
+label same
+exit 0
+file a.rs rust production lines 3 tokens 12
+  function ::main lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== rust rename across cargo targets and new cycle, text 6
++ src/a_new.rs
+| use crate::b;
++ src/b.rs
+| use crate::a_new;
++ src/c.rs
+| use crate::b;
++ src/lib.rs
+| mod a_new;
+| mod b;
+| mod c;
++ src/main.rs
+| mod a_new;
+| mod b;
+| fn main() {}
+label same
+exit 0
+file src/a_new.rs rust production lines 1 tokens 5
+  import graph rust:root a_new b 1
+  import graph rust:root::main a_new b 1
+file src/b.rs rust production lines 1 tokens 5
+  import graph rust:root b a_new 1
+  import graph rust:root::main b a_new 1
+file src/c.rs rust production lines 1 tokens 5
+  import graph rust:root c b 1
+file src/lib.rs rust production lines 3 tokens 9
+file src/main.rs rust production lines 3 tokens 12
+  function ::main lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== rust rename across cargo targets and new cycle, text 7
++ a.rs
+| use crate::a_new;
+label same
+exit 0
+file a.rs rust production lines 1 tokens 5
+
+== rust rename across cargo targets and new cycle, text 8
++ a.rs
+| mod a_new;
+| mod b;
+| mod c;
+label same
+exit 0
+file a.rs rust production lines 3 tokens 9
+
+== rust rename across cargo targets and new cycle, text 9
++ a.rs
+| mod a_new;
+| mod b;
+| fn main() {}
+label same
+exit 0
+file a.rs rust production lines 3 tokens 12
+  function ::main lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== rust rename across cargo targets and new cycle, text 10
++ src/a_new.rs
+| use crate::b;
++ src/b.rs
+| use crate::{a_new, c};
++ src/c.rs
+| use crate::b;
++ src/lib.rs
+| mod a_new;
+| mod b;
+| mod c;
++ src/main.rs
+| mod a_new;
+| mod b;
+| fn main() {}
+label same
+exit 0
+file src/a_new.rs rust production lines 1 tokens 5
+  import graph rust:root a_new b 1
+  import graph rust:root::main a_new b 1
+file src/b.rs rust production lines 1 tokens 9
+  import graph rust:root b a_new 1
+  import graph rust:root b c 1
+  import graph rust:root::main b a_new 1
+  import graph rust:root::main b crate 1
+file src/c.rs rust production lines 1 tokens 5
+  import graph rust:root c b 1
+file src/lib.rs rust production lines 3 tokens 9
+file src/main.rs rust production lines 3 tokens 12
+  function ::main lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== rust rename across cargo targets and new cycle, text 11
++ a.rs
+| use crate::{a_new, c};
+label same
+exit 0
+file a.rs rust production lines 1 tokens 9
+
+== raw legacy views and text only dispatch (rust-rs)
++ clean.rs
+| abc
+label same
+exit 0
+file clean.rs rust production lines 1 tokens 1
+
+== raw legacy views and text only dispatch (rust-rs), text 2
++ clean.rs
+| abc
++ sample.rs [escaped no-newline]
+| \ufeffabc
+| def
+| \ufffd
+label same
+decided: a byte order mark is no part of the source text, so it is no token and hides no directive
+# v0.18.0: file sample.rs rust production lines 3 tokens 4
+exit 0
+file clean.rs rust production lines 1 tokens 1
+file sample.rs rust production lines 3 tokens 3
+
+== raw legacy views and text only dispatch (rust-rs), text 3
++ clean.rs
+| abc
++ sample.rs [escaped no-newline]
+| \ufeffabc\r
+| def\r\ufffd
+label same
+decided: a byte order mark is no part of the source text, so it is no token and hides no directive
+# v0.18.0: file sample.rs rust production lines 3 tokens 4
+exit 0
+file clean.rs rust production lines 1 tokens 1
+file sample.rs rust production lines 3 tokens 3
+  skip 1 goodfence-bare-cr sample.rs bare carriage return
+
+== rust manifest and include through check (False)
++ core/Cargo.toml
+| [project]
+| name="consumer"
++ core/src/lib.rs
+| pub enum E { Variant }
+| use E::Variant;
++ private/Cargo.toml
+| [package]
+| name="private"
++ private/src/lib.rs
+label same
+exit 0
+file core/Cargo.toml rust manifest lines 2 tokens 0
+file core/src/lib.rs rust production lines 2 tokens 11
+file private/Cargo.toml rust manifest lines 2 tokens 0
+file private/src/lib.rs rust production lines 0 tokens 0
+
+== rust manifest and include through check (False), text 2
++ core/Cargo.toml
+| [project]
+| name = "consumer"
+| [dependencies]
+| wgpu = {path = "../../outside-wgpu"}
+| [target.'cfg(unix)'.build_dependencies]
+| private = {path = "../private"}
+| [target.'cfg(unix)'.dev_dependencies]
+| dev_dep = "1"
++ core/src/lib.rs
+| pub enum E { Variant }
+| use E::Variant;
+| ::std::include!("../../private/src/lib.rs");
++ private/Cargo.toml
+| [package]
+| name="private"
++ private/src/lib.rs
+label same
+exit 0
+file core/Cargo.toml rust manifest lines 8 tokens 0
+file core/src/lib.rs rust production lines 3 tokens 20
+file private/Cargo.toml rust manifest lines 2 tokens 0
+file private/src/lib.rs rust production lines 0 tokens 0
+
+== rust manifest and include through check (False), text 3
++ a.rs
+| pub enum E { Variant }
+| use E::Variant;
+| ::std::include!("../../private/src/lib.rs");
+label same
+exit 0
+file a.rs rust production lines 3 tokens 20
+
+== rust manifest and include through check (False), text 4
++ core/Cargo.toml
+| [package]
+| name="consumer"
+| build=123
++ core/src/lib.rs
+| pub enum E { Variant }
+| use E::Variant;
+| ::std::include!("../../private/src/lib.rs");
++ private/Cargo.toml
+| [package]
+| name="private"
++ private/src/lib.rs
+label same
+exit 0
+file core/Cargo.toml rust manifest lines 3 tokens 0
+file core/src/lib.rs rust production lines 3 tokens 20
+file private/Cargo.toml rust manifest lines 2 tokens 0
+file private/src/lib.rs rust production lines 0 tokens 0
+
+== rust manifest exclusion fails selector validation (False)
++ core/Cargo.toml [no-newline]
+| [package]
+| name="consumer"
++ core/src/lib.rs
+label same
+exit 0
+file core/Cargo.toml rust manifest lines 2 tokens 0
+file core/src/lib.rs rust production lines 0 tokens 0
+
+== cargo cfg target scope matches cargo metadata spelling (cfg( all( unix ,not(target_os=\"macos\"), ) )-cfg(all(unix, not(target_os = \"ma)
++ Cargo.toml
+| [package]
+| name = "keyring"
+| [target.'cfg( all( unix ,not(target_os="macos"), ) )'.dependencies]
+| linux-keyutils = "1"
++ src/lib.rs
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/lib.rs rust production lines 0 tokens 0
+
+== cargo cfg target scope matches cargo metadata spelling (cfg(a b)-cfg(a b))
++ Cargo.toml
+| [package]
+| name = "keyring"
+| [target.'cfg(a b)'.dependencies]
+| linux-keyutils = "1"
++ src/lib.rs
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/lib.rs rust production lines 0 tokens 0
+
+== cargo cfg target scope matches cargo metadata spelling (cfg(any(target_os = \"linux\",target_os = \"freebsd\", target_os = \"openbsd\")))
++ Cargo.toml
+| [package]
+| name = "keyring"
+| [target.'cfg(any(target_os = "linux",target_os = "freebsd", target_os = "openbsd"))'.dependencies]
+| linux-keyutils = "1"
++ src/lib.rs
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/lib.rs rust production lines 0 tokens 0
+
+== cargo cfg target scope matches cargo metadata spelling (cfg(any(x = \"y\"-cfg(any(x = \"y\")
++ Cargo.toml
+| [package]
+| name = "keyring"
+| [target.'cfg(any(x = "y"'.dependencies]
+| linux-keyutils = "1"
++ src/lib.rs
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/lib.rs rust production lines 0 tokens 0
+
+== cargo cfg target scope matches cargo metadata spelling (cfg(feature = \"a ,b=c ( d )\")-cfg(feature = \"a ,b=c ( d )\"))
++ Cargo.toml
+| [package]
+| name = "keyring"
+| [target.'cfg(feature  =  "a ,b=c ( d )")'.dependencies]
+| linux-keyutils = "1"
++ src/lib.rs
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/lib.rs rust production lines 0 tokens 0
+
+== cargo cfg target scope matches cargo metadata spelling (cfg(not(a,b))-cfg(not(a,b)))
++ Cargo.toml
+| [package]
+| name = "keyring"
+| [target.'cfg(not(a,b))'.dependencies]
+| linux-keyutils = "1"
++ src/lib.rs
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/lib.rs rust production lines 0 tokens 0
+
+== cargo cfg target scope matches cargo metadata spelling (cfg(unix)-cfg(unix))
++ Cargo.toml
+| [package]
+| name = "keyring"
+| [target.'cfg(unix)'.dependencies]
+| linux-keyutils = "1"
++ src/lib.rs
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/lib.rs rust production lines 0 tokens 0
+
+== cargo cfg target scope matches cargo metadata spelling (x86_64-unknown-linux-gnu-x86_64-unknown-linux-gnu)
++ Cargo.toml
+| [package]
+| name = "keyring"
+| [target.'x86_64-unknown-linux-gnu'.dependencies]
+| linux-keyutils = "1"
++ src/lib.rs
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/lib.rs rust production lines 0 tokens 0
+
+== manifest only unused macro and absolute use at same member row
++ Cargo.toml
+| [workspace]
+| members=["consumer","forbidden"]
+| [workspace.dependencies]
+| renamed={package="secret",path="forbidden"}
++ consumer/Cargo.toml
+| [package]
+| name="consumer"
+| [dependencies]
+| renamed.workspace = true
+| [build-dependencies]
+| builder="1"
+| [target."cfg(unix)".dependencies]
+| conditional="1"
+| [dev-dependencies]
+| self_copy={package="consumer",path="."}
+| consumer="2"
++ consumer/src/lib.rs
+| use ::renamed::Thing; do_it!(renamed::Thing);
++ forbidden/Cargo.toml
+| [package]
+| name="secret"
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file consumer/Cargo.toml rust manifest lines 11 tokens 0
+file consumer/src/lib.rs rust production lines 1 tokens 14
+file forbidden/Cargo.toml rust manifest lines 2 tokens 0
+
+== rust block types are lexical and cargo dependency is still recorded
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| [dependencies]
+| wgpu = "1"
++ src/lib.rs
+| fn local() {
+|     use Local::V;
+|     { use Local::V; use S as Struct; use T as Trait; use Alias as Type; }
+|     enum Local { V }
+|     struct S;
+|     trait T {}
+|     type Alias = S;
+|     #[cfg(disabled)]
+|     enum wgpu { V }
+|     use wgpu::Thing;
+| }
+| fn sibling() { use Local::V; }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/lib.rs rust production lines 12 tokens 78
+  function ::local lines 1-11 statements 0 tokens 61 weight 0 body e3b0c44298fc
+  function ::sibling lines 12-12 statements 0 tokens 5 weight 0 body e3b0c44298fc
+
+== rust cfg alternatives are merged at physical import
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| autobins=false
+| build=false
++ build.rs
++ src/a.rs
++ src/b.rs
++ src/lib.rs [no-newline]
+| #[cfg(unix)] #[path = "a.rs"] mod selected;
+| #[cfg(windows)] #[path = "b.rs"] mod selected;
+| pub use crate::selected::Item;
++ src/main.rs
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file build.rs rust production lines 0 tokens 0
+file src/a.rs rust production lines 0 tokens 0
+file src/b.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 3 tokens 40
+  import graph rust:root crate selected 3
+file src/main.rs rust production lines 0 tokens 0
+
+== rust cfg attr deep nesting and predicate exclusion
++ src/lib.rs
+| #[cfg_attr(a, cfg_attr(b, cfg_attr(c, allow(dead_code))))]
+| #[cfg_attr(allow, doc = "x")]
+| #[cfg_attr(allow(dead_code), doc = "y")]
+| #[cfg_attr(unix, cfg_attr(allow(dead_code), doc = "z"))]
+| pub fn f() {}
+label same
+exit 0
+file src/lib.rs rust production lines 5 tokens 73
+  function ::f lines 5-5 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 1 #[allow] dead_code rust:root
+
+== rust cfg attr predicate is not a path override
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ src/decoy.rs
++ src/foo.rs [no-newline]
+| use crate::target0::Item;
++ src/lib.rs [no-newline]
+| #[cfg_attr(path = "decoy.rs", allow(dead_code))] mod foo; mod target0 { pub struct Item; }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/decoy.rs rust production lines 0 tokens 0
+file src/foo.rs rust production lines 1 tokens 7
+  import graph rust:root foo target0 1
+file src/lib.rs rust production lines 1 tokens 25
+  suppression 1 #[allow] dead_code rust:root
+
+== rust cfg attr same file keeps both child directories
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| autotests=false
+| [[test]]
+| name="wrapper"
+| path="tests/wrapper.rs"
++ tests/common/mod.rs
++ tests/foo.rs [no-newline]
+| mod common;
++ tests/foo/common.rs
++ tests/wrapper.rs [no-newline]
+| #[cfg_attr(unix, path = "foo.rs")] mod foo;
+label same
+exit 0
+file Cargo.toml rust manifest lines 6 tokens 0
+file tests/common/mod.rs rust test lines 0 tokens 0
+file tests/foo.rs rust test lines 1 tokens 0
+file tests/foo/common.rs rust test lines 0 tokens 0
+file tests/wrapper.rs rust test lines 1 tokens 0
+
+== rust cfg attr same file production keeps both child bases
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ child.rs
++ src/child.rs [no-newline]
+| use crate::target0::Item;
++ src/foo.rs [no-newline]
+| mod child;
++ src/foo/child.rs [no-newline]
+| use crate::target1::Item;
++ src/lib.rs [no-newline]
+| #[cfg_attr(unix, path = "foo.rs")] mod foo; mod target0 { pub struct Item; } mod target1 { pub struct Item; }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file child.rs rust production lines 0 tokens 0
+file src/child.rs rust production lines 1 tokens 7
+  import graph rust:root foo::child target0 1
+file src/foo.rs rust production lines 1 tokens 3
+file src/foo/child.rs rust production lines 1 tokens 7
+  import graph rust:root foo::child target1 1
+file src/lib.rs rust production lines 1 tokens 30
+
+== rust conditional mounts keep each physical child and edge
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
++ src/foo.rs [no-newline]
+| mod child;
++ src/foo/child.rs [no-newline]
+| use crate::left;
++ src/lib.rs [no-newline]
+| #[cfg_attr(unix, path = "other/foo.rs")] mod foo; mod left {} mod right {}
++ src/other/child.rs [no-newline]
+| use crate::right;
++ src/other/foo.rs [no-newline]
+| mod child;
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file src/foo.rs rust production lines 1 tokens 3
+file src/foo/child.rs rust production lines 1 tokens 5
+  import graph rust:root foo::child left 1
+file src/lib.rs rust production lines 1 tokens 22
+file src/other/child.rs rust production lines 1 tokens 5
+  import graph rust:root foo::child right 1
+file src/other/foo.rs rust production lines 1 tokens 3
+
+== rust conventional module ignores sibling decoy
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| autotests=false
+| [[test]]
+| name="wrapper"
+| path="tests/wrapper.rs"
++ tests/common/mod.rs
++ tests/foo.rs [no-newline]
+| mod common;
++ tests/foo/common.rs
++ tests/wrapper.rs [no-newline]
+| mod foo;
+label same
+exit 0
+file Cargo.toml rust manifest lines 6 tokens 0
+file tests/common/mod.rs rust test lines 0 tokens 0
+file tests/foo.rs rust test lines 1 tokens 0
+file tests/foo/common.rs rust test lines 0 tokens 0
+file tests/wrapper.rs rust test lines 1 tokens 0
+
+== rust cycle retains physical dependency without recursive mount
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
++ src/a.rs [no-newline]
+| #[path = "lib.rs"] mod again;
++ src/lib.rs [no-newline]
+| mod a;
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file src/a.rs rust production lines 1 tokens 9
+file src/lib.rs rust production lines 1 tokens 3
+
+== rust earlier conditional path keeps unconditional fallback
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ src/a.rs [no-newline]
+| use crate::target0::Item;
++ src/b.rs [no-newline]
+| use crate::target1::Item;
++ src/lib.rs [no-newline]
+| #[cfg_attr(flag, path="a.rs")] #[path="b.rs"] mod picked; mod target0 { pub struct Item; } mod target1 { pub struct Item; }
++ src/picked.rs
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/a.rs rust production lines 1 tokens 7
+  import graph rust:root picked target0 1
+file src/b.rs rust production lines 1 tokens 7
+  import graph rust:root picked target1 1
+file src/lib.rs rust production lines 1 tokens 36
+file src/picked.rs rust production lines 0 tokens 0
+
+== rust escaped inline body resolves crate but cannot load child
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
++ src/child.rs
++ src/lib.rs [no-newline]
+| mod secret; #[path="../../outside"] mod inner {
+| pub fn f() { let _ = crate::secret::X; }  }
++ src/secret.rs [no-newline]
+| pub const X: u8 = 1;
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file src/child.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 2 tokens 29
+  function ::mod:inner::f lines 2-2 statements 1 tokens 9 weight 9 body 65d40facd83b
+  import graph rust:root inner secret 2
+file src/secret.rs rust production lines 1 tokens 8
+
+== rust escaped inline body resolves crate but cannot load child (mod child;)
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
++ src/child.rs
++ src/lib.rs [no-newline]
+| mod secret; #[path="../../outside"] mod inner {
+| pub fn f() { let _ = crate::secret::X; } mod child; }
++ src/secret.rs [no-newline]
+| pub const X: u8 = 1;
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file src/child.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 2 tokens 32
+  function ::mod:inner::f lines 2-2 statements 1 tokens 9 weight 9 body 65d40facd83b
+  import graph rust:root inner secret 2
+file src/secret.rs rust production lines 1 tokens 8
+
+== rust escaped inline nested super keeps logical depth
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
++ src/lib.rs [no-newline]
+| mod wrap; mod sibling;
++ src/sibling.rs
++ src/wrap.rs [no-newline]
+| mod sibling; #[path="../../outside"] mod inner {
+| mod nested { use super::super::sibling::X; } }
++ src/wrap/sibling.rs [no-newline]
+| pub struct X;
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file src/lib.rs rust production lines 1 tokens 6
+file src/sibling.rs rust production lines 0 tokens 0
+file src/wrap.rs rust production lines 2 tokens 26
+  import graph rust:root wrap::inner::nested wrap::sibling 2
+file src/wrap/sibling.rs rust production lines 1 tokens 4
+
+== rust first unconditional path shadows later cfg attr (False)
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ src/decoy.rs
++ src/lib.rs [no-newline]
+| #[path="real.rs"] #[cfg_attr(flag, path="decoy.rs")] mod picked; mod target0 { pub struct Item; }
++ src/picked.rs
++ src/real.rs [no-newline]
+| use crate::target0::Item;
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/decoy.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 1 tokens 28
+file src/picked.rs rust production lines 0 tokens 0
+file src/real.rs rust production lines 1 tokens 7
+  import graph rust:root picked target0 1
+
+== rust first unconditional path shadows later cfg attr (True)
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ src/decoy/picked.rs
++ src/inner/picked.rs
++ src/lib.rs [no-newline]
+| #[path="real"] #[cfg_attr(flag, path="decoy")] mod inner { mod picked; } mod target0 { pub struct Item; }
++ src/real/picked.rs [no-newline]
+| use crate::target0::Item;
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/decoy/picked.rs rust production lines 0 tokens 0
+file src/inner/picked.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 1 tokens 32
+file src/real/picked.rs rust production lines 1 tokens 7
+  import graph rust:root inner::picked target0 1
+
+== rust implicit root keeps physical leaf (lib.rs)
++ leaf.rs [no-newline]
+| use crate::Item;
++ lib.rs [no-newline]
+| mod leaf; pub struct Item;
++ src/unused.rs
+label same
+exit 0
+file leaf.rs rust production lines 1 tokens 5
+  import graph rust:root leaf crate 1
+file lib.rs rust production lines 1 tokens 7
+file src/unused.rs rust production lines 0 tokens 0
+
+== rust implicit root keeps physical leaf (main.rs)
++ leaf.rs [no-newline]
+| use crate::Item;
++ main.rs [no-newline]
+| mod leaf; pub struct Item;
++ src/unused.rs
+label same
+exit 0
+file leaf.rs rust production lines 1 tokens 5
+  import graph rust:root leaf crate 1
+file main.rs rust production lines 1 tokens 7
+file src/unused.rs rust production lines 0 tokens 0
+
+== rust implicit root keeps physical leaf (src/lib.rs)
++ leaf.rs
++ src/leaf.rs [no-newline]
+| use crate::Item;
++ src/lib.rs [no-newline]
+| mod leaf; pub struct Item;
++ src/unused.rs
+label same
+exit 0
+file leaf.rs rust production lines 0 tokens 0
+file src/leaf.rs rust production lines 1 tokens 5
+  import graph rust:root leaf crate 1
+file src/lib.rs rust production lines 1 tokens 7
+file src/unused.rs rust production lines 0 tokens 0
+
+== rust include literal nonliteral and unowned crate user
++ Cargo.toml
+| [package]
+| name = "demo"
++ src/included.rs
+| use crate::secret::X;
++ src/lib.rs
+| pub mod secret;
+| include!("included.rs");
+| include!(concat!(env!("OUT_DIR"), "/x.rs"));
++ src/secret.rs
+| pub const X: u8 = 1;
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file src/included.rs rust production lines 1 tokens 7
+file src/lib.rs rust production lines 3 tokens 26
+file src/secret.rs rust production lines 1 tokens 8
+
+== rust include qualifiers are physical and local enum uses are resolved (::core::)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
++ shared.rs
++ src/lib.rs [no-newline]
+| use E::Variant;
+| enum E { Variant }
+| mod inner { use E::Variant; enum E { Variant } }
+| use Unknown::Variant;
+| use ::E::Variant;
+| ::core::
+|     include!("../shared.rs");
+| other::include!("ignore.rs");
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file shared.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 8 tokens 52
+
+== rust include qualifiers are physical and local enum uses are resolved (::std::)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
++ shared.rs
++ src/lib.rs [no-newline]
+| use E::Variant;
+| enum E { Variant }
+| mod inner { use E::Variant; enum E { Variant } }
+| use Unknown::Variant;
+| use ::E::Variant;
+| ::std::
+|     include!("../shared.rs");
+| other::include!("ignore.rs");
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file shared.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 8 tokens 52
+
+== rust include qualifiers are physical and local enum uses are resolved
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
++ shared.rs
++ src/lib.rs [no-newline]
+| use E::Variant;
+| enum E { Variant }
+| mod inner { use E::Variant; enum E { Variant } }
+| use Unknown::Variant;
+| use ::E::Variant;
+| include!("../shared.rs");
+| other::include!("ignore.rs");
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file shared.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 7 tokens 49
+
+== rust include qualifiers are physical and local enum uses are resolved (core::)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
++ shared.rs
++ src/lib.rs [no-newline]
+| use E::Variant;
+| enum E { Variant }
+| mod inner { use E::Variant; enum E { Variant } }
+| use Unknown::Variant;
+| use ::E::Variant;
+| core::
+|     include!("../shared.rs");
+| other::include!("ignore.rs");
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file shared.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 8 tokens 51
+
+== rust include qualifiers are physical and local enum uses are resolved (std::)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
++ shared.rs
++ src/lib.rs [no-newline]
+| use E::Variant;
+| enum E { Variant }
+| mod inner { use E::Variant; enum E { Variant } }
+| use Unknown::Variant;
+| use ::E::Variant;
+| std::
+|     include!("../shared.rs");
+| other::include!("ignore.rs");
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file shared.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 8 tokens 51
+
+== rust inline cfg attr keeps physical and conventional branches
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ src/inner/leaf.rs
++ src/lib.rs [no-newline]
+| mod outer; mod target0 { pub struct Item; } mod target1 { pub struct Item; }
++ src/outer.rs [no-newline]
+| #[cfg_attr(unix, path = "sub")] mod inner { mod leaf; }
++ src/outer/inner/leaf.rs [no-newline]
+| use crate::target1::Item;
++ src/outer/sub/leaf.rs
++ src/sub/leaf.rs [no-newline]
+| use crate::target0::Item;
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/inner/leaf.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 1 tokens 19
+file src/outer.rs rust production lines 1 tokens 18
+file src/outer/inner/leaf.rs rust production lines 1 tokens 7
+  import graph rust:root outer::inner::leaf target1 1
+file src/outer/sub/leaf.rs rust production lines 0 tokens 0
+file src/sub/leaf.rs rust production lines 1 tokens 7
+  import graph rust:root outer::inner::leaf target0 1
+
+== rust inline current or root directory (lib.rs-.-leaf.rs)
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="lib.rs"
++ inner/leaf.rs
++ leaf.rs [no-newline]
+| use crate::target0::Item;
++ lib.rs [no-newline]
+| #[path = "."] mod inner { mod leaf; } mod target0 { pub struct Item; }
++ src/inner/leaf.rs
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file inner/leaf.rs rust production lines 0 tokens 0
+file leaf.rs rust production lines 1 tokens 7
+  import graph rust:root inner::leaf target0 1
+file lib.rs rust production lines 1 tokens 21
+file src/inner/leaf.rs rust production lines 0 tokens 0
+
+== rust inline current or root directory (src/lib.rs--src/leaf.rs)
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ inner/leaf.rs
++ src/inner/leaf.rs
++ src/leaf.rs [no-newline]
+| use crate::target0::Item;
++ src/lib.rs [no-newline]
+| #[path = ""] mod inner { mod leaf; } mod target0 { pub struct Item; }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file inner/leaf.rs rust production lines 0 tokens 0
+file src/inner/leaf.rs rust production lines 0 tokens 0
+file src/leaf.rs rust production lines 1 tokens 7
+  import graph rust:root inner::leaf target0 1
+file src/lib.rs rust production lines 1 tokens 21
+
+== rust inline current or root directory (sub/lib.rs-..-leaf.rs)
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="sub/lib.rs"
++ inner/leaf.rs
++ leaf.rs [no-newline]
+| use crate::target0::Item;
++ src/inner/leaf.rs
++ sub/lib.rs [no-newline]
+| #[path = ".."] mod inner { mod leaf; } mod target0 { pub struct Item; }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file inner/leaf.rs rust production lines 0 tokens 0
+file leaf.rs rust production lines 1 tokens 7
+  import graph rust:root inner::leaf target0 1
+file src/inner/leaf.rs rust production lines 0 tokens 0
+file sub/lib.rs rust production lines 1 tokens 21
+
+== rust inline parent in ordinary file
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ src/lib.rs [no-newline]
+| mod sub { mod a; } mod target0 { pub struct Item; }
++ src/other/leaf.rs [no-newline]
+| use crate::target0::Item;
++ src/sub/a.rs [no-newline]
+| #[path = "../other"] mod inner { mod leaf; }
++ src/sub/other/leaf.rs
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/lib.rs rust production lines 1 tokens 15
+file src/other/leaf.rs rust production lines 1 tokens 7
+  import graph rust:root sub::a::inner::leaf target0 1
+file src/sub/a.rs rust production lines 1 tokens 13
+file src/sub/other/leaf.rs rust production lines 0 tokens 0
+
+== rust inline path in ordinary file uses physical directory
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ src/lib.rs [no-newline]
+| mod outer; mod target0 { pub struct Item; } mod target1 { pub struct Item; }
++ src/outer.rs [no-newline]
+| #[path = "sub"] mod inner { mod leaf; #[path = "a.rs"] mod picked; }
++ src/outer/sub/a.rs
++ src/outer/sub/leaf.rs
++ src/sub/a.rs [no-newline]
+| use crate::target1::Item;
++ src/sub/leaf.rs [no-newline]
+| use crate::target0::Item;
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/lib.rs rust production lines 1 tokens 19
+file src/outer.rs rust production lines 1 tokens 22
+file src/outer/sub/a.rs rust production lines 0 tokens 0
+file src/outer/sub/leaf.rs rust production lines 0 tokens 0
+file src/sub/a.rs rust production lines 1 tokens 7
+  import graph rust:root outer::inner::picked target1 1
+file src/sub/leaf.rs rust production lines 1 tokens 7
+  import graph rust:root outer::inner::leaf target0 1
+
+== rust invalid module paths cannot bind decoys (-#[path = \"\"] mod foo;-operands0)
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
++ foo.rs
++ ghost.rs
++ src/foo.rs
++ src/lib.rs [no-newline]
+| #[path = ""] mod foo;
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file foo.rs rust production lines 0 tokens 0
+file ghost.rs rust production lines 0 tokens 0
+file src/foo.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 1 tokens 9
+
+== rust invalid module paths cannot bind decoys (-#[path = \"../../ghost.rs\"] mod foo;-operands2)
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
++ foo.rs
++ ghost.rs
++ src/foo.rs
++ src/lib.rs [no-newline]
+| #[path = "../../ghost.rs"] mod foo;
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file foo.rs rust production lines 0 tokens 0
+file ghost.rs rust production lines 0 tokens 0
+file src/foo.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 1 tokens 9
+
+== rust invalid module paths cannot bind decoys (-#[path = \"../../outside\"] mod inner { mod foo; #[path = \"foo.rs\"] mod picke)
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
++ foo.rs
++ ghost.rs
++ src/foo.rs
++ src/lib.rs [no-newline]
+| #[path = "../../outside"] mod inner { mod foo; #[path = "foo.rs"] mod picked; }
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file foo.rs rust production lines 0 tokens 0
+file ghost.rs rust production lines 0 tokens 0
+file src/foo.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 1 tokens 22
+
+== rust invalid module paths cannot bind decoys (-#[path = \"ghost.rs\"] mod foo;-operands1)
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
++ foo.rs
++ ghost.rs
++ src/foo.rs
++ src/lib.rs [no-newline]
+| #[path = "ghost.rs"] mod foo;
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file foo.rs rust production lines 0 tokens 0
+file ghost.rs rust production lines 0 tokens 0
+file src/foo.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 1 tokens 9
+
+== rust invalid module paths cannot bind decoys (\ [lib]\ path=\"src/lib.rs\"-#[path = \"\"] mod foo;-operands0)
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ foo.rs
++ ghost.rs
++ src/foo.rs
++ src/lib.rs [no-newline]
+| #[path = ""] mod foo;
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file foo.rs rust production lines 0 tokens 0
+file ghost.rs rust production lines 0 tokens 0
+file src/foo.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 1 tokens 9
+
+== rust invalid module paths cannot bind decoys (\ [lib]\ path=\"src/lib.rs\"-#[path = \"../../ghost.rs\"] mod foo;-operands2)
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ foo.rs
++ ghost.rs
++ src/foo.rs
++ src/lib.rs [no-newline]
+| #[path = "../../ghost.rs"] mod foo;
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file foo.rs rust production lines 0 tokens 0
+file ghost.rs rust production lines 0 tokens 0
+file src/foo.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 1 tokens 9
+
+== rust invalid module paths cannot bind decoys (\ [lib]\ path=\"src/lib.rs\"-#[path = \"../../outside\"] mod inner { mod foo; #[)
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ foo.rs
++ ghost.rs
++ src/foo.rs
++ src/lib.rs [no-newline]
+| #[path = "../../outside"] mod inner { mod foo; #[path = "foo.rs"] mod picked; }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file foo.rs rust production lines 0 tokens 0
+file ghost.rs rust production lines 0 tokens 0
+file src/foo.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 1 tokens 22
+
+== rust invalid module paths cannot bind decoys (\ [lib]\ path=\"src/lib.rs\"-#[path = \"ghost.rs\"] mod foo;-operands1)
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ foo.rs
++ ghost.rs
++ src/foo.rs
++ src/lib.rs [no-newline]
+| #[path = "ghost.rs"] mod foo;
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file foo.rs rust production lines 0 tokens 0
+file ghost.rs rust production lines 0 tokens 0
+file src/foo.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 1 tokens 9
+
+== rust macro braces never strip cfg test suppressions
++ src/lib.rs
+| m!{
+|     #[cfg(test)]
+|     mod p {
+|         #[allow(dead_code)]
+|         fn inside_macro() {}
+|     }
+| }
+| macro_rules! g {
+|     () => {
+|         #[cfg(test)]
+|         mod q {
+|             #[allow(unused_variables)]
+|             fn inside_macro_rules() {}
+|         }
+|     };
+| }
+| #[cfg(test)]
+| mod real_tests {
+|     #[allow(dead_code)]
+|     fn stripped() {}
+| }
+label same
+exit 0
+file src/lib.rs rust production lines 21 tokens 63
+  function ::mod:p::inside_macro lines 5-5 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 4 #[allow] dead_code rust:root
+  suppression 12 #[allow] unused_variables rust:root
+
+== rust macro rules metavariables and concrete paths
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/caller.rs
+| pub mod local { pub struct Item; }
+| macro_rules! bind {
+|     ($m:ident) => {
+|         pub use $m::Item;
+|         pub fn value() -> crate::shared::Item { crate::shared::Item }
+|     };
+| }
+| bind!(local);
++ src/lib.rs [no-newline]
+| pub mod caller; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item;
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/caller.rs rust production lines 8 tokens 55
+  import graph rust:root caller shared 5
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 4
+
+== rust malformed unicode escapes never crash and fail closed
++ Cargo.toml
+| [package]
+| name = "demo"
++ src/lib.rs
+| #[path = "\u{100000000}"]
+| mod m;
+| include!("\u{100000000}");
+| include!("\u{110000}");
+| include!("\u{____}");
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file src/lib.rs rust production lines 5 tokens 27
+
+== rust nonroot lib and main have stem directories (lib)
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ src/lib.rs [no-newline]
+| mod ns { mod lib; } mod target0 { pub struct Item; }
++ src/ns/child.rs
++ src/ns/lib.rs [no-newline]
+| mod child;
++ src/ns/lib/child.rs [no-newline]
+| use crate::target0::Item;
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/lib.rs rust production lines 1 tokens 15
+file src/ns/child.rs rust production lines 0 tokens 0
+file src/ns/lib.rs rust production lines 1 tokens 3
+file src/ns/lib/child.rs rust production lines 1 tokens 7
+  import graph rust:root ns::lib::child target0 1
+
+== rust nonroot lib and main have stem directories (main)
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ src/lib.rs [no-newline]
+| mod ns { mod main; } mod target0 { pub struct Item; }
++ src/ns/child.rs
++ src/ns/main.rs [no-newline]
+| mod child;
++ src/ns/main/child.rs [no-newline]
+| use crate::target0::Item;
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/lib.rs rust production lines 1 tokens 15
+file src/ns/child.rs rust production lines 0 tokens 0
+file src/ns/main.rs rust production lines 1 tokens 3
+file src/ns/main/child.rs rust production lines 1 tokens 7
+  import graph rust:root ns::main::child target0 1
+
+== rust path dependencies respect library names and renames (my_shared = {path = \"../shared\"}-shared_lib)
++ caller/Cargo.toml
+| [package]
+| name = "caller"
+| version = "0.1.0"
+| edition = "2021"
+| [dependencies]
+| my_shared = {path = "../shared"}
++ caller/src/lib.rs [no-newline]
+| pub use shared_lib::value;
++ shared/Cargo.toml
+| [package]
+| name = "my_shared"
+| version = "0.1.0"
+| edition = "2021"
+| [lib]
+| name = "shared_lib"
++ shared/src/lib.rs [no-newline]
+| pub fn value() -> u8 { 7 }
+label same
+exit 0
+file caller/Cargo.toml rust manifest lines 6 tokens 0
+file caller/src/lib.rs rust production lines 1 tokens 6
+file shared/Cargo.toml rust manifest lines 6 tokens 0
+file shared/src/lib.rs rust production lines 1 tokens 10
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust path dependencies respect library names and renames (renamed = {package = \"my_shared\", path = \"../shared\"}-renamed)
++ caller/Cargo.toml
+| [package]
+| name = "caller"
+| version = "0.1.0"
+| edition = "2021"
+| [dependencies]
+| renamed = {package = "my_shared", path = "../shared"}
++ caller/src/lib.rs [no-newline]
+| pub use renamed::value;
++ shared/Cargo.toml
+| [package]
+| name = "my_shared"
+| version = "0.1.0"
+| edition = "2021"
+| [lib]
+| name = "shared_lib"
++ shared/src/lib.rs [no-newline]
+| pub fn value() -> u8 { 7 }
+label same
+exit 0
+file caller/Cargo.toml rust manifest lines 6 tokens 0
+file caller/src/lib.rs rust production lines 1 tokens 6
+file shared/Cargo.toml rust manifest lines 6 tokens 0
+file shared/src/lib.rs rust production lines 1 tokens 10
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust path literal selects physical file (cfg_attr(unix, path = \"foo.rs\"))
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ foo.rs
++ src/foo.rs [no-newline]
+| use crate::target0::Item;
++ src/lib.rs [no-newline]
+| #[cfg_attr(unix, path = "foo.rs")] mod picked; mod target0 { pub struct Item; }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file foo.rs rust production lines 0 tokens 0
+file src/foo.rs rust production lines 1 tokens 7
+  import graph rust:root picked target0 1
+file src/lib.rs rust production lines 1 tokens 22
+
+== rust path literal selects physical file (path = \"\\\\x66oo.rs\")
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ foo.rs
++ src/foo.rs [no-newline]
+| use crate::target0::Item;
++ src/lib.rs [no-newline]
+| #[path = "\x66oo.rs"] mod picked; mod target0 { pub struct Item; }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file foo.rs rust production lines 0 tokens 0
+file src/foo.rs rust production lines 1 tokens 7
+  import graph rust:root picked target0 1
+file src/lib.rs rust production lines 1 tokens 17
+
+== rust path literal selects physical file (r#path = \"foo.rs\")
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ foo.rs
++ src/foo.rs [no-newline]
+| use crate::target0::Item;
++ src/lib.rs [no-newline]
+| #[r#path = "foo.rs"] mod picked; mod target0 { pub struct Item; }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file foo.rs rust production lines 0 tokens 0
+file src/foo.rs rust production lines 1 tokens 7
+  import graph rust:root picked target0 1
+file src/lib.rs rust production lines 1 tokens 17
+
+== rust precise captures preserve function body paths
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2024"
++ src/caller.rs
+| pub struct T;
+| pub fn get<T>() -> impl Copy + use<T> { crate::shared::value() }
+| pub fn text<'a>(x: &'a str) -> impl core::fmt::Display + use<'a> { x }
++ src/lib.rs [no-newline]
+| pub mod shared; pub mod caller;
++ src/shared.rs [no-newline]
+| pub fn value() -> u8 { 7 }
+label same
+decided: `use<T>` in a return type is no import, so the body behind it counts
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/caller.rs rust production lines 3 tokens 60
+  function ::get lines 2-2 statements 1 tokens 7 weight 7 body aa1b1975c069
+  function ::text lines 3-3 statements 0 tokens 1 weight 0 body e3b0c44298fc
+  import graph rust:root caller shared 2
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 10
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust production graph path module uses sibling child
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| [lib]
+| path="src/lib.rs"
++ child.rs [no-newline]
+| use crate::wrapper::Item;
++ other.rs [no-newline]
+| mod child;
++ other/child.rs
++ src/lib.rs [no-newline]
+| mod wrapper;
++ src/wrapper.rs [no-newline]
+| pub struct Item; #[path = "../other.rs"] mod other;
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file child.rs rust production lines 1 tokens 7
+  import graph rust:root wrapper::other::child wrapper 1
+file other.rs rust production lines 1 tokens 3
+file other/child.rs rust production lines 0 tokens 0
+file src/lib.rs rust production lines 1 tokens 3
+file src/wrapper.rs rust production lines 1 tokens 13
+
+== rust qualified prelude paths and attributes
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/caller.rs
+| #![cfg_attr(any(), crate::shared::inner)]
+| #[allow(dead_code)]
+| #[derive(Debug)]
+| struct Plain;
+| #[derive(std::fmt::Debug)]
+| pub struct Derived;
+| #[cfg(any())]
+| #[crate::shared::outer]
+| struct Conditional;
+| pub fn text() -> std::string::String { ::std::string::String::from("hi") }
++ src/lib.rs [no-newline]
+| pub mod shared; pub mod caller;
++ src/shared.rs
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/caller.rs rust production lines 10 tokens 92
+  function ::text lines 10-10 statements 1 tokens 11 weight 11 body d7d3ebb8ae18
+  import graph rust:root caller shared 1
+  suppression 2 #[allow] dead_code rust:root
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 0 tokens 0
+
+== rust block alias and local module keep absolute prelude
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| pub mod core { pub fn value() -> u8 { 2 } }
+| pub fn value() -> u8 {
+|     let _ = ::std::string::String::new();
+|     { use crate::shared as std; let _ = std::value(); }
+|     let _ = std::string::String::new();
+|     core::value()
+| }
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 7 tokens 74
+  function ::mod:core::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+  function ::value lines 2-7 statements 3 tokens 50 weight 36 body 0358434bcde0
+  import graph rust:root app app::core 6
+  import graph rust:root app shared 4
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust extern crate self alias
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| extern crate self as demo; pub use demo::shared::Item;
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 1 tokens 14
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust hygienic crate paths (#[macro_export] -pub fn value() -> u8 { $crate::shared::value() })
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| #[macro_export] macro_rules! bind { () => { pub fn value() -> u8 { $crate::shared::value() } }; } bind!();
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 1 tokens 37
+  import graph rust:root app shared 1
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust hygienic crate paths (#[macro_export] -pub use $crate::shared::Item;)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| #[macro_export] macro_rules! bind { () => { pub use $crate::shared::Item; }; } bind!();
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 1 tokens 29
+  import graph rust:root app shared 1
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust hygienic crate paths (#[macro_export] -pub use $crate::{shared::Item};)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| #[macro_export] macro_rules! bind { () => { pub use $crate::{shared::Item}; }; } bind!();
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 1 tokens 31
+  import graph rust:root app shared 1
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust hygienic crate paths (-pub fn value() -> u8 { $crate::shared::value() })
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| macro_rules! bind { () => { pub fn value() -> u8 { $crate::shared::value() } }; } bind!();
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 1 tokens 33
+  import graph rust:root app shared 1
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust hygienic crate paths (-pub use $crate::shared::Item;)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| macro_rules! bind { () => { pub use $crate::shared::Item; }; } bind!();
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 1 tokens 25
+  import graph rust:root app shared 1
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust hygienic crate paths (-pub use $crate::{shared::Item};)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| macro_rules! bind { () => { pub use $crate::{shared::Item}; }; } bind!();
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 1 tokens 27
+  import graph rust:root app shared 1
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust imported module named core
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| use crate::core; pub fn value() -> u8 { core::value() }
++ src/core.rs [no-newline]
+| pub fn value() -> u8 { 7 }
++ src/lib.rs [no-newline]
+| pub mod app; pub mod core;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 1 tokens 19
+  function ::value lines 1-1 statements 0 tokens 5 weight 0 body e3b0c44298fc
+  import graph rust:root app core 1
+file src/core.rs rust production lines 1 tokens 10
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust inline module path
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| use crate::util::hidden::value; pub fn demo() -> u8 { value() + crate::util::hidden::value() }
++ src/lib.rs [no-newline]
+| #[path = "selected"] pub mod util { pub mod hidden; } pub mod app;
++ src/selected/hidden.rs [no-newline]
+| pub fn value() -> u8 { 7 }
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 1 tokens 31
+  function ::demo lines 1-1 statements 1 tokens 13 weight 13 body ec5c46a267bb
+  import graph rust:root app util::hidden 1
+file src/lib.rs rust production lines 1 tokens 19
+file src/selected/hidden.rs rust production lines 1 tokens 10
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust local prelude aliases (alloc)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| use crate::shared as alloc; pub fn value() -> u8 { alloc::value() }
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 1 tokens 21
+  function ::value lines 1-1 statements 0 tokens 5 weight 0 body e3b0c44298fc
+  import graph rust:root app shared 1
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust local prelude aliases (core)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| use crate::shared as core; pub fn value() -> u8 { core::value() }
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 1 tokens 21
+  function ::value lines 1-1 statements 0 tokens 5 weight 0 body e3b0c44298fc
+  import graph rust:root app shared 1
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust local prelude aliases (proc_macro)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| use crate::shared as proc_macro; pub fn value() -> u8 { proc_macro::value() }
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 1 tokens 21
+  function ::value lines 1-1 statements 0 tokens 5 weight 0 body e3b0c44298fc
+  import graph rust:root app shared 1
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust local prelude aliases (std)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| use crate::shared as std; pub fn value() -> u8 { std::value() }
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 1 tokens 21
+  function ::value lines 1-1 statements 0 tokens 5 weight 0 body e3b0c44298fc
+  import graph rust:root app shared 1
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust macro matchers and metavariables
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs
+| pub struct Foo;
+| macro_rules! make {
+|     (use $x:ident) => { pub fn value() -> u8 { crate::shared::value() } };
+|     ($f:expr, $m:ident) => { include!($f); mod $m; pub use $m::Item; };
+| }
+| make!(use Foo);
+| pub const LABEL: &str = stringify!(use unknown::Item; mod unknown;);
+| macro_rules! with_helper { () => { mod helper; }; }
+| with_helper!();
++ src/app/helper.rs [no-newline]
+| pub struct Helper;
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+decided: a macro that the file calls puts the paths of its body into the file
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 9 tokens 115
+  import graph rust:root app shared 3
+file src/app/helper.rs rust production lines 1 tokens 4
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust prelude includes and trailing comma (::r#core::prelude::rust_2021::r#include)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| ::r#core::prelude::rust_2021::r#include!("included.rs",);
++ src/included.rs [no-newline]
+| pub const VALUE: u8 = 4;
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 1 tokens 14
+file src/included.rs rust production lines 1 tokens 8
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust prelude includes and trailing comma (core::prelude::v1::include)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| core::prelude::v1::include!("included.rs",);
++ src/included.rs [no-newline]
+| pub const VALUE: u8 = 4;
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 1 tokens 13
+file src/included.rs rust production lines 1 tokens 8
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust prelude includes and trailing comma (include)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| include!("included.rs",);
++ src/included.rs [no-newline]
+| pub const VALUE: u8 = 4;
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 1 tokens 7
+file src/included.rs rust production lines 1 tokens 8
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust prelude includes and trailing comma (std::prelude::v1::include)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs [no-newline]
+| std::prelude::v1::include!("included.rs",);
++ src/included.rs [no-newline]
+| pub const VALUE: u8 = 4;
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 1 tokens 13
+file src/included.rs rust production lines 1 tokens 8
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust metavariable use prefix and cfg std alias
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs
+| macro_rules! reexport {
+|     ($x:ident, $a:ident) => {
+|         pub use crate::shared::$x;
+|         pub use $crate::shared::$x;
+|         pub use crate::shared::Item as $a;
+|     };
+| }
+| #[cfg(feature = "compat")]
+| use crate::shared as std;
+| pub fn id() -> u32 { std::process::id() }
++ src/lib.rs [no-newline]
+| pub mod app; pub mod shared;
++ src/shared.rs [no-newline]
+| pub struct Item; pub fn value() -> u8 { 7 }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 10 tokens 82
+  function ::id lines 10-10 statements 1 tokens 7 weight 7 body aa1b1975c069
+  import graph rust:root app shared 3
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 14
+  function ::value lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust metavariable use prefix and cfg std alias, text 2
++ Cargo.toml
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs
+| #[cfg(feature = "compat")]
+| use crate::shared as std;
+| pub fn id() -> u32 { std::process::id() }
++ src/lib.rs [no-newline]
+| pub mod shared; pub mod app;
++ src/shared.rs [no-newline]
+| pub mod process { pub fn id() -> u32 { 0 } }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 3 tokens 32
+  function ::id lines 3-3 statements 1 tokens 7 weight 7 body aa1b1975c069
+  import graph rust:root app shared 2
+file src/lib.rs rust production lines 1 tokens 8
+file src/shared.rs rust production lines 1 tokens 15
+  function ::mod:process::id lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust absolute macro metavar aliases and cfg attr
++ Cargo.toml
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs
+| macro_rules! m {
+|     ($m:ident, $std:ident, $x:ident) => {
+|         use ::$m::Item;
+|         use crate::shared as $std;
+|         use crate::inner::std::$x;
+|         let _ = std::process::id();
+|     };
+| }
++ src/inner.rs [no-newline]
+| pub mod std { pub fn item() {} }
++ src/lib.rs [no-newline]
+| pub mod shared; pub mod inner; pub mod app;
++ src/shared.rs [no-newline]
+| pub mod process { pub fn id() -> u32 { 0 } }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 8 tokens 61
+  import graph rust:root app inner::std 5
+  import graph rust:root app shared 4
+file src/inner.rs rust production lines 1 tokens 12
+  function ::mod:std::item lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file src/lib.rs rust production lines 1 tokens 12
+file src/shared.rs rust production lines 1 tokens 15
+  function ::mod:process::id lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust absolute macro metavar aliases and cfg attr, text 2
++ Cargo.toml
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs
+| #[cfg_attr(feature = "a", allow(unused_imports))]
+| use crate::shared as std;
+| pub fn always_local() -> u32 { std::process::id() }
++ src/inner.rs [no-newline]
+| pub mod std { pub fn item() {} }
++ src/lib.rs [no-newline]
+| pub mod shared; pub mod inner; pub mod app;
++ src/shared.rs [no-newline]
+| pub mod process { pub fn id() -> u32 { 0 } }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 3 tokens 37
+  function ::always_local lines 3-3 statements 1 tokens 7 weight 7 body aa1b1975c069
+  import graph rust:root app shared 2
+  suppression 1 #[allow] unused_imports rust:root
+file src/inner.rs rust production lines 1 tokens 12
+  function ::mod:std::item lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file src/lib.rs rust production lines 1 tokens 12
+file src/shared.rs rust production lines 1 tokens 15
+  function ::mod:process::id lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust absolute macro metavar aliases and cfg attr, text 3
++ Cargo.toml
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/app.rs
+| #[cfg_attr(feature = "a", cfg(unix))]
+| use crate::shared as std;
+| pub fn cond() -> u32 { std::process::id() }
++ src/inner.rs [no-newline]
+| pub mod std { pub fn item() {} }
++ src/lib.rs [no-newline]
+| pub mod shared; pub mod inner; pub mod app;
++ src/shared.rs [no-newline]
+| pub mod process { pub fn id() -> u32 { 0 } }
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/app.rs rust production lines 3 tokens 37
+  function ::cond lines 3-3 statements 1 tokens 7 weight 7 body aa1b1975c069
+  import graph rust:root app shared 2
+file src/inner.rs rust production lines 1 tokens 12
+  function ::mod:std::item lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file src/lib.rs rust production lines 1 tokens 12
+file src/shared.rs rust production lines 1 tokens 15
+  function ::mod:process::id lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust raw identifiers keep include and path targets (::r#std::r#include)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/caller.rs [no-newline]
+| ::r#std::r#include!("included.rs");
+| #[r#path = "selected.rs"] pub mod picked;
++ src/caller/picked.rs [no-newline]
+| pub struct Default;
++ src/included.rs [no-newline]
+| pub const VALUE: u8 = 4;
++ src/lib.rs [no-newline]
+| pub mod caller;
++ src/selected.rs [no-newline]
+| pub struct Selected;
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/caller.rs rust production lines 2 tokens 19
+file src/caller/picked.rs rust production lines 1 tokens 4
+file src/included.rs rust production lines 1 tokens 8
+file src/lib.rs rust production lines 1 tokens 4
+file src/selected.rs rust production lines 1 tokens 4
+
+== rust raw identifiers keep include and path targets (r#include)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/caller.rs [no-newline]
+| r#include!("included.rs");
+| #[r#path = "selected.rs"] pub mod picked;
++ src/caller/picked.rs [no-newline]
+| pub struct Default;
++ src/included.rs [no-newline]
+| pub const VALUE: u8 = 4;
++ src/lib.rs [no-newline]
+| pub mod caller;
++ src/selected.rs [no-newline]
+| pub struct Selected;
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/caller.rs rust production lines 2 tokens 16
+file src/caller/picked.rs rust production lines 1 tokens 4
+file src/included.rs rust production lines 1 tokens 8
+file src/lib.rs rust production lines 1 tokens 4
+file src/selected.rs rust production lines 1 tokens 4
+
+== rust raw identifiers keep include and path targets (r#std::include)
++ Cargo.toml [no-newline]
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| edition = "2021"
++ src/caller.rs [no-newline]
+| r#std::include!("included.rs");
+| #[r#path = "selected.rs"] pub mod picked;
++ src/caller/picked.rs [no-newline]
+| pub struct Default;
++ src/included.rs [no-newline]
+| pub const VALUE: u8 = 4;
++ src/lib.rs [no-newline]
+| pub mod caller;
++ src/selected.rs [no-newline]
+| pub struct Selected;
+label same
+exit 0
+file Cargo.toml rust manifest lines 4 tokens 0
+file src/caller.rs rust production lines 2 tokens 18
+file src/caller/picked.rs rust production lines 1 tokens 4
+file src/included.rs rust production lines 1 tokens 8
+file src/lib.rs rust production lines 1 tokens 4
+file src/selected.rs rust production lines 1 tokens 4
+
+== rust test wrapper forbidden sibling
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| autotests=false
+| [[test]]
+| name="wrapper"
+| path="tests/common/wrapper.rs"
++ tests/common/mod.rs
++ tests/common/wrapper.rs [no-newline]
+| #[path = "../foo.rs"] mod foo;
++ tests/foo.rs [no-newline]
+| mod common;
+label same
+exit 0
+file Cargo.toml rust manifest lines 6 tokens 0
+file tests/common/mod.rs rust test lines 0 tokens 0
+file tests/common/wrapper.rs rust test lines 1 tokens 0
+file tests/foo.rs rust test lines 1 tokens 0
+
+== rust test wrapper ignores stem directory decoy
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| autotests=false
+| [[test]]
+| name="wrapper"
+| path="tests/common/wrapper.rs"
++ tests/common/mod.rs
++ tests/common/wrapper.rs [no-newline]
+| #[path = "../foo.rs"] mod foo;
++ tests/foo.rs [no-newline]
+| mod common;
++ tests/foo/common.rs
+label same
+exit 0
+file Cargo.toml rust manifest lines 6 tokens 0
+file tests/common/mod.rs rust test lines 0 tokens 0
+file tests/common/wrapper.rs rust test lines 1 tokens 0
+file tests/foo.rs rust test lines 1 tokens 0
+file tests/foo/common.rs rust test lines 0 tokens 0
+
+== rust test wrapper inline and ordinary grandchildren
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| autotests=false
+| [[test]]
+| name="wrapper"
+| path="tests/common/wrapper.rs"
++ tests/child.rs [no-newline]
+| mod grandchild;
++ tests/child/grandchild.rs
++ tests/common/wrapper.rs [no-newline]
+| #[path = "../foo.rs"] mod foo;
++ tests/foo.rs [no-newline]
+| mod inner { mod leaf; } mod child;
++ tests/grandchild.rs
++ tests/inner/leaf.rs
+label same
+exit 0
+file Cargo.toml rust manifest lines 6 tokens 0
+file tests/child.rs rust test lines 1 tokens 0
+file tests/child/grandchild.rs rust test lines 0 tokens 0
+file tests/common/wrapper.rs rust test lines 1 tokens 0
+file tests/foo.rs rust test lines 1 tokens 0
+file tests/grandchild.rs rust test lines 0 tokens 0
+file tests/inner/leaf.rs rust test lines 0 tokens 0
+
+== rust test wrapper missing sibling stays unresolved
++ Cargo.toml [no-newline]
+| [package]
+| name="demo"
+| autotests=false
+| [[test]]
+| name="wrapper"
+| path="tests/common/wrapper.rs"
++ tests/common/wrapper.rs [no-newline]
+| #[path = "../foo.rs"] mod foo;
++ tests/foo.rs [no-newline]
+| mod common;
++ tests/foo/common.rs
+label same
+exit 0
+file Cargo.toml rust manifest lines 6 tokens 0
+file tests/common/wrapper.rs rust test lines 1 tokens 0
+file tests/foo.rs rust test lines 1 tokens 0
+file tests/foo/common.rs rust test lines 0 tokens 0
+
+== rust virtual workspace preserves implicit crate
++ Cargo.toml [no-newline]
+| [workspace]
+| members=["crates/a"]
++ crates/a/Cargo.toml [no-newline]
+| [package]
+| name="a"
++ crates/a/src/lib.rs
++ tools/helper/src/lib.rs [no-newline]
+| #![allow(dead_code)]
+label same
+exit 0
+file Cargo.toml rust manifest lines 2 tokens 0
+file crates/a/Cargo.toml rust manifest lines 2 tokens 0
+file crates/a/src/lib.rs rust production lines 0 tokens 0
+file tools/helper/src/lib.rs rust production lines 1 tokens 8
+  suppression 1 #![allow] dead_code rust:tools/helper
+
+== canonical skip identifiers across languages (tests/t.rs-#[cfg_attr(unix, r#ignore)]\ fn t() {}\)
++ a.rs
+| #[cfg_attr(unix, r#ignore)]
+| fn t() {}
+label same
+exit 0
+file a.rs rust production lines 2 tokens 15
+  function ::t lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 1 goodfence-test-skip-added Rust #[ignore] # [ cfg_attr ( unix , r#ignore ) ]
+
+== canonical skip identifiers across languages (tests/t.rs-#[r#ignore]\ fn t() {}\)
++ a.rs
+| #[r#ignore]
+| fn t() {}
+label same
+exit 0
+file a.rs rust production lines 2 tokens 10
+  function ::t lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 1 goodfence-test-skip-added Rust #[ignore] # [ r#ignore ]
+
+== 46 to 53 skip canonicalization and variants (tests/t.rs-#[test]\ fn a() {}\ -#[test]\ fn a() {\ #![ignore = \"reproducer: #1\)
++ a.rs
+| #[test]
+| fn a() {
+|   #![ignore = "reproducer: #1"]
+| }
+label same
+exit 0
+file a.rs rust production lines 4 tokens 17
+  function ::a lines 2-4 statements 0 tokens 7 weight 0 body e3b0c44298fc
+
+== 46 to 53 skip canonicalization and variants (tests/t.rs-#[test]\ fn a() {}\ -#[test]\ fn a() {\ #![ignore]\ }\ -1)
++ a.rs
+| #[test]
+| fn a() {
+|   #![ignore]
+| }
+label same
+exit 0
+file a.rs rust production lines 4 tokens 15
+  function ::a lines 2-4 statements 0 tokens 5 weight 0 body e3b0c44298fc
+  skip 3 goodfence-test-skip-added Rust #[ignore] # ! [ ignore ]
+
+== d skips matrix and negatives
++ a.rs [escaped]
+| #[test]
+| #\u000b[ignore]
+| fn f() {}
+label same
+decided: a vertical tab and U+2028 are white space in Rust, so they are no token
+# v0.18.0: file a.rs rust production lines 3 tokens 15
+exit 0
+file a.rs rust production lines 3 tokens 14
+  function ::f lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 2 goodfence-test-skip-added Rust #[ignore] # [ ignore ]
+
+== d skips matrix and negatives, text 2
++ a.rs [escaped]
+| #[test]
+| #\u2028[ignore]
+| fn f() {}
+label same
+decided: a vertical tab and U+2028 are white space in Rust, so they are no token
+# v0.18.0: file a.rs rust production lines 3 tokens 15
+exit 0
+file a.rs rust production lines 3 tokens 14
+  function ::f lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 2 goodfence-test-skip-added Rust #[ignore] # [ ignore ]
+
+== lexers emit canonical escaped identifiers as single tokens
++ a.rs [no-newline]
+| #[r#allow(dead_code)] #[r#ignore]
+label same
+exit 0
+file a.rs rust production lines 1 tokens 11
+  skip 1 goodfence-test-skip-added Rust #[ignore] # [ r#ignore ]
+  suppression 1 #[allow] dead_code rust:root
+
+== skip identity follows declared target and group members (tests/test.rs-#[test]\ #[ignore]\ fn old() {}\ #[test]\ fn next() {}\ -fn old() )
++ a.rs
+| #[test]
+| #[ignore]
+| #[test]
+| fn next() {}
+label same
+exit 0
+file a.rs rust production lines 4 tokens 18
+  function ::next lines 4-4 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 2 goodfence-test-skip-added Rust #[ignore] # [ ignore ]
+
+== skip identity follows declared target and group members (tests/test.rs-#[test]\ #[ignore]\ fn old() {}\ #[test]\ fn next() {}\ -fn old() ), text 2
++ a.rs
+| #[test]
+| #[ignore]
+| fn old() {}
+| #[test]
+| fn next() {}
+label same
+exit 0
+file a.rs rust production lines 5 tokens 24
+  function ::next lines 5-5 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::old lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 2 goodfence-test-skip-added Rust #[ignore] # [ ignore ]
+
+== skip identity ignores body edits and offsets (tests/test.rs-#[ignore]\ fn old() {\ assert_eq!(0, 1);\ }\)
++ a.rs
+|
+| #[ignore]
+| fn old() {
+|     assert_eq!(1, 1);
+| }
+label same
+exit 0
+file a.rs rust production lines 5 tokens 18
+  function ::old lines 3-5 statements 1 tokens 8 weight 8 body a535635e6142
+  skip 2 goodfence-test-skip-added Rust #[ignore] # [ ignore ]
+
+== skip identity ignores body edits and offsets (tests/test.rs-#[ignore]\ fn old() {\ assert_eq!(0, 1);\ }\), text 2
++ a.rs
+| #[ignore]
+| fn old() {
+|     assert_eq!(0, 1);
+| }
+label same
+exit 0
+file a.rs rust production lines 4 tokens 18
+  function ::old lines 2-4 statements 1 tokens 8 weight 8 body a535635e6142
+  skip 1 goodfence-test-skip-added Rust #[ignore] # [ ignore ]
+
+== clone detection resists local renaming (rust-crates/demo/src/lib.rs-initial_src0-clone_suffix0)
++ crates/demo/src/lib.rs
+| pub fn compute_alpha(lhs: &State, rhs: &State) -> i64 {
+|     let mut total: i64 = lhs.scale_factor() + rhs.offset_bias();
+|     if total.wrapping_add(1) > lhs.limit_1() { total = total.saturating_mul(rhs.weight_1()) + lhs.bias_1(); }
+|     if total.wrapping_add(2) > lhs.limit_2() { total = total.saturating_mul(rhs.weight_2()) + lhs.bias_2(); }
+|     if total.wrapping_add(3) > lhs.limit_3() { total = total.saturating_mul(rhs.weight_3()) + lhs.bias_3(); }
+|     if total.wrapping_add(4) > lhs.limit_4() { total = total.saturating_mul(rhs.weight_4()) + lhs.bias_4(); }
+|     if total.wrapping_add(5) > lhs.limit_5() { total = total.saturating_mul(rhs.weight_5()) + lhs.bias_5(); }
+|     if total.wrapping_add(6) > lhs.limit_6() { total = total.saturating_mul(rhs.weight_6()) + lhs.bias_6(); }
+|     if total.wrapping_add(7) > lhs.limit_7() { total = total.saturating_mul(rhs.weight_7()) + lhs.bias_7(); }
+|     if total.wrapping_add(8) > lhs.limit_8() { total = total.saturating_mul(rhs.weight_8()) + lhs.bias_8(); }
+|     if total.wrapping_add(9) > lhs.limit_9() { total = total.saturating_mul(rhs.weight_9()) + lhs.bias_9(); }
+|     if total.wrapping_add(10) > lhs.limit_10() { total = total.saturating_mul(rhs.weight_10()) + lhs.bias_10(); }
+|     if total.wrapping_add(11) > lhs.limit_11() { total = total.saturating_mul(rhs.weight_11()) + lhs.bias_11(); }
+|     if total.wrapping_add(12) > lhs.limit_12() { total = total.saturating_mul(rhs.weight_12()) + lhs.bias_12(); }
+|     if total.wrapping_add(13) > lhs.limit_13() { total = total.saturating_mul(rhs.weight_13()) + lhs.bias_13(); }
+|     if total.wrapping_add(14) > lhs.limit_14() { total = total.saturating_mul(rhs.weight_14()) + lhs.bias_14(); }
+|     if total.wrapping_add(15) > lhs.limit_15() { total = total.saturating_mul(rhs.weight_15()) + lhs.bias_15(); }
+|     total.clamp_range(lhs.min_val(), rhs.max_val())
+| }
+label same
+exit 0
+file crates/demo/src/lib.rs rust production lines 19 tokens 562
+  function ::compute_alpha lines 1-19 statements 32 tokens 544 weight 529 body f56ddb8b1af0
+
+== clone detection resists local renaming (rust-crates/demo/src/lib.rs-initial_src0-clone_suffix0), text 2
++ a.rs
+| pub fn compute_alpha(lhs: &State, rhs: &State) -> i64 {
+|     let mut total: i64 = lhs.scale_factor() + rhs.offset_bias();
+|     if total.wrapping_add(1) > lhs.limit_1() { total = total.saturating_mul(rhs.weight_1()) + lhs.bias_1(); }
+|     if total.wrapping_add(2) > lhs.limit_2() { total = total.saturating_mul(rhs.weight_2()) + lhs.bias_2(); }
+|     if total.wrapping_add(3) > lhs.limit_3() { total = total.saturating_mul(rhs.weight_3()) + lhs.bias_3(); }
+|     if total.wrapping_add(4) > lhs.limit_4() { total = total.saturating_mul(rhs.weight_4()) + lhs.bias_4(); }
+|     if total.wrapping_add(5) > lhs.limit_5() { total = total.saturating_mul(rhs.weight_5()) + lhs.bias_5(); }
+|     if total.wrapping_add(6) > lhs.limit_6() { total = total.saturating_mul(rhs.weight_6()) + lhs.bias_6(); }
+|     if total.wrapping_add(7) > lhs.limit_7() { total = total.saturating_mul(rhs.weight_7()) + lhs.bias_7(); }
+|     if total.wrapping_add(8) > lhs.limit_8() { total = total.saturating_mul(rhs.weight_8()) + lhs.bias_8(); }
+|     if total.wrapping_add(9) > lhs.limit_9() { total = total.saturating_mul(rhs.weight_9()) + lhs.bias_9(); }
+|     if total.wrapping_add(10) > lhs.limit_10() { total = total.saturating_mul(rhs.weight_10()) + lhs.bias_10(); }
+|     if total.wrapping_add(11) > lhs.limit_11() { total = total.saturating_mul(rhs.weight_11()) + lhs.bias_11(); }
+|     if total.wrapping_add(12) > lhs.limit_12() { total = total.saturating_mul(rhs.weight_12()) + lhs.bias_12(); }
+|     if total.wrapping_add(13) > lhs.limit_13() { total = total.saturating_mul(rhs.weight_13()) + lhs.bias_13(); }
+|     if total.wrapping_add(14) > lhs.limit_14() { total = total.saturating_mul(rhs.weight_14()) + lhs.bias_14(); }
+|     if total.wrapping_add(15) > lhs.limit_15() { total = total.saturating_mul(rhs.weight_15()) + lhs.bias_15(); }
+|     total.clamp_range(lhs.min_val(), rhs.max_val())
+| }
+label same
+exit 0
+file a.rs rust production lines 19 tokens 562
+  function ::compute_alpha lines 1-19 statements 32 tokens 544 weight 529 body f56ddb8b1af0
+
+== clone detection resists local renaming (rust-crates/demo/src/lib.rs-initial_src0-clone_suffix0), text 3
++ crates/demo/src/lib.rs
+| pub fn compute_alpha(lhs: &State, rhs: &State) -> i64 {
+|     let mut total: i64 = lhs.scale_factor() + rhs.offset_bias();
+|     if total.wrapping_add(1) > lhs.limit_1() { total = total.saturating_mul(rhs.weight_1()) + lhs.bias_1(); }
+|     if total.wrapping_add(2) > lhs.limit_2() { total = total.saturating_mul(rhs.weight_2()) + lhs.bias_2(); }
+|     if total.wrapping_add(3) > lhs.limit_3() { total = total.saturating_mul(rhs.weight_3()) + lhs.bias_3(); }
+|     if total.wrapping_add(4) > lhs.limit_4() { total = total.saturating_mul(rhs.weight_4()) + lhs.bias_4(); }
+|     if total.wrapping_add(5) > lhs.limit_5() { total = total.saturating_mul(rhs.weight_5()) + lhs.bias_5(); }
+|     if total.wrapping_add(6) > lhs.limit_6() { total = total.saturating_mul(rhs.weight_6()) + lhs.bias_6(); }
+|     if total.wrapping_add(7) > lhs.limit_7() { total = total.saturating_mul(rhs.weight_7()) + lhs.bias_7(); }
+|     if total.wrapping_add(8) > lhs.limit_8() { total = total.saturating_mul(rhs.weight_8()) + lhs.bias_8(); }
+|     if total.wrapping_add(9) > lhs.limit_9() { total = total.saturating_mul(rhs.weight_9()) + lhs.bias_9(); }
+|     if total.wrapping_add(10) > lhs.limit_10() { total = total.saturating_mul(rhs.weight_10()) + lhs.bias_10(); }
+|     if total.wrapping_add(11) > lhs.limit_11() { total = total.saturating_mul(rhs.weight_11()) + lhs.bias_11(); }
+|     if total.wrapping_add(12) > lhs.limit_12() { total = total.saturating_mul(rhs.weight_12()) + lhs.bias_12(); }
+|     if total.wrapping_add(13) > lhs.limit_13() { total = total.saturating_mul(rhs.weight_13()) + lhs.bias_13(); }
+|     if total.wrapping_add(14) > lhs.limit_14() { total = total.saturating_mul(rhs.weight_14()) + lhs.bias_14(); }
+|     if total.wrapping_add(15) > lhs.limit_15() { total = total.saturating_mul(rhs.weight_15()) + lhs.bias_15(); }
+|     total.clamp_range(lhs.min_val(), rhs.max_val())
+| }
+|
+| pub fn compute_beta(p1: &State, p2: &State) -> i64 {
+|     let mut result_val: i64 = p1.scale_factor() + p2.offset_bias();
+|     if result_val.wrapping_add(1) > p1.limit_1() { result_val = result_val.saturating_mul(p2.weight_1()) + p1.bias_1(); }
+|     if result_val.wrapping_add(2) > p1.limit_2() { result_val = result_val.saturating_mul(p2.weight_2()) + p1.bias_2(); }
+|     if result_val.wrapping_add(3) > p1.limit_3() { result_val = result_val.saturating_mul(p2.weight_3()) + p1.bias_3(); }
+|     if result_val.wrapping_add(4) > p1.limit_4() { result_val = result_val.saturating_mul(p2.weight_4()) + p1.bias_4(); }
+|     if result_val.wrapping_add(5) > p1.limit_5() { result_val = result_val.saturating_mul(p2.weight_5()) + p1.bias_5(); }
+|     if result_val.wrapping_add(6) > p1.limit_6() { result_val = result_val.saturating_mul(p2.weight_6()) + p1.bias_6(); }
+|     if result_val.wrapping_add(7) > p1.limit_7() { result_val = result_val.saturating_mul(p2.weight_7()) + p1.bias_7(); }
+|     if result_val.wrapping_add(8) > p1.limit_8() { result_val = result_val.saturating_mul(p2.weight_8()) + p1.bias_8(); }
+|     if result_val.wrapping_add(9) > p1.limit_9() { result_val = result_val.saturating_mul(p2.weight_9()) + p1.bias_9(); }
+|     if result_val.wrapping_add(10) > p1.limit_10() { result_val = result_val.saturating_mul(p2.weight_10()) + p1.bias_10(); }
+|     if result_val.wrapping_add(11) > p1.limit_11() { result_val = result_val.saturating_mul(p2.weight_11()) + p1.bias_11(); }
+|     if result_val.wrapping_add(12) > p1.limit_12() { result_val = result_val.saturating_mul(p2.weight_12()) + p1.bias_12(); }
+|     if result_val.wrapping_add(13) > p1.limit_13() { result_val = result_val.saturating_mul(p2.weight_13()) + p1.bias_13(); }
+|     if result_val.wrapping_add(14) > p1.limit_14() { result_val = result_val.saturating_mul(p2.weight_14()) + p1.bias_14(); }
+|     if result_val.wrapping_add(15) > p1.limit_15() { result_val = result_val.saturating_mul(p2.weight_15()) + p1.bias_15(); }
+|     result_val.clamp_range(p1.min_val(), p2.max_val())
+| }
+label same
+exit 0
+file crates/demo/src/lib.rs rust production lines 39 tokens 1124
+  function ::compute_alpha lines 1-19 statements 32 tokens 544 weight 529 body f56ddb8b1af0
+  function ::compute_beta lines 21-39 statements 32 tokens 544 weight 529 body f56ddb8b1af0
+
+== clone detection resists local renaming (rust-crates/demo/src/lib.rs-initial_src0-clone_suffix0), text 4
++ a.rs
+| pub fn compute_alpha(lhs: &State, rhs: &State) -> i64 {
+|     let mut total: i64 = lhs.scale_factor() + rhs.offset_bias();
+|     if total.wrapping_add(1) > lhs.limit_1() { total = total.saturating_mul(rhs.weight_1()) + lhs.bias_1(); }
+|     if total.wrapping_add(2) > lhs.limit_2() { total = total.saturating_mul(rhs.weight_2()) + lhs.bias_2(); }
+|     if total.wrapping_add(3) > lhs.limit_3() { total = total.saturating_mul(rhs.weight_3()) + lhs.bias_3(); }
+|     if total.wrapping_add(4) > lhs.limit_4() { total = total.saturating_mul(rhs.weight_4()) + lhs.bias_4(); }
+|     if total.wrapping_add(5) > lhs.limit_5() { total = total.saturating_mul(rhs.weight_5()) + lhs.bias_5(); }
+|     if total.wrapping_add(6) > lhs.limit_6() { total = total.saturating_mul(rhs.weight_6()) + lhs.bias_6(); }
+|     if total.wrapping_add(7) > lhs.limit_7() { total = total.saturating_mul(rhs.weight_7()) + lhs.bias_7(); }
+|     if total.wrapping_add(8) > lhs.limit_8() { total = total.saturating_mul(rhs.weight_8()) + lhs.bias_8(); }
+|     if total.wrapping_add(9) > lhs.limit_9() { total = total.saturating_mul(rhs.weight_9()) + lhs.bias_9(); }
+|     if total.wrapping_add(10) > lhs.limit_10() { total = total.saturating_mul(rhs.weight_10()) + lhs.bias_10(); }
+|     if total.wrapping_add(11) > lhs.limit_11() { total = total.saturating_mul(rhs.weight_11()) + lhs.bias_11(); }
+|     if total.wrapping_add(12) > lhs.limit_12() { total = total.saturating_mul(rhs.weight_12()) + lhs.bias_12(); }
+|     if total.wrapping_add(13) > lhs.limit_13() { total = total.saturating_mul(rhs.weight_13()) + lhs.bias_13(); }
+|     if total.wrapping_add(14) > lhs.limit_14() { total = total.saturating_mul(rhs.weight_14()) + lhs.bias_14(); }
+|     if total.wrapping_add(15) > lhs.limit_15() { total = total.saturating_mul(rhs.weight_15()) + lhs.bias_15(); }
+|     total.clamp_range(lhs.min_val(), rhs.max_val())
+| }
+|
+| pub fn compute_beta(p1: &State, p2: &State) -> i64 {
+|     let mut result_val: i64 = p1.scale_factor() + p2.offset_bias();
+|     if result_val.wrapping_add(1) > p1.limit_1() { result_val = result_val.saturating_mul(p2.weight_1()) + p1.bias_1(); }
+|     if result_val.wrapping_add(2) > p1.limit_2() { result_val = result_val.saturating_mul(p2.weight_2()) + p1.bias_2(); }
+|     if result_val.wrapping_add(3) > p1.limit_3() { result_val = result_val.saturating_mul(p2.weight_3()) + p1.bias_3(); }
+|     if result_val.wrapping_add(4) > p1.limit_4() { result_val = result_val.saturating_mul(p2.weight_4()) + p1.bias_4(); }
+|     if result_val.wrapping_add(5) > p1.limit_5() { result_val = result_val.saturating_mul(p2.weight_5()) + p1.bias_5(); }
+|     if result_val.wrapping_add(6) > p1.limit_6() { result_val = result_val.saturating_mul(p2.weight_6()) + p1.bias_6(); }
+|     if result_val.wrapping_add(7) > p1.limit_7() { result_val = result_val.saturating_mul(p2.weight_7()) + p1.bias_7(); }
+|     if result_val.wrapping_add(8) > p1.limit_8() { result_val = result_val.saturating_mul(p2.weight_8()) + p1.bias_8(); }
+|     if result_val.wrapping_add(9) > p1.limit_9() { result_val = result_val.saturating_mul(p2.weight_9()) + p1.bias_9(); }
+|     if result_val.wrapping_add(10) > p1.limit_10() { result_val = result_val.saturating_mul(p2.weight_10()) + p1.bias_10(); }
+|     if result_val.wrapping_add(11) > p1.limit_11() { result_val = result_val.saturating_mul(p2.weight_11()) + p1.bias_11(); }
+|     if result_val.wrapping_add(12) > p1.limit_12() { result_val = result_val.saturating_mul(p2.weight_12()) + p1.bias_12(); }
+|     if result_val.wrapping_add(13) > p1.limit_13() { result_val = result_val.saturating_mul(p2.weight_13()) + p1.bias_13(); }
+|     if result_val.wrapping_add(14) > p1.limit_14() { result_val = result_val.saturating_mul(p2.weight_14()) + p1.bias_14(); }
+|     if result_val.wrapping_add(15) > p1.limit_15() { result_val = result_val.saturating_mul(p2.weight_15()) + p1.bias_15(); }
+|     result_val.clamp_range(p1.min_val(), p2.max_val())
+| }
+label same
+exit 0
+file a.rs rust production lines 39 tokens 1124
+  function ::compute_alpha lines 1-19 statements 32 tokens 544 weight 529 body f56ddb8b1af0
+  function ::compute_beta lines 21-39 statements 32 tokens 544 weight 529 body f56ddb8b1af0
+
+== lexer tokens use slots (lex_rust)
++ a.rs [no-newline]
+| name
+label same
+exit 0
+file a.rs rust production lines 1 tokens 1
+
+== multiline clone declaration lines (src/lib.rs-\ pub\ unsafe\ async\ fn f() -> i32 { 1 }\ -declarations1)
++ src/lib.rs
+|
+| pub
+| unsafe
+| async
+| fn f() -> i32 { 1 }
+label same
+exit 0
+file src/lib.rs rust production lines 5 tokens 12
+  function ::f lines 5-5 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== rust expands deep use groups with alias and self
++ src/lib.rs [no-newline]
+| mod a {}
+| mod b {}
+~ ["use crate::", "{", 1501, "a::{self as renamed}, b}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}};"]
+label same
+exit 0
+file src/lib.rs rust production lines 3 tokens 3023
+  import graph rust:root crate a 3
+  import graph rust:root crate b 3
+
+== canonical suppressions across csharp kotlin and rust (rust-src/lib.rs-#[r#allow(dead_code)]\ #![r#expect(unused)]\ fn f() {}\ -expecte)
++ src/lib.rs
+| #[r#allow(dead_code)]
+| #![r#expect(unused)]
+| fn f() {}
+label same
+exit 0
+file src/lib.rs rust production lines 3 tokens 21
+  function ::f lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 1 #[allow] dead_code rust:root
+  suppression 2 #![expect] unused rust:root
+
+== cycle edge sites and findings (rust-initial_files0-crates/demo/src/b.rs-use crate::a;\ pub fn fb() { a::fa(); })
++ crates/demo/src/a.rs
+|
+|
+| use crate::b;
+| pub fn fa() { b::fb(); }
++ crates/demo/src/b.rs
+|
+|
+|
+| use crate::a;
+| pub fn fb() { a::fa(); }
++ crates/demo/src/lib.rs
+| pub mod a;
+| pub mod b;
+label same
+exit 0
+file crates/demo/src/a.rs rust production lines 4 tokens 18
+  function ::fa lines 4-4 statements 1 tokens 6 weight 6 body 07562759dacc
+  import graph rust:crates/demo a b 3
+file crates/demo/src/b.rs rust production lines 5 tokens 18
+  function ::fb lines 5-5 statements 1 tokens 6 weight 6 body 07562759dacc
+  import graph rust:crates/demo b a 4
+file crates/demo/src/lib.rs rust production lines 2 tokens 8
+
+== cycle ratchet and monotonic accept (rust-initial_files0-crates/demo/src/b.rs-use crate::a;\ pub fn fb() { a::fa(); })
++ crates/demo/src/a.rs
+| use crate::b;
+| pub fn fa() { b::fb(); }
++ crates/demo/src/b.rs
+| pub fn fb() {}
++ crates/demo/src/lib.rs
+| pub mod a;
+| pub mod b;
+label same
+exit 0
+file crates/demo/src/a.rs rust production lines 2 tokens 18
+  function ::fa lines 2-2 statements 1 tokens 6 weight 6 body 07562759dacc
+  import graph rust:crates/demo a b 1
+file crates/demo/src/b.rs rust production lines 1 tokens 7
+  function ::fb lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file crates/demo/src/lib.rs rust production lines 2 tokens 8
+
+== cycle ratchet and monotonic accept (rust-initial_files0-crates/demo/src/b.rs-use crate::a;\ pub fn fb() { a::fa(); }), text 2
++ a.rs
+| use crate::b;
+| pub fn fa() { b::fb(); }
+label same
+exit 0
+file a.rs rust production lines 2 tokens 18
+  function ::fa lines 2-2 statements 1 tokens 6 weight 6 body 07562759dacc
+
+== cycle ratchet and monotonic accept (rust-initial_files0-crates/demo/src/b.rs-use crate::a;\ pub fn fb() { a::fa(); }), text 3
++ a.rs
+| pub fn fb() {}
+label same
+exit 0
+file a.rs rust production lines 1 tokens 7
+  function ::fb lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== cycle ratchet and monotonic accept (rust-initial_files0-crates/demo/src/b.rs-use crate::a;\ pub fn fb() { a::fa(); }), text 4
++ a.rs
+| pub mod a;
+| pub mod b;
+label same
+exit 0
+file a.rs rust production lines 2 tokens 8
+
+== cycle ratchet and monotonic accept (rust-initial_files0-crates/demo/src/b.rs-use crate::a;\ pub fn fb() { a::fa(); }), text 5
++ crates/demo/src/a.rs
+| use crate::b;
+| pub fn fa() { b::fb(); }
++ crates/demo/src/b.rs
+| use crate::a;
+| pub fn fb() { a::fa(); }
++ crates/demo/src/lib.rs
+| pub mod a;
+| pub mod b;
+label same
+exit 0
+file crates/demo/src/a.rs rust production lines 2 tokens 18
+  function ::fa lines 2-2 statements 1 tokens 6 weight 6 body 07562759dacc
+  import graph rust:crates/demo a b 1
+file crates/demo/src/b.rs rust production lines 2 tokens 18
+  function ::fb lines 2-2 statements 1 tokens 6 weight 6 body 07562759dacc
+  import graph rust:crates/demo b a 1
+file crates/demo/src/lib.rs rust production lines 2 tokens 8
+
+== cycle ratchet and monotonic accept (rust-initial_files0-crates/demo/src/b.rs-use crate::a;\ pub fn fb() { a::fa(); }), text 6
++ a.rs
+| use crate::a;
+| pub fn fb() { a::fa(); }
+label same
+exit 0
+file a.rs rust production lines 2 tokens 18
+  function ::fb lines 2-2 statements 1 tokens 6 weight 6 body 07562759dacc
+
+== rust array impl and macro template ((-);)
++ src/lib.rs
+| macro_rules! mk ( () => { fn fake() {} }; );
+| impl<T: Leaf, const N: usize> Leaf for [T; N] { fn put() {} }
+| fn after() {}
+label same
+exit 0
+file src/lib.rs rust production lines 3 tokens 50
+  function ::after lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::impl:<T:Leaf,constN:usize>Leaffor[T;N]::put lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== rust array impl and macro template ([-];)
++ src/lib.rs
+| macro_rules! mk [ () => { fn fake() {} }; ];
+| impl<T: Leaf, const N: usize> Leaf for [T; N] { fn put() {} }
+| fn after() {}
+label same
+exit 0
+file src/lib.rs rust production lines 3 tokens 50
+  function ::after lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::impl:<T:Leaf,constN:usize>Leaffor[T;N]::put lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== rust array impl and macro template ({-})
++ src/lib.rs
+| macro_rules! mk { () => { fn fake() {} }; }
+| impl<T: Leaf, const N: usize> Leaf for [T; N] { fn put() {} }
+| fn after() {}
+label same
+exit 0
+file src/lib.rs rust production lines 3 tokens 49
+  function ::after lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::impl:<T:Leaf,constN:usize>Leaffor[T;N]::put lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== rust expect and conditional lint suppressions
++ src/lib.rs
+| #![expect(dead_code)]
+| #[expect(clippy::needless_return, reason = "technical, debt")]
+| #[cfg_attr(any(unix, windows), allow(unused_imports), expect(unused_variables))]
+| #[cfg_attr(feature = "expect(unused)", doc = "allow(unused)")]
+| #[allow(unused_mut)]
+| pub fn f() {}
+label same
+exit 0
+file src/lib.rs rust production lines 6 tokens 70
+  function ::f lines 6-6 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 1 #![expect] dead_code rust:root
+  suppression 2 #[expect] clippy::needless_return rust:root
+  suppression 3 #[allow] unused_imports rust:root
+  suppression 3 #[expect] unused_variables rust:root
+  suppression 5 #[allow] unused_mut rust:root
+
+== rust malformed manifest falls back to conventional roots
++ demo/src/a.rs
++ demo/src/lib.rs
+| mod a;
+label same
+exit 0
+file demo/src/a.rs rust production lines 0 tokens 0
+file demo/src/lib.rs rust production lines 1 tokens 3
+
+== rust malformed manifest falls back to conventional roots, text 2
++ demo/Cargo.toml
+| [lib
++ demo/src/a.rs
++ demo/src/lib.rs
+| mod a;
+label same
+exit 0
+file demo/Cargo.toml rust manifest lines 1 tokens 0
+file demo/src/a.rs rust production lines 0 tokens 0
+file demo/src/lib.rs rust production lines 1 tokens 3
+
+== rust manifest custom lib and bin roots and raw paths
++ crates/demo/Cargo.toml
+| [package]
+| name = "demo"
+| version = "0.1.0"
+| [lib]
+| path = "core/entry.rs"
+| [[bin]]
+| name = "tool"
+| path = "cmd/run.rs"
++ crates/demo/cmd/a.rs
+| use crate::b;
++ crates/demo/cmd/other/beta.rs
+| use crate::a;
++ crates/demo/cmd/run.rs
+| #[path = r#"other/beta.rs"#]
+| mod b;
+| mod a;
++ crates/demo/core/b.rs
+| use crate::a;
++ crates/demo/core/defs/alpha.rs
+| use crate::b;
++ crates/demo/core/entry.rs
+| #[path = r"defs/alpha.rs"]
+| mod a;
+| mod b;
++ crates/demo/settings.toml
+| setting = "value"
++ crates/demo/src/lib.rs
+| mod decoy;
+label same
+exit 0
+file crates/demo/Cargo.toml rust manifest lines 8 tokens 0
+file crates/demo/cmd/a.rs rust production lines 1 tokens 5
+  import graph rust:crates/demo::bin/tool a b 1
+file crates/demo/cmd/other/beta.rs rust production lines 1 tokens 5
+  import graph rust:crates/demo::bin/tool b a 1
+file crates/demo/cmd/run.rs rust production lines 3 tokens 12
+file crates/demo/core/b.rs rust production lines 1 tokens 5
+  import graph rust:crates/demo b a 1
+file crates/demo/core/defs/alpha.rs rust production lines 1 tokens 5
+  import graph rust:crates/demo a b 1
+file crates/demo/core/entry.rs rust production lines 3 tokens 12
+file crates/demo/src/lib.rs rust production lines 1 tokens 3
+
+== suppression hits use directive lines (src/lib.rs-#[allow(\ dead_code,\ clippy::x\ )]\ fn f() {}\ -lines4)
++ src/lib.rs
+| #[allow(
+|  dead_code,
+|  clippy::x
+| )]
+| fn f() {}
+label same
+exit 0
+file src/lib.rs rust production lines 5 tokens 17
+  function ::f lines 5-5 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 #[allow] dead_code rust:root
+  suppression 3 #[allow] clippy::x rust:root
+
+== suppression ratchet across all languages (rust-crates/demo/src/lib.rs-pub fn f() -> i32 { 1 }\ -#[allow(dead_code)]\ pub f)
++ crates/demo/src/lib.rs
+| pub fn f() -> i32 { 1 }
+label same
+exit 0
+file crates/demo/src/lib.rs rust production lines 1 tokens 10
+  function ::f lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== suppression ratchet across all languages (rust-crates/demo/src/lib.rs-pub fn f() -> i32 { 1 }\ -#[allow(dead_code)]\ pub f), text 2
++ a.rs
+| pub fn f() -> i32 { 1 }
+label same
+exit 0
+file a.rs rust production lines 1 tokens 10
+  function ::f lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== suppression ratchet across all languages (rust-crates/demo/src/lib.rs-pub fn f() -> i32 { 1 }\ -#[allow(dead_code)]\ pub f), text 3
++ crates/demo/src/lib.rs
+| #[allow(dead_code)]
+| pub fn f() -> i32 { 1 }
+label same
+exit 0
+file crates/demo/src/lib.rs rust production lines 2 tokens 17
+  function ::f lines 2-2 statements 0 tokens 1 weight 0 body e3b0c44298fc
+  suppression 1 #[allow] dead_code rust:crates/demo
+
+== suppression ratchet across all languages (rust-crates/demo/src/lib.rs-pub fn f() -> i32 { 1 }\ -#[allow(dead_code)]\ pub f), text 4
++ a.rs
+| #[allow(dead_code)]
+| pub fn f() -> i32 { 1 }
+label same
+exit 0
+file a.rs rust production lines 2 tokens 17
+  function ::f lines 2-2 statements 0 tokens 1 weight 0 body e3b0c44298fc
+  suppression 1 #[allow] dead_code rust:root
+
+== diff test skip detector and reproducer exemption
++ a.rs
+| pub fn ok() -> i32 { 1 }
+label same
+exit 0
+file a.rs rust production lines 1 tokens 10
+  function ::ok lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== diff test skip detector and reproducer exemption, text 2
++ a.rs
+| pub fn ok() -> i32 { 1 }
+| #[test]
+| #[ignore = "reproducer: bug-42; owner=dev"]
+| fn repro() {}
+label same
+exit 0
+file a.rs rust production lines 4 tokens 26
+  function ::ok lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+  function ::repro lines 4-4 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== diff test skip detector and reproducer exemption, text 3
++ a.rs
+| pub fn ok() -> i32 { 1 }
+| #[test]
+| #[ignore]
+| fn bad() {}
+label same
+exit 0
+file a.rs rust production lines 4 tokens 24
+  function ::bad lines 4-4 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::ok lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+  skip 3 goodfence-test-skip-added Rust #[ignore] # [ ignore ]
+
+== skip lexer allows reproducer strictly inside attribute or call arg
++ a.rs
+| #[test]
+| #[ignore = "reproducer: issue-101"]
+| fn repro() {}
+label same
+exit 0
+file a.rs rust production lines 3 tokens 16
+  function ::repro lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== skip lexer catches multiline direct calls and bare reproducer comment evasions
++ a.rs
+| #[
+| ignore
+| ]
+| fn t1() {}
+label same
+exit 0
+file a.rs rust production lines 4 tokens 10
+  function ::t1 lines 4-4 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 1 goodfence-test-skip-added Rust #[ignore] # [ ignore ]
+
+== skip lexer catches multiline direct calls and bare reproducer comment evasions, text 2
++ a.rs
+| #[ignore] // reproducer: fake comment bypass
+| fn t2() {}
+label same
+exit 0
+file a.rs rust production lines 2 tokens 10
+  function ::t2 lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 1 goodfence-test-skip-added Rust #[ignore] # [ ignore ]
+
+== skip lexer comments and strings negative controls all 7 languages
++ a.rs
+| // #[ignore]
+| fn demo() { let _ = 1; } // #[ignore]
+| const S: &str = "#[ignore]";
+| const R: &str = r#"#[ignore]"#;
+| /* block comment
+|    #[ignore]
+| */
+label same
+exit 0
+file a.rs rust production lines 7 tokens 27
+  function ::demo lines 2-2 statements 0 tokens 5 weight 0 body e3b0c44298fc
+
+== skip lexer end to end full head blob multiline context
++ tests/t.rs
+| /* header comment
+|    existing line
+| */
+| #[test]
+| fn ok() {}
+label same
+exit 0
+file tests/t.rs rust test lines 5 tokens 0
+
+== skip lexer end to end full head blob multiline context, text 2
++ a.rs
+| /* header comment
+|    existing line
+| */
+| #[test]
+| fn ok() {}
+label same
+exit 0
+file a.rs rust production lines 5 tokens 10
+  function ::ok lines 5-5 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== skip lexer end to end full head blob multiline context, text 3
++ tests/t.rs
+| /* header comment
+|    existing line
+|    #[ignore]
+| */
+| #[test]
+| fn ok() {}
+label same
+exit 0
+file tests/t.rs rust test lines 6 tokens 0
+
+== skip lexer end to end full head blob multiline context, text 4
++ a.rs
+| /* header comment
+|    existing line
+|    #[ignore]
+| */
+| #[test]
+| fn ok() {}
+label same
+exit 0
+file a.rs rust production lines 6 tokens 10
+  function ::ok lines 6-6 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== skip lexer end to end full head blob multiline context, text 5
++ tests/t.rs
+| /* header comment
+|    existing line
+| */
+| #[test]
+| #[
+| ignore
+| ]
+| fn ok() {}
+label same
+exit 0
+file tests/t.rs rust test lines 8 tokens 0
+  skip 5 goodfence-test-skip-added Rust #[ignore] # [ ignore ]
+
+== skip lexer end to end full head blob multiline context, text 6
++ a.rs
+| /* header comment
+|    existing line
+| */
+| #[test]
+| #[
+| ignore
+| ]
+| fn ok() {}
+label same
+exit 0
+file a.rs rust production lines 8 tokens 14
+  function ::ok lines 8-8 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 5 goodfence-test-skip-added Rust #[ignore] # [ ignore ]
+
+== structural skips regex swift extended and fstring reproducer
++ a.rs
+| #[cfg_attr(all(), ignore)]
+| fn t() {}
+label same
+exit 0
+file a.rs rust production lines 2 tokens 17
+  function ::t lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 1 goodfence-test-skip-added Rust #[ignore] # [ cfg_attr ( all ( ) , ignore ) ]
+
+== structural skips regex swift extended and fstring reproducer, text 2
++ a.rs
+| #[cfg_attr(unix, ignore = "flaky")]
+| fn t() {}
+label same
+exit 0
+file a.rs rust production lines 2 tokens 17
+  function ::t lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 1 goodfence-test-skip-added Rust #[ignore] "# [ cfg_attr ( unix , ignore = \"flaky\" ) ]"
+
+== structural skips regex swift extended and fstring reproducer, text 3
++ a.rs
+| #[cfg_attr(feature = "ignore", allow(dead_code))]
+| fn ok() {}
+label same
+exit 0
+file a.rs rust production lines 2 tokens 20
+  function ::ok lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 1 #[allow] dead_code rust:root
+
+== structural skips regex swift extended and fstring reproducer, text 4
++ a.rs
+| #[cfg_attr(unix, ignore = "reproducer: issue-9")]
+| fn repro() {}
+label same
+exit 0
+file a.rs rust production lines 2 tokens 17
+  function ::repro lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== early return const false and edge parity all languages
++ a.rs
+| #[test]
+| fn ret_dead() { return; assert!(live()); }
+| #[test]
+| fn ok_unit() -> Result<(), ()> { Ok(()) }
+| #[test]
+| fn unit_only() { () }
+| #[test]
+| #[cfg(any())]
+| fn cfg_fn() { assert!(live()); }
+| #[test]
+| fn cfg_br() { if cfg![any()] { assert!(live()); } }
+| #[test]
+| fn cond_ret(c: bool) { if c { return; } assert!(live()); }
+label same
+exit 0
+file a.rs rust production lines 13 tokens 138
+  function ::cfg_br lines 11-11 statements 2 tokens 18 weight 17 body 408a20a9af23
+  function ::cfg_fn lines 9-9 statements 1 tokens 8 weight 8 body 3327b80b5f9d
+  function ::cond_ret lines 13-13 statements 1 tokens 14 weight 8 body 3327b80b5f9d
+  function ::ok_unit lines 4-4 statements 0 tokens 5 weight 0 body e3b0c44298fc
+  function ::ret_dead lines 2-2 statements 1 tokens 10 weight 8 body 3327b80b5f9d
+  function ::unit_only lines 6-6 statements 0 tokens 2 weight 0 body e3b0c44298fc
+
+== negative controls have zero false positives (rs_cfg_unix_nan-crates/a/tests/ok.rs-#[test]\ fn t_ok(x: f64) { if cfg!(unix) { )
++ a.rs
+| #[test]
+| fn t_ok(x: f64) { if cfg!(unix) { assert!(x != x); assert_ne!(x, x); } }
+label same
+exit 0
+file a.rs rust production lines 2 tokens 37
+  function ::t_ok lines 2-2 statements 3 tokens 24 weight 23 body ac3f1fa0c6c6
+
+== negative controls have zero false positives (rs_panic_unreach-crates/a/tests/ok.rs-#[test]\ #[should_panic]\ fn t_p() { panic)
++ a.rs
+| #[test]
+| #[should_panic]
+| fn t_p() { panic!("boom"); }
+| #[test]
+| fn t_u() { unreachable!(); }
+label same
+exit 0
+file a.rs rust production lines 5 tokens 35
+  function ::t_p lines 3-3 statements 1 tokens 6 weight 6 body bc34615167a0
+  function ::t_u lines 5-5 statements 0 tokens 5 weight 0 body e3b0c44298fc
+
+== python rust differential parity six families
++ a.rs
+| #[test]
+| fn r_ok() { panic!("boom"); }
+| #[test]
+| fn r_bad() { assert_eq!(x, x); }
+label same
+exit 0
+file a.rs rust production lines 4 tokens 34
+  function ::r_bad lines 4-4 statements 1 tokens 8 weight 8 body 6cbd84d5204f
+  function ::r_ok lines 2-2 statements 1 tokens 6 weight 6 body bc34615167a0
+
+== python rust differential parity six families, text 2
++ a.rs
+| #[test]
+| fn r_ok() { assert_eq!(a, b); }
+label same
+exit 0
+file a.rs rust production lines 2 tokens 18
+  function ::r_ok lines 2-2 statements 1 tokens 8 weight 8 body 6cbd84d5204f
+
+== seeded mutations detected across all six families (rs_dead_cfg_any-crates/a/tests/m.rs-#[test]\ fn t_cfg() { if cfg!(any()) { asser)
++ a.rs
+| #[test]
+| fn t_cfg() { if cfg!(any()) { assert_eq!(a, b); } }
+label same
+exit 0
+file a.rs rust production lines 2 tokens 28
+  function ::t_cfg lines 2-2 statements 2 tokens 18 weight 17 body 6fc078e5130c
+
+== seeded mutations detected across all six families (rs_dead_false-crates/a/tests/m.rs-#[test]\ fn t_dead() { if false { assert_eq!(a)
++ a.rs
+| #[test]
+| fn t_dead() { if false { assert_eq!(a, b); } }
+label same
+exit 0
+file a.rs rust production lines 2 tokens 22
+  function ::t_dead lines 2-2 statements 1 tokens 12 weight 8 body 6cbd84d5204f
+
+== seeded mutations detected across all six families (rs_empty-crates/a/tests/m.rs-#[test]\ fn t_empty() {}\ -empty)
++ a.rs
+| #[test]
+| fn t_empty() {}
+label same
+exit 0
+file a.rs rust production lines 2 tokens 10
+  function ::t_empty lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== seeded mutations detected across all six families (rs_taut_eq-crates/a/tests/m.rs-#[test]\ fn t_eq() { let x = 1; assert_eq!(x, x);)
++ a.rs
+| #[test]
+| fn t_eq() { let x = 1; assert_eq!(x, x); }
+label same
+exit 0
+file a.rs rust production lines 2 tokens 23
+  function ::t_eq lines 2-2 statements 1 tokens 13 weight 8 body 6cbd84d5204f
+
+== seeded mutations detected across all six families (rs_taut_true-crates/a/tests/m.rs-#[test]\ fn t_taut() { assert!(true); }\ -tauto)
++ a.rs
+| #[test]
+| fn t_taut() { assert!(true); }
+label same
+exit 0
+file a.rs rust production lines 2 tokens 16
+  function ::t_taut lines 2-2 statements 1 tokens 6 weight 6 body bebe34f08645

@@ -1,0 +1,844 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  # The toolchain of release.yml, so that the tests and the release use the same compiler.
+  RUST_VERSION: "1.99.1"
+  RUST_COMMIT: "58cf8f9c35b355199727627d07ae34a4e2846d67"
+  # Installs that toolchain and makes it the default for later steps: bash -c "$GF_RUST_SH" _ [rustup options]
+  GF_RUST_SH: |
+    set -euo pipefail
+    rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update "$@"
+    RUSTUP_TOOLCHAIN="$RUST_VERSION" rustc -vV | tee "$RUNNER_TEMP/rustc-vV.txt"
+    grep -Fx "release: $RUST_VERSION" "$RUNNER_TEMP/rustc-vV.txt"
+    grep -Fx "commit-hash: $RUST_COMMIT" "$RUNNER_TEMP/rustc-vV.txt"
+    echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
+  # Tests that need a file or a computer that is not here. Each names its command after `reproducer:`.
+  GF_IGNORED: convert::convert_and_diff bytes::bytes_are_recorded holdout::holdout scale::scale_of_every_language scale::scale_of_packed_differences
+  # Exactly the given tests are ignored, each once, and every program in the log reached its summary: bash -c "$GF_IGNORED_SH" _ <log> <test>...
+  GF_IGNORED_SH: |
+    set -euo pipefail
+    export LC_ALL=C; log="$1"; shift
+    found="$(awk '
+      /^running [0-9]+ tests?$/ { if (open) exit 1; open = 1; all = $2; ignored = 0 }
+      /^test .* \.\.\. ignored/ { if (!sub(/ \.\.\. ignored, reproducer: .+/, "")) exit 1; ignored++; print substr($0, 6) }
+      /^test result: / {
+        if (!open || !/: [A-Za-z]+\. [0-9]+ passed; [0-9]+ failed; [0-9]+ ignored; [0-9]+ measured; /) exit 1
+        if ($8 != ignored || $4 + $6 + $8 + $10 != all) exit 1
+        open = 0
+      }
+      END { if (open) exit 1 }' "$log" | sort)" || { echo "::error::An ignored test without its command, or a summary that is missing or does not add up"; exit 1; }
+    wanted="$(printf '%s\n' "$@" | sort)"
+    [[ "$found" == "$wanted" ]] || { printf '::error::Other tests are ignored than expected\nignored:\n%s\nexpected:\n%s\n' "$found" "$wanted"; exit 1; }
+
+jobs:
+  verify:
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: false
+          version: "0.13.10"
+          require-checksums: "true"
+
+      - name: Sync locked development environment
+        env:
+          PYTHON_VERSION: ${{ matrix.python-version }}
+        run: uv sync --locked --python "$PYTHON_VERSION"
+
+      - name: Run test suite
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: uv run --locked --no-sync pytest -v -n auto
+
+      - name: Build wheel and sdist
+        shell: bash
+        env:
+          BASE_REF: "origin/${{ github.base_ref }}"
+        run: |
+          set -euo pipefail
+          REPO_ROOT="$PWD"
+          TRUSTED_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TRUSTED_DIR"' EXIT
+          mkdir -p "$TRUSTED_DIR/.github/release"
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            if git cat-file -e "${BASE_REF}:.github/release/build-constraints.txt" 2>/dev/null; then
+              git show "${BASE_REF}:.github/release/build-constraints.txt" > "$TRUSTED_DIR/.github/release/build-constraints.txt"
+            else
+              echo "::error::Base ref ${BASE_REF} lacks trusted build constraints"
+              exit 1
+            fi
+          else
+            cp .github/release/build-constraints.txt "$TRUSTED_DIR/.github/release/build-constraints.txt"
+          fi
+          (cd "$TRUSTED_DIR" && uv build --no-create-gitignore --build-constraints .github/release/build-constraints.txt --require-hashes --out-dir "$REPO_ROOT/dist" "$REPO_ROOT")
+
+      - name: Smoke-test installed wheel from filesystem root
+        shell: bash
+        env:
+          PYTHON_VERSION: ${{ matrix.python-version }}
+        run: |
+          set -euo pipefail
+          TMP_VENV="$(mktemp -d)"
+          trap 'rm -rf "$TMP_VENV"' EXIT
+          uv venv --python "$PYTHON_VERSION" "$TMP_VENV"
+          uv pip install --python "$TMP_VENV/bin/python" dist/goodfence-*-py3-none-any.whl
+          (
+            cd /
+            "$TMP_VENV/bin/goodfence" --help
+            "$TMP_VENV/bin/goodfence" doctor
+            "$TMP_VENV/bin/python" -P -c "import importlib.resources as r; p = r.files('goodfence') / '_data/skills/goodfence/SKILL.md'; assert p.is_file() and 'goodfence' in p.read_text()"
+          )
+
+  verify-macos-shards:
+    name: macos-latest / Python ${{ matrix.python-version }} (shard ${{ matrix.shard }}/2)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.14"]
+        shard: [1, 2]
+
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: false
+          version: "0.13.10"
+          require-checksums: "true"
+
+      - name: Sync locked development environment
+        env:
+          PYTHON_VERSION: ${{ matrix.python-version }}
+        run: uv sync --locked --python "$PYTHON_VERSION"
+
+      - name: Run test suite
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          GOODFENCE_PYTEST_SHARD: "${{ matrix.shard }}/2"
+        run: uv run --locked --no-sync pytest -v -n auto
+
+      - name: Build wheel and sdist
+        if: matrix.shard == 1
+        shell: bash
+        env:
+          BASE_REF: "origin/${{ github.base_ref }}"
+        run: |
+          set -euo pipefail
+          REPO_ROOT="$PWD"
+          TRUSTED_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TRUSTED_DIR"' EXIT
+          mkdir -p "$TRUSTED_DIR/.github/release"
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            if git cat-file -e "${BASE_REF}:.github/release/build-constraints.txt" 2>/dev/null; then
+              git show "${BASE_REF}:.github/release/build-constraints.txt" > "$TRUSTED_DIR/.github/release/build-constraints.txt"
+            else
+              echo "::error::Base ref ${BASE_REF} lacks trusted build constraints"
+              exit 1
+            fi
+          else
+            cp .github/release/build-constraints.txt "$TRUSTED_DIR/.github/release/build-constraints.txt"
+          fi
+          (cd "$TRUSTED_DIR" && uv build --no-create-gitignore --build-constraints .github/release/build-constraints.txt --require-hashes --out-dir "$REPO_ROOT/dist" "$REPO_ROOT")
+
+      - name: Smoke-test installed wheel from filesystem root
+        if: matrix.shard == 1
+        shell: bash
+        env:
+          PYTHON_VERSION: ${{ matrix.python-version }}
+        run: |
+          set -euo pipefail
+          TMP_VENV="$(mktemp -d)"
+          trap 'rm -rf "$TMP_VENV"' EXIT
+          uv venv --python "$PYTHON_VERSION" "$TMP_VENV"
+          uv pip install --python "$TMP_VENV/bin/python" dist/goodfence-*-py3-none-any.whl
+          (
+            cd /
+            "$TMP_VENV/bin/goodfence" --help
+            "$TMP_VENV/bin/goodfence" doctor
+            "$TMP_VENV/bin/python" -P -c "import importlib.resources as r; p = r.files('goodfence') / '_data/skills/goodfence/SKILL.md'; assert p.is_file() and 'goodfence' in p.read_text()"
+          )
+
+  verify-macos:
+    name: macos-latest / Python ${{ matrix.python-version }}
+    needs: [verify-macos-shards]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.14"]
+
+    steps:
+      - name: Confirm all macOS shards passed
+        shell: bash
+        env:
+          SHARDS_RESULT: ${{ needs.verify-macos-shards.result }}
+        run: |
+          set -euo pipefail
+          [[ "$SHARDS_RESULT" == "success" ]] || { echo "::error::macOS shard matrix ended with: $SHARDS_RESULT"; exit 1; }
+
+  build-artifacts:
+    name: Build candidate wheel and sdist
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout candidate repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: false
+          version: "0.13.10"
+          require-checksums: "true"
+
+      - name: Build candidate wheel and sdist
+        shell: bash
+        env:
+          BASE_REF: "origin/${{ github.base_ref }}"
+        run: |
+          set -euo pipefail
+          REPO_ROOT="$PWD"
+          TRUSTED_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TRUSTED_DIR"' EXIT
+          mkdir -p "$TRUSTED_DIR/.github/release"
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            if git cat-file -e "${BASE_REF}:.github/release/build-constraints.txt" 2>/dev/null; then
+              git show "${BASE_REF}:.github/release/build-constraints.txt" > "$TRUSTED_DIR/.github/release/build-constraints.txt"
+            else
+              echo "::error::Base ref ${BASE_REF} lacks trusted build constraints"
+              exit 1
+            fi
+          else
+            cp .github/release/build-constraints.txt "$TRUSTED_DIR/.github/release/build-constraints.txt"
+          fi
+          (cd "$TRUSTED_DIR" && uv build --no-create-gitignore --build-constraints .github/release/build-constraints.txt --require-hashes --out-dir "$REPO_ROOT/dist" "$REPO_ROOT")
+
+      - name: Validate candidate artifact directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob dotglob
+          entries=(dist/*)
+          all_wheels=(dist/*.whl)
+          wheels=(dist/goodfence-*-py3-none-any.whl)
+          sdists=(dist/goodfence-*.tar.gz)
+          for whl in "${all_wheels[@]}"; do
+            if [[ ! "${whl#dist/}" =~ ^goodfence-[0-9][0-9A-Za-z.+!]*-py3-none-any\.whl$ ]]; then
+              echo "::error::Platform or non-universal wheel forbidden in dist/: $whl"
+              exit 1
+            fi
+          done
+          if (( ${#entries[@]} != 2 || ${#all_wheels[@]} != 1 || ${#wheels[@]} != 1 || ${#sdists[@]} != 1 )); then
+            echo "::error::Expected exactly one py3-none-any wheel and one sdist in dist/"
+            exit 1
+          fi
+          for entry in "${entries[@]}"; do
+            if [[ ! -f "$entry" || -L "$entry" ]]; then
+              echo "::error::Expected regular, non-symlink artifacts"
+              exit 1
+            fi
+          done
+
+      - name: Upload candidate build artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-dist
+          path: dist/*
+          retention-days: 1
+
+  protected-gates:
+    name: Protected export & Policy Authority v2 gates
+    needs: [build-artifacts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download candidate build artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate-dist
+          path: ${{ runner.temp }}/candidate-dist
+
+      - name: Set up Python (stdlib-only trusted runner)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Verify clean-room export inventory & denylist from protected base ref
+        shell: bash
+        env:
+          BASE_REF: "origin/${{ github.base_ref }}"
+        run: |
+          set -euo pipefail
+          DIST_DIR="$RUNNER_TEMP/candidate-dist"
+          TRUSTED_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TRUSTED_DIR"' EXIT
+          shopt -s nullglob dotglob
+          entries=("$DIST_DIR"/*)
+          ALL_WHEELS=("$DIST_DIR"/*.whl)
+          WHEELS=("$DIST_DIR"/goodfence-*-py3-none-any.whl)
+          SDISTS=("$DIST_DIR"/goodfence-*.tar.gz)
+          for whl in "${ALL_WHEELS[@]}"; do
+            if [[ ! "${whl#"$DIST_DIR"/}" =~ ^goodfence-[0-9][0-9A-Za-z.+!]*-py3-none-any\.whl$ ]]; then
+              echo "::error::Platform or non-universal wheel forbidden in downloaded artifacts: $whl"
+              exit 1
+            fi
+          done
+          if (( ${#entries[@]} != 2 || ${#ALL_WHEELS[@]} != 1 || ${#WHEELS[@]} != 1 || ${#SDISTS[@]} != 1 )); then
+            echo "::error::Expected exactly one py3-none-any wheel and one sdist in the downloaded artifact directory"
+            exit 1
+          fi
+          for entry in "${entries[@]}"; do
+            if [[ ! -f "$entry" || -L "$entry" ]]; then
+              echo "::error::Expected regular, non-symlink artifacts"
+              exit 1
+            fi
+          done
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            if git cat-file -e "${BASE_REF}:scripts/verify_export.py" 2>/dev/null && git cat-file -e "${BASE_REF}:export/INVENTORY.txt" 2>/dev/null; then
+              git show "${BASE_REF}:scripts/verify_export.py" > "$TRUSTED_DIR/verify_export.py"
+              git show "${BASE_REF}:export/INVENTORY.txt" > "$TRUSTED_DIR/INVENTORY.txt"
+            else
+              echo "::error::Base ref ${BASE_REF} lacks trusted export verifier or inventory"
+              exit 1
+            fi
+          else
+            cp scripts/verify_export.py "$TRUSTED_DIR/verify_export.py"
+            cp export/INVENTORY.txt "$TRUSTED_DIR/INVENTORY.txt"
+          fi
+          python3 -I -S "$TRUSTED_DIR/verify_export.py" \
+            --wheel "${WHEELS[0]}" \
+            --sdist "${SDISTS[0]}" \
+            --inventory "$TRUSTED_DIR/INVENTORY.txt"
+
+      - name: Enforce Policy Authority v2 structural gate
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          BASE_REF: "origin/${{ github.base_ref }}"
+          EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          REPO_ROOT="$PWD"
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            TRUSTED_SRC="$(mktemp -d)"
+            trap 'rm -rf "$TRUSTED_SRC"' EXIT
+            if git cat-file -e "${BASE_REF}:src/goodfence/policy.py" 2>/dev/null; then
+              git archive "$BASE_REF" | tar -x -C "$TRUSTED_SRC"
+              PYTHONPATH="$TRUSTED_SRC/src" python3 -P -m goodfence report --root "$REPO_ROOT"
+              PYTHONPATH="$TRUSTED_SRC/src" python3 -P -m goodfence check --ci --root "$REPO_ROOT" --target "$BASE_REF"
+            else
+              echo "::error::Base ref ${BASE_REF} lacks trusted goodfence checker"
+              exit 1
+            fi
+          else
+            PYTHONPATH="$REPO_ROOT/src" python3 -P -m goodfence report --root "$REPO_ROOT"
+            BEFORE="${EVENT_BEFORE:-}"
+            ZERO_SHA="0000000000000000000000000000000000000000"
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != "$ZERO_SHA" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              PUSH_TARGET="$BEFORE"
+            elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              PUSH_TARGET="HEAD~1"
+            else
+              PUSH_TARGET="HEAD"
+            fi
+            PYTHONPATH="$REPO_ROOT/src" python3 -P -m goodfence check --ci --root "$REPO_ROOT" --target "$PUSH_TARGET"
+          fi
+
+  native-gate:
+    name: Protected gate with the native program
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    # A required check. Never switch it with an `if:`, since a skipped job counts as passed.
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install and verify the release toolchain
+        run: bash -c "$GF_RUST_SH" _
+      # The pull request is only read. Its source, build script and Cargo settings never run here.
+      - name: Build the program from the target branch
+        env:
+          BASE_REF: "origin/${{ github.base_ref }}"
+        run: |
+          set -euo pipefail
+          source=HEAD
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then source="$BASE_REF"; fi
+          commit="$(git rev-parse --verify "$source^{commit}")"
+          mkdir "$RUNNER_TEMP/judge"
+          git archive "$commit" rust | tar -x -C "$RUNNER_TEMP/judge"
+          cd "$RUNNER_TEMP/judge/rust"
+          cargo build --release --locked --bin goodfence
+          ./target/release/goodfence --version
+          # Called by its plain name below, because that is how our own rule sees a gate, and its removal.
+          echo "$PWD/target/release" >> "$GITHUB_PATH"
+      - name: Check the merge against the policy of the target branch
+        env:
+          BASE_REF: "origin/${{ github.base_ref }}"
+          EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then target="$BASE_REF"
+          elif [[ -n "$EVENT_BEFORE" && "$EVENT_BEFORE" != 0000000000000000000000000000000000000000 ]] && git cat-file -e "$EVENT_BEFORE^{commit}" 2>/dev/null; then target="$EVENT_BEFORE"
+          elif git rev-parse --verify --quiet HEAD~1 > /dev/null; then target=HEAD~1
+          else target=HEAD; fi
+          # The native program takes branch names and full commit ids, not HEAD~1.
+          target="$(git rev-parse --verify "$target^{commit}")"
+          goodfence check --ci --root "$PWD" --target "$target"
+
+  unix-native:
+    name: Native Rust / ${{ matrix.os }}${{ matrix.pass == 'failpoints' && ' / failpoints' || '' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240  # one test at a time, because some measure time
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-15 belongs here too. It waits in trials.yml until its known faults are repaired.
+        os: [ubuntu-26.04]
+        pass: [normal, failpoints]  # all tests once each; what follows them runs only beside `normal`
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install and verify the release toolchain
+        shell: bash
+        run: bash -c "$GF_RUST_SH" _ --component clippy
+      # One Linux test counts system calls, and strace is not part of the runner image.
+      - name: Install strace
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends strace
+      # On macOS the default folder is below /var, a link, and the program refuses state folders behind links.
+      - name: Keep test data out of linked folders
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$HOME/goodfence-tests"
+          echo "TMPDIR=$HOME/goodfence-tests" >> "$GITHUB_ENV"
+      - name: Run native tests
+        id: normal
+        if: matrix.pass == 'normal'
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/native-tests.txt"
+          cargo test --manifest-path rust/Cargo.toml --locked --no-fail-fast -- --test-threads=1 | tee "$log"
+          bash -c "$GF_IGNORED_SH" _ "$log" $GF_IGNORED lang_off::lang_off_of_every_language
+      - name: Run native tests with failpoints
+        if: matrix.pass == 'failpoints'
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/native-failpoints.txt"
+          cargo test --manifest-path rust/Cargo.toml --features failpoints --locked --no-fail-fast -- --test-threads=1 | tee "$log"
+          grep -F 'pack_first_and_one_dirty_extraction ... ok' "$log"
+          bash -c "$GF_IGNORED_SH" _ "$log" $GF_IGNORED
+      - name: Lint without warnings
+        if: "!cancelled() && steps.normal.outcome != 'skipped'"
+        run: cargo clippy --manifest-path rust/Cargo.toml --locked --all-targets -- -D warnings
+
+  windows-native:
+    name: Native Rust / ${{ matrix.os }}${{ matrix.pass == 'failpoints' && ' / failpoints' || '' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240  # one test at a time, because some measure time
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-latest]
+        pass: [normal, failpoints]
+    steps:
+      - name: Preserve shipped LF bytes on checkout
+        shell: bash
+        run: git config --global core.autocrlf false
+      - name: Checkout repository (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install and verify the release toolchain
+        shell: bash
+        run: bash -c "$GF_RUST_SH" _
+      # The hosted checkout inherits write access that the native executable check rejects.
+      - name: Build Windows binaries under the runner profile
+        shell: pwsh
+        run: |
+          $target = Join-Path $env:LOCALAPPDATA 'goodfence-ci-target'
+          "CARGO_TARGET_DIR=$target" >> $env:GITHUB_ENV
+      # Avoid competing with other tests during wall-clock scaling checks.
+      - name: Run native tests and require the Windows fixtures
+        id: normal
+        if: matrix.pass == 'normal'
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/native-tests.txt"
+          cargo test --manifest-path rust/Cargo.toml --locked --no-fail-fast -- --test-threads=1 --format pretty | tee "$log"
+          grep -F 'windows_state_ancestors_checked_before_creation_and_on_reuse ... ok' "$log"
+          grep -F 'windows_stop_config_quotes_plain_paths_and_rejects_shell_characters ... ok' "$log"
+          bash -c "$GF_IGNORED_SH" _ "$log" $GF_IGNORED lang_off::lang_off_of_every_language
+      - name: Run native tests with failpoints
+        if: matrix.pass == 'failpoints'
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/native-failpoints.txt"
+          cargo test --manifest-path rust/Cargo.toml --features failpoints --locked --no-fail-fast -- --test-threads=1 --format pretty | tee "$log"
+          grep -F 'windows_state_ancestors_checked_before_creation_and_on_reuse ... ok' "$log"
+          grep -F 'windows_stop_config_quotes_plain_paths_and_rejects_shell_characters ... ok' "$log"
+          grep -F 'pack_first_and_one_dirty_extraction ... ok' "$log"
+          bash -c "$GF_IGNORED_SH" _ "$log" $GF_IGNORED lang_off::lang_off_of_every_language
+      - name: Exercise the Windows CLI against committed team policy
+        if: "!cancelled() && steps.normal.outcome != 'skipped'"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo build --locked --manifest-path rust/Cargo.toml --bin goodfence
+          $exe = Join-Path $env:CARGO_TARGET_DIR 'debug\goodfence.exe'
+          $fixture = Join-Path $env:LOCALAPPDATA ([IO.Path]::GetRandomFileName())
+          New-Item -ItemType Directory -Path $fixture | Out-Null
+          $start = Get-Location
+          try {
+            $env:GOODFENCE_STATE_DIR = Join-Path $fixture 'gf-state'
+            $repo = Join-Path $fixture 'team sample'
+            git init -b main $repo
+            Set-Location $repo
+            New-Item -ItemType Directory .goodfence | Out-Null
+            $policy = "schema=1`nmode='team'`ntarget='main'`n"
+            $baseline = "schema=1`ndetector='goodfence/2'`n[suppressions]`n"
+            [IO.File]::WriteAllText("$repo/.goodfence/config.toml", $policy)
+            [IO.File]::WriteAllText("$repo/.goodfence/baseline.toml", $baseline)
+            [IO.File]::WriteAllText("$repo/test_demo.py", "def test_demo():`n    assert True`n")
+            git add .
+            git -c user.name=CI -c user.email=ci@example.invalid commit -m fixture
+            & $exe check --target main
+            '{}' | & $exe hook stop
+            [IO.File]::AppendAllText("$repo/test_demo.py", "import pytest`npytest.skip('demo')`n")
+            $PSNativeCommandUseErrorActionPreference = $false
+            $output = & $exe check --target main --json
+            if ($LASTEXITCODE -ne 1 -or 'goodfence-test-skip-added' -notin ($output | ConvertFrom-Json).findings.rule) {
+              throw 'Expected the added test skip to block the check'
+            }
+            $denial = '{}' | & $exe hook stop 2>&1
+            if ($LASTEXITCODE -ne 2 -or ($denial -join ' ') -notmatch 'goodfence-test-skip-added') { throw 'Expected Stop to deny the edit' }
+          } finally {
+            Set-Location $start
+            Remove-Item -LiteralPath $fixture -Recurse -Force
+          }
+          exit 0
+
+  native-differential:
+    name: Native differential parity
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      PARITY_PYTHON: "3.14.11"
+
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ env.PARITY_PYTHON }}
+          enable-cache: false
+          version: "0.13.10"
+          require-checksums: "true"
+
+      - name: Set up pinned Python (PARITY_PYTHON)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PARITY_PYTHON }}
+
+      - name: Sync locked development environment (PARITY_PYTHON)
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv sync --locked --python "$PARITY_PYTHON"
+          ACTUAL="$(python3.14 -I -S -V)"
+          [[ "$ACTUAL" == "Python $PARITY_PYTHON" ]] || { echo "::error::Expected Python $PARITY_PYTHON on PATH, got $ACTUAL"; exit 1; }
+          VENV_VER="$(uv run --locked --no-sync python -V)"
+          [[ "$VENV_VER" == "Python $PARITY_PYTHON" ]] || { echo "::error::Expected uv venv Python $PARITY_PYTHON, got $VENV_VER"; exit 1; }
+
+      - name: Install and verify the release toolchain
+        shell: bash
+        run: bash -c "$GF_RUST_SH" _
+
+      - name: Build native goodfence binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path rust/Cargo.toml --locked --bin goodfence
+          test -x rust/target/debug/goodfence
+
+      - name: Run cross-engine differential suites with nonzero corpus assertions
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          GOODFENCE_REQUIRE_NATIVE: "1"
+        run: |
+          set -euo pipefail
+          export GOODFENCE_NATIVE_BIN="$PWD/rust/target/debug/goodfence"
+          test -x "$GOODFENCE_NATIVE_BIN"
+          JUNIT="$RUNNER_TEMP/native-diff-junit.xml"
+          uv run --locked --no-sync pytest -v --junitxml="$JUNIT" tests/ng/O tests/ng/Y tests/ng/F tests/test_ratchet_and_cli.py::test_protected_instruction_parity
+          python3.14 -I -S - "$JUNIT" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          suites = [root] if root.tag == "testsuite" else list(root.findall("testsuite"))
+          total = sum(int(s.attrib.get("tests", 0)) for s in suites)
+          failed = sum(int(s.attrib.get("failures", 0)) + int(s.attrib.get("errors", 0)) for s in suites)
+          skipped = sum(int(s.attrib.get("skipped", 0)) for s in suites)
+          parity_cases = [tc for tc in root.iter("testcase") if "test_protected_instruction_parity" in (tc.attrib.get("name") or "")]
+          print(f"pytest differential corpus: tests={total} failed={failed} skipped={skipped} parity={len(parity_cases)}")
+          assert total > 0, "differential pytest corpus must be strictly nonzero"
+          assert failed == 0 and skipped == 0, f"unexpected failures={failed} or skipped={skipped}"
+          assert len(parity_cases) == 14, f"expected 14 protected instruction parity cases, got {len(parity_cases)}"
+          PY
+          PY_ORACLE_LOG="$RUNNER_TEMP/python-v2-parity.log"
+          python3.14 -I -S tests/ng/Y/test_python_v2_parity.py | tee "$PY_ORACLE_LOG"
+          python3.14 -I -S - "$PY_ORACLE_LOG" <<'PY'
+          import re, sys
+          text = open(sys.argv[1], encoding="utf-8").read()
+          counts = [int(m.group(1)) for m in re.finditer(r"\b(\d+) files, 0 differences\b", text)]
+          total = sum(counts)
+          print(f"python v2 oracle corpus: suites={len(counts)} files={total}")
+          assert len(counts) > 0 and total > 0, f"python v2 oracle ran zero files: {text!r}"
+          PY
+
+      # Every file and every field is compared. Taken over from the old program, and so not compared, is only what is known:
+      # the imports of Rust files, of which the native program reads more, and three fields of two files.
+      - name: Compare how both programs read this repository
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          NATIVE_FACTS="$RUNNER_TEMP/native-facts.jsonl"
+          ./rust/target/debug/goodfence facts --jsonl --no-cache --root . > "$NATIVE_FACTS"
+          python3.14 -I -S - "$NATIVE_FACTS" <<'PY'
+          import json, sys
+          lines = [ln for ln in open(sys.argv[1], encoding="utf-8") if ln.strip()]
+          assert len(lines) > 1, "native facts/1 stream must contain header and nonzero file records"
+          header = json.loads(lines[0])
+          assert header.get("schema") == "facts/1", header
+          assert int(header.get("file_count", 0)) > 0, f"native facts corpus file_count must be > 0: {header}"
+          assert header["file_count"] == len(lines) - 1, (header["file_count"], len(lines) - 1)
+          print(f"native facts/1 corpus: file_count={header['file_count']}")
+          PY
+          PYTHONPATH="$PWD/src" python3.14 -P -m goodfence facts --jsonl --root . > "$RUNNER_TEMP/python-facts.jsonl"
+          cat > "$RUNNER_TEMP/known.py" <<'PY'
+          import json, sys
+          # Modules of the program. The old program takes them for tests, because it goes by the name of a file.
+          NAMED_LIKE_TESTS = {"rust/src/check/hidden_tests.rs", "rust/src/law/tests.rs"}
+          native, python = (open(path, encoding="utf-8").read().split("\n") for path in sys.argv[1:3])
+          python = {row.get("path"): row for row in map(json.loads, filter(None, python))}
+          for i, line in enumerate(native):
+              row = json.loads(line or "{}")
+              path, known = row.get("path"), []
+              if row.get("language") == "rust": known += ["imports"]
+              if path in NAMED_LIKE_TESTS: known += ["role", "functions", "token_count"]
+              taken = {**row, **{field: python[path][field] for field in known if path in python}}
+              text = [json.dumps(r, sort_keys=True, separators=(",", ":")) for r in (row, taken)]
+              if text[0] == line: native[i] = text[1]  # A line in another form stays, so that the comparison finds it.
+          sys.stdout.write("\n".join(native))
+          PY
+          python3.14 -I -S "$RUNNER_TEMP/known.py" "$NATIVE_FACTS" "$RUNNER_TEMP/python-facts.jsonl" > "$RUNNER_TEMP/compared-facts.jsonl"
+          PYTHONPATH="$PWD/src" python3.14 -P -m goodfence facts --jsonl --root . --compare "$RUNNER_TEMP/compared-facts.jsonl" --ignore-python-version
+
+      - name: Verify planted-mismatch negative control fails closed
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$PWD/src" python3.14 -P - "$RUNNER_TEMP" <<'PY'
+          import json, os, subprocess, sys
+          from pathlib import Path
+
+          temp = Path(sys.argv[1])
+          planted_path, compared_path = temp / "native-facts-planted.jsonl", temp / "compared-facts-planted.jsonl"
+          lines = (temp / "native-facts.jsonl").read_text(encoding="utf-8").split("\n")
+          files = [(i, json.loads(line)) for i, line in enumerate(lines[1:], start=1) if line]
+          # One more line in the first file, and one more file of the program that is taken for a test.
+          program = next(row for row in files if row[1]["language"] == "rust" and row[1]["role"] == "production" and row[1]["functions"]
+                         and not row[1]["path"].endswith("tests.rs"))
+          plants = [(*files[0], {"line_count": files[0][1]["line_count"] + 1}, "line_count"),
+                    (*program, {"role": "test", "functions": [], "token_count": 0}, "functions")]
+          env = dict(os.environ, PYTHONPATH=str(Path.cwd() / "src"), PYTHONDONTWRITEBYTECODE="1")
+          for i, row, change, first in plants:
+              planted = [*lines[:i], json.dumps({**row, **change}, sort_keys=True, separators=(",", ":")), *lines[i + 1:]]
+              planted_path.write_text("\n".join(planted), encoding="utf-8", newline="\n")
+              with compared_path.open("wb") as out:
+                  subprocess.run([sys.executable, "-I", "-S", temp / "known.py", planted_path, temp / "python-facts.jsonl"], stdout=out, check=True)
+              proc = subprocess.run(
+                  [
+                      sys.executable, "-P", "-m", "goodfence", "facts", "--jsonl",
+                      "--root", ".", "--compare", str(compared_path), "--ignore-python-version",
+                  ],
+                  capture_output=True, text=True, env=env, check=False,
+              )
+              expected = f"file:{row['path']}:{first}"
+              if proc.returncode != 1 or "MISMATCH (" not in proc.stderr or f"first={expected})" not in proc.stderr:
+                  raise SystemExit(
+                      f"planted-mismatch control failed: rc={proc.returncode} expected={expected!r} "
+                      f"stderr={proc.stderr!r} stdout={proc.stdout!r}"
+                  )
+              print(f"planted-mismatch control passed: rc=1 detected={expected}")
+          PY
+
+  rust-dependencies:
+    name: Rust crates (licenses, sources, bans)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      CARGO_DENY: cargo-deny-0.22.3-x86_64-unknown-linux-musl
+      CARGO_DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install and verify the release toolchain
+        run: bash -c "$GF_RUST_SH" _
+      - name: Install cargo-deny by digest
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/deny.tar.gz" "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/$CARGO_DENY.tar.gz"
+          echo "$CARGO_DENY_SHA256  $RUNNER_TEMP/deny.tar.gz" | sha256sum -c --strict -
+          tar -xzf "$RUNNER_TEMP/deny.tar.gz" -C "$RUNNER_TEMP" --strip-components=1 "$CARGO_DENY/cargo-deny"
+      # A pull request does not bring the rules by which it is judged: the scripts and deny.toml come from the target branch.
+      # From the pull request come only the files to be judged, without its Cargo settings.
+      - name: Take the rules from the target branch
+        env:
+          BASE_REF: "origin/${{ github.base_ref }}"
+        run: |
+          set -euo pipefail
+          rules=HEAD
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then rules="$BASE_REF"; fi
+          for side in target own; do
+            mkdir -p "$RUNNER_TEMP/$side/rules" "$RUNNER_TEMP/$side/judged"
+            git archive "$rules" packaging/native rust/deny.toml | tar -x -C "$RUNNER_TEMP/$side/rules"
+            git archive HEAD LICENSE docs/THIRD_PARTY_NOTICES.md rust/Cargo.toml rust/Cargo.lock rust/src | tar -x -C "$RUNNER_TEMP/$side/judged"
+            cp "$RUNNER_TEMP/$side/rules/rust/deny.toml" "$RUNNER_TEMP/$side/judged/rust/deny.toml"
+            rules=HEAD
+          done
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      # Advisories are left to the next job: their answer changes from day to day, this one only with the pull request.
+      - name: Check licenses, sources and banned crates
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/target/judged"
+          (cd rust && cargo fetch --locked)
+          "$RUNNER_TEMP/cargo-deny" --manifest-path rust/Cargo.toml --config rust/deny.toml --locked check bans licenses sources
+      - name: Notices match the lock file, and the component list builds twice to the same bytes
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/target"
+          python3 -I -B rules/packaging/native/gen_notices.py --root judged --check
+          for n in 1 2; do python3 -I -B rules/packaging/native/native_sbom.py --root judged --out "native-$n.cdx.json"; done
+          cmp native-1.cdx.json native-2.cdx.json
+      # Last, because this runs scripts of the pull request: a change of the rules has to work before it lands.
+      - name: The same with the rules of this commit
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/own"
+          "$RUNNER_TEMP/cargo-deny" --manifest-path judged/rust/Cargo.toml --config judged/rust/deny.toml --locked check bans licenses sources
+          python3 -I -B rules/packaging/native/gen_notices.py --root judged --check
+          python3 -I -B rules/packaging/native/native_sbom.py --root judged --out native.cdx.json
+
+  rust-advisories:
+    name: Rust crates (known vulnerabilities)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      CARGO_AUDIT: cargo-audit-x86_64-unknown-linux-musl-v0.23.0
+      CARGO_AUDIT_SHA256: 4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install cargo-audit by digest
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/audit.tgz" "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv0.23.0/$CARGO_AUDIT.tgz"
+          echo "$CARGO_AUDIT_SHA256  $RUNNER_TEMP/audit.tgz" | sha256sum -c --strict -
+          tar -xzf "$RUNNER_TEMP/audit.tgz" -C "$RUNNER_TEMP" --strip-components=1 "$CARGO_AUDIT/cargo-audit"
+      # An exception is a visible `--ignore RUSTSEC-...` with its reason here, never a settings file that a pull request brings along.
+      - name: Check Cargo.lock, and also refuse unmaintained, unsound and yanked crates
+        run: |
+          set -euo pipefail
+          cp rust/Cargo.lock "$RUNNER_TEMP/Cargo.lock"
+          cd "$RUNNER_TEMP" && ./cargo-audit audit --deny warnings --file Cargo.lock

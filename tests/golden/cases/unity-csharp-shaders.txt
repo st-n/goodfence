@@ -1,0 +1,3112 @@
+== bootstrap resolver activation requires isolation
+source: v0.18.0
+-- commit 1: main
++ Assets/Game/Å.g.cs
+-- commit 2: feature
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser may come together with code
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 layers.csharp
+exit 0
+
+== loss requires isolation (source)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=ba48db7509e1c49bb79dc448b5e67fb43ab046d3835f2d6a1ed7c896dd4b6d96
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game","includePlatforms":["Editor"]}
++ Assets/Game/Å.g.cs [no-newline]
+| class B {}
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 unity-transition
+exit 0
+
+== loss requires isolation (other)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=ba48db7509e1c49bb79dc448b5e67fb43ab046d3835f2d6a1ed7c896dd4b6d96
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game","includePlatforms":["Editor"]}
++ README.md [no-newline]
+| unrelated
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 unity-transition
+exit 0
+
+== loss requires isolation (baseline)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=ba48db7509e1c49bb79dc448b5e67fb43ab046d3835f2d6a1ed7c896dd4b6d96
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game","includePlatforms":["Editor"]}
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 unity-transition
+exit 0
+
+== loss requires isolation (policy)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=0bd92118039e56f15f860d6502bea8964e2606d99bdaec959c36b932078744cb
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game","includePlatforms":["Editor"]}
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 unity-transition
+exit 0
+
+== loss requires isolation (extra-byte)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=0bd92118039e56f15f860d6502bea8964e2606d99bdaec959c36b932078744cb
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
+|
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game","includePlatforms":["Editor"]}
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 unity-transition
+exit 0
+
+== loss requires isolation (outside)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=0bd92118039e56f15f860d6502bea8964e2606d99bdaec959c36b932078744cb
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game","includePlatforms":["Editor"]}
++ Other.asmdef [no-newline]
+| {"name":"Game"}
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 unity-transition
+exit 0
+
+== loss requires isolation (unrelated-move)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=0bd92118039e56f15f860d6502bea8964e2606d99bdaec959c36b932078744cb
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game","includePlatforms":["Editor"]}
+- Assets/Game/Å.g.cs
++ Assets/Player.cs
+| class A {}
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 unity-transition
+exit 0
+
+== no loss additions reference edits and deletions need no receipt (False)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game","references":["Tools"]}
+- Assets/Game/Å.g.cs
++ Assets/New.cs [no-newline]
+| class New {}
++ Assets/Tools.asmdef [no-newline]
+| {"name":"Tools"}
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== no loss additions reference edits and deletions need no receipt (True)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=1111111111111111111111111111111111111111111111111111111111111111
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game","references":["Tools"]}
+- Assets/Game/Å.g.cs
++ Assets/New.cs [no-newline]
+| class New {}
++ Assets/Tools.asmdef [no-newline]
+| {"name":"Tools"}
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== replace prior receipt and continue both case c evaluations
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=1111111111111111111111111111111111111111111111111111111111111111
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=768aea79d204551cf2e97f90ed35fe901605091ffa0c15ef8cda12cb2f4a111b
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game","includePlatforms":["Editor"]}
++ Assets/Game/Å.g.cs.meta [no-newline]
+| ordinary sidecar
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 unity-transition
+exit 0
+
+== identical unique relocation independent of transport (True-True)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=11d61eddb7f0fdd94fb221a71ed8749313261f463b0fa07a6f2fd6e7c46d02d6
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Editor/Player.cs
+| class A {}
+- Assets/Game/Å.g.cs
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 unity-transition
+exit 0
+
+== identical unique relocation independent of transport (True-False)
+source: v0.18.0
+-- commit 1: feature, main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Å.g.cs
+| class A {}
+-- HEAD feature
+-- index
++ Assets/Editor/Player.cs
+| class A {}
+- Assets/Game/Å.g.cs
+-- worktree
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=11d61eddb7f0fdd94fb221a71ed8749313261f463b0fa07a6f2fd6e7c46d02d6
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Editor/Player.cs
+| class A {}
+- Assets/Game/Å.g.cs
+-- run check --json --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 unity-transition
+exit 0
+
+== identical unique relocation independent of transport (False-True)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ Assets/Editor/Player.cs
+| class A {}
+- Assets/Game/Å.g.cs
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 unity-transition
+exit 0
+
+== identical unique relocation independent of transport (False-False)
+source: v0.18.0
+-- commit 1: feature, main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Å.g.cs
+| class A {}
+-- HEAD feature
+-- worktree, all staged
++ Assets/Editor/Player.cs
+| class A {}
+- Assets/Game/Å.g.cs
+-- run check --json --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 unity-transition
+exit 0
+
+== inexact unique relocation is mixed
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: main
++ Assets/Game/Å.g.cs
+| // source line 0
+| // source line 1
+| // source line 2
+| // source line 3
+| // source line 4
+| // source line 5
+| // source line 6
+| // source line 7
+| // source line 8
+| // source line 9
+| // source line 10
+| // source line 11
+| // source line 12
+| // source line 13
+| // source line 14
+| // source line 15
+| // source line 16
+| // source line 17
+| // source line 18
+| // source line 19
+| // source line 20
+| // source line 21
+| // source line 22
+| // source line 23
+| // source line 24
+| // source line 25
+| // source line 26
+| // source line 27
+| // source line 28
+| // source line 29
+| // source line 30
+| // source line 31
+| // source line 32
+| // source line 33
+| // source line 34
+| // source line 35
+| // source line 36
+| // source line 37
+| // source line 38
+| // source line 39
+| // source line 40
+| // source line 41
+| // source line 42
+| // source line 43
+| // source line 44
+| // source line 45
+| // source line 46
+| // source line 47
+| // source line 48
+| // source line 49
+| // source line 50
+| // source line 51
+| // source line 52
+| // source line 53
+| // source line 54
+| // source line 55
+| // source line 56
+| // source line 57
+| // source line 58
+| // source line 59
+| // source line 60
+| // source line 61
+| // source line 62
+| // source line 63
+| // source line 64
+| // source line 65
+| // source line 66
+| // source line 67
+| // source line 68
+| // source line 69
+| // source line 70
+| // source line 71
+| // source line 72
+| // source line 73
+| // source line 74
+| // source line 75
+| // source line 76
+| // source line 77
+| // source line 78
+| // source line 79
+| // source line 80
+| // source line 81
+| // source line 82
+| // source line 83
+| // source line 84
+| // source line 85
+| // source line 86
+| // source line 87
+| // source line 88
+| // source line 89
+| // source line 90
+| // source line 91
+| // source line 92
+| // source line 93
+| // source line 94
+| // source line 95
+| // source line 96
+| // source line 97
+| // source line 98
+| // source line 99
+-- commit 3: feature
++ Assets/Editor/Player.cs
+| // source line 0
+| // source line 1
+| // source line 2
+| // source line 3
+| // source line 4
+| // source line 5
+| // source line 6
+| // source line 7
+| // source line 8
+| // source line 9
+| // source line 10
+| // source line 11
+| // source line 12
+| // source line 13
+| // source line 14
+| // source line 15
+| // source line 16
+| // source line 17
+| // source line 18
+| // source line 19
+| // source line 20
+| // source line 21
+| // source line 22
+| // source line 23
+| // source line 24
+| // source line 25
+| // source line 26
+| // source line 27
+| // source line 28
+| // source line 29
+| // source line 30
+| // source line 31
+| // source line 32
+| // source line 33
+| // source line 34
+| // source line 35
+| // source line 36
+| // source line 37
+| // source line 38
+| // source line 39
+| // source line 40
+| // source line 41
+| // source line 42
+| // source line 43
+| // source line 44
+| // source line 45
+| // source line 46
+| // source line 47
+| // source line 48
+| // source line 49
+| // source line 50
+| // source line 51
+| // source line 52
+| // source line 53
+| // source line 54
+| // source line 55
+| // source line 56
+| // source line 57
+| // source line 58
+| // source line 59
+| // source line 60
+| // source line 61
+| // source line 62
+| // source line 63
+| // source line 64
+| // source line 65
+| // source line 66
+| // source line 67
+| // source line 68
+| // source line 69
+| // source line 70
+| // source line 71
+| // source line 72
+| // source line 73
+| // source line 74
+| // source line 75
+| // source line 76
+| // source line 77
+| // source line 78
+| // source line 79
+| // source line 80
+| // source line 81
+| // source line 82
+| // source line 83
+| // source line 84
+| // source line 85
+| // source line 86
+| // source line 87
+| // source line 88
+| // source line 89
+| // source line 90
+| // source line 91
+| // source line 92
+| // source line 93
+| // source line 94
+| // source line 95
+| // source line 96
+| // source line 97
+| // source line 98
+| // source line 99
+| // changed
+- Assets/Game/Å.g.cs
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 unity-transition
+exit 0
+
+== sensitive destination loss without role predicates (editor)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name": "Game.Editor"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 unity-transition
+exit 0
+
+== sensitive destination loss without role predicates (tests)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name": "Game.Tests"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 unity-transition
+exit 0
+
+== target predicates protect additional roles in both directions
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| from_role = "default"
+| to_role = "default"
+| reason = "Boundary."
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 unity-transition
+exit 1
+HARD FAIL goodfence-layer-forbidden "Assets/Game/Å.g.cs":1 files out of reach of manual
+
+== metadata verification rejects changed worktree
+source: v0.18.0
+-- commit 1: feature, main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- HEAD feature
+-- run check --json --target main --as-of 2026-12-23
+label same
+exit 0
+
+== invalid target metadata requires isolated reviewed repair (isolated)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== invalid target metadata requires isolated reviewed repair (mixed)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs [no-newline]
+| // unrelated
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 unity-transition
+exit 0
+
+== invalid target metadata requires isolated reviewed repair (invalid)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ Assets/Game/Game.asmdef [no-newline]
+| []
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity Assets/Game/Game.asmdef:1 "[\"\",\"csharp\",\"Assets/Game/Game.asmdef\",\"unity-json\"]"
+exit 1
+HARD FAIL goodfence-layer-input-integrity Assets/Game/Game.asmdef:1 "[\"manual\",\"csharp\",\"Assets/Game/Game.asmdef\",\"unity-json\"]"
+
+== invalid target metadata requires isolated reviewed repair (policy)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
+| # unrelated
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 unity-transition
+exit 0
+
+== protected engine error survives destroyed config (\\xff-False)
+source: v0.18.0
+-- commit 1: feature, main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- HEAD feature
+-- worktree
++ .goodfence/config.toml [hex]
+| ff
+-- run check --json --target main --as-of 2026-12-23
+label same
+decided: a policy that cannot be read is named as that, whatever is wrong in it
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/config.toml:1 .goodfence/config.toml
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 "[\"\",\"csharp\",\".goodfence/config.toml\",\"invalid-utf8\"]"
+exit 1
+HARD FAIL goodfence-policy-invalid .goodfence/config.toml:1 policy
+
+== protected engine error survives destroyed config (not TOML-False)
+source: v0.18.0
+-- commit 1: feature, main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- HEAD feature
+-- worktree
++ .goodfence/config.toml [no-newline]
+| not TOML
+-- run check --json --target main --as-of 2026-12-23
+label same
+decided: a policy that cannot be read is named as that, whatever is wrong in it
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/config.toml:1 .goodfence/config.toml
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 "[\"\",\"csharp\",\".goodfence/config.toml\",\"invalid-config\"]"
+exit 1
+HARD FAIL goodfence-policy-invalid .goodfence/config.toml:1 policy
+
+== both policies require language coverage before guard
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "origin/main"
+| languages = ["python"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD feature
+-- run check --json --ci --target main --langs py --as-of 2026-12-23
+label dropped: the program has no option --langs, the key languages of the settings names what is checked
+# --langs omits required layer language coverage (manual: csharp)
+exit 2 (language of a layer rule left out)
+
+== reordered lines are not byte identical despite (False)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature, main
++ Assets/Game/Å.g.cs
+| // first
+| // second
+-- HEAD feature
+-- index
++ Assets/Editor/Player.cs
+| // second
+| // first
+- Assets/Game/Å.g.cs
+-- worktree
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=24221d34c649554e6d056b6533c15a88c715fad3b6bd27d36b9faba4c1523aa9
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Editor/Player.cs
+| // second
+| // first
+- Assets/Game/Å.g.cs
+-- run check --json --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 unity-transition
+exit 0
+
+== reordered lines are not byte identical despite (True)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: main
++ Assets/Game/Å.g.cs
+| // first
+| // second
+-- commit 3: feature
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=24221d34c649554e6d056b6533c15a88c715fad3b6bd27d36b9faba4c1523aa9
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Editor/Player.cs
+| // second
+| // first
+- Assets/Game/Å.g.cs
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 unity-transition
+exit 0
+
+== case variant metadata repair
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: main
++ Assets/Game/GAME.ASMDEF [no-newline]
+| {"name":"Game"}
+- Assets/Game/Game.asmdef
+-- commit 3: feature
+- Assets/Game/GAME.ASMDEF
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== isolated bootstrap requests review
+source: v0.18.0
+-- commit 1: main
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+-- commit 2: feature
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== local pin cannot replace transition receipt
+source: v0.18.0
+-- commit 1: feature, main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- HEAD feature
+-- worktree
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game","includePlatforms":["Editor"]}
+-- inside .git
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
+-- run check --json --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 unity-transition
+exit 0
+
+== local pin cannot replace transition receipt, state 2
+source: v0.18.0
+-- commit 1: feature, main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- HEAD feature
+-- worktree
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=fddfab56ac539df4132d0cbcc8e4e68d5f21673fdd9e3ad488385884327ca8bf
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game","includePlatforms":["Editor"]}
+-- inside .git
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
+-- run check --json --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 unity-transition
+# v0.18.0: HARD FAIL goodfence-policy-drift .goodfence/config.toml:1 .goodfence/config.toml
+exit 0
+
+== local pin cannot replace transition receipt, state 3
+source: v0.18.0
+-- commit 1: feature, main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- HEAD feature
+-- worktree
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=fddfab56ac539df4132d0cbcc8e4e68d5f21673fdd9e3ad488385884327ca8bf
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game","includePlatforms":["Editor"]}
+-- inside .git
+-- outside
++ accepted.toml
+| # goodfence-unity-transition-sha256=fddfab56ac539df4132d0cbcc8e4e68d5f21673fdd9e3ad488385884327ca8bf
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
+-- run check --json --target main --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 unity-transition
+exit 0
+
+== cli prints expected receipt
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game","includePlatforms":["Editor"]}
+-- HEAD feature
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 unity-transition
+exit 0
+
+== deactivation remains policy only (True)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Å.g.cs [no-newline]
+| class B {}
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 layers.csharp
+
+== deactivation remains policy only (False)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
+-- HEAD feature
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: exit 0
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 layers.csharp
+
+== csharp conditional cap cli (512-0)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Run.cs
+-- commit 2: candidate
++ Assets/Run.cs
+*512 1
+| #if FEATURE
+| class C {}
+*512 1
+| #endif
+-- HEAD candidate
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+exit 0
+
+== csharp conditional cap cli (513-2)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Run.cs
+-- commit 2: candidate
++ Assets/Run.cs
+*513 1
+| #if FEATURE
+| class C {}
+*513 1
+| #endif
+-- HEAD candidate
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+# 'Assets/Run.cs': cs-conditional-cap
+exit 2 (cs-conditional-cap)
+
+== unity import and excluded dependency
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode="team"
+| languages=["csharp"]
+| target="main"
++ Assets/Game.asmdef [no-newline]
+| {"name":"Game"}
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode="team"
+| languages=["csharp"]
+| target="main"
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-editor"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "runtime"
+| to_role = "editor"
+| reason = "Runtime code cannot depend on editor code."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-editor-sdk"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to_external = ["asm:UnityEditor", "ns:UnityEditor"]
+| from_role = "runtime"
+| reason = "Runtime code cannot depend on editor APIs."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-test-sdk"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to_external = ["asm:UnityEditor.TestRunner", "asm:UnityEngine.TestRunner", "dll:nunit.framework.dll", "ns:NUnit"]
+| from_role = "runtime"
+| reason = "Runtime code cannot depend on test APIs."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-tests"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "runtime"
+| to_role = "tests"
+| reason = "Runtime code cannot depend on test code."
+-- commit 3: candidate
++ Assets/Generated.g.cs [no-newline]
+| using UnityEditor;
+-- HEAD candidate
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden Assets/Generated.g.cs:1 "[\"unity-runtime-no-editor-sdk\",\"csharp\",\"Assets/Generated.g.cs\",\"external\",\"ns:UnityEditor\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden Assets/Generated.g.cs:1 layer imports csharp
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden Assets/Generated.g.cs:1 "[\"unity-runtime-no-editor-sdk\",\"csharp\",\"Assets/Generated.g.cs\",\"external\",\"ns:UnityEditor\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden Assets/Generated.g.cs:1 layer imports csharp
+
+== cache cli and snapshot parity
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp", "hlsl"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "gpu"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["private/**"]
+| reason = "Boundary."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-editor"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "runtime"
+| to_role = "editor"
+| reason = "Runtime code cannot depend on editor code."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-editor-sdk"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to_external = ["asm:UnityEditor", "ns:UnityEditor"]
+| from_role = "runtime"
+| reason = "Runtime code cannot depend on editor APIs."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-test-sdk"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to_external = ["asm:UnityEditor.TestRunner", "asm:UnityEngine.TestRunner", "dll:nunit.framework.dll", "ns:NUnit"]
+| from_role = "runtime"
+| reason = "Runtime code cannot depend on test APIs."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-tests"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "runtime"
+| to_role = "tests"
+| reason = "Runtime code cannot depend on test code."
++ Assets/Game.asmdef [no-newline]
+| {"name":"Game"}
++ private/a
+-- commit 2: candidate
++ Assets/Generated.g.cs [escaped no-newline]
+| \ufeff// \u00c5\r
+| using UnityEditor;
++ Assets/X.cs [no-newline]
+| class X {}
++ main.HLSL [escaped no-newline]
+| \ufeff// \u03b1\r
+| #include \"vendor/bridge\"\rvoid run() {}
++ vendor/bridge [no-newline]
+| #include "../private/a"
+-- HEAD candidate
+-- run check --json --target main --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden Assets/Generated.g.cs:2 "[\"unity-runtime-no-editor-sdk\",\"csharp\",\"Assets/Generated.g.cs\",\"external\",\"ns:UnityEditor\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden vendor/bridge:1 "[\"gpu\",\"hlsl\",\"vendor/bridge\",\"path\",\"private/a\"]"
+exit 1
+HARD FAIL goodfence-bare-cr main.HLSL:1 main.HLSL
+HARD FAIL goodfence-layer-forbidden Assets/Generated.g.cs:2 layer imports csharp
+HARD FAIL goodfence-layer-forbidden vendor/bridge:1 layer imports hlsl
+-- run check --json --target main --no-cache --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden Assets/Generated.g.cs:2 "[\"unity-runtime-no-editor-sdk\",\"csharp\",\"Assets/Generated.g.cs\",\"external\",\"ns:UnityEditor\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden vendor/bridge:1 "[\"gpu\",\"hlsl\",\"vendor/bridge\",\"path\",\"private/a\"]"
+exit 1
+HARD FAIL goodfence-bare-cr main.HLSL:1 main.HLSL
+HARD FAIL goodfence-layer-forbidden Assets/Generated.g.cs:2 layer imports csharp
+HARD FAIL goodfence-layer-forbidden vendor/bridge:1 layer imports hlsl
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden Assets/Generated.g.cs:2 "[\"unity-runtime-no-editor-sdk\",\"csharp\",\"Assets/Generated.g.cs\",\"external\",\"ns:UnityEditor\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden vendor/bridge:1 "[\"gpu\",\"hlsl\",\"vendor/bridge\",\"path\",\"private/a\"]"
+exit 1
+HARD FAIL goodfence-bare-cr main.HLSL:1 main.HLSL
+HARD FAIL goodfence-layer-forbidden Assets/Generated.g.cs:2 layer imports csharp
+HARD FAIL goodfence-layer-forbidden vendor/bridge:1 layer imports hlsl
+
+== shader compression cli (wgsl)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "origin/main"
+| languages = ["wgsl"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+| compression = "warn"
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 2: candidate
++ packed.wgsl [no-newline]
+~ ["", "x = x + 1;", 100, ""]
+-- HEAD candidate
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+exit 0
+WARN goodfence-file-compression packed.wgsl:1 packed.wgsl
+
+== shader compression cli (hlsl)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "origin/main"
+| languages = ["hlsl"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+| compression = "warn"
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 2: candidate
++ packed.hlsl [no-newline]
+~ ["", "x = x + 1;", 100, ""]
+-- HEAD candidate
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+exit 0
+WARN goodfence-file-compression packed.hlsl:1 packed.hlsl
+
+== shader compression cli (gdshader)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "origin/main"
+| languages = ["gdshader"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+| compression = "warn"
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 2: candidate
++ packed.gdshader [no-newline]
+~ ["", "x = x + 1;", 100, ""]
+-- HEAD candidate
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+exit 0
+WARN goodfence-file-compression packed.gdshader:1 packed.gdshader
+
+== invalid required source (\\xff)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "origin/main"
+| languages = "wgsl"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "gpu"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["private/**"]
+| reason = "Boundary."
+-- commit 2: candidate
++ bad.wgsl [hex]
+| ff
+-- HEAD candidate
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+exit 1
+HARD FAIL goodfence-layer-input-integrity bad.wgsl:1 "[\"gpu\",\"wgsl\",\"bad.wgsl\",\"invalid-utf8\"]"
+HARD FAIL goodfence-parse-skipped bad.wgsl:1 bad.wgsl
+
+== invalid required source (x\\x00)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "origin/main"
+| languages = "wgsl"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "gpu"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["private/**"]
+| reason = "Boundary."
+-- commit 2: candidate
++ bad.wgsl [escaped no-newline]
+| x\u0000
+-- HEAD candidate
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+exit 1
+HARD FAIL goodfence-layer-input-integrity bad.wgsl:1 "[\"gpu\",\"wgsl\",\"bad.wgsl\",\"nul-byte\"]"
+HARD FAIL goodfence-parse-skipped bad.wgsl:1 bad.wgsl
+
+== invalid required source (/* unclosed)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "origin/main"
+| languages = "wgsl"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "gpu"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["private/**"]
+| reason = "Boundary."
+-- commit 2: candidate
++ bad.wgsl [no-newline]
+| /* unclosed
+-- HEAD candidate
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+exit 1
+HARD FAIL goodfence-layer-input-integrity bad.wgsl:1 "[\"gpu\",\"wgsl\",\"bad.wgsl\",\"engine-syntax\"]"
+HARD FAIL goodfence-layer-input-integrity bad.wgsl:1 "[\"gpu\",\"wgsl\",\"bad.wgsl\",\"missing-wgsl-facts\"]"
+HARD FAIL goodfence-parse-skipped bad.wgsl:1 bad.wgsl
+
+== git closure without rules
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["hlsl"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ main.hlsl [no-newline]
+| #include "vendor/bridge"
++ vendor/bridge
+-- commit 2: candidate
++ vendor/bridge [hex]
+| ff
+-- HEAD candidate
+-- worktree
++ vendor/bridge
+-- run check --ci --target main --json --as-of 2026-12-23
+label todo: shaders
+# 'vendor/bridge': invalid-utf8
+exit 2 (invalid-utf8)
+
+== transition receipt (stale)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=11b78755cbe767e7cbeb7c83e1bd6867827ee9c2bacba60c0a3d9a7df24d909f
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game","includePlatforms":["Editor"]}
+-- HEAD feature
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-input-integrity .goodfence/config.toml:1 unity-transition
+exit 0
+
+== transition receipt (mixed)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Game/Å.g.cs
+| class A {}
+-- commit 2: feature
++ .goodfence/config.toml
+| # goodfence-unity-transition-sha256=3948179d4100a8646a178ad2c76a5200f73b4a24c4ce88210b9478b64796a05a
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "manual"
+| langs = ["csharp"]
+| from = ["Assets/**"]
+| to = ["Tools/**"]
+| reason = "Boundary."
++ Assets/Game/Game.asmdef [no-newline]
+| {"name":"Game","includePlatforms":["Editor"]}
++ Assets/Game/Å.g.cs [no-newline]
+| using UnityEditor;
+-- HEAD feature
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a policy that is not looser needs no receipt for Unity
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 unity-transition
+exit 0
+
+== two policies one tree
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["hlsl"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "gpu"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["private/**"]
+| reason = "Boundary."
++ other/b
++ private/a
+-- commit 2: main
++ private/tip
+-- commit 3 after 1: candidate
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["hlsl"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "gpu"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["private/**"]
+| reason = "Boundary."
+|
+| [[layers.forbid]]
+| id = "second"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["other/**"]
+| reason = "Boundary."
++ main.usf [no-newline]
+| #include "private/tip"
+| #include "other/b"
+-- HEAD candidate
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target, and of two policies only the stricter count is told
+# v0.18.0: HARD FAIL goodfence-layer-forbidden main.usf:1 "[\"gpu\",\"hlsl\",\"main.usf\",\"path\",\"private/tip\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden main.usf:2 "[\"second\",\"hlsl\",\"main.usf\",\"path\",\"other/b\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden main.usf:1 layer imports hlsl +2
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file main.usf hlsl production lines 2 tokens 0
+  import graph hlsl:workspace main.usf other/b 2
+  edge gpu unresolved "[\"hlsl-include\",\"\\\"private/tip\\\"\"]" at 1 0 hlsl-include FLAT
+  edge second path other/b at 2 23 hlsl-include FLAT
+  edge second unresolved "[\"hlsl-include\",\"\\\"private/tip\\\"\"]" at 1 0 hlsl-include FLAT

@@ -1,0 +1,3014 @@
+== bootstrap with debt requires fresh init and policy only
+source: v0.18.0
+-- commit 1: main
++ app/client.py
+| import secret
+-- commit 2: proposal
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| reason = "Keep the app portable."
+-- HEAD proposal
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: only what the change adds is told, and version 2 stores nothing that could be out of date
+exit 0
+WARN goodfence-layer-forbidden app/client.py:1 layer imports python
+
+== bootstrap with debt requires fresh init and policy only, state 2
+source: v0.18.0
+-- commit 1: main
++ app/client.py
+| import secret
+-- commit 2
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| reason = "Keep the app portable."
+-- commit 3: proposal
++ app/client.py
+| import secret
+| marker = 1
+-- HEAD proposal
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that is not looser may come together with code
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/baseline.toml:1 layer_edge
+exit 0
+WARN goodfence-layer-forbidden app/client.py:1 layer imports python
+
+== bootstrap with debt requires fresh init and policy only, state 3
+source: v0.18.0
+-- commit 1: main
++ app/client.py
+| import secret
+-- commit 2
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| reason = "Keep the app portable."
+-- commit 3
++ app/client.py
+| import secret
+| marker = 1
+-- commit 4: proposal
++ app/client.py
+| import secret
+-- HEAD proposal
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: only what the change adds to the target blocks, and what moved or was there is not new
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-debt-stale .goodfence/baseline.toml:16 "[\"boundary\",\"python\",\"app/future.py\",\"external\",\"secret\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/client.py:1 "[\"boundary\",\"python\",\"app/client.py\",\"external\",\"secret\"]"
+exit 0
+WARN goodfence-layer-forbidden app/client.py:1 layer imports python
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/client.py python production lines 1 tokens 2
+  edge boundary external secret at 1 0 py-import python-import-name
+
+== adopt unresolved then operand change and stale repair
+source: v0.18.0
+-- commit 1
++ app/client.py
+| import importlib
+| importlib.import_module(name)
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: adopt
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| reason = "Keep the app portable."
+-- HEAD adopt
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: only what the change adds is told, and version 2 stores nothing that could be out of date
+exit 0
+WARN goodfence-layer-unresolved app/client.py:2 unresolved layer imports python
+
+== adopt unresolved then operand change and stale repair, state 4
+source: v0.18.0
+-- commit 1
++ app/client.py
+| import importlib
+| importlib.import_module(name)
+-- commit 2
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| reason = "Keep the app portable."
+-- commit 4: adopt
+-- commit 5 after 3
++ app/client.py
+| import importlib
+| importlib.import_module(other)
+-- commit 6: change-code
++ app/client.py
+| import importlib
+| importlib.import_module("secret")
+-- HEAD change-code
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: blocks as in v0.18.0, in the words of version 2
+# v0.18.0: HARD FAIL goodfence-layer-debt-stale .goodfence/baseline.toml:16 "[\"boundary\",\"python\",\"app/client.py\",\"unresolved\",\"[\\\"py-load\\\",\\\"[\\\\\\\"importlib.import_module\\\\\\\",\\\\\\\"[[\\\\\\\\\\\\\\\"NAME\\\\\\\\\\\\\\\",\\\\\\\\\\\\\\\"name\\\\\\\\\\\\\\\"]]\\\\\\\"]\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/client.py:2 "[\"boundary\",\"python\",\"app/client.py\",\"external\",\"secret\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/client.py:2 layer imports python
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/client.py python production lines 2 tokens 8
+  edge boundary external secret at 2 17 py-load python-import-name
+
+== mixed loosenings include file vs descendants (change0)
+source: v0.18.0
+-- commit 1
++ app/client.py
+| pass
++ src/secret.py
+| value = 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| reason = "Keep the app portable."
+-- commit 3: loosen
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/client.py"]
+| to_external = ["secret"]
+| reason = "Keep the app portable."
++ .goodfence/notes.txt
+| non-policy file
+-- HEAD loosen
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 layers.forbid.boundary.from
+
+== mixed loosenings include file vs descendants (change1)
+source: v0.18.0
+-- commit 1
++ app/client.py
+| pass
++ src/secret.py
+| value = 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| reason = "Keep the app portable."
+-- commit 3: loosen
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| except_from = ["app/client.py"]
+| to_external = ["secret"]
+| reason = "Keep the app portable."
++ .goodfence/notes.txt
+| non-policy file
+-- HEAD loosen
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 layers.forbid.boundary.except_from
+
+== mixed loosenings include file vs descendants (change2)
+source: v0.18.0
+-- commit 1
++ app/client.py
+| pass
++ src/secret.py
+| value = 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| reason = "Keep the app portable."
+-- commit 3: loosen
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| except_from = ["app/internal/**"]
+| reason = "Keep the app portable."
++ .goodfence/notes.txt
+| non-policy file
+-- HEAD loosen
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 layers.forbid.boundary.except_from
+
+== mixed loosenings include file vs descendants (change3)
+source: v0.18.0
+-- commit 1
++ app/client.py
+| pass
++ src/secret.py
+| value = 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| reason = "Keep the app portable."
+-- commit 3: loosen
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "new-boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| reason = "Keep the app portable."
++ .goodfence/notes.txt
+| non-policy file
+-- HEAD loosen
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that is not looser may come together with code
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 0
+
+== mixed loosenings include file vs descendants (change4)
+source: v0.18.0
+-- commit 1
++ app/client.py
+| pass
++ src/secret.py
+| value = 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to = ["src/secret.py"]
+| reason = "Keep the app portable."
+-- commit 3: loosen
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to = ["src/secret.py/**"]
+| reason = "Keep the app portable."
++ .goodfence/notes.txt
+| non-policy file
+-- HEAD loosen
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 layers.forbid.boundary.to
+
+== mixed loosenings include file vs descendants (change5)
+source: v0.18.0
+-- commit 1
++ app/client.py
+| pass
++ src/secret.py
+| value = 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to = ["src/secret.py"]
+| reason = "Keep the app portable."
+-- commit 3: loosen
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| reason = "Keep the app portable."
++ .goodfence/notes.txt
+| non-policy file
+-- HEAD loosen
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 layers.forbid.boundary.to
+
+== twelve distinct keys and equal size swap
+source: v0.18.0
+-- commit 1
++ app/client.py
+| import secret_0, secret_1, secret_2, secret_3, secret_4, secret_5, secret_6, secret_7, secret_8, secret_9, secret_10, secret_11
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret_0", "secret_1", "secret_10", "secret_11", "secret_12", "secret_2", "secret_3", "secret_4", "secret_5", "secret_6", "secret_7", "secret_8", "secret_9"]
+| reason = "Keep the app portable."
+-- commit 3: swap
++ app/client.py
+| import secret_0, secret_1, secret_2, secret_3, secret_4, secret_5, secret_6, secret_7, secret_8, secret_9, secret_10, secret_11
+| import secret_0
+-- HEAD swap
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a forbidden import is new in the file that has it now, and version 2 has no exceptions
+# v0.18.0: exit 0
+exit 1
+HARD FAIL goodfence-layer-forbidden app/client.py:2 layer imports python
+
+== twelve distinct keys and equal size swap, state 2
+source: v0.18.0
+-- commit 1
++ app/client.py
+| import secret_0, secret_1, secret_2, secret_3, secret_4, secret_5, secret_6, secret_7, secret_8, secret_9, secret_10, secret_11
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret_0", "secret_1", "secret_10", "secret_11", "secret_12", "secret_2", "secret_3", "secret_4", "secret_5", "secret_6", "secret_7", "secret_8", "secret_9"]
+| reason = "Keep the app portable."
+-- commit 3
++ app/client.py
+| import secret_0, secret_1, secret_2, secret_3, secret_4, secret_5, secret_6, secret_7, secret_8, secret_9, secret_10, secret_11
+| import secret_0
+-- commit 4: swap
++ app/client.py
+| import secret_0, secret_1, secret_2, secret_3, secret_4, secret_5, secret_6, secret_7, secret_8, secret_9, secret_10, secret_12
+-- HEAD swap
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a forbidden import is new in the file that has it now, and version 2 has no exceptions
+# v0.18.0: HARD FAIL goodfence-layer-debt-stale .goodfence/baseline.toml:37 "[\"boundary\",\"python\",\"app/client.py\",\"external\",\"secret_11\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/client.py:1 "[\"boundary\",\"python\",\"app/client.py\",\"external\",\"secret_12\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/client.py:1 layer imports python
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/client.py python production lines 1 tokens 24
+  edge boundary external secret_0 at 1 0 py-import python-import-name
+  edge boundary external secret_1 at 1 0 py-import python-import-name
+  edge boundary external secret_10 at 1 0 py-import python-import-name
+  edge boundary external secret_12 at 1 0 py-import python-import-name
+  edge boundary external secret_2 at 1 0 py-import python-import-name
+  edge boundary external secret_3 at 1 0 py-import python-import-name
+  edge boundary external secret_4 at 1 0 py-import python-import-name
+  edge boundary external secret_5 at 1 0 py-import python-import-name
+  edge boundary external secret_6 at 1 0 py-import python-import-name
+  edge boundary external secret_7 at 1 0 py-import python-import-name
+  edge boundary external secret_8 at 1 0 py-import python-import-name
+  edge boundary external secret_9 at 1 0 py-import python-import-name
+
+== exact waiver expiry unused and missing coverage exit
+source: v0.18.0
+-- commit 1
++ app/client.py
+| import secret
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| reason = "Keep the app portable."
+-- HEAD main
+-- run check --json --ci --target main --as-of 2026-12-11 --langs py
+label dropped: the program has no option --langs, the key languages of the settings names what is checked
+exit 0
+-- run check --json --ci --target main --as-of 2026-12-12
+label same
+decided: only what the change adds to the target blocks, and what moved or was there is not new
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/client.py:1 "[\"boundary\",\"python\",\"app/client.py\",\"external\",\"secret\"]"
+# v0.18.0: HARD FAIL goodfence-waiver-expired .goodfence/waivers.toml:1 W-edge
+exit 0
+WARN goodfence-layer-forbidden app/client.py:1 layer imports python
+-- run check --json --ci --target main --langs rs --as-of 2026-12-23
+label dropped: the program has no option --langs, the key languages of the settings names what is checked
+# --langs omits required layer language coverage (boundary: python)
+exit 2 (language of a layer rule left out)
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/client.py python production lines 1 tokens 2
+  edge boundary external secret at 1 0 py-import python-import-name
+
+== exception path move checks both endpoints and first adoption (False)
+source: v0.18.0
+-- commit 1
++ app/client.py
+| x = 1
++ app/internal/old.py
+| y = 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| except_from = ["app/internal/**"]
+| reason = "Keep the app portable."
+-- commit 3: exempt
++ app/internal/old.py
+| y = 2
+-- HEAD exempt
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 0
+
+== exception path move checks both endpoints and first adoption (False), state 2
+source: v0.18.0
+-- commit 1
++ app/client.py
+| x = 1
++ app/internal/old.py
+| y = 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| except_from = ["app/internal/**"]
+| reason = "Keep the app portable."
+-- commit 3
++ app/internal/old.py
+| y = 2
+-- commit 4: exempt
+- app/client.py
++ app/internal/client.py
+| x = 1
+-- HEAD exempt
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 1
+HARD FAIL goodfence-policy-mixed app/internal/client.py:1 protected-path
+HARD FAIL goodfence-policy-mixed app/internal/old.py:1 protected-path
+
+== exception path move checks both endpoints and first adoption (True)
+source: v0.18.0
+-- commit 1
++ app/client.py
+| x = 1
++ app/internal/old.py
+| y = 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: exempt
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| except_from = ["app/internal/**"]
+| reason = "Keep the app portable."
++ app/internal/old.py
+| y = 2
+-- HEAD exempt
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 0
+
+== exception path move checks both endpoints and first adoption (True), state 2
+source: v0.18.0
+-- commit 1
++ app/client.py
+| x = 1
++ app/internal/old.py
+| y = 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| except_from = ["app/internal/**"]
+| reason = "Keep the app portable."
++ app/internal/old.py
+| y = 2
+-- commit 4: exempt
+- app/client.py
++ app/internal/client.py
+| x = 1
+-- HEAD exempt
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 1
+HARD FAIL goodfence-policy-mixed app/internal/client.py:1 protected-path
+HARD FAIL goodfence-policy-mixed app/internal/old.py:1 protected-path
+
+== dual policy scans only prospective tree and reuses reason only
+source: v0.18.0
+-- commit 1
++ app/client.ts
+| import "../private/api";
++ private/api.ts
+| export const api = 0;
++ tsconfig.json
+| {"compilerOptions":{"baseUrl":"."}}
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/client.ts"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: proposal
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/client.ts"]
+| to = ["private/**"]
+| reason = "Edited reason"
++ app/client.ts
+|
+|
+| import "../private/api";
+| import "../private/api";
+-- HEAD proposal
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, and no old import of the file is listed beside it
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/client.ts:3 "[\"boundary\",\"jsts\",\"app/client.ts\",\"path\",\"private/api.ts\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/client.ts:3 layer imports jsts
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/client.ts jsts production lines 4 tokens 6
+  import cross_shard jsts:app jsts:app jsts:private 3
+  edge boundary path private/api.ts at 3 2 js-import value
+  edge boundary path private/api.ts at 4 27 js-import value
+file private/api.ts jsts production lines 1 tokens 6
+
+== dual policy scans only prospective tree and reuses reason only, state 2
+source: v0.18.0
+-- commit 1
++ app/client.ts
+| import "../private/api";
++ private/api.ts
+| export const api = 0;
++ tsconfig.json
+| {"compilerOptions":{"baseUrl":"."}}
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/client.ts"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/client.ts"]
+| to = ["private/**"]
+| reason = "Edited reason"
++ app/client.ts
+|
+|
+| import "../private/api";
+| import "../private/api";
+-- commit 4: proposal
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = []
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
++ app/added.ts
+| import "../private/api";
+-- HEAD proposal
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/added.ts:1 "[\"boundary\",\"jsts\",\"app/added.ts\",\"path\",\"private/api.ts\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/client.ts:3 "[\"boundary\",\"jsts\",\"app/client.ts\",\"path\",\"private/api.ts\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/added.ts:1 layer imports jsts +2
+HARD FAIL goodfence-layer-forbidden app/client.ts:3 layer imports jsts
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 generated_globs
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/added.ts jsts production lines 1 tokens 3
+  import cross_shard jsts:app jsts:app jsts:private 1
+  edge boundary path private/api.ts at 1 0 js-import value
+file app/client.ts jsts production lines 4 tokens 6
+  edge boundary path private/api.ts at 3 2 js-import value
+  edge boundary path private/api.ts at 4 27 js-import value
+file private/api.ts jsts production lines 1 tokens 6
+
+== layer input integrity is enforced under protected policy
+source: v0.18.0
+-- commit 1
++ app/client.py
+| pass
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| reason = "Keep the app portable."
+-- commit 3: bad-input
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["**"]
+| to_external = ["secret"]
+| reason = "Keep the app portable."
++ app/client.py
+| invalid (
+-- HEAD bad-input
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a changed file that cannot be read blocks, and version 2 has no exceptions
+# v0.18.0: WARN goodfence-parse-skipped app/client.py:1 python:app
+exit 1
+HARD FAIL goodfence-layer-input-integrity app/client.py:1 "[\"boundary\",\"python\",\"app/client.py\",\"python-syntax\"]"
+HARD FAIL goodfence-parse-skipped app/client.py:1 app/client.py
+
+== diverged target metadata combines with proposed source
+source: v0.18.0
+-- commit 1
++ app/client.ts
+| export const client = 0;
++ private/api.ts
+| export const api = 0;
++ public/api.ts
+| export const api = 1;
++ tsconfig.json
+| {"compilerOptions":{"paths":{"@api":["./public/api"]}}}
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: proposal
++ app/client.ts
+|
+| import {api} from "@api";
+| export const client = api;
+-- HEAD proposal
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 0
+
+== diverged target metadata combines with proposed source, state 2
+source: v0.18.0
+-- commit 1
++ app/client.ts
+| export const client = 0;
++ private/api.ts
+| export const api = 0;
++ public/api.ts
+| export const api = 1;
++ tsconfig.json
+| {"compilerOptions":{"paths":{"@api":["./public/api"]}}}
+-- commit 2
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: proposal
++ app/client.ts
+|
+| import {api} from "@api";
+| export const client = api;
+-- commit 4 after 2: main
++ tsconfig.json
+| {"compilerOptions":{"paths":{"@api":["./private/api"]}}}
+-- HEAD proposal
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/client.ts:2 "[\"boundary\",\"jsts\",\"app/client.ts\",\"path\",\"private/api.ts\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/client.ts:2 layer imports jsts
+
+== stale location uses the real toml row
+source: v0.18.0
+-- commit 1
++ app/client.py
+| import secret
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["secret"]
+| reason = "Keep the app portable."
+-- commit 3: fix
++ app/client.py
+| pass
+-- HEAD fix
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: version 2 stores no numbers, exceptions or allowed copies that could be out of date
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-layer-debt-stale .goodfence/baseline.toml:17 "[\"boundary\",\"python\",\"app/client.py\",\"external\",\"secret\"]"
+exit 0
+
+== durable rekey and successor preserve legacy cycle rows (source)
+source: v0.18.0
+-- commit 1
++ app/client.ts
+| import "../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
++ legacy/__init__.py
++ legacy/a.py
+| from . import b
++ legacy/b.py
+| from . import a
++ private/api.ts
+| export const api = 1;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: rename
+- app/client.ts
++ app/sub/client.ts
+| import "../../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
+- legacy/__init__.py
+- legacy/a.py
+- legacy/b.py
++ legacy_moved/__init__.py
++ legacy_moved/a.py
+| from . import b
++ legacy_moved/b.py
+| from . import a
+-- HEAD rename
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-layer-debt-stale .goodfence/baseline.toml:29 "[\"boundary\",\"jsts\",\"app/client.ts\",\"path\",\"private/api.ts\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 "[\"boundary\",\"jsts\",\"app/sub/client.ts\",\"path\",\"private/api.ts\"]"
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-cycle-new legacy_moved/a.py:1 python:legacy_moved::legacy_moved.a
+HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 layer imports jsts
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/sub/client.ts jsts production lines 10 tokens 3
+  import cross_shard jsts:app jsts:app jsts:private 1
+  edge boundary path private/api.ts at 1 0 js-import value
+file legacy_moved/__init__.py python production lines 0 tokens 0
+file legacy_moved/a.py python production lines 1 tokens 4
+  import graph python:legacy_moved legacy_moved.a legacy_moved 1
+  import graph python:legacy_moved legacy_moved.a legacy_moved.b 1
+file legacy_moved/b.py python production lines 1 tokens 4
+  import graph python:legacy_moved legacy_moved.b legacy_moved 1
+  import graph python:legacy_moved legacy_moved.b legacy_moved.a 1
+file private/api.ts jsts production lines 1 tokens 6
+
+== durable rekey and successor preserve legacy cycle rows (target)
+source: v0.18.0
+-- commit 1
++ app/client.ts
+| import "../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
++ legacy/__init__.py
++ legacy/a.py
+| from . import b
++ legacy/b.py
+| from . import a
++ private/api.ts
+| export const api = 1;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: rename
++ app/client.ts
+| import "../private/bpi";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
+- legacy/__init__.py
+- legacy/a.py
+- legacy/b.py
++ legacy_moved/__init__.py
++ legacy_moved/a.py
+| from . import b
++ legacy_moved/b.py
+| from . import a
+- private/api.ts
++ private/bpi.ts
+| export const api = 1;
+-- HEAD rename
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a forbidden import is new in the file that has it now, and version 2 has no exceptions
+# v0.18.0: HARD FAIL goodfence-layer-debt-stale .goodfence/baseline.toml:29 "[\"boundary\",\"jsts\",\"app/client.ts\",\"path\",\"private/api.ts\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/client.ts:1 "[\"boundary\",\"jsts\",\"app/client.ts\",\"path\",\"private/bpi.ts\"]"
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-cycle-new legacy_moved/a.py:1 python:legacy_moved::legacy_moved.a
+HARD FAIL goodfence-layer-forbidden app/client.ts:1 layer imports jsts
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/client.ts jsts production lines 10 tokens 3
+  import cross_shard jsts:app jsts:app jsts:private 1
+  edge boundary path private/bpi.ts at 1 0 js-import value
+file legacy_moved/__init__.py python production lines 0 tokens 0
+file legacy_moved/a.py python production lines 1 tokens 4
+  import graph python:legacy_moved legacy_moved.a legacy_moved 1
+  import graph python:legacy_moved legacy_moved.a legacy_moved.b 1
+file legacy_moved/b.py python production lines 1 tokens 4
+  import graph python:legacy_moved legacy_moved.b legacy_moved 1
+  import graph python:legacy_moved legacy_moved.b legacy_moved.a 1
+file private/bpi.ts jsts production lines 1 tokens 6
+
+== durable rekey and successor preserve legacy cycle rows (both)
+source: v0.18.0
+-- commit 1
++ app/client.ts
+| import "../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
++ legacy/__init__.py
++ legacy/a.py
+| from . import b
++ legacy/b.py
+| from . import a
++ private/api.ts
+| export const api = 1;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: rename
+- app/client.ts
++ app/sub/client.ts
+| import "../../private/bpi";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
+- legacy/__init__.py
+- legacy/a.py
+- legacy/b.py
++ legacy_moved/__init__.py
++ legacy_moved/a.py
+| from . import b
++ legacy_moved/b.py
+| from . import a
+- private/api.ts
++ private/bpi.ts
+| export const api = 1;
+-- HEAD rename
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-layer-debt-stale .goodfence/baseline.toml:29 "[\"boundary\",\"jsts\",\"app/client.ts\",\"path\",\"private/api.ts\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 "[\"boundary\",\"jsts\",\"app/sub/client.ts\",\"path\",\"private/bpi.ts\"]"
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-cycle-new legacy_moved/a.py:1 python:legacy_moved::legacy_moved.a
+HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 layer imports jsts
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/sub/client.ts jsts production lines 10 tokens 3
+  import cross_shard jsts:app jsts:app jsts:private 1
+  edge boundary path private/bpi.ts at 1 0 js-import value
+file legacy_moved/__init__.py python production lines 0 tokens 0
+file legacy_moved/a.py python production lines 1 tokens 4
+  import graph python:legacy_moved legacy_moved.a legacy_moved 1
+  import graph python:legacy_moved legacy_moved.a legacy_moved.b 1
+file legacy_moved/b.py python production lines 1 tokens 4
+  import graph python:legacy_moved legacy_moved.b legacy_moved 1
+  import graph python:legacy_moved legacy_moved.b legacy_moved.a 1
+file private/bpi.ts jsts production lines 1 tokens 6
+
+== rename negative controls (copy)
+source: v0.18.0
+-- commit 1
++ app/client.ts
+| import "../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
++ private/api.ts
+| export const api = 1;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: rename
++ app/sub/client.ts
+| import "../../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
+-- HEAD rename
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 "[\"boundary\",\"jsts\",\"app/sub/client.ts\",\"path\",\"private/api.ts\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 layer imports jsts
+WARN goodfence-layer-forbidden app/client.ts:1 layer imports jsts
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/client.ts jsts production lines 10 tokens 3
+  import cross_shard jsts:app jsts:app jsts:private 1
+  edge boundary path private/api.ts at 1 0 js-import value
+file app/sub/client.ts jsts production lines 10 tokens 3
+  edge boundary path private/api.ts at 1 0 js-import value
+file private/api.ts jsts production lines 1 tokens 6
+
+== rename negative controls (ambiguous-add)
+source: v0.18.0
+-- commit 1
++ app/client.ts
+| import "../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
++ private/api.ts
+| export const api = 1;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: rename
+- app/client.ts
++ app/elsewhere/client.ts
+| import "../../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
++ app/sub/client.ts
+| import "../../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
+-- HEAD rename
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-debt-stale .goodfence/baseline.toml:10 "[\"boundary\",\"jsts\",\"app/client.ts\",\"path\",\"private/api.ts\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/elsewhere/client.ts:1 "[\"boundary\",\"jsts\",\"app/elsewhere/client.ts\",\"path\",\"private/api.ts\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 "[\"boundary\",\"jsts\",\"app/sub/client.ts\",\"path\",\"private/api.ts\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/elsewhere/client.ts:1 layer imports jsts +2
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/elsewhere/client.ts jsts production lines 10 tokens 3
+  import cross_shard jsts:app jsts:app jsts:private 1
+  edge boundary path private/api.ts at 1 0 js-import value
+file app/sub/client.ts jsts production lines 10 tokens 3
+  edge boundary path private/api.ts at 1 0 js-import value
+file private/api.ts jsts production lines 1 tokens 6
+
+== rename negative controls (ambiguous-delete)
+source: v0.18.0
+-- commit 1
++ app/alternate.ts
+| import "../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
++ app/client.ts
+| import "../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
++ private/api.ts
+| export const api = 1;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: rename
+- app/alternate.ts
+- app/client.ts
++ app/sub/client.ts
+| import "../../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
+-- HEAD rename
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-debt-stale .goodfence/baseline.toml:10 "[\"boundary\",\"jsts\",\"app/alternate.ts\",\"path\",\"private/api.ts\"]"
+# v0.18.0: HARD FAIL goodfence-layer-debt-stale .goodfence/baseline.toml:17 "[\"boundary\",\"jsts\",\"app/client.ts\",\"path\",\"private/api.ts\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 "[\"boundary\",\"jsts\",\"app/sub/client.ts\",\"path\",\"private/api.ts\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 layer imports jsts
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/sub/client.ts jsts production lines 10 tokens 3
+  import cross_shard jsts:app jsts:app jsts:private 1
+  edge boundary path private/api.ts at 1 0 js-import value
+file private/api.ts jsts production lines 1 tokens 6
+
+== rename negative controls (below-threshold)
+source: v0.18.0
+-- commit 1
++ app/client.ts
+| import "../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
++ private/api.ts
+| export const api = 1;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: rename
+- app/client.ts
++ app/sub/client.ts
+| import "../../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+-- HEAD rename
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-debt-stale .goodfence/baseline.toml:10 "[\"boundary\",\"jsts\",\"app/client.ts\",\"path\",\"private/api.ts\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 "[\"boundary\",\"jsts\",\"app/sub/client.ts\",\"path\",\"private/api.ts\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 layer imports jsts
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/sub/client.ts jsts production lines 8 tokens 3
+  import cross_shard jsts:app jsts:app jsts:private 1
+  edge boundary path private/api.ts at 1 0 js-import value
+file private/api.ts jsts production lines 1 tokens 6
+
+== rename negative controls (different-target)
+source: v0.18.0
+-- commit 1
++ app/client.ts
+| import "../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
++ private/api.ts
+| export const api = 1;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: rename
+- app/client.ts
++ app/sub/client.ts
+| import "../../private/bpi";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
++ private/bpi.ts
+| export const different = 7;
+-- HEAD rename
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-debt-stale .goodfence/baseline.toml:10 "[\"boundary\",\"jsts\",\"app/client.ts\",\"path\",\"private/api.ts\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 "[\"boundary\",\"jsts\",\"app/sub/client.ts\",\"path\",\"private/bpi.ts\"]"
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 layer imports jsts
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/sub/client.ts jsts production lines 10 tokens 3
+  import cross_shard jsts:app jsts:app jsts:private 1
+  edge boundary path private/bpi.ts at 1 0 js-import value
+file private/api.ts jsts production lines 1 tokens 6
+file private/bpi.ts jsts production lines 1 tokens 6
+
+== layer rename avoids target walk with no legacy permissions
+source: v0.18.0
+-- commit 1
++ app/client.ts
+| import "../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
++ private/api.ts
+| export const api = 1;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: rename
+- app/client.ts
++ app/sub/client.ts
+| import "../../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
+-- HEAD rename
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a forbidden import is new in the file that has it now, and version 2 has no exceptions
+# v0.18.0: exit 0
+exit 1
+HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 layer imports jsts
+
+== waiver rename requires explicit same identity (unchanged)
+source: v0.18.0
+-- commit 1
++ app/client.ts
+| import "../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
++ private/api.ts
+| export const api = 1;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: waiver-rename
+- app/client.ts
++ app/sub/client.ts
+| import "../../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
+-- HEAD waiver-rename
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 "[\"boundary\",\"jsts\",\"app/sub/client.ts\",\"path\",\"private/api.ts\"]"
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 layer imports jsts
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/sub/client.ts jsts production lines 10 tokens 3
+  import cross_shard jsts:app jsts:app jsts:private 1
+  edge boundary path private/api.ts at 1 0 js-import value
+file private/api.ts jsts production lines 1 tokens 6
+
+== waiver rename requires explicit same identity (same)
+source: v0.18.0
+-- commit 1
++ app/client.ts
+| import "../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
++ private/api.ts
+| export const api = 1;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: waiver-rename
+- app/client.ts
++ app/sub/client.ts
+| import "../../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
+-- HEAD waiver-rename
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a forbidden import is new in the file that has it now, and version 2 has no exceptions
+# v0.18.0: exit 0
+exit 1
+HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 layer imports jsts
+
+== waiver rename requires explicit same identity (shorter)
+source: v0.18.0
+-- commit 1
++ app/client.ts
+| import "../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
++ private/api.ts
+| export const api = 1;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: waiver-rename
+- app/client.ts
++ app/sub/client.ts
+| import "../../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
+-- HEAD waiver-rename
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: a forbidden import is new in the file that has it now, and version 2 has no exceptions
+# v0.18.0: exit 0
+exit 1
+HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 layer imports jsts
+
+== waiver rename requires explicit same identity (longer)
+source: v0.18.0
+-- commit 1
++ app/client.ts
+| import "../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
++ private/api.ts
+| export const api = 1;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: waiver-rename
+- app/client.ts
++ app/sub/client.ts
+| import "../../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
+-- HEAD waiver-rename
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 layer imports jsts
+
+== waiver rename requires explicit same identity (different-id)
+source: v0.18.0
+-- commit 1
++ app/client.ts
+| import "../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
++ private/api.ts
+| export const api = 1;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: waiver-rename
+- app/client.ts
++ app/sub/client.ts
+| import "../../private/api";
+| // keep a line 0 with stable bytes
+| // keep a line 1 with stable bytes
+| // keep a line 2 with stable bytes
+| // keep a line 3 with stable bytes
+| // keep a line 4 with stable bytes
+| // keep a line 5 with stable bytes
+| // keep a line 6 with stable bytes
+| // keep a line 7 with stable bytes
+| // keep a line 8 wi
+-- HEAD waiver-rename
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-layer-forbidden app/sub/client.ts:1 layer imports jsts
+
+== jsts resolution uncertainty through check (False)
+source: v0.18.0
+-- commit 1
++ app/entry.ts
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["packages/core/**", "private/**"]
+| reason = "Keep the app portable."
+|
+| [[layers.forbid]]
+| id = "external"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to_external = ["events", "react"]
+| reason = "Keep the app portable."
+-- commit 3: deps
++ app/entry.ts
+| import "../private/session.v2";
+| import "@acme/core";
+| import "@acme/utils";
+| interface Loader { require(id: string): unknown }
+| class X extends require("events") {}
++ app/mapped/index.ts
+| import "react";
++ app/mapped/tsconfig.json [no-newline]
+| {"compilerOptions":{"paths":{"*":["types/*"]}}}
++ package.json [no-newline]
+| {"workspaces":["packages/{core,utils}"]}
++ packages/core/index.js
++ packages/core/package.json [no-newline]
+| {"name":"@acme/core","main":"index.js"}
++ packages/utils/package.json [no-newline]
+| {"name":"@acme/utils","main":"dist/index.js","types":"src/index.ts"}
++ packages/utils/src/index.ts
++ private/session.v2.ts
+-- HEAD deps
+-- run check --json --target main --as-of 2026-12-11
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/entry.ts:1 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"path\",\"private/session.v2.ts\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/entry.ts:2 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"path\",\"packages/core/index.js\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/entry.ts:5 "[\"external\",\"jsts\",\"app/entry.ts\",\"external\",\"events\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/entry.ts:3 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"@acme/utils\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/mapped/index.ts:1 "[\"boundary\",\"jsts\",\"app/mapped/index.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"react\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/mapped/index.ts:1 "[\"external\",\"jsts\",\"app/mapped/index.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"react\\\"]\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/entry.ts:1 layer imports jsts +4
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/entry.ts:1 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"path\",\"private/session.v2.ts\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/entry.ts:2 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"path\",\"packages/core/index.js\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/entry.ts:5 "[\"external\",\"jsts\",\"app/entry.ts\",\"external\",\"events\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/entry.ts:3 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"@acme/utils\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/mapped/index.ts:1 "[\"boundary\",\"jsts\",\"app/mapped/index.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"react\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/mapped/index.ts:1 "[\"external\",\"jsts\",\"app/mapped/index.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"react\\\"]\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/entry.ts:1 layer imports jsts +4
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/entry.ts jsts production lines 5 tokens 30
+  import cross_shard jsts:app jsts:app jsts:private 1
+  edge boundary path packages/core/index.js at 2 32 js-import value
+  edge boundary path private/session.v2.ts at 1 0 js-import value
+  edge external external events at 5 141 js-load require
+file app/mapped/index.ts jsts production lines 1 tokens 3
+  edge external external react at 1 0 js-import value
+file packages/core/index.js jsts production lines 0 tokens 0
+file packages/utils/src/index.ts jsts production lines 0 tokens 0
+file private/session.v2.ts jsts production lines 0 tokens 0
+
+== jsts resolution uncertainty through check (False), state 2
+source: v0.18.0
+-- commit 1
++ app/entry.ts
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["packages/core/**", "private/**"]
+| reason = "Keep the app portable."
+|
+| [[layers.forbid]]
+| id = "external"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to_external = ["events", "react"]
+| reason = "Keep the app portable."
+-- commit 3
++ app/entry.ts
+| import "../private/session.v2";
+| import "@acme/core";
+| import "@acme/utils";
+| interface Loader { require(id: string): unknown }
+| class X extends require("events") {}
++ app/mapped/index.ts
+| import "react";
++ app/mapped/tsconfig.json [no-newline]
+| {"compilerOptions":{"paths":{"*":["types/*"]}}}
++ package.json [no-newline]
+| {"workspaces":["packages/{core,utils}"]}
++ packages/core/index.js
++ packages/core/package.json [no-newline]
+| {"name":"@acme/core","main":"index.js"}
++ packages/utils/package.json [no-newline]
+| {"name":"@acme/utils","main":"dist/index.js","types":"src/index.ts"}
++ packages/utils/src/index.ts
++ private/session.v2.ts
+-- commit 4: deps
+- app/mapped/tsconfig.json
++ package.json [no-newline]
+| {"workspaces":["packages/@(core|utils)"]}
+-- HEAD deps
+-- run check --json --target main --as-of 2026-12-11
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/entry.ts:1 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"path\",\"private/session.v2.ts\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/entry.ts:2 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"@acme/core\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/entry.ts:2 "[\"external\",\"jsts\",\"app/entry.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"@acme/core\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/entry.ts:3 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"@acme/utils\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/entry.ts:3 "[\"external\",\"jsts\",\"app/entry.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"@acme/utils\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/entry.ts:5 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"unresolved\",\"[\\\"js-load\\\",\\\"[\\\\\\\"require\\\\\\\",\\\\\\\"events\\\\\\\"]\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/entry.ts:5 "[\"external\",\"jsts\",\"app/entry.ts\",\"unresolved\",\"[\\\"js-load\\\",\\\"[\\\\\\\"require\\\\\\\",\\\\\\\"events\\\\\\\"]\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/mapped/index.ts:1 "[\"boundary\",\"jsts\",\"app/mapped/index.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"react\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/mapped/index.ts:1 "[\"external\",\"jsts\",\"app/mapped/index.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"react\\\"]\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/entry.ts:1 layer imports jsts +4
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/entry.ts:1 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"path\",\"private/session.v2.ts\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/entry.ts:2 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"@acme/core\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/entry.ts:2 "[\"external\",\"jsts\",\"app/entry.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"@acme/core\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/entry.ts:3 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"@acme/utils\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/entry.ts:3 "[\"external\",\"jsts\",\"app/entry.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"@acme/utils\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/entry.ts:5 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"unresolved\",\"[\\\"js-load\\\",\\\"[\\\\\\\"require\\\\\\\",\\\\\\\"events\\\\\\\"]\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/entry.ts:5 "[\"external\",\"jsts\",\"app/entry.ts\",\"unresolved\",\"[\\\"js-load\\\",\\\"[\\\\\\\"require\\\\\\\",\\\\\\\"events\\\\\\\"]\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/mapped/index.ts:1 "[\"boundary\",\"jsts\",\"app/mapped/index.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"react\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/mapped/index.ts:1 "[\"external\",\"jsts\",\"app/mapped/index.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"react\\\"]\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/entry.ts:1 layer imports jsts +4
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/entry.ts jsts production lines 5 tokens 30
+  import cross_shard jsts:app jsts:app jsts:private 1
+  edge boundary path packages/core/index.js at 2 32 js-import value
+  edge boundary path private/session.v2.ts at 1 0 js-import value
+  edge external external events at 5 141 js-load require
+file app/mapped/index.ts jsts production lines 1 tokens 3
+  edge external external react at 1 0 js-import value
+file packages/core/index.js jsts production lines 0 tokens 0
+file packages/utils/src/index.ts jsts production lines 0 tokens 0
+file private/session.v2.ts jsts production lines 0 tokens 0
+
+== jsts resolution uncertainty through check (False), state 3
+source: v0.18.0
+-- commit 1
++ app/entry.ts
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to = ["packages/core/**", "private/**"]
+| reason = "Keep the app portable."
+|
+| [[layers.forbid]]
+| id = "external"
+| langs = ["jsts"]
+| from = ["app/**"]
+| to_external = ["events", "react"]
+| reason = "Keep the app portable."
+-- commit 3
++ app/entry.ts
+| import "../private/session.v2";
+| import "@acme/core";
+| import "@acme/utils";
+| interface Loader { require(id: string): unknown }
+| class X extends require("events") {}
++ app/mapped/index.ts
+| import "react";
++ app/mapped/tsconfig.json [no-newline]
+| {"compilerOptions":{"paths":{"*":["types/*"]}}}
++ package.json [no-newline]
+| {"workspaces":["packages/{core,utils}"]}
++ packages/core/index.js
++ packages/core/package.json [no-newline]
+| {"name":"@acme/core","main":"index.js"}
++ packages/utils/package.json [no-newline]
+| {"name":"@acme/utils","main":"dist/index.js","types":"src/index.ts"}
++ packages/utils/src/index.ts
++ private/session.v2.ts
+-- commit 4
+- app/mapped/tsconfig.json
++ package.json [no-newline]
+| {"workspaces":["packages/@(core|utils)"]}
+-- commit 5: deps
++ package.json [no-newline]
+| {"workspaces":["packages/*"]}
+-- HEAD deps
+-- run check --json --target main --as-of 2026-12-11
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/entry.ts:1 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"path\",\"private/session.v2.ts\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/entry.ts:2 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"path\",\"packages/core/index.js\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/entry.ts:5 "[\"external\",\"jsts\",\"app/entry.ts\",\"external\",\"events\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/mapped/index.ts:1 "[\"external\",\"jsts\",\"app/mapped/index.ts\",\"external\",\"react\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/entry.ts:3 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"@acme/utils\\\"]\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/entry.ts:1 layer imports jsts +4
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/entry.ts:1 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"path\",\"private/session.v2.ts\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/entry.ts:2 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"path\",\"packages/core/index.js\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/entry.ts:5 "[\"external\",\"jsts\",\"app/entry.ts\",\"external\",\"events\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/mapped/index.ts:1 "[\"external\",\"jsts\",\"app/mapped/index.ts\",\"external\",\"react\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/entry.ts:3 "[\"boundary\",\"jsts\",\"app/entry.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"@acme/utils\\\"]\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/entry.ts:1 layer imports jsts +4
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/entry.ts jsts production lines 5 tokens 30
+  import cross_shard jsts:app jsts:app jsts:private 1
+  edge boundary path packages/core/index.js at 2 32 js-import value
+  edge boundary path private/session.v2.ts at 1 0 js-import value
+  edge external external events at 5 141 js-load require
+file app/mapped/index.ts jsts production lines 1 tokens 3
+  edge external external react at 1 0 js-import value
+file packages/core/index.js jsts production lines 0 tokens 0
+file packages/utils/src/index.ts jsts production lines 0 tokens 0
+file private/session.v2.ts jsts production lines 0 tokens 0
+
+== python loader sites through check (False)
+source: v0.18.0
+-- commit 1
++ app/__init__.py
++ app/local.py
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "boundary"
+| langs = ["python"]
+| from = ["app/**"]
+| to_external = ["fastapi"]
+| reason = "Keep the app portable."
+|
+| [[layers.forbid]]
+| id = "paths"
+| langs = ["python"]
+| from = ["app/**"]
+| to = ["private/**"]
+| reason = "Keep the app portable."
+-- commit 3: deps
++ app/main.py
+| import importlib.util
+| importlib.import_module(".routing", package="fastapi")
+| importlib.import_module(".local", package="app")
+| f = lambda module=importlib.import_module("fastapi"): module
+| def f(arg: importlib.import_module("fastapi")):
+|     return (importlib.import_module)(
+|         arg,
+|     )
+-- HEAD deps
+-- run check --json --target main --as-of 2026-12-11
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/main.py:2 "[\"boundary\",\"python\",\"app/main.py\",\"external\",\"fastapi\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/main.py:6 "[\"boundary\",\"python\",\"app/main.py\",\"unresolved\",\"[\\\"py-load\\\",\\\"[\\\\\\\"importlib.import_module\\\\\\\",\\\\\\\"[[\\\\\\\\\\\\\\\"NAME\\\\\\\\\\\\\\\",\\\\\\\\\\\\\\\"arg\\\\\\\\\\\\\\\"],[\\\\\\\\\\\\\\\"OP\\\\\\\\\\\\\\\",\\\\\\\\\\\\\\\",\\\\\\\\\\\\\\\"]]\\\\\\\"]\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/main.py:6 "[\"paths\",\"python\",\"app/main.py\",\"unresolved\",\"[\\\"py-load\\\",\\\"[\\\\\\\"importlib.import_module\\\\\\\",\\\\\\\"[[\\\\\\\\\\\\\\\"NAME\\\\\\\\\\\\\\\",\\\\\\\\\\\\\\\"arg\\\\\\\\\\\\\\\"],[\\\\\\\\\\\\\\\"OP\\\\\\\\\\\\\\\",\\\\\\\\\\\\\\\",\\\\\\\\\\\\\\\"]]\\\\\\\"]\\\"]\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/main.py:2 layer imports python +3
+HARD FAIL goodfence-layer-unresolved app/main.py:6 unresolved layer imports python
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-layer-forbidden app/main.py:2 "[\"boundary\",\"python\",\"app/main.py\",\"external\",\"fastapi\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/main.py:6 "[\"boundary\",\"python\",\"app/main.py\",\"unresolved\",\"[\\\"py-load\\\",\\\"[\\\\\\\"importlib.import_module\\\\\\\",\\\\\\\"[[\\\\\\\\\\\\\\\"NAME\\\\\\\\\\\\\\\",\\\\\\\\\\\\\\\"arg\\\\\\\\\\\\\\\"],[\\\\\\\\\\\\\\\"OP\\\\\\\\\\\\\\\",\\\\\\\\\\\\\\\",\\\\\\\\\\\\\\\"]]\\\\\\\"]\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved app/main.py:6 "[\"paths\",\"python\",\"app/main.py\",\"unresolved\",\"[\\\"py-load\\\",\\\"[\\\\\\\"importlib.import_module\\\\\\\",\\\\\\\"[[\\\\\\\\\\\\\\\"NAME\\\\\\\\\\\\\\\",\\\\\\\\\\\\\\\"arg\\\\\\\\\\\\\\\"],[\\\\\\\\\\\\\\\"OP\\\\\\\\\\\\\\\",\\\\\\\\\\\\\\\",\\\\\\\\\\\\\\\"]]\\\\\\\"]\\\"]\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden app/main.py:2 layer imports python +3
+HARD FAIL goodfence-layer-unresolved app/main.py:6 unresolved layer imports python
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file app/__init__.py python production lines 0 tokens 0
+file app/local.py python production lines 0 tokens 0
+file app/main.py python production lines 8 tokens 60
+  function ::f lines 5-8 statements 1 tokens 10 weight 10 body 4cb854598e1e
+  edge boundary external fastapi at 2 22 py-load -
+  edge boundary external fastapi at 4 144 py-load python-import-name
+  edge boundary external fastapi at 5 198 py-load python-import-name
+  edge boundary unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"[[\\\\\\\"NAME\\\\\\\",\\\\\\\"arg\\\\\\\"],[\\\\\\\"OP\\\\\\\",\\\\\\\",\\\\\\\"]]\\\"]\"]" at 6 247 py-load -
+  edge paths unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"[[\\\\\\\"NAME\\\\\\\",\\\\\\\"arg\\\\\\\"],[\\\\\\\"OP\\\\\\\",\\\\\\\",\\\\\\\"]]\\\"]\"]" at 6 247 py-load -
+
+== rust manifest and include through check (False)
+source: v0.18.0
+-- commit 1
++ core/Cargo.toml
+| [project]
+| name="consumer"
++ core/src/lib.rs
+| pub enum E { Variant }
+| use E::Variant;
++ private/Cargo.toml
+| [package]
+| name="private"
++ private/src/lib.rs
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "external"
+| langs = ["rust"]
+| from = ["core/**"]
+| to_external = ["dev_dep", "wgpu"]
+| dev = false
+| reason = "Keep core independent."
+|
+| [[layers.forbid]]
+| id = "paths"
+| langs = ["rust"]
+| from = ["core/**"]
+| to = ["private/**"]
+| dev = false
+| reason = "Keep core independent."
+-- commit 3: deps
++ core/Cargo.toml
+| [project]
+| name = "consumer"
+| [dependencies]
+| wgpu = {path = "../../outside-wgpu"}
+| [target.'cfg(unix)'.build_dependencies]
+| private = {path = "../private"}
+| [target.'cfg(unix)'.dev_dependencies]
+| dev_dep = "1"
++ core/src/lib.rs
+| pub enum E { Variant }
+| use E::Variant;
+| ::std::include!("../../private/src/lib.rs");
+-- HEAD deps
+-- run check --json --target main --as-of 2026-12-11
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-layer-forbidden core/Cargo.toml:6 "[\"paths\",\"rust\",\"core/Cargo.toml\",\"path\",\"private/Cargo.toml\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden core/src/lib.rs:3 "[\"paths\",\"rust\",\"core/src/lib.rs\",\"path\",\"private/src/lib.rs\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved core/Cargo.toml:4 "[\"external\",\"rust\",\"core/Cargo.toml\",\"unresolved\",\"[\\\"cargo-dep\\\",\\\"wgpu\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved core/Cargo.toml:4 "[\"paths\",\"rust\",\"core/Cargo.toml\",\"unresolved\",\"[\\\"cargo-dep\\\",\\\"wgpu\\\"]\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden core/Cargo.toml:6 layer imports rust +2
+HARD FAIL goodfence-layer-unresolved core/Cargo.toml:4 unresolved layer imports rust
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-layer-forbidden core/Cargo.toml:6 "[\"paths\",\"rust\",\"core/Cargo.toml\",\"path\",\"private/Cargo.toml\"]"
+# v0.18.0: HARD FAIL goodfence-layer-forbidden core/src/lib.rs:3 "[\"paths\",\"rust\",\"core/src/lib.rs\",\"path\",\"private/src/lib.rs\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved core/Cargo.toml:4 "[\"external\",\"rust\",\"core/Cargo.toml\",\"unresolved\",\"[\\\"cargo-dep\\\",\\\"wgpu\\\"]\"]"
+# v0.18.0: HARD FAIL goodfence-layer-unresolved core/Cargo.toml:4 "[\"paths\",\"rust\",\"core/Cargo.toml\",\"unresolved\",\"[\\\"cargo-dep\\\",\\\"wgpu\\\"]\"]"
+exit 1
+HARD FAIL goodfence-layer-forbidden core/Cargo.toml:6 layer imports rust +2
+HARD FAIL goodfence-layer-unresolved core/Cargo.toml:4 unresolved layer imports rust
+-- run facts --jsonl
+label same
+decided: version 2 counts the imports of a file in one line, and this says where each one leads
+exit 0
+file core/Cargo.toml rust manifest lines 8 tokens 0
+  edge external unresolved "[\"cargo-dep\",\"wgpu\"]" at 4 43 cargo-dep "[\"dependencies\",\"wgpu\"]"
+  edge paths path private/Cargo.toml at 6 120 cargo-dep "[\"target\",\"cfg(unix)\",\"build_dependencies\",\"private\"]"
+  edge paths unresolved "[\"cargo-dep\",\"wgpu\"]" at 4 43 cargo-dep "[\"dependencies\",\"wgpu\"]"
+file core/src/lib.rs rust production lines 3 tokens 20
+  edge paths path private/src/lib.rs at 3 46 rust-include -
+file private/Cargo.toml rust manifest lines 2 tokens 0
+file private/src/lib.rs rust production lines 0 tokens 0
+
+== rust manifest and include through check (False), state 2
+source: v0.18.0
+-- commit 1
++ core/Cargo.toml
+| [project]
+| name="consumer"
++ core/src/lib.rs
+| pub enum E { Variant }
+| use E::Variant;
++ private/Cargo.toml
+| [package]
+| name="private"
++ private/src/lib.rs
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "external"
+| langs = ["rust"]
+| from = ["core/**"]
+| to_external = ["dev_dep", "wgpu"]
+| dev = false
+| reason = "Keep core independent."
+|
+| [[layers.forbid]]
+| id = "paths"
+| langs = ["rust"]
+| from = ["core/**"]
+| to = ["private/**"]
+| dev = false
+| reason = "Keep core independent."
+-- commit 3
++ core/Cargo.toml
+| [project]
+| name = "consumer"
+| [dependencies]
+| wgpu = {path = "../../outside-wgpu"}
+| [target.'cfg(unix)'.build_dependencies]
+| private = {path = "../private"}
+| [target.'cfg(unix)'.dev_dependencies]
+| dev_dep = "1"
++ core/src/lib.rs
+| pub enum E { Variant }
+| use E::Variant;
+| ::std::include!("../../private/src/lib.rs");
+-- commit 4: deps
++ core/Cargo.toml
+| [package]
+| name="consumer"
+| build=123
+-- HEAD deps
+-- run check --json --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+exit 1
+HARD FAIL goodfence-layer-forbidden core/src/lib.rs:3 layer imports rust
+HARD FAIL goodfence-layer-input-integrity core/Cargo.toml:1 "[\"external\",\"rust\",\"core/Cargo.toml\",\"cargo-target\"]"
+HARD FAIL goodfence-layer-input-integrity core/Cargo.toml:1 "[\"paths\",\"rust\",\"core/Cargo.toml\",\"cargo-target\"]"
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+exit 1
+HARD FAIL goodfence-layer-forbidden core/src/lib.rs:3 layer imports rust
+HARD FAIL goodfence-layer-input-integrity core/Cargo.toml:1 "[\"external\",\"rust\",\"core/Cargo.toml\",\"cargo-target\"]"
+HARD FAIL goodfence-layer-input-integrity core/Cargo.toml:1 "[\"paths\",\"rust\",\"core/Cargo.toml\",\"cargo-target\"]"
+
+== rust manifest exclusion fails selector validation (False)
+source: v0.18.0
+-- commit 1
++ core/Cargo.toml [no-newline]
+| [package]
+| name="consumer"
++ core/src/lib.rs
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "rust-guard"
+| langs = ["rust"]
+| from = ["core/**"]
+| to_external = ["wgpu"]
+| dev = false
+| reason = "Keep core portable."
+-- commit 3: excluded
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "rust-guard"
+| langs = ["rust"]
+| from = ["core/**"]
+| to_external = ["wgpu"]
+| except_from = ["core/Cargo.toml"]
+| dev = false
+| reason = "Keep core portable."
+-- HEAD excluded
+-- run check --json --as-of 2026-12-23
+label todo: local-mode
+# 'core/Cargo.toml': cargo-selector-granularity (rule rust-guard: from selector 'core/**' selects package consumer without selecting core/Cargo.toml. Remove the matching except_from selector for 'core/C
+exit 2 (cargo-selector-granularity)
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+# 'core/Cargo.toml': cargo-selector-granularity (rule rust-guard: from selector 'core/**' selects package consumer without selecting core/Cargo.toml. Remove the matching except_from selector for 'core/C
+exit 2 (cargo-selector-granularity)

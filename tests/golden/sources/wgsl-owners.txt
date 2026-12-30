@@ -1,0 +1,1124 @@
+# Imports of wgsl that lead to a file, and the language itself opens the same one. Recorded from v0.18.0.
+# No case looks up the same thing as another one.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["wgsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+
+== parent module, core from app
++ core/part.wesl
+| fn run() -> i32 { return 1; }
++ app/main.wesl
+| import super::super::core::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/main.wesl wgsl production lines 2 tokens 24
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/main.wesl core/part.wesl 1
+  edge all path core/part.wesl at 1 33 wesl-import -
+file core/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== sibling, core from app
++ app/part.wesl
+| fn run() -> i32 { return 1; }
++ app/main.wesl
+| import super::part::run;
+| fn main() -> i32 { return run(); }
++ core/part.wesl
+| fn run() -> i32 { return 1; }
+label same
+exit 0
+file app/main.wesl wgsl production lines 2 tokens 20
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/main.wesl app/part.wesl 1
+  edge all path app/part.wesl at 1 20 wesl-import -
+file app/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file core/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== package path, core from app/ui
++ core/part.wesl
+| fn run() -> i32 { return 1; }
++ app/ui/main.wesl
+| import package::core::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/ui/main.wesl wgsl production lines 2 tokens 22
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wesl core/part.wesl 1
+  edge all path core/part.wesl at 1 28 wesl-import -
+file core/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== alias, core from app/ui
++ core/part.wesl
+| fn run() -> i32 { return 1; }
++ app/ui/main.wesl
+| import package::core::part::run as go;
+| fn main() -> i32 { return go(); }
+label same
+exit 0
+file app/ui/main.wesl wgsl production lines 2 tokens 24
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wesl core/part.wesl 1
+  edge all path core/part.wesl at 1 28 wesl-import -
+file core/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== inline path, core from app/ui
++ core/part.wesl
+| fn run() -> i32 { return 1; }
++ app/ui/main.wesl
+| fn main() -> i32 { return package::core::part::run(); }
+label same
+exit 0
+file app/ui/main.wesl wgsl production lines 1 tokens 19
+  function ::main lines 1-1 statements 1 tokens 11 weight 11 body 22616e96bf78
+  import graph wgsl:workspace app/ui/main.wesl core/part.wesl 1
+  edge all path core/part.wesl at 1 26 wesl-use -
+file core/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== parent module, core from app/ui
++ core/part.wesl
+| fn run() -> i32 { return 1; }
++ app/ui/main.wesl
+| import super::super::super::core::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/ui/main.wesl wgsl production lines 2 tokens 26
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wesl core/part.wesl 1
+  edge all path core/part.wesl at 1 40 wesl-import -
+file core/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== package folder, core from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["wgsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.wgsl]
+| package_root = "shaders"
++ shaders/core/part.wesl
+| fn run() -> i32 { return 1; }
++ shaders/app/ui/main.wesl
+| import package::core::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file shaders/app/ui/main.wesl wgsl production lines 2 tokens 22
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace shaders/app/ui/main.wesl shaders/core/part.wesl 1
+  edge all path shaders/core/part.wesl at 1 28 wesl-import -
+file shaders/core/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== import path, core from app/ui
++ core/oil.wgsl
+| #define_import_path oil::core
+| fn run() -> i32 { return 1; }
++ app/ui/main.wgsl
+| #import oil::core::run
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/ui/main.wgsl wgsl production lines 2 tokens 13
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wgsl core/oil.wgsl 1
+  edge all path core/oil.wgsl at 1 19 oil-import -
+file core/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== import path alias, core from app/ui
++ core/oil.wgsl
+| #define_import_path oil::core
+| fn run() -> i32 { return 1; }
++ app/ui/main.wgsl
+| #import oil::core as o
+| fn main() -> i32 { return o::run(); }
+label same
+exit 0
+file app/ui/main.wgsl wgsl production lines 2 tokens 15
+  function ::main lines 2-2 statements 1 tokens 7 weight 7 body 746d82715828
+  import graph wgsl:workspace app/ui/main.wgsl core/oil.wgsl 1
+  edge all path core/oil.wgsl at 1 13 oil-import -
+  edge all path core/oil.wgsl at 2 49 wesl-use -
+file core/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== package path, core from .
++ core/part.wesl
+| fn run() -> i32 { return 1; }
++ main.wesl
+| import package::core::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file core/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wesl wgsl production lines 2 tokens 22
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wesl core/part.wesl 1
+  edge all path core/part.wesl at 1 28 wesl-import -
+
+== alias, core from .
++ core/part.wesl
+| fn run() -> i32 { return 1; }
++ main.wesl
+| import package::core::part::run as go;
+| fn main() -> i32 { return go(); }
+label same
+exit 0
+file core/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wesl wgsl production lines 2 tokens 24
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wesl core/part.wesl 1
+  edge all path core/part.wesl at 1 28 wesl-import -
+
+== inline path, core from .
++ core/part.wesl
+| fn run() -> i32 { return 1; }
++ main.wesl
+| fn main() -> i32 { return package::core::part::run(); }
+label same
+exit 0
+file core/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wesl wgsl production lines 1 tokens 19
+  function ::main lines 1-1 statements 1 tokens 11 weight 11 body 22616e96bf78
+  import graph wgsl:workspace main.wesl core/part.wesl 1
+  edge all path core/part.wesl at 1 26 wesl-use -
+
+== package folder, core from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["wgsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.wgsl]
+| package_root = "shaders"
++ shaders/core/part.wesl
+| fn run() -> i32 { return 1; }
++ shaders/main.wesl
+| import package::core::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file shaders/core/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file shaders/main.wesl wgsl production lines 2 tokens 22
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace shaders/main.wesl shaders/core/part.wesl 1
+  edge all path shaders/core/part.wesl at 1 28 wesl-import -
+
+== import path, core from .
++ core/oil.wgsl
+| #define_import_path oil::core
+| fn run() -> i32 { return 1; }
++ main.wgsl
+| #import oil::core::run
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file core/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wgsl wgsl production lines 2 tokens 13
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wgsl core/oil.wgsl 1
+  edge all path core/oil.wgsl at 1 19 oil-import -
+
+== import path alias, core from .
++ core/oil.wgsl
+| #define_import_path oil::core
+| fn run() -> i32 { return 1; }
++ main.wgsl
+| #import oil::core as o
+| fn main() -> i32 { return o::run(); }
+label same
+exit 0
+file core/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wgsl wgsl production lines 2 tokens 15
+  function ::main lines 2-2 statements 1 tokens 7 weight 7 body 746d82715828
+  import graph wgsl:workspace main.wgsl core/oil.wgsl 1
+  edge all path core/oil.wgsl at 1 13 oil-import -
+  edge all path core/oil.wgsl at 2 49 wesl-use -
+
+== quoted import, core from .
++ core/part.wgsl
+| fn run() -> i32 { return 1; }
++ main.wgsl
+| #import "core/part.wgsl"::run
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file core/part.wgsl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wgsl wgsl production lines 2 tokens 13
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wgsl core/part.wgsl 1
+  edge all path core/part.wgsl at 1 26 oil-import -
+
+== parent module, core/io from app
++ core/io/part.wesl
+| fn run() -> i32 { return 1; }
++ app/main.wesl
+| import super::super::core::io::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/main.wesl wgsl production lines 2 tokens 26
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/main.wesl core/io/part.wesl 1
+  edge all path core/io/part.wesl at 1 37 wesl-import -
+file core/io/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== package path, core/io from app/ui
++ core/io/part.wesl
+| fn run() -> i32 { return 1; }
++ app/ui/main.wesl
+| import package::core::io::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/ui/main.wesl wgsl production lines 2 tokens 24
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wesl core/io/part.wesl 1
+  edge all path core/io/part.wesl at 1 32 wesl-import -
+file core/io/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== alias, core/io from app/ui
++ core/io/part.wesl
+| fn run() -> i32 { return 1; }
++ app/ui/main.wesl
+| import package::core::io::part::run as go;
+| fn main() -> i32 { return go(); }
+label same
+exit 0
+file app/ui/main.wesl wgsl production lines 2 tokens 26
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wesl core/io/part.wesl 1
+  edge all path core/io/part.wesl at 1 32 wesl-import -
+file core/io/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== inline path, core/io from app/ui
++ core/io/part.wesl
+| fn run() -> i32 { return 1; }
++ app/ui/main.wesl
+| fn main() -> i32 { return package::core::io::part::run(); }
+label same
+exit 0
+file app/ui/main.wesl wgsl production lines 1 tokens 21
+  function ::main lines 1-1 statements 1 tokens 13 weight 13 body 40f4c5df308a
+  import graph wgsl:workspace app/ui/main.wesl core/io/part.wesl 1
+  edge all path core/io/part.wesl at 1 26 wesl-use -
+file core/io/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== parent module, core/io from app/ui
++ core/io/part.wesl
+| fn run() -> i32 { return 1; }
++ app/ui/main.wesl
+| import super::super::super::core::io::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/ui/main.wesl wgsl production lines 2 tokens 28
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wesl core/io/part.wesl 1
+  edge all path core/io/part.wesl at 1 44 wesl-import -
+file core/io/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== sibling, core/io from app/ui
++ app/ui/part.wesl
+| fn run() -> i32 { return 1; }
++ app/ui/main.wesl
+| import super::part::run;
+| fn main() -> i32 { return run(); }
++ core/io/part.wesl
+| fn run() -> i32 { return 1; }
+label same
+exit 0
+file app/ui/main.wesl wgsl production lines 2 tokens 20
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wesl app/ui/part.wesl 1
+  edge all path app/ui/part.wesl at 1 20 wesl-import -
+file app/ui/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file core/io/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== package folder, core/io from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["wgsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.wgsl]
+| package_root = "shaders"
++ shaders/core/io/part.wesl
+| fn run() -> i32 { return 1; }
++ shaders/app/ui/main.wesl
+| import package::core::io::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file shaders/app/ui/main.wesl wgsl production lines 2 tokens 24
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace shaders/app/ui/main.wesl shaders/core/io/part.wesl 1
+  edge all path shaders/core/io/part.wesl at 1 32 wesl-import -
+file shaders/core/io/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== import path, core/io from app/ui
++ core/io/oil.wgsl
+| #define_import_path oil::core::io
+| fn run() -> i32 { return 1; }
++ app/ui/main.wgsl
+| #import oil::core::io::run
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/ui/main.wgsl wgsl production lines 2 tokens 13
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wgsl core/io/oil.wgsl 1
+  edge all path core/io/oil.wgsl at 1 23 oil-import -
+file core/io/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== import path alias, core/io from app/ui
++ core/io/oil.wgsl
+| #define_import_path oil::core::io
+| fn run() -> i32 { return 1; }
++ app/ui/main.wgsl
+| #import oil::core::io as o
+| fn main() -> i32 { return o::run(); }
+label same
+exit 0
+file app/ui/main.wgsl wgsl production lines 2 tokens 15
+  function ::main lines 2-2 statements 1 tokens 7 weight 7 body 746d82715828
+  import graph wgsl:workspace app/ui/main.wgsl core/io/oil.wgsl 1
+  edge all path core/io/oil.wgsl at 1 19 oil-import -
+  edge all path core/io/oil.wgsl at 2 53 wesl-use -
+file core/io/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== package path, core/io from .
++ core/io/part.wesl
+| fn run() -> i32 { return 1; }
++ main.wesl
+| import package::core::io::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file core/io/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wesl wgsl production lines 2 tokens 24
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wesl core/io/part.wesl 1
+  edge all path core/io/part.wesl at 1 32 wesl-import -
+
+== alias, core/io from .
++ core/io/part.wesl
+| fn run() -> i32 { return 1; }
++ main.wesl
+| import package::core::io::part::run as go;
+| fn main() -> i32 { return go(); }
+label same
+exit 0
+file core/io/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wesl wgsl production lines 2 tokens 26
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wesl core/io/part.wesl 1
+  edge all path core/io/part.wesl at 1 32 wesl-import -
+
+== inline path, core/io from .
++ core/io/part.wesl
+| fn run() -> i32 { return 1; }
++ main.wesl
+| fn main() -> i32 { return package::core::io::part::run(); }
+label same
+exit 0
+file core/io/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wesl wgsl production lines 1 tokens 21
+  function ::main lines 1-1 statements 1 tokens 13 weight 13 body 40f4c5df308a
+  import graph wgsl:workspace main.wesl core/io/part.wesl 1
+  edge all path core/io/part.wesl at 1 26 wesl-use -
+
+== package folder, core/io from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["wgsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.wgsl]
+| package_root = "shaders"
++ shaders/core/io/part.wesl
+| fn run() -> i32 { return 1; }
++ shaders/main.wesl
+| import package::core::io::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file shaders/core/io/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file shaders/main.wesl wgsl production lines 2 tokens 24
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace shaders/main.wesl shaders/core/io/part.wesl 1
+  edge all path shaders/core/io/part.wesl at 1 32 wesl-import -
+
+== import path, core/io from .
++ core/io/oil.wgsl
+| #define_import_path oil::core::io
+| fn run() -> i32 { return 1; }
++ main.wgsl
+| #import oil::core::io::run
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file core/io/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wgsl wgsl production lines 2 tokens 13
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wgsl core/io/oil.wgsl 1
+  edge all path core/io/oil.wgsl at 1 23 oil-import -
+
+== import path alias, core/io from .
++ core/io/oil.wgsl
+| #define_import_path oil::core::io
+| fn run() -> i32 { return 1; }
++ main.wgsl
+| #import oil::core::io as o
+| fn main() -> i32 { return o::run(); }
+label same
+exit 0
+file core/io/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wgsl wgsl production lines 2 tokens 15
+  function ::main lines 2-2 statements 1 tokens 7 weight 7 body 746d82715828
+  import graph wgsl:workspace main.wgsl core/io/oil.wgsl 1
+  edge all path core/io/oil.wgsl at 1 19 oil-import -
+  edge all path core/io/oil.wgsl at 2 53 wesl-use -
+
+== quoted import, core/io from .
++ core/io/part.wgsl
+| fn run() -> i32 { return 1; }
++ main.wgsl
+| #import "core/io/part.wgsl"::run
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file core/io/part.wgsl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wgsl wgsl production lines 2 tokens 13
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wgsl core/io/part.wgsl 1
+  edge all path core/io/part.wgsl at 1 29 oil-import -
+
+== parent module, lib/deep/er from app
++ lib/deep/er/part.wesl
+| fn run() -> i32 { return 1; }
++ app/main.wesl
+| import super::super::lib::deep::er::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/main.wesl wgsl production lines 2 tokens 28
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/main.wesl lib/deep/er/part.wesl 1
+  edge all path lib/deep/er/part.wesl at 1 42 wesl-import -
+file lib/deep/er/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== package path, lib/deep/er from app/ui
++ lib/deep/er/part.wesl
+| fn run() -> i32 { return 1; }
++ app/ui/main.wesl
+| import package::lib::deep::er::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/ui/main.wesl wgsl production lines 2 tokens 26
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wesl lib/deep/er/part.wesl 1
+  edge all path lib/deep/er/part.wesl at 1 37 wesl-import -
+file lib/deep/er/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== alias, lib/deep/er from app/ui
++ lib/deep/er/part.wesl
+| fn run() -> i32 { return 1; }
++ app/ui/main.wesl
+| import package::lib::deep::er::part::run as go;
+| fn main() -> i32 { return go(); }
+label same
+exit 0
+file app/ui/main.wesl wgsl production lines 2 tokens 28
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wesl lib/deep/er/part.wesl 1
+  edge all path lib/deep/er/part.wesl at 1 37 wesl-import -
+file lib/deep/er/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== inline path, lib/deep/er from app/ui
++ lib/deep/er/part.wesl
+| fn run() -> i32 { return 1; }
++ app/ui/main.wesl
+| fn main() -> i32 { return package::lib::deep::er::part::run(); }
+label same
+exit 0
+file app/ui/main.wesl wgsl production lines 1 tokens 23
+  function ::main lines 1-1 statements 1 tokens 15 weight 15 body fcde774a8125
+  import graph wgsl:workspace app/ui/main.wesl lib/deep/er/part.wesl 1
+  edge all path lib/deep/er/part.wesl at 1 26 wesl-use -
+file lib/deep/er/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== parent module, lib/deep/er from app/ui
++ lib/deep/er/part.wesl
+| fn run() -> i32 { return 1; }
++ app/ui/main.wesl
+| import super::super::super::lib::deep::er::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/ui/main.wesl wgsl production lines 2 tokens 30
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wesl lib/deep/er/part.wesl 1
+  edge all path lib/deep/er/part.wesl at 1 49 wesl-import -
+file lib/deep/er/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== package folder, lib/deep/er from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["wgsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.wgsl]
+| package_root = "shaders"
++ shaders/lib/deep/er/part.wesl
+| fn run() -> i32 { return 1; }
++ shaders/app/ui/main.wesl
+| import package::lib::deep::er::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file shaders/app/ui/main.wesl wgsl production lines 2 tokens 26
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace shaders/app/ui/main.wesl shaders/lib/deep/er/part.wesl 1
+  edge all path shaders/lib/deep/er/part.wesl at 1 37 wesl-import -
+file shaders/lib/deep/er/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== import path, lib/deep/er from app/ui
++ lib/deep/er/oil.wgsl
+| #define_import_path oil::lib::deep::er
+| fn run() -> i32 { return 1; }
++ app/ui/main.wgsl
+| #import oil::lib::deep::er::run
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/ui/main.wgsl wgsl production lines 2 tokens 13
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wgsl lib/deep/er/oil.wgsl 1
+  edge all path lib/deep/er/oil.wgsl at 1 28 oil-import -
+file lib/deep/er/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== import path alias, lib/deep/er from app/ui
++ lib/deep/er/oil.wgsl
+| #define_import_path oil::lib::deep::er
+| fn run() -> i32 { return 1; }
++ app/ui/main.wgsl
+| #import oil::lib::deep::er as o
+| fn main() -> i32 { return o::run(); }
+label same
+exit 0
+file app/ui/main.wgsl wgsl production lines 2 tokens 15
+  function ::main lines 2-2 statements 1 tokens 7 weight 7 body 746d82715828
+  import graph wgsl:workspace app/ui/main.wgsl lib/deep/er/oil.wgsl 1
+  edge all path lib/deep/er/oil.wgsl at 1 24 oil-import -
+  edge all path lib/deep/er/oil.wgsl at 2 58 wesl-use -
+file lib/deep/er/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== package path, lib/deep/er from .
++ lib/deep/er/part.wesl
+| fn run() -> i32 { return 1; }
++ main.wesl
+| import package::lib::deep::er::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file lib/deep/er/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wesl wgsl production lines 2 tokens 26
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wesl lib/deep/er/part.wesl 1
+  edge all path lib/deep/er/part.wesl at 1 37 wesl-import -
+
+== alias, lib/deep/er from .
++ lib/deep/er/part.wesl
+| fn run() -> i32 { return 1; }
++ main.wesl
+| import package::lib::deep::er::part::run as go;
+| fn main() -> i32 { return go(); }
+label same
+exit 0
+file lib/deep/er/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wesl wgsl production lines 2 tokens 28
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wesl lib/deep/er/part.wesl 1
+  edge all path lib/deep/er/part.wesl at 1 37 wesl-import -
+
+== inline path, lib/deep/er from .
++ lib/deep/er/part.wesl
+| fn run() -> i32 { return 1; }
++ main.wesl
+| fn main() -> i32 { return package::lib::deep::er::part::run(); }
+label same
+exit 0
+file lib/deep/er/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wesl wgsl production lines 1 tokens 23
+  function ::main lines 1-1 statements 1 tokens 15 weight 15 body fcde774a8125
+  import graph wgsl:workspace main.wesl lib/deep/er/part.wesl 1
+  edge all path lib/deep/er/part.wesl at 1 26 wesl-use -
+
+== sibling, lib/deep/er from .
++ part.wesl
+| fn run() -> i32 { return 1; }
++ main.wesl
+| import super::part::run;
+| fn main() -> i32 { return run(); }
++ lib/deep/er/part.wesl
+| fn run() -> i32 { return 1; }
+label same
+exit 0
+file lib/deep/er/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wesl wgsl production lines 2 tokens 20
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wesl part.wesl 1
+  edge all path part.wesl at 1 20 wesl-import -
+file part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== package folder, lib/deep/er from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["wgsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.wgsl]
+| package_root = "shaders"
++ shaders/lib/deep/er/part.wesl
+| fn run() -> i32 { return 1; }
++ shaders/main.wesl
+| import package::lib::deep::er::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file shaders/lib/deep/er/part.wesl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file shaders/main.wesl wgsl production lines 2 tokens 26
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace shaders/main.wesl shaders/lib/deep/er/part.wesl 1
+  edge all path shaders/lib/deep/er/part.wesl at 1 37 wesl-import -
+
+== import path, lib/deep/er from .
++ lib/deep/er/oil.wgsl
+| #define_import_path oil::lib::deep::er
+| fn run() -> i32 { return 1; }
++ main.wgsl
+| #import oil::lib::deep::er::run
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file lib/deep/er/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wgsl wgsl production lines 2 tokens 13
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wgsl lib/deep/er/oil.wgsl 1
+  edge all path lib/deep/er/oil.wgsl at 1 28 oil-import -
+
+== import path alias, lib/deep/er from .
++ lib/deep/er/oil.wgsl
+| #define_import_path oil::lib::deep::er
+| fn run() -> i32 { return 1; }
++ main.wgsl
+| #import oil::lib::deep::er as o
+| fn main() -> i32 { return o::run(); }
+label same
+exit 0
+file lib/deep/er/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wgsl wgsl production lines 2 tokens 15
+  function ::main lines 2-2 statements 1 tokens 7 weight 7 body 746d82715828
+  import graph wgsl:workspace main.wgsl lib/deep/er/oil.wgsl 1
+  edge all path lib/deep/er/oil.wgsl at 1 24 oil-import -
+  edge all path lib/deep/er/oil.wgsl at 2 58 wesl-use -
+
+== quoted import, lib/deep/er from .
++ lib/deep/er/part.wgsl
+| fn run() -> i32 { return 1; }
++ main.wgsl
+| #import "lib/deep/er/part.wgsl"::run
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file lib/deep/er/part.wgsl wgsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wgsl wgsl production lines 2 tokens 13
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wgsl lib/deep/er/part.wgsl 1
+  edge all path lib/deep/er/part.wgsl at 1 33 oil-import -
+
+== guard that holds, core from app/ui
++ core/oil.wgsl
+| #define_import_path oil::core
+| fn run() -> i32 { return 1; }
++ app/ui/main.wgsl
+| #define A
+| #ifdef A
+| #import oil::core::run
+| #endif
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/ui/main.wgsl wgsl production lines 5 tokens 13
+  function ::main lines 5-5 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wgsl core/oil.wgsl 3
+  edge all path core/oil.wgsl at 3 38 oil-import conditional
+file core/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== package with a public function, core from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["wgsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [[layers.wgsl.package]]
+| name = "noise"
+| root = "vendor"
++ vendor/core/part.wesl
+| public fn run() -> i32 { return 1; }
++ app/ui/main.wesl
+| import noise::core::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/ui/main.wesl wgsl production lines 2 tokens 22
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wesl vendor/core/part.wesl 1
+  edge all path vendor/core/part.wesl at 1 26 wesl-import -
+
+== guard that holds, core from .
++ core/oil.wgsl
+| #define_import_path oil::core
+| fn run() -> i32 { return 1; }
++ main.wgsl
+| #define A
+| #ifdef A
+| #import oil::core::run
+| #endif
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file core/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wgsl wgsl production lines 5 tokens 13
+  function ::main lines 5-5 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wgsl core/oil.wgsl 3
+  edge all path core/oil.wgsl at 3 38 oil-import conditional
+
+== package with a public function, core from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["wgsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [[layers.wgsl.package]]
+| name = "noise"
+| root = "vendor"
++ vendor/core/part.wesl
+| public fn run() -> i32 { return 1; }
++ main.wesl
+| import noise::core::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file main.wesl wgsl production lines 2 tokens 22
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wesl vendor/core/part.wesl 1
+  edge all path vendor/core/part.wesl at 1 26 wesl-import -
+
+== guard that holds, core/io from app/ui
++ core/io/oil.wgsl
+| #define_import_path oil::core::io
+| fn run() -> i32 { return 1; }
++ app/ui/main.wgsl
+| #define A
+| #ifdef A
+| #import oil::core::io::run
+| #endif
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/ui/main.wgsl wgsl production lines 5 tokens 13
+  function ::main lines 5-5 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wgsl core/io/oil.wgsl 3
+  edge all path core/io/oil.wgsl at 3 42 oil-import conditional
+file core/io/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== package with a public function, core/io from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["wgsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [[layers.wgsl.package]]
+| name = "noise"
+| root = "vendor"
++ vendor/core/io/part.wesl
+| public fn run() -> i32 { return 1; }
++ app/ui/main.wesl
+| import noise::core::io::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/ui/main.wesl wgsl production lines 2 tokens 24
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wesl vendor/core/io/part.wesl 1
+  edge all path vendor/core/io/part.wesl at 1 30 wesl-import -
+
+== guard that holds, core/io from .
++ core/io/oil.wgsl
+| #define_import_path oil::core::io
+| fn run() -> i32 { return 1; }
++ main.wgsl
+| #define A
+| #ifdef A
+| #import oil::core::io::run
+| #endif
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file core/io/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wgsl wgsl production lines 5 tokens 13
+  function ::main lines 5-5 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wgsl core/io/oil.wgsl 3
+  edge all path core/io/oil.wgsl at 3 42 oil-import conditional
+
+== package with a public function, core/io from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["wgsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [[layers.wgsl.package]]
+| name = "noise"
+| root = "vendor"
++ vendor/core/io/part.wesl
+| public fn run() -> i32 { return 1; }
++ main.wesl
+| import noise::core::io::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file main.wesl wgsl production lines 2 tokens 24
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wesl vendor/core/io/part.wesl 1
+  edge all path vendor/core/io/part.wesl at 1 30 wesl-import -
+
+== guard that holds, lib/deep/er from app/ui
++ lib/deep/er/oil.wgsl
+| #define_import_path oil::lib::deep::er
+| fn run() -> i32 { return 1; }
++ app/ui/main.wgsl
+| #define A
+| #ifdef A
+| #import oil::lib::deep::er::run
+| #endif
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/ui/main.wgsl wgsl production lines 5 tokens 13
+  function ::main lines 5-5 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wgsl lib/deep/er/oil.wgsl 3
+  edge all path lib/deep/er/oil.wgsl at 3 47 oil-import conditional
+file lib/deep/er/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== package with a public function, lib/deep/er from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["wgsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [[layers.wgsl.package]]
+| name = "noise"
+| root = "vendor"
++ vendor/lib/deep/er/part.wesl
+| public fn run() -> i32 { return 1; }
++ app/ui/main.wesl
+| import noise::lib::deep::er::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file app/ui/main.wesl wgsl production lines 2 tokens 26
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace app/ui/main.wesl vendor/lib/deep/er/part.wesl 1
+  edge all path vendor/lib/deep/er/part.wesl at 1 35 wesl-import -
+
+== guard that holds, lib/deep/er from .
++ lib/deep/er/oil.wgsl
+| #define_import_path oil::lib::deep::er
+| fn run() -> i32 { return 1; }
++ main.wgsl
+| #define A
+| #ifdef A
+| #import oil::lib::deep::er::run
+| #endif
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file lib/deep/er/oil.wgsl wgsl production lines 2 tokens 11
+  function ::run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+file main.wgsl wgsl production lines 5 tokens 13
+  function ::main lines 5-5 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wgsl lib/deep/er/oil.wgsl 3
+  edge all path lib/deep/er/oil.wgsl at 3 47 oil-import conditional
+
+== package with a public function, lib/deep/er from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["wgsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [[layers.wgsl.package]]
+| name = "noise"
+| root = "vendor"
++ vendor/lib/deep/er/part.wesl
+| public fn run() -> i32 { return 1; }
++ main.wesl
+| import noise::lib::deep::er::part::run;
+| fn main() -> i32 { return run(); }
+label same
+exit 0
+file main.wesl wgsl production lines 2 tokens 26
+  function ::main lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph wgsl:workspace main.wesl vendor/lib/deep/er/part.wesl 1
+  edge all path vendor/lib/deep/er/part.wesl at 1 35 wesl-import -

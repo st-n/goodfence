@@ -1,0 +1,9 @@
+schema = 1
+
+# Time-boxed waivers (hard-fail once expired; variant authority rules are non-waivable).
+# [[waiver]]
+# id = "W-001"
+# rule = "goodfence-suppression-grown"
+# symbol = "*"
+# reason = "migration cleanup"
+# expires = "2026-12-31"

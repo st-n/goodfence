@@ -1,0 +1,50 @@
+== line ends: an edited line keeps its old carriage return
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ n.txt [escaped]
+| alpha\rbeta
+-- commit 2: topic
++ n.txt [escaped]
+| first\rsecond
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: the line ending stood there already, so it is named and stops nobody
+exit 0
+WARN goodfence-bare-cr n.txt:1 n.txt
+
+== line ends: the target calls the file binary
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ .gitattributes
+| n.dat binary
+-- commit 2: topic
++ n.dat [escaped]
+| a\rb
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: the owner says that it is no text
+exit 0
+
+== line ends: a Makefile with zero bytes
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ Makefile
+| a:
+-- commit 2: topic
++ Makefile [escaped]
+| # \u0000\u0000\rrun:
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: make obeys this file, so zero bytes make no picture of it
+exit 1
+HARD FAIL goodfence-bare-cr Makefile:1 Makefile
+HARD FAIL goodfence-parse-limit Makefile:1 makefile-encoding

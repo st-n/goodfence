@@ -1,0 +1,57 @@
+# What is recorded in each file. Written by `GOLDEN_UPDATE=1 cargo test golden`, never by hand (see README.md).
+# `windows` and `macos` count the cases whose files these systems cannot store. `contents` is a digest of the file
+# without its marks. `marks` has the mark of every answer in order: 12s3t are 12 `same` and then 3 `todo`.
+file                                 cases    same    hole    todo dropped decided windows   macos  contents      marks
+cases/cargo-lock.txt                    37      37       0       1       0      20       0       0  1816fa1efdcd  24s1t13s
+cases/clones.txt                        16      16       0       0       0       9       2       0  c9b37038e220  16s
+cases/commands.txt                      56      60       0      11       4      15       1       0  4797bb85b1c7  3s1t2s2d43s2t5s1t1s4t1s1t1s1t1s2d1s1t2s
+cases/cpp.txt                           32      51       0       0       1      39       0       0  166b49181716  19s1d32s
+cases/cycles-suppressions.txt           35      40       0       0       0      30       0       0  dc08c9978f5b  40s
+cases/detector.txt                       2       2       0       0       0       0       0       0  9b39e131ee5c  2s
+cases/gate-configs.txt                  48      98       0       0       0      30       4       0  da2b47ead9ab  98s
+cases/git.txt                           23      29       0       0       2      18       0       0  df2660fbb6ae  22s1d1s1d6s
+cases/hardening.txt                     65      99       0       1       0      62       3       0  c68b6b3d3a4d  89s1t10s
+cases/law.txt                           17      34       0       0       0      34       0       0  0145f4d283f2  34s
+cases/layer-policy.txt                  45      71       0       1       2      65       0       0  1be0a78d7d8b  16s1d1s1d53s1t1s
+cases/layers.txt                        41      73       0       5       2      63       3       0  bf1f023dc560  5s2t12s3t8s1d2s1d46s
+cases/lease.txt                         22      23       0       4       0       2       0       0  4fbfa757a404  2s1t1s1t18s1t2s1t
+cases/line-ends.txt                      3       3       0       0       0       3       0       0  06119d083203  3s
+cases/orders.txt                        18      18       0       0       0      18       0       0  120399a705c4  18s
+cases/policy.txt                        52      56       0       5       0      37       1       0  6267b8f50cc7  6s1t41s3t6s1t3s
+cases/ratchet.txt                       94     113       0       1       0      23       2       0  ced531b2e245  101s1t12s
+cases/renames.txt                        6       7       0       0       0       6       0       0  8bd995642528  7s
+cases/repairs.txt                       11      13       0       0       0      13       0       0  6fad38fe760a  13s
+cases/rules.txt                         49      49       0       1       0      24       2       1  7f640c6f95bd  38s1t11s
+cases/sarif.txt                          5       5       0       1       0       5       0       0  44d3090144c0  1s1t4s
+cases/skips.txt                         44      52       0       0       0      24       0       0  96167d4155b4  52s
+cases/targets.txt                       76     100       0       0       0      23      10       0  dbfb3b8de3ea  100s
+cases/test-integrity.txt                35      71       0       0       0      20       0       0  44de9a5db03d  71s
+cases/unity-csharp-shaders.txt          51      53       0       1       1      42       0       0  8b361a7565ea  26s1d23s1t4s
+shared.txt                               0       0       0       0       0       0       0       0  913b66adb5a0  -
+sources/cpp-imports.txt                942     911       0      31       0      95       5       5  d4900dcf2d3b  2s1t42s1t7s2t345s4t1s4t1s4t18s1t55s1t161s1t103s5t35s1t1s1t1s1t1s1t1s1t1s1t82s1t54s
+sources/cpp-owners.txt                  93      93       0       0       0       0       0       0  c063261037b6  93s
+sources/cpp.txt                       1226    1224       0       2       0      25       5       5  7546727a1596  40s1t28s1t1156s
+sources/csharp-imports.txt             102      32       0      70       0       0       0       0  d8da955241eb  1s12t1s14t1s4t1s1t17s13t1s24t7s2t3s
+sources/csharp-owners.txt               60      60       0       0       0       0       0       0  82ef3ea79180  60s
+sources/csharp-roles.txt                 5       5       0       0       0       0       0       0  7ed6c8c37ca3  5s
+sources/csharp.txt                     353     353       0       0       0       2       0       0  cdf2a6b529c6  353s
+sources/gdshader-imports.txt           108     107       0       1       0       0       0       0  2803d5579cff  15s1t92s
+sources/gdshader-owners.txt             84      84       0       0       0       0       0       0  21363758fea6  84s
+sources/gdshader.txt                   124     124       0       0       0       0       0       0  e3cfd2c28250  124s
+sources/hlsl-imports.txt               127     127       0       0       0       0       0       0  fdae96418d21  127s
+sources/hlsl-owners.txt                 71      71       0       0       0       0       0       0  9776981e8402  71s
+sources/hlsl-policy.txt                 18      18       0       0       0       0       0       0  64dd62d78141  18s
+sources/hlsl.txt                       150     150       0       0       0       0       0       0  3cacee9b707f  150s
+sources/jsts-imports.txt               524     501       0      23       0       0       2       0  4a697f86d579  6s1t117s1t28s2t298s7t7s2t1s10t44s
+sources/jsts-owners.txt                 48      48       0       0       0       0       0       0  9f79d3bb64eb  48s
+sources/jsts.txt                       861     861       0       0       0       0       3       0  43a40ea2c63d  861s
+sources/mobile.txt                      74      74       0       0       0       3       0       0  5da5b0650ec6  74s
+sources/powershell.txt                 243     243       0       0       0       0       0       0  d3325590a7fb  243s
+sources/python-imports.txt              91      91       0       0       0       6       0       0  e6a4fc5fcb85  91s
+sources/python.txt                     337     337       0       0       0       3       5       0  70386128b409  337s
+sources/rust.txt                       212     212       0       0       0      10       0       0  84173a9ad84a  212s
+sources/shell.txt                      481     481       0       0       0       0       0       0  a2364dd911ed  481s
+sources/wgsl-imports.txt               187     186       0       1       0       1       0       0  94547c0d00e0  1s1t185s
+sources/wgsl-owners.txt                 60      60       0       0       0       0       0       0  10c9ddb2436f  60s
+sources/wgsl.txt                       246     245       0       1       0       1       0       0  3f122e796838  17s1t228s
+total                                 7710    7871       0     161      12     771      48      11

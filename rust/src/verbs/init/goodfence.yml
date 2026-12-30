@@ -1,0 +1,126 @@
+# Checks every pull request with goodfence, and reads the approvals that owners write as comments there.
+# This file and the program come from your side, never from the pull request. Of a pull request only Git's objects are
+# fetched: no file of it is written to the disk, and nothing in it is started.
+# Guide: https://github.com/st-n/goodfence/blob/main/docs/APPROVE.md
+name: goodfence
+# goodfence-again.yml finds the run for the newest state of a pull request by this name.
+run-name: "goodfence ${{ github.event.pull_request.number || 'queue' }} ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}"
+
+on:
+  # The file on the default branch runs, also for a pull request from a fork. `edited` is there for a new target.
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited]
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+concurrency:
+  group: goodfence-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # No `if` here: GitHub counts a job that is left out as passed.
+  goodfence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Get goodfence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: "{VERSION}"
+        run: |
+          file="goodfence-$VERSION-linux-x64.tar.gz"
+          gh release download "v$VERSION" --repo st-n/goodfence --pattern "$file"
+          gh attestation verify "$file" --repo st-n/goodfence --signer-workflow st-n/goodfence/.github/workflows/release.yml --source-ref "refs/tags/v$VERSION"
+          tar -xzf "$file" --strip-components=1
+
+      - name: Read the comments
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          ID: ${{ github.repository_id }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          QUEUE: ${{ github.event.merge_group.head_ref }}
+          QUEUE_TARGET: ${{ github.event.merge_group.base_ref }}
+          QUERY: |
+            query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+              repository(owner: $owner, name: $name) {
+                databaseId
+                pullRequest(number: $number) {
+                  state
+                  baseRefName
+                  timelineItems(last: 1, itemTypes: [REOPENED_EVENT]) {
+                    nodes { ... on ReopenedEvent { createdAt } }
+                  }
+                  comments(first: 100, after: $endCursor) {
+                    totalCount
+                    pageInfo { hasNextPage endCursor }
+                    nodes { author { __typename login } body createdAt lastEditedAt includesCreatedEdit }
+                  }
+                }
+              }
+            }
+          # Whatever is missing in the answer is an error. An app or an import can have the name of an owner, so only
+          # a user keeps the bare name.
+          FILTER: |
+            def must(ok; $why): if ok then . else error("nothing is approved: " + $why) end;
+            def known($key): if has($key) then .[$key] else error("nothing is approved: no " + $key) end;
+            must(all(.[]; has("errors") | not); "GitHub did not answer")
+            | map(.data.repository) | must(all(.[]; .databaseId == $id); "another repository")
+            | map(.pullRequest) | . as $pages | .[0] as $request
+            | must(all(.[]; [.state, .baseRefName, .timelineItems] == ($request | [.state, .baseRefName, .timelineItems])); "the request changed meanwhile")
+            | must($request.state == "OPEN"; "the request is not open")
+            | must($queue_target == "" or $queue_target == "refs/heads/" + $request.baseRefName; "the queue has another target")
+            | map(.comments) | [.[].nodes[]] as $comments
+            | must(all(.[]; .totalCount == ($comments | length)); "a comment is missing")
+            | $request.timelineItems.nodes | must(all(.[]; .createdAt | type == "string"); "the reopening is missing")
+            | {
+                repository: $id,
+                target: $request.baseRefName,
+                reopened: .[0].createdAt,
+                comments: [$comments[] | {
+                  author: (known("author") | if . == null then "[deleted]" elif .__typename == "User" then .login else "\(.login)[\(.__typename)]" end),
+                  body: .body,
+                  edited: (known("lastEditedAt") != null or known("includesCreatedEdit")),
+                  created: .createdAt
+                }]
+              }
+        run: |
+          if [ -n "$QUEUE" ]; then
+            [[ "$QUEUE" =~ /pr-([0-9]+)-[0-9a-f]+$ ]] || { echo "This is not the name of a merge queue: $QUEUE"; exit 1; }
+            NUMBER="${BASH_REMATCH[1]}"
+          fi
+          gh api graphql --paginate -f query="$QUERY" -f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY#*/}" -F number="$NUMBER" > answer.json
+          jq -s --argjson id "$ID" --arg queue_target "$QUEUE_TARGET" "$FILTER" answer.json > request.json
+
+      - name: Fetch the commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ github.server_url }}/${{ github.repository }}
+          HEAD: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
+        run: |
+          target="$(jq -r .target request.json)"
+          git init -q project
+          git -C project remote add origin "$URL"
+          git -C project -c credential.helper='!gh auth git-credential' fetch -q --no-tags origin "+refs/heads/$target:refs/remotes/origin/$target" "$HEAD"
+          git -C project update-ref --no-deref HEAD "$HEAD"
+
+      # Without a token, because this step reads what strangers wrote.
+      - name: Check
+        env:
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          target="$(jq -r .target request.json)"
+          base="${QUEUE_BASE:-$(git -C project rev-parse --verify "refs/remotes/origin/$target")}"
+          echo "To approve, an owner copies lines from below into a comment. If this does not start again by itself then: \"Re-run jobs\"."
+          # Nothing that is printed from here on is a command for GitHub.
+          echo "::stop-commands::$(cat /proc/sys/kernel/random/uuid)"
+          ./goodfence check --ci --root project --target "$base" --approvals request.json

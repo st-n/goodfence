@@ -1,0 +1,194 @@
+# Imports of csharp that a rule forbids for one role alone. Recorded from v0.18.0.
+# Each has the same import where the rule allows it.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+
+== role by folder, editor code from runtime code
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [layers.csharp]
+| unity = true
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "runtime"
+| to_role = "editor"
+| reason = "Shows every import."
++ Assets/Editor/Menu.cs
+| namespace Tools {
+| public class Menu {}
+| }
++ Assets/Editor/Other.cs
+| using Tools;
+| public class Other { Menu menu; }
++ Assets/Player.cs
+| using Tools;
+| public class Player { Menu menu; }
+label same
+exit 0
+file Assets/Editor/Menu.cs csharp production lines 3 tokens 9
+file Assets/Editor/Other.cs csharp production lines 2 tokens 11
+  import graph csharp:Assets Assets.Editor.Other Tools 1
+file Assets/Player.cs csharp production lines 2 tokens 11
+  import graph csharp:Assets Assets.Player Tools 1
+  edge all path Assets/Editor/Menu.cs at 1 0 cs-import Assembly-CSharp
+
+== role by assembly, editor code from runtime code
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [layers.csharp]
+| unity = true
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "runtime"
+| to_role = "editor"
+| reason = "Shows every import."
++ Assets/Tools/Tools.asmdef
+| {"name": "Tools", "includePlatforms": ["Editor"]}
++ Assets/Tools/Menu.cs
+| namespace Tools {
+| public class Menu {}
+| }
++ Assets/Tools/Other.cs
+| using Tools;
+| public class Other { Menu menu; }
++ Assets/Game/Game.asmdef
+| {"name": "Game", "references": ["Tools"]}
++ Assets/Game/Player.cs
+| using Tools;
+| public class Player { Menu menu; }
+label same
+exit 0
+file Assets/Game/Player.cs csharp production lines 2 tokens 11
+  import graph csharp:Assets Assets.Game.Player Tools 1
+  edge all path Assets/Tools/Menu.cs at 1 0 cs-import Game
+file Assets/Tools/Menu.cs csharp production lines 3 tokens 9
+file Assets/Tools/Other.cs csharp production lines 2 tokens 11
+  import graph csharp:Assets Assets.Tools.Other Tools 1
+
+== role by assembly, test code from runtime code
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [layers.csharp]
+| unity = true
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "runtime"
+| to_role = "tests"
+| reason = "Shows every import."
++ Assets/Checks/Checks.asmdef
+| {"name": "Checks", "optionalUnityReferences": ["TestAssemblies"]}
++ Assets/Checks/Menu.cs
+| namespace Tools {
+| public class Menu {}
+| }
++ Assets/Checks/Other.cs
+| using Tools;
+| public class Other { Menu menu; }
++ Assets/Game/Game.asmdef
+| {"name": "Game", "references": ["Checks"]}
++ Assets/Game/Player.cs
+| using Tools;
+| public class Player { Menu menu; }
+label same
+exit 0
+file Assets/Checks/Menu.cs csharp production lines 3 tokens 9
+file Assets/Checks/Other.cs csharp production lines 2 tokens 11
+  import graph csharp:Assets Assets.Checks.Other Tools 1
+file Assets/Game/Player.cs csharp production lines 2 tokens 11
+  import graph csharp:Assets Assets.Game.Player Tools 1
+  edge all path Assets/Checks/Menu.cs at 1 0 cs-import Game
+
+== role by folder, external namespace from runtime code
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [layers.csharp]
+| unity = true
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to_external = ["ns:UnityEditor"]
+| from_role = "runtime"
+| reason = "Shows every import."
++ Assets/Editor/Menu.cs
+| using UnityEditor;
+| public class Menu {}
++ Assets/Player.cs
+| using UnityEditor;
+| public class Player {}
+label same
+exit 0
+file Assets/Editor/Menu.cs csharp production lines 2 tokens 8
+file Assets/Player.cs csharp production lines 2 tokens 8
+  edge all external ns:UnityEditor at 1 0 cs-import Assembly-CSharp
+
+== role by folder, runtime code from editor code
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [layers.csharp]
+| unity = true
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "editor"
+| to_role = "runtime"
+| reason = "Shows every import."
++ Assets/Part.cs
+| namespace Core {
+| public class Part {}
+| }
++ Assets/Player.cs
+| using Core;
+| public class Player { Part part; }
++ Assets/Editor/Menu.cs
+| using Core;
+| public class Menu { Part part; }
+label same
+exit 0
+file Assets/Editor/Menu.cs csharp production lines 2 tokens 11
+  import graph csharp:Assets Assets.Editor.Menu Core 1
+  edge all path Assets/Part.cs at 1 0 cs-import Assembly-CSharp-Editor
+file Assets/Part.cs csharp production lines 3 tokens 9
+file Assets/Player.cs csharp production lines 2 tokens 11
+  import graph csharp:Assets Assets.Player Core 1

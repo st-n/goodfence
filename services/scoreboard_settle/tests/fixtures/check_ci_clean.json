@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "mode": "team",
+  "policy_digest": "650834e4fdc4093303f4927696c264c4ae55229b6004652d22d18cd248c383d2",
+  "hard_fail": 0,
+  "warn": 0,
+  "waived": [],
+  "notices": [],
+  "advisory": [],
+  "findings": [],
+  "files_by_lang": {
+    "python": 1
+  },
+  "unresolved_edges": {}
+}

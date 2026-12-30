@@ -1,0 +1,2178 @@
+# What `goodfence facts` reads from small wgsl sources. Recorded from v0.18.0.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["wgsl"]
+
+== synthetic corpus byte for byte determinism and hash seeds
++ a.wgsl
+| diagnostic(off, derivative_uniformity);
+| fn shade_helper(v: f32) -> f32 {
+|     let k = v * 2.0 + 1.0;
+|     return k;
+| }
+label same
+exit 0
+file a.wgsl wgsl production lines 5 tokens 30
+  function ::shade_helper lines 2-5 statements 1 tokens 12 weight 9 body 278e5fe38e66
+  suppression 1 diagnostic derivative_uniformity wgsl:workspace
+
+== synthetic corpus byte for byte determinism and hash seeds, text 2
++ a.wgsl
+| import package::common::shade_helper;
+| fn shade_main(v: f32) -> f32 {
+|     let r = shade_helper(v);
+|     return r + 0.5;
+| }
+label same
+exit 0
+file a.wgsl wgsl production lines 5 tokens 31
+  function ::shade_main lines 2-5 statements 2 tokens 13 weight 13 body 4d63cff4f7ea
+
+== no permission transport across roles (.wesl-.compute)
++ app/a.wesl
+label same
+exit 0
+file app/a.wesl wgsl production lines 0 tokens 0
+
+== no permission transport across roles (.wgsl-.wesl)
++ app/a.wgsl
+label same
+exit 0
+file app/a.wgsl wgsl production lines 0 tokens 0
+
+== no permission transport across roles (.wgsl-.wesl), text 2
++ app/z.wesl
+label same
+exit 0
+file app/z.wesl wgsl production lines 0 tokens 0
+
+== dense matrix
++ a.wgsl [no-newline]
+*13 1
+| x = x + 1;
+label same
+exit 0
+file a.wgsl wgsl production lines 13 tokens 78
+
+== dense matrix, text 2
++ a.wgsl [no-newline]
+*222 1
+| x = x + 1;
+label same
+exit 0
+file a.wgsl wgsl production lines 222 tokens 1332
+
+== dense matrix, text 3
++ a.wgsl [no-newline]
+*99 1
+| x = x + 1;
+label same
+exit 0
+file a.wgsl wgsl production lines 99 tokens 594
+
+== dense matrix, text 4
++ a.wgsl [no-newline]
+*77 1
+| x = x + 1;
+label same
+exit 0
+file a.wgsl wgsl production lines 77 tokens 462
+
+== dense matrix, text 5
++ a.wgsl [no-newline]
+*107 1
+| x = x + 1;
+label same
+exit 0
+file a.wgsl wgsl production lines 107 tokens 642
+
+== dense matrix, text 6
++ a.wgsl [no-newline]
+*239 1
+| x = x + 1;
+label same
+exit 0
+file a.wgsl wgsl production lines 239 tokens 1434
+
+== dense matrix, text 7
++ a.wgsl [no-newline]
+*305 1
+| x = x + 1;
+| x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x 
+| x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x 
+| x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x 
+label same
+exit 0
+file a.wgsl wgsl production lines 308 tokens 1977
+
+== dense matrix, text 8
++ a.wgsl [no-newline]
+*279 1
+| x = x + 1;
+label same
+exit 0
+file a.wgsl wgsl production lines 279 tokens 1674
+
+== dense matrix, text 9
++ a.wgsl [no-newline]
+*13 1
+| x = x + 1;
+*10 1
+| x x x x x x x x
+*31 1
+| x x x x x x x
+*13 1
+| // blank
+label same
+exit 0
+file a.wgsl wgsl production lines 67 tokens 375
+
+== dense matrix, text 10
++ a.wgsl [no-newline]
+~ ["x = x + 1 ; x = x + 1 ; x = x + 1 ; x = x + 1 ; x = x + 1 ; x = x + 1 ; x = x + 1 ; x = x + 1 ; x = x + 1 ; x = x + 1 ; x = x + 1 ; x = x + 1 ; x = x + 1 ;", " x", 297, ""]
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 375
+
+== dense matrix, text 11
++ a.wgsl [no-newline]
+~ ["", "x = x + 1 ; ", 99, "x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x"]
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 1936
+
+== dense matrix, text 12
++ a.wgsl [no-newline]
+| fn f() -> i32 {
+| var x: i32 = -1;
+*40 1
+| x = x + 1;x = x + 1;
+*120 1
+| x = x + 1;
+| return x;
+| }
+label same
+exit 0
+file a.wgsl wgsl production lines 164 tokens 1219
+  function ::f lines 1-164 statements 201 tokens 1211 weight 1208 body e18449c953ad
+
+== dual owner and inline oil
++ a.wesl [no-newline]
+| import package::math::x;
+| fn f() { oil::pkg::x(); }
++ math.wesl [no-newline]
+| fn x() {}
++ math/x.wesl
++ vendor/Lib.WGSL [no-newline]
+| #define_import_path oil::pkg
+| fn x() {}
+label todo: wgsl
+decided: a folder is left out if Git ignores it or the policy names it, not because it is called build or vendor
+exit 0
+file a.wesl wgsl production lines 2 tokens 21
+  function ::f lines 2-2 statements 1 tokens 8 weight 8 body 8aa1ce9732f5
+  import graph wgsl:workspace a.wesl math.wesl 1
+  import graph wgsl:workspace a.wesl math/x.wesl 1
+  import graph wgsl:workspace a.wesl vendor/Lib.WGSL 2
+file math.wesl wgsl production lines 1 tokens 6
+  function ::x lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file math/x.wesl wgsl production lines 0 tokens 0
+file vendor/Lib.WGSL wgsl production lines 2 tokens 6
+  function ::x lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== same blob new provider
++ a.wgsl [no-newline]
+| #define_import_path lib
++ main.wgsl [no-newline]
+| fn f() { lib::run(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+file main.wgsl wgsl production lines 1 tokens 12
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+  import graph wgsl:workspace main.wgsl a.wgsl 1
+
+== same blob new provider, text 2
++ b.wgsl [no-newline]
+| #define_import_path lib
++ main.wgsl [no-newline]
+| fn f() { lib::run(); }
+label same
+exit 0
+file b.wgsl wgsl production lines 1 tokens 0
+file main.wgsl wgsl production lines 1 tokens 12
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+  import graph wgsl:workspace main.wgsl b.wgsl 1
+
+== seven breaks nested eof
++ a.wgsl [no-newline]
+| // hidden
+| #import p::x
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 0
+
+== seven breaks nested eof, text 2
++ a.wgsl [escaped no-newline]
+| // hidden\r#import p::x
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 0
+  skip 1 goodfence-bare-cr a.wgsl bare carriage return
+
+== seven breaks nested eof, text 3
++ a.wgsl [escaped no-newline]
+| // hidden\u000b#import p::x
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+
+== seven breaks nested eof, text 4
++ a.wgsl [escaped no-newline]
+| // hidden\f#import p::x
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+
+== seven breaks nested eof, text 5
++ a.wgsl [escaped no-newline]
+| // hidden\u0085#import p::x
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+
+== seven breaks nested eof, text 6
++ a.wgsl [escaped no-newline]
+| // hidden\u2028#import p::x
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+
+== seven breaks nested eof, text 7
++ a.wgsl [escaped no-newline]
+| // hidden\u2029#import p::x
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+
+== invalid required source (/* unclosed)
++ bad.wgsl [no-newline]
+| /* unclosed
+label same
+# ERROR: 'bad.wgsl': engine-syntax (unterminated block comment)
+exit 2 (engine-syntax)
+
+== shader compression cli (wgsl)
++ packed.wgsl [no-newline]
+~ ["", "x = x + 1;", 100, ""]
+label same
+exit 0
+file packed.wgsl wgsl production lines 1 tokens 600
+
+== shader compression cli (wgsl), text 2
++ a.wgsl [no-newline]
+~ ["", "x = x + 1;", 100, ""]
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 600
+
+== conditional arms and lexical decoys
++ a.wgsl
+| #if 0
+| #define_import_path pkg::first
+| #import a::b
+| #ifdef X
+| #import a::c
+| #else
+| #import a::d
+| #endif
+| #elif OTHER
+| fn f() { pkg::x(); }
+| #else
+| #ifndef Y
+| #import a::e
+| #endif
+| #endif
+| /* #define_import_path nope
+|  /* #import decoy::fake */
+|  #import other::fake */
+| #import a::f // #else
+| fn g() { let s = "#import bogus::a"; }
+label same
+exit 0
+file a.wgsl wgsl production lines 20 tokens 23
+  function ::f lines 10-10 statements 1 tokens 6 weight 6 body 07562759dacc
+  function ::g lines 20-20 statements 1 tokens 5 weight 5 body beee00587276
+
+== conditional provider and conditional alias
++ a.wgsl [no-newline]
+| #ifdef A
+| #import pkg as m
+| #endif
+| fn f(){ m::item(); pkg::item(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 4 tokens 18
+  function ::f lines 4-4 statements 2 tokens 12 weight 12 body 6bf3b605c79b
+
+== conditional provider and conditional alias, text 2
++ a.wgsl [no-newline]
+| #ifdef A
+| #define_import_path pkg
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 3 tokens 0
+
+== conflicting excluded providers rejected before first site
++ a.wgsl [no-newline]
+| fn f() { other::thing(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 12
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+
+== conflicting excluded providers rejected before first site, text 2
++ a.wgsl [no-newline]
+| #define_import_path pkg::mod
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+
+== conflicting excluded providers rejected before first site, text 3
++ a.wgsl [no-newline]
+| #ifdef X
+| #define_import_path pkg::mod
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 3 tokens 0
+
+== incomplete condition (!)
++ a.wgsl [no-newline]
+| #if !
+| #endif
+label same
+# ERROR: 'a.wgsl': invalid-oil-condition
+exit 2 (invalid-oil-condition)
+
+== incomplete condition (())
++ a.wgsl [no-newline]
+| #if ()
+| #endif
+label same
+# ERROR: 'a.wgsl': invalid-oil-condition
+exit 2 (invalid-oil-condition)
+
+== incomplete condition (X &&)
++ a.wgsl [no-newline]
+| #if X &&
+| #endif
+label same
+# ERROR: 'a.wgsl': invalid-oil-condition
+exit 2 (invalid-oil-condition)
+
+== incomplete condition (X ==)
++ a.wgsl [no-newline]
+| #if X ==
+| #endif
+label same
+# ERROR: 'a.wgsl': invalid-oil-condition
+exit 2 (invalid-oil-condition)
+
+== longest whole provider and aliases
++ a.wgsl
+| #import my_package::third_module::item
+| #import my_package::third_module as tm;
+| #import my_package::third
+| fn f() {
+|     my_package::third_module::item();
+|     my_package::third_module_ex::other();
+|     tm::x();
+|     my_package_extra::value();
+| }
+label same
+exit 0
+file a.wgsl wgsl production lines 9 tokens 34
+  function ::f lines 4-9 statements 4 tokens 28 weight 28 body e0bddf53d42d
+
+== longest whole provider and aliases, text 2
++ a.wgsl [no-newline]
+| #define_import_path my_package
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+
+== longest whole provider and aliases, text 3
++ a.wgsl [no-newline]
+| #define_import_path my_package::third
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+
+== longest whole provider and aliases, text 4
++ a.wgsl [no-newline]
+| #define_import_path my_package::third_module
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+
+== malformed directive (#define_import_path a b)
++ a.wgsl [no-newline]
+| #define_import_path a b
+label same
+# ERROR: 'a.wgsl': invalid-oil-provider
+exit 2 (invalid-oil-provider)
+
+== malformed directive (#define_import_path a::)
++ a.wgsl [no-newline]
+| #define_import_path a::
+label same
+# ERROR: 'a.wgsl': invalid-oil-provider
+exit 2 (invalid-oil-provider)
+
+== malformed directive (#define_import_path)
++ a.wgsl [no-newline]
+| #define_import_path
+label same
+# ERROR: 'a.wgsl': invalid-oil-provider
+exit 2 (invalid-oil-provider)
+
+== malformed directive (#elif B)
++ a.wgsl [no-newline]
+| #elif B
+label same
+# ERROR: 'a.wgsl': unmatched-oil-condition
+exit 2 (unmatched-oil-condition)
+
+== malformed directive (#else)
++ a.wgsl [no-newline]
+| #else
+label same
+# ERROR: 'a.wgsl': unmatched-oil-condition
+exit 2 (unmatched-oil-condition)
+
+== malformed directive (#endif)
++ a.wgsl [no-newline]
+| #endif
+label same
+# ERROR: 'a.wgsl': unmatched-oil-condition
+exit 2 (unmatched-oil-condition)
+
+== malformed directive (#if (X\ #endif)
++ a.wgsl [no-newline]
+| #if (X
+| #endif
+label same
+# ERROR: 'a.wgsl': invalid-oil-condition
+exit 2 (invalid-oil-condition)
+
+== malformed directive (#if A\ #else BAD\ #endif)
++ a.wgsl [no-newline]
+| #if A
+| #else BAD
+| #endif
+label same
+# ERROR: 'a.wgsl': invalid-oil-else
+exit 2 (invalid-oil-else)
+
+== malformed directive (#if A\ #else\ #elif B\ #endif)
++ a.wgsl [no-newline]
+| #if A
+| #else
+| #elif B
+| #endif
+label same
+# ERROR: 'a.wgsl': duplicate-oil-else
+exit 2 (duplicate-oil-else)
+
+== malformed directive (#if A\ #else\ #else\ #endif)
++ a.wgsl [no-newline]
+| #if A
+| #else
+| #else
+| #endif
+label same
+# ERROR: 'a.wgsl': duplicate-oil-else
+exit 2 (duplicate-oil-else)
+
+== malformed directive (#if A\ #endif x)
++ a.wgsl [no-newline]
+| #if A
+| #endif x
+label same
+# ERROR: 'a.wgsl': invalid-oil-endif
+exit 2 (invalid-oil-endif)
+
+== malformed directive (#if A\ #import a)
++ a.wgsl [no-newline]
+| #if A
+| #import a
+label same
+# ERROR: 'a.wgsl': unterminated-oil-condition
+exit 2 (unterminated-oil-condition)
+
+== malformed directive (#if\ #endif)
++ a.wgsl [no-newline]
+| #if
+| #endif
+label same
+# ERROR: 'a.wgsl': invalid-oil-condition
+exit 2 (invalid-oil-condition)
+
+== malformed directive (#ifdef (A)\ #endif)
++ a.wgsl [no-newline]
+| #ifdef (A)
+| #endif
+label same
+# ERROR: 'a.wgsl': invalid-oil-condition
+exit 2 (invalid-oil-condition)
+
+== malformed directive (#ifdef A B\ #endif)
++ a.wgsl [no-newline]
+| #ifdef A B
+| #endif
+label same
+# ERROR: 'a.wgsl': invalid-oil-condition
+exit 2 (invalid-oil-condition)
+
+== malformed directive (#ifdef\ #endif)
++ a.wgsl [no-newline]
+| #ifdef
+| #endif
+label same
+# ERROR: 'a.wgsl': invalid-oil-condition
+exit 2 (invalid-oil-condition)
+
+== malformed directive (#ifndef 0 1\ #endif)
++ a.wgsl [no-newline]
+| #ifndef 0 1
+| #endif
+label same
+# ERROR: 'a.wgsl': invalid-oil-condition
+exit 2 (invalid-oil-condition)
+
+== malformed directive (#ifndef A B\ #endif)
++ a.wgsl [no-newline]
+| #ifndef A B
+| #endif
+label same
+# ERROR: 'a.wgsl': invalid-oil-condition
+exit 2 (invalid-oil-condition)
+
+== malformed directive (#import \"\")
++ a.wgsl [no-newline]
+| #import ""
+label same
+# ERROR: 'a.wgsl': invalid-import-item
+exit 2 (invalid-import-item)
+
+== malformed directive (#import \"bad)
++ a.wgsl [no-newline]
+| #import "bad
+label same
+# ERROR: 'a.wgsl': invalid-import-item
+exit 2 (invalid-import-item)
+
+== malformed directive (#import \"path\" trailing)
++ a.wgsl [no-newline]
+| #import "path" trailing
+label same
+# ERROR: 'a.wgsl': invalid-oil-import
+exit 2 (invalid-oil-import)
+
+== malformed directive (#import a as)
++ a.wgsl [no-newline]
+| #import a as
+label same
+# ERROR: 'a.wgsl': invalid-import-alias
+exit 2 (invalid-import-alias)
+
+== malformed directive (#import a::* as b)
++ a.wgsl [no-newline]
+| #import a::* as b
+label same
+# ERROR: 'a.wgsl': invalid-import-alias
+exit 2 (invalid-import-alias)
+
+== malformed directive (#import a::)
++ a.wgsl [no-newline]
+| #import a::
+label same
+# ERROR: 'a.wgsl': invalid-import-item
+exit 2 (invalid-import-item)
+
+== malformed directive (#import a::{b,,c})
++ a.wgsl [no-newline]
+| #import a::{b,,c}
+label same
+# ERROR: 'a.wgsl': invalid-import-item
+exit 2 (invalid-import-item)
+
+== malformed directive (#import a::{})
++ a.wgsl [no-newline]
+| #import a::{}
+label same
+# ERROR: 'a.wgsl': invalid-import-item
+exit 2 (invalid-import-item)
+
+== malformed directive (#import)
++ a.wgsl [no-newline]
+| #import
+label same
+# ERROR: 'a.wgsl': invalid-import-item
+exit 2 (invalid-import-item)
+
+== multiline groups with aliases and optional semicolons
++ a.wgsl
+| /* é */ #define_import_path mine::shaders
+| #import bevy_pbr::{
+|     lights::{point, /* } /* other::fake */ */ sun as solar},
+|     // }
+|     mesh::vertex,
+| };
+| #import bevy_pbr::tools as t
+| #import module
+| #import {a::b, other::{c, d},}
+| #import "rel/path.wgsl" as local;
+| #import base::*
+| fn f() { t::call(); local::item(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 12 tokens 18
+  function ::f lines 12-12 statements 2 tokens 12 weight 12 body 6bf3b605c79b
+
+== named competition and external fallback
++ a.wgsl [no-newline]
+| #import p::x
+| #import ext::a
+| #import other
+| fn f(){ p::x(); ext::call(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 4 tokens 18
+  function ::f lines 4-4 statements 2 tokens 12 weight 12 body 6bf3b605c79b
+
+== named competition and external fallback, text 2
++ a.wgsl
+label same
+exit 0
+file a.wgsl wgsl production lines 0 tokens 0
+
+== named competition and external fallback, text 3
++ a.wgsl [no-newline]
+| #define_import_path p
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+
+== named competition and external fallback, text 4
++ a.wgsl [no-newline]
+| #define_import_path ext
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+
+== numeric shader def preserves both arms (ifdef)
++ a.wgsl [no-newline]
+| #ifdef 0
+| #import a::one
+| #else
+| #import b::two
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 5 tokens 0
+
+== numeric shader def preserves both arms (ifndef)
++ a.wgsl [no-newline]
+| #ifndef 0
+| #import a::one
+| #else
+| #import b::two
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 5 tokens 0
+
+== oil limits
++ a.wgsl [no-newline]
+~ ["#import ", "a::{", 64, "b}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"]
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+
+== oil limits, text 2
++ a.wgsl [no-newline]
+~ ["#import ", "a::{", 65, "b}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"]
+label same
+# ERROR: 'a.wgsl': engine-syntax (import group depth exceeded)
+exit 2 (engine-syntax)
+
+== paths in macro bodies are lexical and never expanded
++ a.wgsl
+| #define M vendor::path
+| #if FEATURE == 1
+| #import M
+| #else ifndef OTHER
+| #import vendor::path::item
+| #else
+| #import other::path;
+| #endif
+| fn f() { M::call(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 9 tokens 12
+  function ::f lines 9-9 statements 1 tokens 6 weight 6 body 07562759dacc
+
+== paths in macro bodies are lexical and never expanded, text 2
++ a.wgsl [no-newline]
+| #define_import_path vendor::path
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+
+== preprocessor arms are sibling scopes
++ a.wgsl
+|
+| #ifdef A
+| fn a() {
+| #else ifdef B
+| fn b() {
+| #else
+| fn c() {
+| #endif
+|     pkg::shared();
+| }
+| fn after() {}
+label same
+exit 0
+file a.wgsl wgsl production lines 11 tokens 18
+  function ::a lines 3-11 statements 1 tokens 6 weight 6 body 07562759dacc
+  function ::after lines 11-11 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== preprocessor arms are sibling scopes, text 2
++ a.wgsl [no-newline]
+| #if X
+| fn a(){
+| #else
+| }
+| #endif
+label same
+# ERROR: 'a.wgsl': unmatched-wesl-brace
+exit 2 (unmatched-wesl-brace)
+
+== preprocessor arms are sibling scopes, text 3
++ a.wgsl [no-newline]
+| #if X
+| {
+| #endif
+| }
+label same
+# ERROR: 'a.wgsl': invalid-oil-endif
+exit 2 (invalid-oil-endif)
+
+== preprocessor arms are sibling scopes, text 4
++ a.wgsl [no-newline]
+| #if X
+| {
+| #else
+| #endif
+| }
+label same
+# ERROR: 'a.wgsl': inconsistent-oil-branches
+exit 2 (inconsistent-oil-branches)
+
+== quoted relative path and imported members
++ a.wgsl
+| #import "../lib.wgsl" as L
+| #import "./noise.wgsl"::{x, y as z};
+| #import "missing.wgsl"
+| fn f() { L::call(); }
+label same
+# ERROR: '../lib.wgsl': unsafe-path
+exit 2 (unsafe-path)
+
+== same blob new provider, text 3
++ a.wgsl [no-newline]
+| #import p::x
+| fn f(){ p::y(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 12
+  function ::f lines 2-2 statements 1 tokens 6 weight 6 body 07562759dacc
+
+== unsafe quoted import (../outside.wgsl)
++ a.wgsl [no-newline]
+| #import "../outside.wgsl"
+label same
+# ERROR: '../outside.wgsl': unsafe-path
+exit 2 (unsafe-path)
+
+== unsafe quoted import (.git/x)
++ a.wgsl [no-newline]
+| #import ".git/x"
+label same
+# ERROR: '.git/x': unsafe-path
+exit 2 (unsafe-path)
+
+== unsafe quoted import (/tmp/a)
++ a.wgsl [no-newline]
+| #import "/tmp/a"
+label same
+# ERROR: '/tmp/a': unsafe-path
+exit 2 (unsafe-path)
+
+== unsafe quoted import (C:/x)
++ a.wgsl [no-newline]
+| #import "C:/x"
+label same
+# ERROR: 'C:/x': unsafe-path
+exit 2 (unsafe-path)
+
+== unsafe quoted import (a\\\\b)
++ a.wgsl [no-newline]
+| #import "a\b"
+label same
+# ERROR: 'a\\b': unsafe-path
+exit 2 (unsafe-path)
+
+== unsafe quoted import (link/../a.wgsl)
++ a.wgsl [no-newline]
+| #import "link/../a.wgsl"
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+
+== registry oracle
++ bare.wgsl
+| /* outer /* inner */ import package::fake; */
+| // pkg::hidden
+| @compute @workgroup_size(1) fn run() {}
+label same
+exit 0
+file bare.wgsl wgsl production lines 3 tokens 13
+  function ::run lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== registry oracle, text 2
++ consumer.wesl
+| import package::scene::main::evaluate;
++ lighting.wesl
+| fn light() {}
++ lighting.wgsl
+| fn ignored() {}
++ noise/package.wesl
+| fn a() {}
+| fn b() {}
++ package.wesl
+| fn root_fn() {}
++ package.wgsl
+| fn ignored() {}
++ scene/helper.wgsl
+| fn work() {}
++ scene/main.wesl
+| /* outer /* inner */ import package::decoy; */
+| private import package::lighting;
+| public import package::util::sample as evaluate;
+| import { noise::a,
+|          noise::b };
+| import super::helper::work;
+| import super::super::root_fn;
++ util.wesl
+| fn sample() {}
++ util/sample.wgsl
+| fn run() {}
+label same
+exit 0
+file consumer.wesl wgsl production lines 1 tokens 9
+  import graph wgsl:workspace consumer.wesl scene/main.wesl 1
+file lighting.wesl wgsl production lines 1 tokens 6
+  function ::light lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file lighting.wgsl wgsl production lines 1 tokens 6
+  function ::ignored lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file noise/package.wesl wgsl production lines 2 tokens 12
+  function ::a lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::b lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file package.wesl wgsl production lines 1 tokens 6
+  function ::root_fn lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file package.wgsl wgsl production lines 1 tokens 6
+  function ::ignored lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file scene/helper.wgsl wgsl production lines 1 tokens 6
+  function ::work lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file scene/main.wesl wgsl production lines 7 tokens 41
+  import graph wgsl:workspace scene/main.wesl lighting.wesl 2
+  import graph wgsl:workspace scene/main.wesl package.wesl 7
+  import graph wgsl:workspace scene/main.wesl scene/helper.wgsl 6
+  import graph wgsl:workspace scene/main.wesl util.wesl 3
+  import graph wgsl:workspace scene/main.wesl util/sample.wgsl 3
+file util.wesl wgsl production lines 1 tokens 6
+  function ::sample lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file util/sample.wgsl wgsl production lines 1 tokens 6
+  function ::run lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== registry oracle, text 3
++ main.wesl
+| import package::shared::*;
+| import super::super::x;
++ package.wesl
+| fn x() {}
++ shared.wgsl
+| fn f() {}
+label same
+exit 0
+file main.wesl wgsl production lines 2 tokens 14
+  import graph wgsl:workspace main.wesl shared.wgsl 1
+file package.wesl wgsl production lines 1 tokens 6
+  function ::x lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file shared.wgsl wgsl production lines 1 tokens 6
+  function ::f lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== registry oracle, text 4
++ base.wgsl
+| #define_import_path pkg
+| fn base() {}
++ inline.wgsl
+| fn demo() { pkg::mod::item(); }
++ main.wgsl
+| #import pkg::mod::{
+|     a,
+|     b as renamed,
+| }
++ maybe.wgsl
+| #ifdef HAS_FX
+| #define_import_path fx::fog
+| #endif
+| fn draw() {}
++ mod.wgsl
+| #define_import_path pkg::mod
+| fn a() {}
+| fn b() {}
+| fn item() {}
++ pass.wgsl
+| #import fx::fog::draw
+label same
+exit 0
+file base.wgsl wgsl production lines 2 tokens 6
+  function ::base lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file inline.wgsl wgsl production lines 1 tokens 14
+  function ::demo lines 1-1 statements 1 tokens 8 weight 8 body 8aa1ce9732f5
+  import graph wgsl:workspace inline.wgsl mod.wgsl 1
+file main.wgsl wgsl production lines 4 tokens 0
+  import graph wgsl:workspace main.wgsl mod.wgsl 2
+file maybe.wgsl wgsl production lines 4 tokens 6
+  function ::draw lines 4-4 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file mod.wgsl wgsl production lines 4 tokens 18
+  function ::a lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::b lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::item lines 4-4 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pass.wgsl wgsl production lines 1 tokens 0
+  import graph wgsl:workspace pass.wgsl maybe.wgsl 1
+
+== error replay (wgsl-import package::ok;\ #ifdef A)
++ a.wgsl [no-newline]
+| import package::ok;
+| #ifdef A
+label same
+# ERROR: 'a.wgsl': unterminated-oil-condition
+exit 2 (unterminated-oil-condition)
+
+== shader cache profiles across paths
++ a.wgsl [no-newline]
+| diagnostic(off, x);
+| fn f() { let v = lib::value(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 22
+  function ::f lines 2-2 statements 1 tokens 9 weight 9 body 0424e0da302d
+  suppression 1 diagnostic x wgsl:workspace
+
+== shader replay (wgsl-#import oil::{\ a, b\ }\ import package::math::x;\ diagnostic(off, derivati)
++ a.wgsl [no-newline]
+| /* λ */
+| #/**/if 0
+| #import oil::{
+|   a, b
+| }
+| import package::math::x;
+| diagnostic(off, derivative_uniformity);
+| fn removed() {}
+| #endif
+| fn run() { let x = oil::a(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 10 tokens 15
+  function ::run lines 10-10 statements 1 tokens 9 weight 9 body 0424e0da302d
+  suppression 7 diagnostic derivative_uniformity wgsl:workspace
+
+== shader replay (wgsl-#import oil::{\ a, b\ }\ import package::math::x;\ diagnostic(off, derivati), text 2
++ a.wgsl [no-newline]
+| fn run() { let x = oil::a(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 15
+  function ::run lines 1-1 statements 1 tokens 9 weight 9 body 0424e0da302d
+
+== wgsl diagnostics
++ a.wgsl
+| diagnostic /* outer /* inner */ */ (off, derivative_uniformity,);
+| diagnostic(off, vendor /* gap */ . rule);
+| diagnostic(warning, ignore);
+| diagnostic(info, ignore);
+| diagnostic(error, ignore);
+| // diagnostic(off, commented);
+| const s = "@diagnostic(off, quoted)";
+| @diagnostic(
+|     off, vendor.rule,
+| ) @compute @workgroup_size(1)
+| fn main() {
+|     @diagnostic(off, vendor.rule) if true {}
+|     obj.diagnostic(off, member);
+|     pkg::diagnostic(off, qualified);
+| }
+label same
+exit 0
+file a.wgsl wgsl production lines 15 tokens 97
+  function ::main lines 11-15 statements 2 tokens 31 weight 18 body 240ae12181f0
+  suppression 1 diagnostic derivative_uniformity wgsl:workspace
+  suppression 2 diagnostic vendor.rule wgsl:workspace
+  suppression 8 @diagnostic vendor.rule wgsl:workspace
+  suppression 12 @diagnostic vendor.rule wgsl:workspace
+
+== wgsl structure
++ a.wgsl
+| /* fn hidden() {} /* nested */ fn still_hidden() {} */
+| struct Grid { cells: array<vec4<u32>>, }
+| alias Value = vec4<u32>;
+| override width: u32 = 8u;
+| @group(0) @binding(1) var<storage, read> grid: Grid;
+| @compute @workgroup_size(width)
+| fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+|     let v = grid.cells[id.x] >> 2u;
+|     if v.x > 0u { var yes = true; }
+| }
+| fn shade() ->
+|     @location(0) Value { return grid.cells[0]; }
+| fn shade(x: Value) -> Value { return x; }
+label same
+exit 0
+file a.wgsl wgsl production lines 13 tokens 134
+  function ::run lines 7-10 statements 3 tokens 27 weight 26 body 792c52f689ef
+  function ::shade lines 11-12 statements 1 tokens 8 weight 8 body 7d092b191a89
+  function ::shade#2 lines 13-13 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== density examples (helpers-expected0-1200-False)
++ a.wgsl
+*24 1
+| fn f(x: i32) -> i32 { let y = x + 1 + 2 + 3; return y + x + 1 + 2 + 3; }
+label same
+exit 0
+file a.wgsl wgsl production lines 24 tokens 792
+  function ::f lines 1-1 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#10 lines 10-10 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#11 lines 11-11 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#12 lines 12-12 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#13 lines 13-13 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#14 lines 14-14 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#15 lines 15-15 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#16 lines 16-16 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#17 lines 17-17 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#18 lines 18-18 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#19 lines 19-19 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#2 lines 2-2 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#20 lines 20-20 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#21 lines 21-21 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#22 lines 22-22 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#23 lines 23-23 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#24 lines 24-24 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#3 lines 3-3 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#4 lines 4-4 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#5 lines 5-5 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#6 lines 6-6 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#7 lines 7-7 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#8 lines 8-8 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+  function ::f#9 lines 9-9 statements 2 tokens 22 weight 22 body 57ec2a31f34b
+
+== density examples (lut64-expected3-1200-False)
++ a.wgsl [no-newline]
+| const lut = array<vec4<f32>, 64>(
+*16 1
+| vec4<f32>(.1, .2, .3, .4), vec4<f32>(.1, .2, .3, .4), vec4<f32>(.1, .2, .3, .4), vec4<f32>(.1, .2, .3, .4), 
+| );
+label same
+exit 0
+file a.wgsl wgsl production lines 18 tokens 911
+
+== density examples (paired-expected6-1200-False)
++ a.wgsl
+*14 1
+| x = (x + 1);x = (x + 1);
+| x = (x + 1);
+| x = (x + 1);
+| x = x + 1;
+| x = x + 1;
+| x = x + 1;
+| x = x + 1;
+| x = x + 1;
+| x = x + 1;
+label same
+exit 0
+file a.wgsl wgsl production lines 22 tokens 276
+
+== shader resource limits
++ a.wgsl [no-newline]
+| π π
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 2
+
+== shader resource limits, text 2
++ a.wgsl [no-newline]
+| x+y
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 3
+
+== wgsl comment closure and logical breaks
++ a.wgsl [no-newline]
+| /* outer /* inner */
+label same
+# ERROR: 'a.wgsl': engine-syntax (unterminated block comment)
+exit 2 (engine-syntax)
+
+== wgsl comment closure and logical breaks, text 2
++ a.wgsl [no-newline]
+| /* outer /* inner */ */ .5f
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 1
+
+== wgsl comment closure and logical breaks, text 3
++ a.wgsl [no-newline]
+| // skip
+| x = .5f + 0x1.fp-2h;
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 6
+
+== wgsl comment closure and logical breaks, text 4
++ a.wgsl [escaped no-newline]
+| // skip\u000bx = .5f + 0x1.fp-2h;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 6
+
+== wgsl comment closure and logical breaks, text 5
++ a.wgsl [escaped no-newline]
+| // skip\fx = .5f + 0x1.fp-2h;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 6
+
+== wgsl comment closure and logical breaks, text 6
++ a.wgsl [escaped no-newline]
+| // skip\u0085x = .5f + 0x1.fp-2h;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 6
+
+== wgsl comment closure and logical breaks, text 7
++ a.wgsl [escaped no-newline]
+| // skip\u2028x = .5f + 0x1.fp-2h;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 6
+
+== wgsl comment closure and logical breaks, text 8
++ a.wgsl [escaped no-newline]
+| // skip\u2029x = .5f + 0x1.fp-2h;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 6
+
+== multiline oil group preserves spans
++ a.wgsl [no-newline]
+| /* #import fake */
+|   #import Foo::{
+|   a, /* } /* } */ */
+|   bar::{c, d}, // }
+|   "x{",
+| };
+| fn f() { let x = "#else"; }
+label same
+# ERROR: 'a.wgsl': invalid-import-item
+exit 2 (invalid-import-item)
+
+== nested depth and closure
++ a.wgsl [no-newline]
+| /* /* */
+label same
+# ERROR: 'a.wgsl': engine-syntax (unterminated block comment)
+exit 2 (engine-syntax)
+
+== nested depth and closure, text 2
++ a.wgsl [no-newline]
+| #import x::{a
+label same
+# ERROR: 'a.wgsl': engine-syntax (unterminated import group)
+exit 2 (engine-syntax)
+
+== nested depth and closure, text 3
++ a.wgsl [no-newline]
+| #import x::{a}}
+label same
+# ERROR: 'a.wgsl': engine-syntax (unmatched import brace)
+exit 2 (engine-syntax)
+
+== nested depth and closure, text 4
++ a.wgsl [no-newline]
+| #import {{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+label same
+# ERROR: 'a.wgsl': engine-syntax (import group depth exceeded)
+exit 2 (engine-syntax)
+
+== shader numbers (wgsl)
++ a.wgsl [no-newline]
+| .5f 0x1.fp-2h 1u >>
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 4
+
+== aliases shadow and conditional aliases retain original
++ a.wgsl
+| import package::first as x;
+| @if(a) import package::second as y;
+| @if(b) import package::third as y;
+| import package::fourth;
+| fn f() { x::v(); y::v(); fourth::v(); ext::v(); missing::v(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 5 tokens 72
+  function ::f lines 5-5 statements 5 tokens 30 weight 30 body a3111ed39428
+
+== aliases shadow and conditional aliases retain original, text 2
++ a.wgsl [no-newline]
+| fn v() {}
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 6
+  function ::v lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== cached consumer follows physical root and rechecks suffixes
++ a.wgsl [no-newline]
+| import package::m;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 5
+
+== candidate cap before fanout
++ a.wgsl [no-newline]
+| fn f() {}
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 6
+  function ::f lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== conditional and unbounded exports are uncertain
++ a.wgsl [no-newline]
+| import package::{a::x, b::x, c::x};
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 17
+
+== conditional and unbounded exports are uncertain, text 2
++ a.wgsl [no-newline]
+| @if(flag) fn x() {}
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 11
+  function ::x lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== conditional and unbounded exports are uncertain, text 3
++ a.wgsl [no-newline]
+| @if(flag) public import package::a::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 13
+
+== conditional and unbounded exports are uncertain, text 4
++ a.wgsl [no-newline]
+| public import package::a::*;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct
++ a.wgsl [no-newline]
+| import package::m0::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 7
+
+== deep reexport chain is iterative and each edge stays direct, text 2
++ a.wgsl [no-newline]
+| public import package::m17::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 3
++ a.wgsl [no-newline]
+| public import package::m34::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 4
++ a.wgsl [no-newline]
+| public import package::m51::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 5
++ a.wgsl [no-newline]
+| public import package::m68::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 6
++ a.wgsl [no-newline]
+| public import package::m85::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 7
++ a.wgsl [no-newline]
+| public import package::m102::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 8
++ a.wgsl [no-newline]
+| public import package::m119::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 9
++ a.wgsl [no-newline]
+| public import package::m136::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 10
++ a.wgsl [no-newline]
+| public import package::m153::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 11
++ a.wgsl [no-newline]
+| public import package::m170::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 12
++ a.wgsl [no-newline]
+| public import package::m187::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 13
++ a.wgsl [no-newline]
+| public import package::m205::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 14
++ a.wgsl [no-newline]
+| public import package::m222::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 15
++ a.wgsl [no-newline]
+| public import package::m239::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 16
++ a.wgsl [no-newline]
+| public import package::m256::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 17
++ a.wgsl [no-newline]
+| public import package::m273::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 18
++ a.wgsl [no-newline]
+| public import package::m290::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 19
++ a.wgsl [no-newline]
+| public import package::m307::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 20
++ a.wgsl [no-newline]
+| public import package::m324::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 21
++ a.wgsl [no-newline]
+| public import package::m341::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 22
++ a.wgsl [no-newline]
+| public import package::m358::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 23
++ a.wgsl [no-newline]
+| public import package::m375::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 24
++ a.wgsl [no-newline]
+| public import package::m392::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 25
++ a.wgsl [no-newline]
+| public import package::m410::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 26
++ a.wgsl [no-newline]
+| public import package::m427::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 27
++ a.wgsl [no-newline]
+| public import package::m444::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 28
++ a.wgsl [no-newline]
+| public import package::m461::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 29
++ a.wgsl [no-newline]
+| public import package::m478::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 30
++ a.wgsl [no-newline]
+| public import package::m495::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 31
++ a.wgsl [no-newline]
+| public import package::m512::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 32
++ a.wgsl [no-newline]
+| public import package::m529::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 33
++ a.wgsl [no-newline]
+| public import package::m546::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 34
++ a.wgsl [no-newline]
+| public import package::m563::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 35
++ a.wgsl [no-newline]
+| public import package::m580::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 36
++ a.wgsl [no-newline]
+| public import package::m597::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 37
++ a.wgsl [no-newline]
+| public import package::m615::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 38
++ a.wgsl [no-newline]
+| public import package::m632::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 39
++ a.wgsl [no-newline]
+| public import package::m649::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 40
++ a.wgsl [no-newline]
+| public import package::m666::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 41
++ a.wgsl [no-newline]
+| public import package::m683::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 42
++ a.wgsl [no-newline]
+| public import package::m700::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 43
++ a.wgsl [no-newline]
+| public import package::m717::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 44
++ a.wgsl [no-newline]
+| public import package::m734::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 45
++ a.wgsl [no-newline]
+| public import package::m751::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 46
++ a.wgsl [no-newline]
+| public import package::m768::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 47
++ a.wgsl [no-newline]
+| public import package::m785::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 48
++ a.wgsl [no-newline]
+| public import package::m802::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 49
++ a.wgsl [no-newline]
+| public import package::m820::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 50
++ a.wgsl [no-newline]
+| public import package::m837::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 51
++ a.wgsl [no-newline]
+| public import package::m854::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 52
++ a.wgsl [no-newline]
+| public import package::m871::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 53
++ a.wgsl [no-newline]
+| public import package::m888::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 54
++ a.wgsl [no-newline]
+| public import package::m905::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 55
++ a.wgsl [no-newline]
+| public import package::m922::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 56
++ a.wgsl [no-newline]
+| public import package::m939::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 57
++ a.wgsl [no-newline]
+| public import package::m956::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 58
++ a.wgsl [no-newline]
+| public import package::m973::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 59
++ a.wgsl [no-newline]
+| public import package::m990::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== deep reexport chain is iterative and each edge stays direct, text 60
++ a.wgsl [no-newline]
+| public import package::m1007::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+
+== depth and operand bounds
++ a.wgsl [no-newline]
+~ ["import package::", "x::{", 64, "leaf}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}};"]
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 261
+
+== depth and operand bounds, text 2
++ a.wgsl [no-newline]
+~ ["import package::", "x::{", 65, "leaf}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}};"]
+label same
+# ERROR: 'a.wgsl': wgsl-import-group-cap
+exit 2 (wgsl-import-group-cap)
+
+== dual owner and inline oil, text 2
++ a.wgsl [no-newline]
+| import package::math::x;
+| fn f() { oil::pkg::x(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 21
+  function ::f lines 2-2 statements 1 tokens 8 weight 8 body 8aa1ce9732f5
+
+== dual owner and inline oil, text 3
++ a.wgsl [no-newline]
+| fn x() {}
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 6
+  function ::x lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== dual owner and inline oil, text 4
++ a.wgsl [no-newline]
+| #define_import_path oil::pkg
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+
+== global scopes and every maximal path
++ a.wgsl
+|
+| /* import fake::a; /* import fake::b; */ import fake::c; */
+| @group(0) @binding(1) var<storage, read_write> buffer: types::Buffer;
+| struct Vertex { x: types::Vertex, }
+| alias T = types::T;
+| const C = math::pi;
+| override N: u32;
+| @if(cfg::flag) {
+|     @compute @workgroup_size(cfg::size) fn run() {
+|         var local: lib::sub::T;
+|         let text = "hidden::noise";
+|         foo /*ok*/ :: fn :: bar(foo::fn::bar());
+|     }
+|     @if(more) { const D = cfg::value; }
+| } @elif(other) { public fn alt() {} }
+| @else { private fn fallback() {} }
+| fn tail() { if (true) { let x = a::b::c; } }
+label same
+exit 0
+file a.wgsl wgsl production lines 17 tokens 164
+  function ::alt lines 15-15 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::fallback lines 16-16 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::run lines 9-13 statements 3 tokens 29 weight 29 body 634d1c57c4e1
+  function ::tail lines 17-17 statements 2 tokens 15 weight 14 body e31134c1fcb6
+
+== import grammar and physical leaves
++ a.wgsl
+| /* λ */ private import package::lighting;
+| @if(feature) public import package::util::sample as evaluate;
+| import { noise::a, noise::b, };
+| import super::super::util::{first, second as c};
+| import package::math::{scalar, vector::{dot, cross}};
+| import package::shared::*;
+| import self::struct::fn::class as override;
+| import { a, b };
+| import single;
+label same
+exit 0
+file a.wgsl wgsl production lines 9 tokens 93
+
+== import grammar and physical leaves, text 2
++ a.wgsl [no-newline]
+| import { a, b }; import single;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 10
+
+== incomplete index fails before resolution
++ a.wgsl [no-newline]
+| import broken::;
+label same
+# ERROR: 'a.wgsl': invalid-import-item
+exit 2 (invalid-import-item)
+
+== incomplete index fails before resolution, text 2
++ a.wgsl [no-newline]
+| import package::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 5
+
+== malformed wesl (@else { fn f() {} })
++ a.wgsl [no-newline]
+| @else { fn f() {} }
+label same
+# ERROR: 'a.wgsl': invalid-wesl-condition
+exit 2 (invalid-wesl-condition)
+
+== malformed wesl (@if() fn f() {})
++ a.wgsl [no-newline]
+| @if() fn f() {}
+label same
+# ERROR: 'a.wgsl': invalid-wesl-condition
+exit 2 (invalid-wesl-condition)
+
+== malformed wesl (@if(flag { fn f() {})
++ a.wgsl [no-newline]
+| @if(flag { fn f() {}
+label same
+# ERROR: 'a.wgsl': invalid-wesl-attribute
+exit 2 (invalid-wesl-attribute)
+
+== malformed wesl (@if(flag) { fn f() {})
++ a.wgsl [no-newline]
+| @if(flag) { fn f() {}
+label same
+# ERROR: 'a.wgsl': unterminated-wesl-brace
+exit 2 (unterminated-wesl-brace)
+
+== malformed wesl (@if(flag) {} @else {} @else {})
++ a.wgsl [no-newline]
+| @if(flag) {} @else {} @else {}
+label same
+# ERROR: 'a.wgsl': invalid-wesl-condition
+exit 2 (invalid-wesl-condition)
+
+== malformed wesl (import a::b)
++ a.wgsl [no-newline]
+| import a::b
+label same
+# ERROR: 'a.wgsl': incomplete-wesl-import
+exit 2 (incomplete-wesl-import)
+
+== malformed wesl (import package;)
++ a.wgsl [no-newline]
+| import package;
+label same
+# ERROR: 'a.wgsl': invalid-import-item
+exit 2 (invalid-import-item)
+
+== malformed wesl (import x::* as y;)
++ a.wgsl [no-newline]
+| import x::* as y;
+label same
+# ERROR: 'a.wgsl': invalid-import-alias
+exit 2 (invalid-import-alias)
+
+== malformed wesl (import x::*::y;)
++ a.wgsl [no-newline]
+| import x::*::y;
+label same
+# ERROR: 'a.wgsl': incomplete-wesl-import
+exit 2 (incomplete-wesl-import)
+
+== malformed wesl (import x::;)
++ a.wgsl [no-newline]
+| import x::;
+label same
+# ERROR: 'a.wgsl': invalid-import-item
+exit 2 (invalid-import-item)
+
+== malformed wesl (import x::a as super;)
++ a.wgsl [no-newline]
+| import x::a as super;
+label same
+# ERROR: 'a.wgsl': invalid-import-alias
+exit 2 (invalid-import-alias)
+
+== malformed wesl (import x::a, y::b;)
++ a.wgsl [no-newline]
+| import x::a, y::b;
+label same
+# ERROR: 'a.wgsl': incomplete-wesl-import
+exit 2 (incomplete-wesl-import)
+
+== malformed wesl (import x::as;)
++ a.wgsl [no-newline]
+| import x::as;
+label same
+# ERROR: 'a.wgsl': invalid-import-item
+exit 2 (invalid-import-item)
+
+== malformed wesl (import x::b as ;)
++ a.wgsl [no-newline]
+| import x::b as ;
+label same
+# ERROR: 'a.wgsl': invalid-import-alias
+exit 2 (invalid-import-alias)
+
+== malformed wesl (import x::else;)
++ a.wgsl [no-newline]
+| import x::else;
+label same
+# ERROR: 'a.wgsl': invalid-import-item
+exit 2 (invalid-import-item)
+
+== malformed wesl (import x::{a,,b};)
++ a.wgsl [no-newline]
+| import x::{a,,b};
+label same
+# ERROR: 'a.wgsl': invalid-import-item
+exit 2 (invalid-import-item)
+
+== malformed wesl (import x::{a,b;)
++ a.wgsl [no-newline]
+| import x::{a,b;
+label same
+# ERROR: 'a.wgsl': invalid-import-group
+exit 2 (invalid-import-group)
+
+== malformed wesl (import x::{a} as y;)
++ a.wgsl [no-newline]
+| import x::{a} as y;
+label same
+# ERROR: 'a.wgsl': incomplete-wesl-import
+exit 2 (incomplete-wesl-import)
+
+== malformed wesl (import x::{};)
++ a.wgsl [no-newline]
+| import x::{};
+label same
+# ERROR: 'a.wgsl': invalid-import-item
+exit 2 (invalid-import-item)
+
+== malformed wesl (public import ;)
++ a.wgsl [no-newline]
+| public import ;
+label same
+# ERROR: 'a.wgsl': invalid-import-item
+exit 2 (invalid-import-item)
+
+== malformed wesl (})
++ a.wgsl [no-newline]
+| }
+label same
+# ERROR: 'a.wgsl': unmatched-wesl-brace
+exit 2 (unmatched-wesl-brace)
+
+== member and parameter attributes do not leak
++ a.wgsl
+|
+| struct S { @if(a) x: a::X, @if(b) y: b::Y, z: c::Z }
+| fn f(@if(x) a: p::Q, @if(y) b: p::Y) { some::f(); }
+| @if(enabled) fn g(@if(x) a: p::Q) { other::g(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 4 tokens 91
+  function ::f lines 3-3 statements 1 tokens 6 weight 6 body 07562759dacc
+  function ::g lines 4-4 statements 1 tokens 6 weight 6 body 07562759dacc
+
+== owning module and named package precedence
++ a.wgsl
+| import package::root;
+| import self::child;
+| import super::b;
+| import super::super::root;
+| import super::super::super::root;
+| import engine::entry;
+| import utils::tools::*;
+| import package::mixed;
+label same
+exit 0
+file a.wgsl wgsl production lines 8 tokens 48
+
+== owning module and named package precedence, text 2
++ a.wgsl [no-newline]
+| fn root() {}
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 6
+  function ::root lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== owning module and named package precedence, text 3
++ a.wgsl [no-newline]
+| const entry = 1;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 5
+
+== public bindings target facade and follow excluded cycle once
++ a.wgsl [no-newline]
+| import package::api::{shown, original, hidden, direct};
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 15
+
+== public bindings target facade and follow excluded cycle once, text 2
++ a.wgsl [no-newline]
+| public import package::impl::{original as shown, direct};
+| private import package::impl::hidden;
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 22
+
+== public bindings target facade and follow excluded cycle once, text 3
++ a.wgsl [no-newline]
+| import package::api; fn original() {} fn hidden() {} fn direct() {}
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 23
+  function ::direct lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::hidden lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::original lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== public bindings target facade and follow excluded cycle once, text 4
++ a.wgsl [no-newline]
+| import absent::thing;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 5
+
+== public module alias inlines and cyclic reexports
++ a.wgsl
+| public import package::api as lib;
+| fn f() { lib::ok(); lib::looped(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 26
+  function ::f lines 2-2 statements 2 tokens 12 weight 12 body 6bf3b605c79b
+
+== public module alias inlines and cyclic reexports, text 2
++ a.wgsl [no-newline]
+| public import package::middle::{original as ok, circular as looped};
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 16
+
+== public module alias inlines and cyclic reexports, text 3
++ a.wgsl [no-newline]
+| public import package::impl::f as original;
+| public import package::api::looped as circular;
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 20
+
+== repeated aliases keep distinct physical import sites
++ a.wgsl [no-newline]
+| import package::{x as m, x as m}; fn f() { m::item(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 25
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+
+== repeated aliases keep distinct physical import sites, text 2
++ a.wgsl [no-newline]
+| fn item() {}
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 6
+  function ::item lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== resolver charges before expansion (probe-20000000)
++ a.wgsl [no-newline]
+| import package::{a, b};
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 9
+
+== root module wildcards and missing owners
++ a.wgsl
+| import self::x;
+| import super::x;
+| import package::x::*;
+| import package::*;
+| import self::missing;
+| import package::facade::hidden;
+label same
+exit 0
+file a.wgsl wgsl production lines 6 tokens 34
+
+== root module wildcards and missing owners, text 2
++ a.wgsl [no-newline]
+| fn visible() {}
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 6
+  function ::visible lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== seven breaks nested eof (wgsl)
++ a.wgsl [no-newline]
+| /* /* */ hidden::value */ // a::b
+| fn f(){ mod::x(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 12
+  function ::f lines 2-2 statements 1 tokens 6 weight 6 body 07562759dacc
+
+== seven breaks nested eof (wgsl), text 2
++ a.wgsl [escaped no-newline]
+| /* /* */ hidden::value */ // a::b\rfn f(){ mod::x(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 12
+  function ::f lines 2-2 statements 1 tokens 6 weight 6 body 07562759dacc
+  skip 1 goodfence-bare-cr a.wgsl bare carriage return
+
+== seven breaks nested eof (wgsl), text 3
++ a.wgsl [escaped no-newline]
+| /* /* */ hidden::value */ // a::b\u000bfn f(){ mod::x(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 12
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+
+== seven breaks nested eof (wgsl), text 4
++ a.wgsl [escaped no-newline]
+| /* /* */ hidden::value */ // a::b\ffn f(){ mod::x(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 12
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+
+== seven breaks nested eof (wgsl), text 5
++ a.wgsl [escaped no-newline]
+| /* /* */ hidden::value */ // a::b\u0085fn f(){ mod::x(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 12
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+
+== seven breaks nested eof (wgsl), text 6
++ a.wgsl [escaped no-newline]
+| /* /* */ hidden::value */ // a::b\u2028fn f(){ mod::x(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 12
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+
+== seven breaks nested eof (wgsl), text 7
++ a.wgsl [escaped no-newline]
+| /* /* */ hidden::value */ // a::b\u2029fn f(){ mod::x(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 12
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+
+== single character named root beats repository
++ a.wgsl [no-newline]
+| import package::x; import super::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 10

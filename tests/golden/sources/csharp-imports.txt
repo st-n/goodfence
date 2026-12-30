@@ -1,0 +1,1449 @@
+# What `goodfence facts` reads from small csharp sources. Recorded from v0.18.0.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+
+== global conditional partial
++ Assets/Api/A.cs [no-newline]
+| namespace Tools; partial class Tool {}
++ Assets/Api/B.g.cs [no-newline]
+| namespace Tools; partial class Tool {}
++ Assets/Use.cs [no-newline]
+| #if UNITY_EDITOR
+| Tool.Open();
+| #else
+| Tool.Close();
+| #endif
++ Assets/Usings.g.cs [no-newline]
+| global using Tools;
+label same
+exit 0
+file Assets/Api/A.cs csharp production lines 1 tokens 8
+file Assets/Use.cs csharp production lines 5 tokens 12
+  edge all path Assets/Api/A.cs at 2 17 cs-qualified -
+  edge all path Assets/Api/A.cs at 4 36 cs-qualified -
+  edge all path Assets/Api/B.g.cs at 2 17 cs-qualified -
+  edge all path Assets/Api/B.g.cs at 4 36 cs-qualified -
+
+== budget charged before yield (state-250000)
++ a.cs [no-newline]
+| using Lib; Api.Call();
+label todo: csharp
+exit 0
+file a.cs csharp production lines 1 tokens 9
+  edge all unresolved "[\"cs-import\",\"Lib\"]" at 1 0 cs-import -
+
+== conditional aliases and overlapping imports
++ a.cs
+| using One;
+| using Two;
+| #if FIRST
+| using X = One;
+| #else
+| using X = Two;
+| #endif
+| X.Api.Run(); Api.Run();
+label todo: csharp
+exit 0
+file a.cs csharp production lines 8 tokens 30
+  edge all unresolved "[\"cs-alias\",\"X = One\"]" at 4 32 cs-alias -
+  edge all unresolved "[\"cs-alias\",\"X = Two\"]" at 6 53 cs-alias -
+  edge all unresolved "[\"cs-import\",\"One\"]" at 1 0 cs-import -
+  edge all unresolved "[\"cs-import\",\"Two\"]" at 2 11 cs-import -
+
+== conditional import does not hide outer type
++ a.cs [no-newline]
+| namespace Game;
+| #if FEATURE
+| using Lib;
+| #endif
+| Api.Run();
+label todo: csharp
+exit 0
+file a.cs csharp production lines 5 tokens 12
+  edge all unresolved "[\"cs-import\",\"Lib\"]" at 3 28 cs-import -
+
+== dotted namespace contributes to parent alias
++ a.cs [no-newline]
+| using T = Tools; T.Math.Api.Run();
+label todo: csharp
+exit 0
+file a.cs csharp production lines 1 tokens 15
+  edge all unresolved "[\"cs-alias\",\"T = Tools\"]" at 1 0 cs-alias -
+
+== external longest dotted prefix and alias
++ a.cs
+| using A = Vendor.Lib.Tools;
+| using Vendor.Library;
+| using Vendor.Lib.Tools.Experimental;
+| A.Api.Call(); Vendor.LibTools.Run(); vendor.Lib.Tools.Run(); Vendor.Lib.Feature.Run();
+label todo: csharp
+exit 0
+file a.cs csharp production lines 4 tokens 59
+  edge all unresolved "[\"cs-alias\",\"A = Vendor.Lib.Tools\"]" at 1 0 cs-alias -
+  edge all unresolved "[\"cs-import\",\"Vendor.Lib.Tools.Experimental\"]" at 3 50 cs-import -
+  edge all unresolved "[\"cs-import\",\"Vendor.Library\"]" at 2 28 cs-import -
+
+== global conditional partial, text 2
++ a.cs [no-newline]
+| global using Tools;
+label todo: csharp
+exit 0
+file a.cs csharp production lines 1 tokens 4
+  edge all unresolved "[\"cs-import\",\"Tools\"]" at 1 0 cs-import -
+
+== global static nested type and guard are site specific
++ a.cs [no-newline]
+| #if UNITY_EDITOR
+| global using static global::Outer;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 7
+  edge all unresolved "[\"cs-static\",\"global::Outer\"]" at 2 17 cs-static -
+
+== global static nested type and guard are site specific, text 2
++ a.cs [no-newline]
+| Nested.Run(); global::Nested.Run();
+label todo: csharp
+exit 0
+file a.cs csharp production lines 1 tokens 14
+  edge all unresolved "[\"cs-qualified\",\"global::Nested.Run\"]" at 1 14 cs-qualified -
+
+== guard spoof and shadow
++ a.cs
+| using UnityEditor;
+| class C {
+|     void M(object UnityEditor) {
+|         UnityEditor.Run();
+|         var Local = Get(); Local.Run();
+|         Field.Run(); global::Field.Run();
+|     }
+|     object Field;
+| #if UNITY_EDITOR
+|     void F() { UnityEditor.Call(); }
+| #endif
+| }
+label todo: csharp
+exit 0
+file a.cs csharp production lines 12 tokens 63
+  function ::C::F lines 10-10 statements 1 tokens 6 weight 6 body 6e618da10b44
+  function ::C::M lines 3-7 statements 5 tokens 33 weight 33 body b1531c10c680
+  edge all unresolved "[\"cs-qualified\",\"global::Field.Run\"]" at 6 150 cs-qualified -
+
+== guard spoof and shadow, text 2
++ a.cs
+| #define UNITY_EDITOR
+| using UnityEditor;
+| class C {
+|     void M(object UnityEditor) {
+|         UnityEditor.Run();
+|         var Local = Get(); Local.Run();
+|         Field.Run(); global::Field.Run();
+|     }
+|     object Field;
+| #if UNITY_EDITOR
+|     void F() { UnityEditor.Call(); }
+| #endif
+| }
+label todo: csharp
+exit 0
+file a.cs csharp production lines 13 tokens 63
+  function ::C::F lines 11-11 statements 1 tokens 6 weight 6 body 6e618da10b44
+  function ::C::M lines 4-8 statements 5 tokens 33 weight 33 body b1531c10c680
+  edge all unresolved "[\"cs-qualified\",\"global::Field.Run\"]" at 7 171 cs-qualified -
+
+== import does not own an arbitrary receiver
++ a.cs [no-newline]
+| using System; using Lib; namespace Game; obj.Method(); result.Value.ToString();
+label todo: csharp
+exit 0
+file a.cs csharp production lines 1 tokens 23
+  edge all unresolved "[\"cs-import\",\"Lib\"]" at 1 14 cs-import -
+
+== imports are lexical and resolve at declaration
++ a.cs
+| namespace Game {
+|     using Sub;
+|     using A = Sub;
+|     namespace N {
+|         using static A.Api;
+|         using B = Api;
+|         class C { void F() { Api.Run(); A.Api.Run(); B.Run(); } }
+|     }
+|     namespace N { class D { void F() { B.Run(); A.Api.Run(); } } }
+| }
+| namespace Game { class E { void F() { A.Api.Run(); Api.Run(); } } }
+label todo: csharp
+exit 0
+file a.cs csharp production lines 11 tokens 113
+  function ::Game::E::F lines 11-11 statements 2 tokens 14 weight 14 body a906cdcd7301
+  function ::Game::N::C::F lines 7-7 statements 3 tokens 20 weight 20 body c93ceae87aff
+  function ::Game::N::D::F lines 9-9 statements 2 tokens 14 weight 14 body ec33e25887a4
+  edge all unresolved "[\"cs-alias\",\"A = Sub\"]" at 3 36 cs-alias -
+  edge all unresolved "[\"cs-alias\",\"B = Api\"]" at 6 105 cs-alias -
+  edge all unresolved "[\"cs-import\",\"Sub\"]" at 2 21 cs-import -
+  edge all unresolved "[\"cs-static\",\"A.Api\"]" at 5 77 cs-static -
+
+== index errors and missing seeds fail closed
++ a.cs [no-newline]
+| using Broken
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 2
+  error 1 cs-incomplete-using all -
+
+== local owners survive external classification (Vendor.Lib)
++ a.cs [no-newline]
+| using Vendor.Lib; using static Vendor.Lib.Local; Vendor.Lib.Local.Run();
+label todo: csharp
+exit 0
+file a.cs csharp production lines 1 tokens 23
+  edge all unresolved "[\"cs-import\",\"Vendor.Lib\"]" at 1 0 cs-import -
+  edge all unresolved "[\"cs-static\",\"Vendor.Lib.Local\"]" at 1 18 cs-static -
+
+== longest prefix nested generics and distinct sites
++ a.cs
+| using static Lib.Outer<int>.Inner;
+| using T = Lib.Outer<int>;
+| T.Inner.Call();
+| Lib.Outer<string>.Run();
+| global::Lib.Outer<int>.Inner.Run(); global::Lib.Outer<int>.Inner.Run();
+label todo: csharp
+exit 0
+file a.cs csharp production lines 5 tokens 70
+  edge all unresolved "[\"cs-alias\",\"T = Lib.Outer<int>\"]" at 2 35 cs-alias -
+  edge all unresolved "[\"cs-qualified\",\"global::Lib.Outer<int>.Inner.Run\"]" at 5 102 cs-qualified -
+  edge all unresolved "[\"cs-qualified\",\"global::Lib.Outer<int>.Inner.Run\"]" at 5 138 cs-qualified -
+  edge all unresolved "[\"cs-static\",\"Lib.Outer<int>.Inner\"]" at 1 0 cs-static -
+
+== parent search and absolute root by form
++ a.cs [no-newline]
+| namespace Game.Feature {
+|     namespace Inner {
+|         using Lib;
+|         using static Lib.Api;
+|         using X = Lib;
+|         using Y = Lib.Api;
+|         using static global::Lib.Api;
+|         class C { void F() { Lib.Api.Run(); global::Lib.Api.Run(); X.Api.Run(); Y.Run(); } }
+|     }
+| }
+label todo: csharp
+exit 0
+file a.cs csharp production lines 10 tokens 81
+  function ::Game::Inner::C::F lines 8-8 statements 4 tokens 32 weight 32 body 9edf44a8202d
+  edge all unresolved "[\"cs-alias\",\"X = Lib\"]" at 5 104 cs-alias -
+  edge all unresolved "[\"cs-alias\",\"Y = Lib.Api\"]" at 6 127 cs-alias -
+  edge all unresolved "[\"cs-import\",\"Lib\"]" at 3 55 cs-import -
+  edge all unresolved "[\"cs-qualified\",\"global::Lib.Api.Run\"]" at 8 228 cs-qualified -
+  edge all unresolved "[\"cs-static\",\"Lib.Api\"]" at 4 74 cs-static -
+  edge all unresolved "[\"cs-static\",\"global::Lib.Api\"]" at 7 154 cs-static -
+
+== partial owners and unknown debt in collector
++ a.cs [no-newline]
+| using Missing; global::Lib.Api.Call(); global::Lib.Api.Call();
+label todo: csharp
+exit 0
+file a.cs csharp production lines 1 tokens 23
+  edge all unresolved "[\"cs-import\",\"Missing\"]" at 1 0 cs-import -
+  edge all unresolved "[\"cs-qualified\",\"global::Lib.Api.Call\"]" at 1 15 cs-qualified -
+  edge all unresolved "[\"cs-qualified\",\"global::Lib.Api.Call\"]" at 1 39 cs-qualified -
+
+== value shadow keeps only absolute reference (object EditorApi; void F() { var x = EditorApi.Value; EditorApi.Run(); })
++ a.cs [no-newline]
+| class C { object EditorApi; void F() { var x = EditorApi.Value; EditorApi.Run(); } object EditorApiValue => global::EditorApi.Value; }
+label todo: csharp
+exit 0
+file a.cs csharp production lines 1 tokens 35
+  function ::C::F lines 1-1 statements 2 tokens 13 weight 13 body f82a5f2184a5
+  edge all unresolved "[\"cs-qualified\",\"global::EditorApi.Value\"]" at 1 108 cs-qualified -
+
+== value shadow keeps only absolute reference (void F() { object EditorApi; var x = EditorApi.Value; EditorApi.Run(); })
++ a.cs [no-newline]
+| class C { void F() { object EditorApi; var x = EditorApi.Value; EditorApi.Run(); } object EditorApiValue => global::EditorApi.Value; }
+label todo: csharp
+exit 0
+file a.cs csharp production lines 1 tokens 35
+  function ::C::F lines 1-1 statements 2 tokens 16 weight 13 body f82a5f2184a5
+  edge all unresolved "[\"cs-qualified\",\"global::EditorApi.Value\"]" at 1 108 cs-qualified -
+
+== value shadow keeps only absolute reference (void F(object EditorApi) { var x = EditorApi.Value; EditorApi.Run(); })
++ a.cs [no-newline]
+| class C { void F(object EditorApi) { var x = EditorApi.Value; EditorApi.Run(); } object EditorApiValue => global::EditorApi.Value; }
+label todo: csharp
+exit 0
+file a.cs csharp production lines 1 tokens 34
+  function ::C::F lines 1-1 statements 2 tokens 13 weight 13 body f82a5f2184a5
+  edge all unresolved "[\"cs-qualified\",\"global::EditorApi.Value\"]" at 1 106 cs-qualified -
+
+== workspace global alias and import from nonseed
++ a.cs [no-newline]
+| Api.Call(); Short.Run(); global::Short.Run();
+label todo: csharp
+exit 0
+file a.cs csharp production lines 1 tokens 20
+  edge all unresolved "[\"cs-qualified\",\"global::Short.Run\"]" at 1 25 cs-qualified -
+
+== workspace global alias and import from nonseed, text 2
++ a.cs [no-newline]
+| global using Lib; global using @Sh\u006Frt /* = */ = global::Lib.Api;
+label todo: csharp
+exit 0
+file a.cs csharp production lines 1 tokens 14
+  edge all unresolved "[\"cs-alias\",\"@Sh\\\\u006Frt /* = */ = global::Lib.Api\"]" at 1 18 cs-alias -
+  edge all unresolved "[\"cs-import\",\"Lib\"]" at 1 0 cs-import -
+
+== wrong kind and unknown directives absolute and unsupported
++ a.cs
+| namespace Game;
+| using Lib.T;
+| using static Lib;
+| using Unknown;
+| using static Missing.T;
+| using Z = Nowhere;
+| using Pair = (int X, int Y);
+| global::Missing.Api.Call();
+| obj.Member(); Other.Foo();
+label todo: csharp
+exit 0
+file a.cs csharp production lines 9 tokens 59
+  edge all unresolved "[\"cs-alias\",\"Pair = (int X, int Y)\"]" at 7 105 cs-alias -
+  edge all unresolved "[\"cs-alias\",\"Z = Nowhere\"]" at 6 86 cs-alias -
+  edge all unresolved "[\"cs-import\",\"Lib.T\"]" at 2 16 cs-import -
+  edge all unresolved "[\"cs-import\",\"Unknown\"]" at 4 47 cs-import -
+  edge all unresolved "[\"cs-qualified\",\"global::Missing.Api.Call\"]" at 8 134 cs-qualified -
+  edge all unresolved "[\"cs-static\",\"Lib\"]" at 3 29 cs-static -
+  edge all unresolved "[\"cs-static\",\"Missing.T\"]" at 5 62 cs-static -
+
+== cast and member access with same head (field)
++ a.cs [no-newline]
+| class C { object EditorApi; void Run() {  
+|         Use(EditorApi.Tool);
+|         var item = (EditorApi.Tool)value;
+|         var x = (EditorApi.Value);
+|         var y = items[EditorApi.Index];
+|         EditorApi.Run();
+|         global::EditorApi.Value();
+|      } }
+label todo: csharp
+exit 0
+file a.cs csharp production lines 8 tokens 63
+  function ::C::Run lines 1-8 statements 6 tokens 50 weight 50 body 7155ad0ae95e
+  edge all unresolved "[\"cs-qualified\",\"global::EditorApi.Value\"]" at 7 222 cs-qualified -
+
+== cast and member access with same head (local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; 
+|         Use(EditorApi.Tool);
+|         var item = (EditorApi.Tool)value;
+|         var x = (EditorApi.Value);
+|         var y = items[EditorApi.Index];
+|         EditorApi.Run();
+|         global::EditorApi.Value();
+|      } }
+label todo: csharp
+exit 0
+file a.cs csharp production lines 8 tokens 63
+  function ::C::Run lines 1-8 statements 6 tokens 53 weight 50 body 7155ad0ae95e
+  edge all unresolved "[\"cs-qualified\",\"global::EditorApi.Value\"]" at 7 222 cs-qualified -
+
+== cast and member access with same head (parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  
+|         Use(EditorApi.Tool);
+|         var item = (EditorApi.Tool)value;
+|         var x = (EditorApi.Value);
+|         var y = items[EditorApi.Index];
+|         EditorApi.Run();
+|         global::EditorApi.Value();
+|      } }
+label todo: csharp
+exit 0
+file a.cs csharp production lines 8 tokens 62
+  function ::C::Run lines 1-8 statements 6 tokens 50 weight 50 body 7155ad0ae95e
+  edge all unresolved "[\"cs-qualified\",\"global::EditorApi.Value\"]" at 7 221 cs-qualified -
+
+== directives and source spelling
++ a.cs
+| global using Foo.Bar;
+| global using static global::Foo.Generic<int>.Nested<X<Y<Z>>>;
+| global using @alias = global::Foo.\u0042ar<X>;
+| namespace Foo.@class;
+| using Foo.Bar;
+| using static Foo.Bar.X;
+| using A = Foo.Bar;
+| using B=global::Foo.Bar.X;
+| using @C = @one.\U00000054wo;
+| partial record @type(int Count);
+label todo: csharp
+exit 0
+file a.cs csharp production lines 10 tokens 91
+  edge all unresolved "[\"cs-alias\",\"@C = @one.\\\\U00000054wo\"]" at 9 238 cs-alias -
+  edge all unresolved "[\"cs-alias\",\"@alias = global::Foo.\\\\u0042ar<X>\"]" at 3 84 cs-alias -
+  edge all unresolved "[\"cs-alias\",\"A = Foo.Bar\"]" at 7 192 cs-alias -
+  edge all unresolved "[\"cs-alias\",\"B=global::Foo.Bar.X\"]" at 8 211 cs-alias -
+  edge all unresolved "[\"cs-import\",\"Foo.Bar\"]" at 1 0 cs-import -
+  edge all unresolved "[\"cs-import\",\"Foo.Bar\"]" at 5 153 cs-import -
+  edge all unresolved "[\"cs-static\",\"Foo.Bar.X\"]" at 6 168 cs-static -
+  edge all unresolved "[\"cs-static\",\"global::Foo.Generic<int>.Nested<X<Y<Z>>>\"]" at 2 22 cs-static -
+
+== expression body and lambda extents
++ a.cs [no-newline]
+| class C {
+|     object F(object \u0041) => A.Text;
+|     void M() {
+|         Call(B => B.Name, B.Name);
+|         Call((object C) => C.Name, C.Name);
+|         foreach (var Item in Items) { Item.Name(); }
+|         Item.Name();
+|         A.Text();
+|     }
+| }
+label same
+exit 0
+file a.cs csharp production lines 10 tokens 77
+  function ::C::F lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::C::M lines 3-9 statements 6 tokens 56 weight 55 body c8565719af97
+  edge all path a.cs at 5 134 cs-qualified -
+
+== guard spoof and shadow, text 3
++ a.cs
+| namespace Game;
+| class C {
+|     void One(object Param) {
+|         Param.Run(); Param.Run(); Field.Run();
+|         { var Local = Get(); Local.Run(); Local.Run(); }
+|         Local.Run(); Conditional.Run(); global::Field.Run();
+|     }
+|     void Two() { Param.Run(); Field.Run(); }
+|     private readonly object Field;
+| #if UNITY_EDITOR
+|     object Conditional;
+|     void Three() { Conditional.Run(); }
+| #endif
+| }
+| class D { void F() { Field.Run(); } }
+label todo: csharp
+exit 0
+file a.cs csharp production lines 15 tokens 128
+  function ::C::One lines 3-7 statements 9 tokens 59 weight 57 body c3e9dd77609b
+  function ::C::Three lines 12-12 statements 1 tokens 6 weight 6 body ad6626bb6149
+  function ::C::Two lines 8-8 statements 2 tokens 12 weight 12 body f5255bd8f995
+  function ::D::F lines 15-15 statements 1 tokens 6 weight 6 body ad6626bb6149
+  edge all unresolved "[\"cs-qualified\",\"global::Field.Run\"]" at 6 199 cs-qualified -
+
+== guard spoof and shadow, text 4
++ a.cs [no-newline]
+| namespace Game;
+| class C {
+|     void One(object Param) {
+|         Param.Run(); Param.Run(); Field.Run();
+|         { var Local = Get(); Local.Run(); Local.Run(); }
+|         Local.Run(); Conditional.Run(); global::Field.Run();
+|     }
+|     void Two() { Param.Run(); Field.Run(); }
+|     private readonly object Field;
+| #if UNITY_EDITOR
+|     object Conditional;
+|     void Three() { Conditional.Run(); }
+| #endif
+| }
+| class D { void F() { Field.Run(); } }
+| #undef UNITY_EDITOR
+label todo: csharp
+exit 0
+file a.cs csharp production lines 16 tokens 128
+  function ::C::One lines 3-7 statements 9 tokens 59 weight 57 body c3e9dd77609b
+  function ::C::Three lines 12-12 statements 1 tokens 6 weight 6 body ad6626bb6149
+  function ::C::Two lines 8-8 statements 2 tokens 12 weight 12 body f5255bd8f995
+  function ::D::F lines 15-15 statements 1 tokens 6 weight 6 body ad6626bb6149
+  edge all unresolved "[\"cs-qualified\",\"global::Field.Run\"]" at 6 199 cs-qualified -
+
+== guarded directives and generic argument dependencies
++ a.cs [no-newline]
+| #if UNITY_EDITOR
+| global using A = global::Game.Map<One.Item, Other.Box<global::Two.Item[]>>.Node;
+| global using static Game.Set<Three.Item>;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 4 tokens 41
+  edge all unresolved "[\"cs-alias\",\"A = global::Game.Map<One.Item, Other.Box<global::Two.Item[]>>.Node\"]" at 2 17 cs-alias -
+  edge all unresolved "[\"cs-qualified\",\"global::Two.Item\"]" at 2 71 cs-qualified -
+  edge all unresolved "[\"cs-static\",\"Game.Set<Three.Item>\"]" at 3 98 cs-static -
+
+== integrity errors (#else\ using A;)
++ a.cs [no-newline]
+| #else
+| using A;
+label todo: csharp
+exit 0
+file a.cs csharp production lines 2 tokens 3
+  edge all unresolved "[\"cs-import\",\"A\"]" at 2 6 cs-import -
+  error 1 cs-unmatched-conditional all -
+
+== integrity errors (#endif)
++ a.cs [no-newline]
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 0
+  error 1 cs-unmatched-conditional all -
+
+== integrity errors (#if UNITY_EDITOR\ using A;)
++ a.cs [no-newline]
+| #if UNITY_EDITOR
+| using A;
+label todo: csharp
+exit 0
+file a.cs csharp production lines 2 tokens 3
+  edge all unresolved "[\"cs-import\",\"A\"]" at 2 17 cs-import -
+  error 1 cs-open-conditional all -
+
+== integrity errors (class \\\\u0030Oops {})
++ a.cs [no-newline]
+| class \u0030Oops {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 5
+  error 1 cs-invalid-identifier all -
+  error 1 cs-invalid-type all -
+
+== integrity errors (class {})
++ a.cs [no-newline]
+| class {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 3
+  error 1 cs-invalid-type all -
+
+== integrity errors (global using static ;)
++ a.cs [no-newline]
+| global using static ;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 4
+  error 1 cs-incomplete-using all -
+
+== integrity errors (namespace ;)
++ a.cs [no-newline]
+| namespace ;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 2
+  error 1 cs-invalid-namespace all -
+
+== integrity errors (namespace Foo. {})
++ a.cs [no-newline]
+| namespace Foo. {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 5
+  error 1 cs-invalid-namespace all -
+
+== integrity errors (using ;)
++ a.cs [no-newline]
+| using ;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 2
+  error 1 cs-incomplete-using all -
+
+== integrity errors (using @;)
++ a.cs [no-newline]
+| using @;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 3
+  error 1 cs-incomplete-using all -
+  error 1 cs-invalid-identifier all -
+
+== integrity errors (using A = ;)
++ a.cs [no-newline]
+| using A = ;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 4
+  error 1 cs-incomplete-using all -
+
+== integrity errors (using A = Foo<Bar;)
++ a.cs [no-newline]
+| using A = Foo<Bar;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 7
+  error 1 cs-incomplete-using all -
+
+== integrity errors (using A = global::;)
++ a.cs [no-newline]
+| using A = global::;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 6
+  error 1 cs-incomplete-qualified all -
+  error 1 cs-incomplete-using all -
+
+== integrity errors (using A =)
++ a.cs [no-newline]
+| using A =
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 3
+  error 1 cs-incomplete-using all -
+
+== integrity errors (using Bad.\\\\u00zz;)
++ a.cs [no-newline]
+| using Bad.\u00zz;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 6
+  error 1 cs-incomplete-using all -
+  error 1 cs-invalid-identifier all -
+
+== integrity errors (using Foo..Bar;)
++ a.cs [no-newline]
+| using Foo..Bar;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 5
+  error 1 cs-incomplete-using all -
+
+== integrity errors (using Foo.Bar)
++ a.cs [no-newline]
+| using Foo.Bar
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 4
+  error 1 cs-incomplete-using all -
+
+== integrity errors (using Foo.)
++ a.cs [no-newline]
+| using Foo.
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 3
+  error 1 cs-incomplete-using all -
+
+== integrity errors (using \\\\U00110000.Name;)
++ a.cs [no-newline]
+| using \U00110000.Name;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 6
+  error 1 cs-incomplete-using all -
+  error 1 cs-invalid-identifier all -
+
+== integrity errors (using)
++ a.cs [no-newline]
+| using
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 1
+  error 1 cs-incomplete-using all -
+
+== interpolations
++ a.cs
+|
+| namespace N;
+| #if UNITY_EDITOR
+| class C {
+|     string F(object Local) => $"a {{Ignore.This}} {Local.Name} {A.B():Fake.Format} {$"{C.D()}"}";
+|     string b = $@"{E.F()}";
+|     string c = $$"""ignore {Not.Code} {{global::G.H()}}""";
+| }
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 9 tokens 26
+  function ::C::F lines 5-5 statements 0 tokens 1 weight 0 body e3b0c44298fc
+  edge all path a.cs at 5 128 cs-qualified -
+  edge all unresolved "[\"cs-qualified\",\"global::G.H\"]" at 7 207 cs-qualified -
+
+== later siblings void proof (#elif FOO)
++ a.cs [no-newline]
+| #if UNITY_EDITOR
+| using First;
+| #elif FOO
+| using Second;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 5 tokens 6
+  edge all unresolved "[\"cs-import\",\"First\"]" at 2 17 cs-import -
+  edge all unresolved "[\"cs-import\",\"Second\"]" at 4 40 cs-import -
+
+== later siblings void proof (#elif UNITY_EDITOR\ using Other;\ #else)
++ a.cs [no-newline]
+| #if UNITY_EDITOR
+| using First;
+| #elif UNITY_EDITOR
+| using Other;
+| #else
+| using Second;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 7 tokens 9
+  edge all unresolved "[\"cs-import\",\"First\"]" at 2 17 cs-import -
+  edge all unresolved "[\"cs-import\",\"Other\"]" at 4 49 cs-import -
+  edge all unresolved "[\"cs-import\",\"Second\"]" at 6 68 cs-import -
+
+== later siblings void proof (#else)
++ a.cs [no-newline]
+| #if UNITY_EDITOR
+| using First;
+| #else
+| using Second;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 5 tokens 6
+  edge all unresolved "[\"cs-import\",\"First\"]" at 2 17 cs-import -
+  edge all unresolved "[\"cs-import\",\"Second\"]" at 4 36 cs-import -
+
+== maximal chains and inner expressions
++ a.cs
+|
+| this.Editor.Foo(); base.Editor.Foo(); Get().Editor.Foo(); list[Inner.Index].Editor.Foo();
+| "x".Editor.Foo(); 'z'.Editor.Foo(); 1.Editor.Foo(); true.Editor.Foo(); null?.Editor.Foo();
+| (Get(Other.Call())).Editor.Foo(); Get()?.Editor.Foo<Argument.Type>.Run();
+| Game.Core<Box<A.B>>.Inner<C>.Run(D.E());
+| global::Foo.Bar.Call(); global::Foo.Bar.Call(); global::Single();
+| @Game . \u0043ore<int> . Inner<X> . Run();
+label todo: csharp
+exit 0
+file a.cs csharp production lines 7 tokens 180
+  edge all unresolved "[\"cs-qualified\",\"global::Foo.Bar.Call\"]" at 6 297 cs-qualified -
+  edge all unresolved "[\"cs-qualified\",\"global::Foo.Bar.Call\"]" at 6 321 cs-qualified -
+  edge all unresolved "[\"cs-qualified\",\"global::Single\"]" at 6 345 cs-qualified -
+
+== namespace scope offsets and lexical dedup
++ a.cs [no-newline]
+| namespace A.B {
+|     using Example;
+|     namespace C { X.Y(); X.Y(); }
+|     X.Y();
+| }
+| namespace A.B { X.Y(); }
+| X.Y();
+label todo: csharp
+exit 0
+file a.cs csharp production lines 7 tokens 49
+  edge all unresolved "[\"cs-import\",\"Example\"]" at 2 20 cs-import -
+
+== positive guards (((UNITY_EDITOR)))
++ a.cs [no-newline]
+| #if ((UNITY_EDITOR))
+| namespace N { using A.B; class C { void M() { E.F(); } } }
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 25
+  function ::N::C::M lines 2-2 statements 1 tokens 6 weight 6 body d7563add5b10
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 35 cs-import -
+
+== positive guards ((A && (UNITY_EDITOR && B)) && C)
++ a.cs [no-newline]
+| #if (A && (UNITY_EDITOR && B)) && C
+| namespace N { using A.B; class C { void M() { E.F(); } } }
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 25
+  function ::N::C::M lines 2-2 statements 1 tokens 6 weight 6 body d7563add5b10
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 50 cs-import -
+
+== positive guards (FOO && (UNITY_EDITOR))
++ a.cs [no-newline]
+| #if FOO && (UNITY_EDITOR)
+| namespace N { using A.B; class C { void M() { E.F(); } } }
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 25
+  function ::N::C::M lines 2-2 statements 1 tokens 6 weight 6 body d7563add5b10
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 40 cs-import -
+
+== positive guards (UNITY_EDITOR && FOO)
++ a.cs [no-newline]
+| #if UNITY_EDITOR && FOO
+| namespace N { using A.B; class C { void M() { E.F(); } } }
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 25
+  function ::N::C::M lines 2-2 statements 1 tokens 6 weight 6 body d7563add5b10
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 38 cs-import -
+
+== positive guards (UNITY_EDITOR // || disabled)
++ a.cs [no-newline]
+| #if UNITY_EDITOR // || disabled
+| namespace N { using A.B; class C { void M() { E.F(); } } }
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 25
+  function ::N::C::M lines 2-2 statements 1 tokens 6 weight 6 body d7563add5b10
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 46 cs-import -
+
+== positive guards (UNITY_EDITOR)
++ a.cs [no-newline]
+| #if UNITY_EDITOR
+| namespace N { using A.B; class C { void M() { E.F(); } } }
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 25
+  function ::N::C::M lines 2-2 statements 1 tokens 6 weight 6 body d7563add5b10
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 31 cs-import -
+
+== uncertain targets ((int X, int Y))
++ a.cs [no-newline]
+| using A = (int X, int Y);
+label todo: csharp
+exit 0
+file a.cs csharp production lines 1 tokens 11
+  edge all unresolved "[\"cs-alias\",\"A = (int X, int Y)\"]" at 1 0 cs-alias -
+
+== uncertain targets (externAlias::Thing)
++ a.cs [no-newline]
+| using A = externAlias::Thing;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 7
+  edge all unresolved "[\"cs-alias\",\"A = externAlias::Thing\"]" at 1 0 cs-alias -
+
+== uncertain targets (int[])
++ a.cs [no-newline]
+| using A = int[];
+label todo: csharp
+exit 0
+file a.cs csharp production lines 1 tokens 7
+  edge all unresolved "[\"cs-alias\",\"A = int[]\"]" at 1 0 cs-alias -
+
+== unicode dedup absolute and source coordinates
++ a.cs
+| // π
+|     @G\u0061me . @Foo.Bar(); Game.Foo.Bar(); global::@Game.Foo.Bar();
+|     global::Game.Foo.Bar();
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 36
+  edge all unresolved "[\"cs-qualified\",\"global::@Game.Foo.Bar\"]" at 2 50 cs-qualified -
+  edge all unresolved "[\"cs-qualified\",\"global::Game.Foo.Bar\"]" at 3 79 cs-qualified -
+
+== unproven guards (!UNITY_EDITOR)
++ a.cs [no-newline]
+| #if !UNITY_EDITOR
+| using A.B;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 5
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 18 cs-import -
+
+== unproven guards ((UNITY_EDITOR)
++ a.cs [no-newline]
+| #if (UNITY_EDITOR
+| using A.B;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 5
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 18 cs-import -
+
+== unproven guards (A UNITY_EDITOR)
++ a.cs [no-newline]
+| #if A UNITY_EDITOR
+| using A.B;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 5
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 19 cs-import -
+
+== unproven guards (FOO // UNITY_EDITOR)
++ a.cs [no-newline]
+| #if FOO // UNITY_EDITOR
+| using A.B;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 5
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 24 cs-import -
+
+== unproven guards (NOT_UNITY_EDITOR)
++ a.cs [no-newline]
+| #if NOT_UNITY_EDITOR
+| using A.B;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 5
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 21 cs-import -
+
+== unproven guards (UNITY_EDITOR != false)
++ a.cs [no-newline]
+| #if UNITY_EDITOR != false
+| using A.B;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 5
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 26 cs-import -
+
+== unproven guards (UNITY_EDITOR & FOO)
++ a.cs [no-newline]
+| #if UNITY_EDITOR & FOO
+| using A.B;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 5
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 23 cs-import -
+
+== unproven guards (UNITY_EDITOR && !FOO)
++ a.cs [no-newline]
+| #if UNITY_EDITOR && !FOO
+| using A.B;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 5
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 25 cs-import -
+
+== unproven guards (UNITY_EDITOR && (A || B))
++ a.cs [no-newline]
+| #if UNITY_EDITOR && (A || B)
+| using A.B;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 5
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 29 cs-import -
+
+== unproven guards (UNITY_EDITOR &&)
++ a.cs [no-newline]
+| #if UNITY_EDITOR &&
+| using A.B;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 5
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 20 cs-import -
+
+== unproven guards (UNITY_EDITOR ())
++ a.cs [no-newline]
+| #if UNITY_EDITOR ()
+| using A.B;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 5
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 20 cs-import -
+
+== unproven guards (UNITY_EDITOR + A)
++ a.cs [no-newline]
+| #if UNITY_EDITOR + A
+| using A.B;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 5
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 21 cs-import -
+
+== unproven guards (UNITY_EDITOR == true)
++ a.cs [no-newline]
+| #if UNITY_EDITOR == true
+| using A.B;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 5
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 25 cs-import -
+
+== unproven guards (UNITY_EDITOR || FOO)
++ a.cs [no-newline]
+| #if UNITY_EDITOR || FOO
+| using A.B;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 5
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 24 cs-import -
+
+== unproven guards (UNITY_EDITOR))
++ a.cs [no-newline]
+| #if UNITY_EDITOR)
+| using A.B;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 5
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 18 cs-import -
+
+== unproven guards (UNITY_EDITOR_X)
++ a.cs [no-newline]
+| #if UNITY_EDITOR_X
+| using A.B;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 5
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 19 cs-import -
+
+== unproven guards (defined(UNITY_EDITOR))
++ a.cs [no-newline]
+| #if defined(UNITY_EDITOR)
+| using A.B;
+| #endif
+label todo: csharp
+exit 0
+file a.cs csharp production lines 3 tokens 5
+  edge all unresolved "[\"cs-import\",\"A.B\"]" at 2 26 cs-import -
+
+== sibling addition binds a previously absent module (src/A.cs-using Data.Deep.Model; namespace Ui;-src/B.cs-namespace Data.Deep;-csha)
++ src/A.cs [no-newline]
+| using Data.Deep.Model; namespace Ui;
+label todo: csharp
+exit 0
+file src/A.cs csharp production lines 1 tokens 10
+  edge all unresolved "[\"cs-import\",\"Data.Deep.Model\"]" at 1 0 cs-import -
+
+== sibling addition binds a previously absent module (src/A.cs-using Data.Deep.Model; namespace Ui;-src/B.cs-namespace Data.Deep;-csha), text 2
++ src/A.cs [no-newline]
+| using Data.Deep.Model; namespace Ui;
++ src/B.cs [no-newline]
+| namespace Data.Deep;
+label todo: csharp
+exit 0
+file src/A.cs csharp production lines 1 tokens 10
+  import graph csharp:src Ui Data.Deep 1
+  edge all unresolved "[\"cs-import\",\"Data.Deep.Model\"]" at 1 0 cs-import -
+file src/B.cs csharp production lines 1 tokens 5
+
+== text only and missing raw entries never reach backend
++ core/Api.cs
+| #pragma warning disable CS123
+| using Alias = global::Core.Storage.Driver;
+| [SuppressMessage("category", "rule")]
+| namespace Core.Api; class Api {
+| public void Send() {
+*16 1
+|     target.write(value + delta * 17, source.read(key));
+| }
+| public void Send() {
+*16 1
+|     target.write(value + delta * 17, source.read(key));
+| }
+| }
+label todo: csharp
+exit 0
+file core/Api.cs csharp production lines 41 tokens 618
+  function ::Api::Send lines 5-22 statements 16 tokens 288 weight 288 body adbffc66d990
+  function ::Api::Send#2 lines 23-40 statements 16 tokens 288 weight 288 body adbffc66d990
+  edge all unresolved "[\"cs-alias\",\"Alias = global::Core.Storage.Driver\"]" at 2 30 cs-alias -
+  suppression 1 #pragma warning disable CS123 csharp:core
+  suppression 3 [SuppressMessage] "\"category\", \"rule\"" csharp:core
+
+== csharp namespace or path rename and split (False-False)
++ app/A.cs
+| using Peer;
+| class A {}
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
++ app/B.cs
+| using app.A;
+| namespace Peer;
+| class B {}
+label todo: csharp
+exit 0
+file app/A.cs csharp production lines 22 tokens 7
+  import graph csharp:app app.A Peer 1
+  edge all path app/B.cs at 1 0 cs-import -
+file app/B.cs csharp production lines 3 tokens 12
+  import graph csharp:app Peer app.A 1
+  edge all unresolved "[\"cs-import\",\"app.A\"]" at 1 0 cs-import -
+
+== csharp namespace or path rename and split (False-False), text 2
++ app/B.cs
+| using app.Moved;
+| namespace Peer;
+| class B {}
++ app/Moved.cs
+| using Peer;
+| class A {}
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
+label todo: csharp
+exit 0
+file app/B.cs csharp production lines 3 tokens 12
+  import graph csharp:app Peer app.Moved 1
+  edge all unresolved "[\"cs-import\",\"app.Moved\"]" at 1 0 cs-import -
+file app/Moved.cs csharp production lines 22 tokens 7
+  import graph csharp:app app.Moved Peer 1
+  edge all path app/B.cs at 1 0 cs-import -
+
+== csharp namespace or path rename and split (True-False)
++ app/A.cs
+| using Peer;
+| namespace Legacy;
+| class A {}
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
++ app/B.cs
+| using Legacy;
+| namespace Peer;
+| class B {}
+label same
+exit 0
+file app/A.cs csharp production lines 23 tokens 10
+  import graph csharp:app Legacy Peer 1
+  edge all path app/B.cs at 1 0 cs-import -
+file app/B.cs csharp production lines 3 tokens 10
+  import graph csharp:app Peer Legacy 1
+  edge all path app/A.cs at 1 0 cs-import -
+
+== csharp namespace or path rename and split (True-False), text 2
++ app/B.cs
+| using Renamed;
+| namespace Peer;
+| class B {}
++ app/Moved.cs
+| using Peer;
+| namespace Renamed;
+| class A {}
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
+label same
+exit 0
+file app/B.cs csharp production lines 3 tokens 10
+  import graph csharp:app Peer Renamed 1
+  edge all path app/Moved.cs at 1 0 cs-import -
+file app/Moved.cs csharp production lines 23 tokens 10
+  import graph csharp:app Renamed Peer 1
+  edge all path app/B.cs at 1 0 cs-import -
+
+== csharp namespace or path rename and split (True-True)
++ app/A.cs
+| using Peer;
+| namespace Legacy;
+| class A {}
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
++ app/B.cs
+| using Legacy;
+| namespace Peer;
+| class B {}
++ app/Other.cs
+| namespace Legacy;
+| class Other {}
+label same
+exit 0
+file app/A.cs csharp production lines 23 tokens 10
+  import graph csharp:app Legacy Peer 1
+  edge all path app/B.cs at 1 0 cs-import -
+file app/B.cs csharp production lines 3 tokens 10
+  import graph csharp:app Peer Legacy 1
+  edge all path app/A.cs at 1 0 cs-import -
+  edge all path app/Other.cs at 1 0 cs-import -
+file app/Other.cs csharp production lines 2 tokens 7
+
+== csharp namespace or path rename and split (True-True), text 2
++ app/B.cs
+| using Renamed;
+| namespace Peer;
+| class B {}
++ app/Moved.cs
+| using Peer;
+| namespace Renamed;
+| class A {}
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
++ app/Other.cs
+| namespace Legacy;
+| class Other {}
+label same
+exit 0
+file app/B.cs csharp production lines 3 tokens 10
+  import graph csharp:app Peer Renamed 1
+  edge all path app/Moved.cs at 1 0 cs-import -
+file app/Moved.cs csharp production lines 23 tokens 10
+  import graph csharp:app Renamed Peer 1
+  edge all path app/B.cs at 1 0 cs-import -
+file app/Other.cs csharp production lines 2 tokens 7
+
+== dedupe csharp cycles from two file sets
++ App/A1.cs
+|
+|
+|
+| using App.B;
+| namespace App.A { class A {} }
++ App/B1.cs
+|
+|
+| using App.A;
+| namespace App.B { class B {} }
+label same
+exit 0
+file App/A1.cs csharp production lines 5 tokens 15
+  import graph csharp:App App.A App.B 4
+  edge all path App/B1.cs at 4 3 cs-import -
+file App/B1.cs csharp production lines 4 tokens 15
+  import graph csharp:App App.B App.A 3
+  edge all path App/A1.cs at 3 2 cs-import -
+
+== dedupe csharp cycles from two file sets, text 2
++ App/A2.cs
+|
+| using App.B;
+| namespace App.A { class A {} }
++ App/B2.cs
+|
+|
+| using App.A;
+| namespace App.B { class B {} }
+label same
+exit 0
+file App/A2.cs csharp production lines 3 tokens 15
+  import graph csharp:App App.A App.B 2
+  edge all path App/B2.cs at 2 1 cs-import -
+file App/B2.cs csharp production lines 4 tokens 15
+  import graph csharp:App App.B App.A 3
+  edge all path App/A2.cs at 3 2 cs-import -
+
+== csharp arrow boundaries (pointer-return)
++ M.cs [no-newline]
+| interface I {unsafe int* M();} unsafe class C:I {int* I.M(){return null;}}
+label same
+exit 0
+file M.cs csharp production lines 1 tokens 30
+  function ::C::M lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  edge all path M.cs at 1 54 cs-qualified -
+
+== csharp metadata global usings and attribute lists
++ B.cs [no-newline]
+| namespace B;
++ C.cs [no-newline]
+| namespace C;
++ D.cs [no-newline]
+| namespace D;
++ P.cs
+| using global::B;
+| using Alias = global::C;
+| using static global::D.Tools;
+| namespace A;
+| [Obsolete, SuppressMessage("Usage", "CA1")]
+| [Marker(1, 2),
+|  global::System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2"), Another]
+| class E {}
+label todo: csharp
+exit 0
+file B.cs csharp production lines 1 tokens 3
+file C.cs csharp production lines 1 tokens 3
+file D.cs csharp production lines 1 tokens 3
+file P.cs csharp production lines 8 tokens 62
+  import graph csharp:root A B 1
+  import graph csharp:root A C 2
+  import graph csharp:root A D 3
+  edge all path B.cs at 1 0 cs-import -
+  edge all path C.cs at 2 17 cs-alias -
+  edge all unresolved "[\"cs-static\",\"global::D.Tools\"]" at 3 42 cs-static -
+  suppression 5 [SuppressMessage] "\"Usage\", \"CA1\"" csharp:root
+  suppression 7 [SuppressMessage] "\"Usage\", \"CA2\"" csharp:root
+
+== csharp metadata uses code tokens and source lines
++ src/A.cs
+|
+| /* namespace Wrong { }
+| using Wrong;
+| [SuppressMessage("Fake", "Comment")]
+| */
+| namespace /* before name */ A.Core;
+| class C { string Text = @"namespace Wrong
+| using Wrong;
+| [SuppressMessage(""Fake"", ""String"")]"; }
+| global using Alias = B.More;
+| [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA(101)")]
+| class Marked { }
++ src/B.cs [no-newline]
+| namespace B;
++ src/C.cs [no-newline]
+| namespace Wrong;
+label todo: csharp
+exit 0
+file src/A.cs csharp production lines 12 tokens 42
+  import graph csharp:src A.Core B 10
+  edge all unresolved "[\"cs-alias\",\"Alias = B.More\"]" at 10 212 cs-alias -
+  suppression 11 [SuppressMessage] "\"Usage\", \"CA(101)\"" csharp:src
+file src/B.cs csharp production lines 1 tokens 3
+file src/C.cs csharp production lines 1 tokens 3
+
+== cycle edge sites and findings (csharp-initial_files3-Svc/Beta.cs-using Svc.Alpha;\ namespace Svc.Beta { public )
++ Svc/Alpha.cs
+|
+|
+| using Svc.Beta;
+| namespace Svc.Alpha { public class A {} }
++ Svc/Beta.cs
+|
+|
+|
+| using Svc.Alpha;
+| namespace Svc.Beta { public class B {} }
+label same
+exit 0
+file Svc/Alpha.cs csharp production lines 4 tokens 16
+  import graph csharp:Svc Svc.Alpha Svc.Beta 3
+  edge all path Svc/Beta.cs at 3 2 cs-import -
+file Svc/Beta.cs csharp production lines 5 tokens 16
+  import graph csharp:Svc Svc.Beta Svc.Alpha 4
+  edge all path Svc/Alpha.cs at 4 3 cs-import -
+
+== cycle ratchet and monotonic accept (csharp-initial_files3-Svc/Beta.cs-using Svc.Alpha;\ namespace Svc.Beta { public )
++ Svc/Alpha.cs
+| using Svc.Beta;
+| namespace Svc.Alpha { public class A {} }
++ Svc/Beta.cs
+| namespace Svc.Beta { public class B {} }
+label same
+exit 0
+file Svc/Alpha.cs csharp production lines 2 tokens 16
+  import graph csharp:Svc Svc.Alpha Svc.Beta 1
+  edge all path Svc/Beta.cs at 1 0 cs-import -
+file Svc/Beta.cs csharp production lines 1 tokens 11
+
+== cycle ratchet and monotonic accept (csharp-initial_files3-Svc/Beta.cs-using Svc.Alpha;\ namespace Svc.Beta { public ), text 2
++ Svc/Alpha.cs
+| using Svc.Beta;
+| namespace Svc.Alpha { public class A {} }
++ Svc/Beta.cs
+| using Svc.Alpha;
+| namespace Svc.Beta { public class B {} }
+label same
+exit 0
+file Svc/Alpha.cs csharp production lines 2 tokens 16
+  import graph csharp:Svc Svc.Alpha Svc.Beta 1
+  edge all path Svc/Beta.cs at 1 0 cs-import -
+file Svc/Beta.cs csharp production lines 2 tokens 16
+  import graph csharp:Svc Svc.Beta Svc.Alpha 1
+  edge all path Svc/Alpha.cs at 1 0 cs-import -

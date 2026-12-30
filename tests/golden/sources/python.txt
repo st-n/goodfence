@@ -1,0 +1,6131 @@
+# What `goodfence facts` reads from small python sources. Recorded from v0.18.0.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["python"]
+
+== lfs assets allowed and monitored source denied
++ src/app.py
+| x=1
+label same
+exit 0
+file src/app.py python production lines 1 tokens 3
+
+== no ambiguous or cross role transport (ambiguous)
++ motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
++ second.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+label same
+exit 0
+file motion.py python production lines 56 tokens 418
+  function ::track_blind_window lines 29-55 statements 25 tokens 201 weight 201 body c99747fa42f6
+  function ::track_roi_window lines 1-27 statements 25 tokens 201 weight 201 body c99747fa42f6
+file second.py python production lines 56 tokens 418
+  function ::track_blind_window lines 29-55 statements 25 tokens 201 weight 201 body c99747fa42f6
+  function ::track_roi_window lines 1-27 statements 25 tokens 201 weight 201 body c99747fa42f6
+
+== no ambiguous or cross role transport (ambiguous), text 2
++ new.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
++ third.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+label same
+exit 0
+file new.py python production lines 56 tokens 418
+  function ::track_blind_window lines 29-55 statements 25 tokens 201 weight 201 body c99747fa42f6
+  function ::track_roi_window lines 1-27 statements 25 tokens 201 weight 201 body c99747fa42f6
+file third.py python production lines 56 tokens 418
+  function ::track_blind_window lines 29-55 statements 25 tokens 201 weight 201 body c99747fa42f6
+  function ::track_roi_window lines 1-27 statements 25 tokens 201 weight 201 body c99747fa42f6
+
+== no ambiguous or cross role transport (role)
++ __init__.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+label same
+exit 0
+file __init__.py python production lines 56 tokens 418
+  function ::track_blind_window lines 29-55 statements 25 tokens 201 weight 201 body c99747fa42f6
+  function ::track_roi_window lines 1-27 statements 25 tokens 201 weight 201 body c99747fa42f6
+
+== nonclone rekey requires exact preview (cycle-live)
++ keep/motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
++ oldp/__init__.py
++ oldp/a.py
+| from . import b
++ oldp/b.py
+| from . import a
+label same
+exit 0
+file keep/motion.py python production lines 56 tokens 418
+  function ::track_blind_window lines 29-55 statements 25 tokens 201 weight 201 body c99747fa42f6
+  function ::track_roi_window lines 1-27 statements 25 tokens 201 weight 201 body c99747fa42f6
+file oldp/__init__.py python production lines 0 tokens 0
+file oldp/a.py python production lines 1 tokens 4
+  import graph python:oldp oldp.a oldp 1
+  import graph python:oldp oldp.a oldp.b 1
+file oldp/b.py python production lines 1 tokens 4
+  import graph python:oldp oldp.b oldp 1
+  import graph python:oldp oldp.b oldp.a 1
+
+== nonclone rekey requires exact preview (cycle-live), text 2
++ keep/motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
++ newp/__init__.py
++ newp/a.py
+| from . import b
++ newp/b.py
+| from . import a
+label same
+exit 0
+file keep/motion.py python production lines 56 tokens 418
+  function ::track_blind_window lines 29-55 statements 25 tokens 201 weight 201 body c99747fa42f6
+  function ::track_roi_window lines 1-27 statements 25 tokens 201 weight 201 body c99747fa42f6
+file newp/__init__.py python production lines 0 tokens 0
+file newp/a.py python production lines 1 tokens 4
+  import graph python:newp newp.a newp 1
+  import graph python:newp newp.a newp.b 1
+file newp/b.py python production lines 1 tokens 4
+  import graph python:newp newp.b newp 1
+  import graph python:newp newp.b newp.a 1
+
+== nonclone rekey requires exact preview (cycle-none)
++ oldp/__init__.py
++ oldp/a.py
+| from . import b
++ oldp/b.py
+| from . import a
+label same
+exit 0
+file oldp/__init__.py python production lines 0 tokens 0
+file oldp/a.py python production lines 1 tokens 4
+  import graph python:oldp oldp.a oldp 1
+  import graph python:oldp oldp.a oldp.b 1
+file oldp/b.py python production lines 1 tokens 4
+  import graph python:oldp oldp.b oldp 1
+  import graph python:oldp oldp.b oldp.a 1
+
+== nonclone rekey requires exact preview (cycle-none), text 2
++ newp/__init__.py
++ newp/a.py
+| from . import b
++ newp/b.py
+| from . import a
+label same
+exit 0
+file newp/__init__.py python production lines 0 tokens 0
+file newp/a.py python production lines 1 tokens 4
+  import graph python:newp newp.a newp 1
+  import graph python:newp newp.a newp.b 1
+file newp/b.py python production lines 1 tokens 4
+  import graph python:newp newp.b newp 1
+  import graph python:newp newp.b newp.a 1
+
+== nonclone rekey requires exact preview (cycle-stale)
++ retired/motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+label same
+exit 0
+file retired/motion.py python production lines 56 tokens 418
+  function ::track_blind_window lines 29-55 statements 25 tokens 201 weight 201 body c99747fa42f6
+  function ::track_roi_window lines 1-27 statements 25 tokens 201 weight 201 body c99747fa42f6
+
+== nonclone rekey requires exact preview (layer-live)
++ keep/motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
++ oldp/m.py
+| import secret
+label same
+exit 0
+file keep/motion.py python production lines 56 tokens 418
+  function ::track_blind_window lines 29-55 statements 25 tokens 201 weight 201 body c99747fa42f6
+  function ::track_roi_window lines 1-27 statements 25 tokens 201 weight 201 body c99747fa42f6
+file oldp/m.py python production lines 1 tokens 2
+
+== nonclone rekey requires exact preview (layer-live), text 2
++ keep/motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
++ newp/m.py
+| import secret
+label same
+exit 0
+file keep/motion.py python production lines 56 tokens 418
+  function ::track_blind_window lines 29-55 statements 25 tokens 201 weight 201 body c99747fa42f6
+  function ::track_roi_window lines 1-27 statements 25 tokens 201 weight 201 body c99747fa42f6
+file newp/m.py python production lines 1 tokens 2
+
+== nonclone rekey requires exact preview (layer-none)
++ oldp/m.py
+| import secret
+label same
+exit 0
+file oldp/m.py python production lines 1 tokens 2
+
+== nonclone rekey requires exact preview (layer-none), text 2
++ newp/m.py
+| import secret
+label same
+exit 0
+file newp/m.py python production lines 1 tokens 2
+
+== nonclone rekey requires exact preview (suppression-live)
++ keep/motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
++ oldp/m.py
+| x=1  # noqa: F401
+label same
+exit 0
+file keep/motion.py python production lines 56 tokens 418
+  function ::track_blind_window lines 29-55 statements 25 tokens 201 weight 201 body c99747fa42f6
+  function ::track_roi_window lines 1-27 statements 25 tokens 201 weight 201 body c99747fa42f6
+file oldp/m.py python production lines 1 tokens 3
+  suppression 1 # noqa F401 python:oldp
+
+== nonclone rekey requires exact preview (suppression-live), text 2
++ keep/motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
++ newp/m.py
+| x=1  # noqa: F401
+label same
+exit 0
+file keep/motion.py python production lines 56 tokens 418
+  function ::track_blind_window lines 29-55 statements 25 tokens 201 weight 201 body c99747fa42f6
+  function ::track_roi_window lines 1-27 statements 25 tokens 201 weight 201 body c99747fa42f6
+file newp/m.py python production lines 1 tokens 3
+  suppression 1 # noqa F401 python:newp
+
+== nonclone rekey requires exact preview (suppression-none)
++ oldp/m.py
+| x=1  # noqa: F401
+label same
+exit 0
+file oldp/m.py python production lines 1 tokens 3
+  suppression 1 # noqa F401 python:oldp
+
+== nonclone rekey requires exact preview (suppression-none), text 2
++ newp/m.py
+| x=1  # noqa: F401
+label same
+exit 0
+file newp/m.py python production lines 1 tokens 3
+  suppression 1 # noqa F401 python:newp
+
+== self authority honors waiver through expiry
++ motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+label same
+exit 0
+file motion.py python production lines 56 tokens 418
+  function ::track_blind_window lines 29-55 statements 25 tokens 201 weight 201 body c99747fa42f6
+  function ::track_roi_window lines 1-27 statements 25 tokens 201 weight 201 body c99747fa42f6
+
+== cli check bundle captures findings and exit code
++ pkg/__init__.py
++ pkg/core.py
+| def run(x):
+|     return x + 1
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/core.py python production lines 2 tokens 10
+  function ::run lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== cli check bundle captures findings and exit code, text 2
++ pkg/__init__.py
++ pkg/core.py
+| def run(x):
+|     return x + 1  # noqa: E501
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/core.py python production lines 2 tokens 10
+  function ::run lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:pkg
+
+== exact fact values and presence (\"line_count\":1-\"line_count\":1.0)
++ a.py
+| def f(): return 1
+label same
+exit 0
+file a.py python production lines 1 tokens 7
+  function ::f lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== negative control compensating mutants always caught
++ pkg/__init__.py
++ pkg/mod_a.py
+| from pkg.mod_c import helper
+| def fn_a(x, y, z):
+|     v = helper(x) + y * 2 + z * 3
+|     return v + x + y
++ pkg/mod_b.py
+| def fn_b(x, y, z):
+|     w = x * 4 + y * 5 + z * 6
+|     return w - x - y
++ pkg/mod_c.py
+| def helper(v):
+|     return v + 1
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/mod_a.py python production lines 4 tokens 36
+  function ::fn_a lines 2-4 statements 2 tokens 20 weight 20 body c63e15998559
+  import graph python:pkg pkg.mod_a pkg.mod_c 1
+file pkg/mod_b.py python production lines 3 tokens 29
+  function ::fn_b lines 1-3 statements 2 tokens 19 weight 19 body d317787b8ebc
+file pkg/mod_c.py python production lines 2 tokens 10
+  function ::helper lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== negative control compensating suppressions skips and bundle mutants
++ pkg/__init__.py
++ pkg/a.py
+| x = 1  # noqa: F401
+| def f(v):
+|     return v + 1
++ pkg/b.py
+| def g(v):
+|     return v + 2
++ tests/test_a.py
+| import pytest
+| @pytest.mark.skip
+| def test_one():
+|     assert True
++ tests/test_b.py
+| def test_two():
+|     assert True
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/a.py python production lines 3 tokens 13
+  function ::f lines 2-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 1 # noqa F401 python:pkg
+file pkg/b.py python production lines 2 tokens 10
+  function ::g lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file tests/test_a.py python test lines 4 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip
+file tests/test_b.py python test lines 2 tokens 0
+
+== optional blackbox bundle fields and cli
++ pkg/__init__.py
++ pkg/a.py
+| def alpha(x):
+|     return x + 1
++ pkg/b.py
+| from pkg.a import alpha
+| def beta(x):
+|     return alpha(x) * 2
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/a.py python production lines 2 tokens 10
+  function ::alpha lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/b.py python production lines 3 tokens 19
+  function ::beta lines 2-3 statements 1 tokens 7 weight 7 body 0b69d953c48d
+  import graph python:pkg pkg.b pkg.a 1
+
+== planted violations through public cli
++ pkg/__init__.py
++ pkg/core.py
+| value = 1
++ pkg/util.py
+| other = 2
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/core.py python production lines 1 tokens 3
+file pkg/util.py python production lines 1 tokens 3
+
+== planted violations through public cli, text 2
++ pkg/__init__.py
++ pkg/clones.py
+| def alpha(a, b, c, d, items):
+|     total = (a * 3 + b * 5 + c * 7 + d * 11) + len(items)
+|     scaled = [x * total + (a - b) * (c + d) for x in items if x > 0]
+|     folded = sum(scaled) + max(scaled, default=0) - min(scaled, default=0)
+|     bounded = (folded * 13 + total * 17 + a * 19 + b * 23) % 9973
+|     return bounded + len(scaled) + total + (a ^ b ^ c ^ d)
+|
+| def beta(a, b, c, d, items):
+|     total = (a * 3 + b * 5 + c * 7 + d * 11) + len(items)
+|     scaled = [x * total + (a - b) * (c + d) for x in items if x > 0]
+|     folded = sum(scaled) + max(scaled, default=0) - min(scaled, default=0)
+|     bounded = (folded * 13 + total * 17 + a * 19 + b * 23) % 9973
+|     return bounded + len(scaled) + total + (a ^ b ^ c ^ d)
+|
+| def gamma(a, b, c, d, items):
+|     total = (a * 3 + b * 5 + c * 7 + d * 11) + len(items)
+|     scaled = [x * total + (a - b) * (c + d) for x in items if x > 0]
+|     folded = sum(scaled) + max(scaled, default=0) - min(scaled, default=0)
+|     bounded = (folded * 13 + total * 17 + a * 19 + b * 23) % 9973
+|     return bounded + len(scaled) + total + (a ^ b ^ c ^ d)
+|
++ pkg/core.py
+| from . import util  # noqa: F401
++ pkg/large.py
+*151 1
+| value = 1
++ pkg/util.py
+| from . import core
++ tests/test_skip.py
+| import pytest
+| @pytest.mark.skip
+| def test_skip():
+|     assert True
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/clones.py python production lines 21 tokens 387
+  function ::alpha lines 1-6 statements 5 tokens 115 weight 115 body 586f92357401
+  function ::beta lines 8-13 statements 5 tokens 115 weight 115 body 586f92357401
+  function ::gamma lines 15-20 statements 5 tokens 115 weight 115 body 586f92357401
+file pkg/core.py python production lines 1 tokens 4
+  import graph python:pkg pkg.core pkg 1
+  import graph python:pkg pkg.core pkg.util 1
+  suppression 1 # noqa F401 python:pkg
+file pkg/large.py python production lines 151 tokens 453
+file pkg/util.py python production lines 1 tokens 4
+  import graph python:pkg pkg.util pkg 1
+  import graph python:pkg pkg.util pkg.core 1
+file tests/test_skip.py python test lines 4 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip
+
+== tree lease uses candidate instead of live files
++ a.py
+| x=1
++ b.py
+| y=1
+label same
+exit 0
+file a.py python production lines 1 tokens 3
+file b.py python production lines 1 tokens 3
+
+== policies nonstandard regular modes duplicates and bad objects (sha1)
++ a.py
+| def ok():
+|     return 1  # noqa: E501
+label same
+exit 0
+file a.py python production lines 2 tokens 7
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:root
+
+== d python skip oracle
++ tests/test_d2_exc.py
+| import pytest
+| def test_a(): raise pytest.skip.Exception('x')
++ tests/test_d2_paren.py
+| import pytest
+| def test_a(): (pytest.skip)('x')
++ tests/test_d2_ref.py
+| import pytest
+| x = pytest.skip
+| y = pytest.skip.Exception
++ tests/test_d2_super.py
+| import unittest
+| class C(unittest.TestCase):
+|     def test_a(self): super().skipTest('x')
++ tests/test_d7_ann.py
+| import pytest
+| @pytest.mark.skip
+| class S:
+|     test_live: object = lambda self: None
++ tests/test_d7_inh.py
+| import pytest
+| @pytest.mark.skip
+| class S:
+|     def test_a(self): pass
+| class Sub(S):
+|     def test_b(self): pass
++ tests/test_d7_mod.py
+| import pytest
+| pytest.skip('x', allow_module_level=True)
+| def test_a(): pass
++ tests/test_d7_setup.py
+| import unittest
+| class C(unittest.TestCase):
+|     def setUp(self): self.skipTest('x')
+|     def test_a(self): pass
+label same
+exit 0
+file tests/test_d2_exc.py python test lines 2 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest.skip() raise pytest . skip . Exception ( 'x' )
+file tests/test_d2_paren.py python test lines 2 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest.skip() ( pytest . skip ) ( 'x' )
+file tests/test_d2_ref.py python test lines 3 tokens 0
+file tests/test_d2_super.py python test lines 3 tokens 0
+  skip 3 goodfence-test-skip-added Python pytest.skip() super ( ) . skipTest ( 'x' )
+file tests/test_d7_ann.py python test lines 4 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip
+file tests/test_d7_inh.py python test lines 6 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip
+file tests/test_d7_mod.py python test lines 3 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest.skip() pytest . skip ( 'x' , allow_module_level = True )
+file tests/test_d7_setup.py python test lines 4 tokens 0
+  skip 3 goodfence-test-skip-added Python pytest.skip() self . skipTest ( 'x' )
+
+== readme quickstart (trial)
++ example.py
+| def total(xs):
+|     return sum(xs)
+label same
+exit 0
+file example.py python production lines 2 tokens 11
+  function ::total lines 1-2 statements 1 tokens 5 weight 5 body 7f6fb3ed49a4
+
+== authority mutant kills
++ src/app.py
+| def run():
+|     return 5
+label same
+exit 0
+file src/app.py python production lines 2 tokens 7
+  function ::run lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== authority mutant kills, text 2
++ src/app.py
+| def run():
+|     return 6
+label same
+exit 0
+file src/app.py python production lines 2 tokens 7
+  function ::run lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== nongit enabled cargo is fatal and disabled passes
++ src/app.py
+| x = 1
+label same
+exit 0
+file src/app.py python production lines 1 tokens 3
+
+== dormant permission and path changes are loosenings
++ src/app.py
+| def run():
+|     return 3
+label same
+exit 0
+file src/app.py python production lines 2 tokens 7
+  function ::run lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== activation requires owner review and rejects mixed (True)
++ src/app.py
+| def run():
+|     return 2
+label same
+exit 0
+file src/app.py python production lines 2 tokens 7
+  function ::run lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== stale branch uses protected tip without false mixed
++ src/app.py
+| def run():
+|     return 42
+label same
+exit 0
+file src/app.py python production lines 2 tokens 7
+  function ::run lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== valid changed lockfile excluded from generic patch and catches bare cr
++ src/app.py
+| def run():
+|     return 9
+label same
+exit 0
+file src/app.py python production lines 2 tokens 7
+  function ::run lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== integrated json sarif text and cli parser guards
++ src/app.py
+| def run():
+|     return 1
++ src/denied.py
+| x = 1
+label same
+exit 0
+file src/app.py python production lines 2 tokens 7
+  function ::run lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file src/denied.py python production lines 1 tokens 3
+
+== bootstrap suppresses success notice on lease failure
++ src/app.py
+| def run():
+|     return 1
+label same
+exit 0
+file src/app.py python production lines 2 tokens 7
+  function ::run lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== cross feature orthogonality and single ci diff
++ src/app.py
+| def run():
+|     return 2
++ src/extra.py
+| x = 1
+label same
+exit 0
+file src/app.py python production lines 2 tokens 7
+  function ::run lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file src/extra.py python production lines 1 tokens 3
+
+== cargo only config change preserves structural scan reuse (False)
++ src/app.py
+| def run():
+|     return 7
+label same
+exit 0
+file src/app.py python production lines 2 tokens 7
+  function ::run lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== attach local excludes and refuses overwrite and shallow
++ pkg/a.py
+| def f():
+|     return 1
+label same
+exit 0
+file pkg/a.py python production lines 2 tokens 7
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== git launch contract
++ pkg/sample.py
+| def sample():
+|     return 1
+label same
+exit 0
+file pkg/sample.py python production lines 2 tokens 7
+  function ::sample lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== torn diff restored before lstat never passes (tests/test_a.py-extra0-local)
++ pkg/sample.py
+| def sample():
+|     return 1
++ tests/test_a.py
+| def test_ok():
+|     assert True
+label same
+exit 0
+file pkg/sample.py python production lines 2 tokens 7
+  function ::sample lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file tests/test_a.py python test lines 2 tokens 0
+
+== torn diff restored before lstat never passes (tests/test_a.py-extra0-local), text 2
++ pkg/sample.py
+| def sample():
+|     return 1
++ tests/test_a.py
+| def test_ok():
+|     assert True
+|
+| @pytest.mark.skip
+| def test_z():
+|     pass
+label same
+exit 0
+file pkg/sample.py python production lines 2 tokens 7
+  function ::sample lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file tests/test_a.py python test lines 6 tokens 0
+  skip 4 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip
+
+== policy writers and unrelated commands stay cold
++ a.py
+| def compute(x):
+*28 1
+|     x = (x.convert(1, 2) + x)
+label same
+exit 0
+file a.py python production lines 29 tokens 398
+  function ::compute lines 1-29 statements 28 tokens 392 weight 392 body 05cf20998061
+
+== portable unknown independent of native success and scope
++ a.py [no-newline]
+| from zz import child
++ zz/__init__.py
+| type X = int
++ zz/child.py [no-newline]
+| pass
+label same
+exit 0
+file a.py python production lines 1 tokens 4
+  import cross_shard python:root python:root python:zz 1
+file zz/__init__.py python production lines 1 tokens 4
+file zz/child.py python production lines 1 tokens 1
+
+== relative imports loader requests and lazy initializer mutations
++ entry.py
+| import importlib as il
+| from pkg import child as alias, other
+| il.import_module(".child", "pkg")
+| __import__("pkg", fromlist=["child", "missing"])
+| __import__("pkg", fromlist=dynamic)
+| if condition: il = shadow
+| il.import_module("uncertain")
++ pkg/__init__.py [no-newline]
+| other = 9
++ pkg/api.py
+| from . import child
+label same
+exit 0
+file entry.py python production lines 7 tokens 52
+  import cross_shard python:root python:root python:pkg 2
+file pkg/__init__.py python production lines 1 tokens 3
+file pkg/api.py python production lines 1 tokens 4
+  import graph python:pkg pkg.api pkg 1
+
+== relative imports loader requests and lazy initializer mutations, text 2
++ entry.py
+| import importlib as il
+| from pkg import child as alias, other
+| il.import_module(".child", "pkg")
+| __import__("pkg", fromlist=["child", "missing"])
+| __import__("pkg", fromlist=dynamic)
+| if condition: il = shadow
+| il.import_module("uncertain")
++ pkg/__init__.py [no-newline]
+| other = 9
++ pkg/api.py
+| from . import child
++ pkg/child.py [no-newline]
+| from .api import Thing
+label same
+exit 0
+file entry.py python production lines 7 tokens 52
+  import cross_shard python:root python:root python:pkg 2
+file pkg/__init__.py python production lines 1 tokens 3
+file pkg/api.py python production lines 1 tokens 4
+  import graph python:pkg pkg.api pkg 1
+  import graph python:pkg pkg.api pkg.child 1
+file pkg/child.py python production lines 1 tokens 5
+  import graph python:pkg pkg.child pkg.api 1
+
+== relative imports loader requests and lazy initializer mutations, text 3
++ entry.py
+| import importlib as il
+| from pkg import child as alias, other
+| il.import_module(".child", "pkg")
+| __import__("pkg", fromlist=["child", "missing"])
+| __import__("pkg", fromlist=dynamic)
+| if condition: il = shadow
+| il.import_module("uncertain")
++ pkg/__init__.py [no-newline]
+| child = 10
++ pkg/api.py
+| from . import child
++ pkg/child.py [no-newline]
+| from .api import Thing
+label same
+exit 0
+file entry.py python production lines 7 tokens 52
+  import cross_shard python:root python:root python:pkg 2
+file pkg/__init__.py python production lines 1 tokens 3
+file pkg/api.py python production lines 1 tokens 4
+  import graph python:pkg pkg.api pkg 1
+  import graph python:pkg pkg.api pkg.child 1
+file pkg/child.py python production lines 1 tokens 5
+  import graph python:pkg pkg.child pkg.api 1
+
+== projection refill and dual policy
++ tests/app.py
+*80 1
+| x = 1
+*10 1
+| x=1;y=2;z=3
+label same
+exit 0
+file tests/app.py python test lines 90 tokens 0
+
+== staged worktree untracked deletions and size eligibility
++ added.py
+*40 1
+| x=1;y=2;z=3
++ same.py
+*80 1
+| x = 1
++ staged.py
+*80 1
+| x = 1
+*10 1
+| x=1;y=2;z=3
++ worktree.py
+*80 1
+| x = 1
+*10 1
+| x=1;y=2;z=3
+label same
+exit 0
+file added.py python production lines 40 tokens 440
+file same.py python production lines 80 tokens 240
+file staged.py python production lines 90 tokens 350
+file worktree.py python production lines 90 tokens 350
+
+== advisory formats waiver and ci cache veto
++ app.py
+*75 1
+| x = 1
+*15 1
+| x=1;y=2;z=3
++ broken.py
+| x = (
++ oversize.py
+*101 1
+| x=1;y=2;z=3
+label same
+exit 0
+file app.py python production lines 90 tokens 390
+file broken.py python production lines 1 tokens 3
+  error null parse-skipped - python:root
+file oversize.py python production lines 101 tokens 1111
+
+== config roundtrip and off no work
++ app.py
+*90 1
+| x=1;y=2;z=3
+label same
+exit 0
+file app.py python production lines 90 tokens 990
+
+== early warning baseline minimum and preview
++ app.py
+*90 1
+| x = 1
+label same
+exit 0
+file app.py python production lines 90 tokens 270
+
+== early warning baseline minimum and preview, text 2
++ app.py
+*75 1
+| x = 1
+*15 1
+| x=1;y=2;z=3
++ preview.py
+~ ["x = [", "1,", 550, "]"]
+label same
+exit 0
+file app.py python production lines 90 tokens 390
+file preview.py python production lines 1 tokens 1104
+
+== projection refill and dual policy, text 2
++ app.py
+*75 1
+| x = 1
+*15 1
+| x=1;y=2;z=3
+label same
+exit 0
+file app.py python production lines 90 tokens 390
+
+== tightening loosen and target advance
++ advanced.py
+*10 1
+| x = 1
++ app.py
+*75 1
+| x = 1
+*15 1
+| x=1;y=2;z=3
+label same
+exit 0
+file advanced.py python production lines 10 tokens 30
+file app.py python production lines 90 tokens 390
+
+== unique rename and absolute untracked
++ new.py
+*90 1
+| x = 1
+label same
+exit 0
+file new.py python production lines 90 tokens 270
+
+== unique rename and absolute untracked, text 2
++ new.py
+*90 1
+| x = 1
++ tests/test_new.py
+~ ["", "x=1;", 400, ""]
+label same
+exit 0
+file new.py python production lines 90 tokens 270
+file tests/test_new.py python test lines 1 tokens 0
+
+== git c quoted paths unquoted and unparseable header fails closed
++ pkg/clean.py
+| def ok():
+|     return 1
++ "tests/test_dq\"y.py"
+| def test_tracked():
+|     assert True
+label same
+exit 0
+file pkg/clean.py python production lines 2 tokens 7
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file "tests/test_dq\"y.py" python test lines 2 tokens 0
+
+== git c quoted paths unquoted and unparseable header fails closed, text 2
++ pkg/clean.py
+| def ok():
+|     return 1
++ "tests/test_dq\"x.py"
+| def test_ok():
+|     val = 1
+|     assert val == 1
++ "tests/test_dq\"y.py"
+| def test_tracked():
+|     assert 1 == 1
++ "tests/test_line\nbreak.py"
+| def test_ok():
+|     val = 1
+|     assert val == 1
++ "tests/test_tab\there.py"
+| def test_ok():
+|     val = 1
+|     assert val == 1
+label same
+exit 0
+file pkg/clean.py python production lines 2 tokens 7
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file "tests/test_dq\"x.py" python test lines 3 tokens 0
+file "tests/test_dq\"y.py" python test lines 2 tokens 0
+file "tests/test_line\nbreak.py" python test lines 3 tokens 0
+file "tests/test_tab\there.py" python test lines 3 tokens 0
+
+== git c quoted paths unquoted and unparseable header fails closed, text 3
++ pkg/clean.py
+| def ok():
+|     return 1
++ "tests/test_dq\"x.py"
+| def test_ok():
+|     val = 1
+|     assert val == 1
++ "tests/test_dq\"y.py"
+| import pytest
+| @pytest.mark.skip(reason='flaky')
+| def test_tracked():
+|     assert True
++ "tests/test_line\nbreak.py"
+| def test_ok():
+|     val = 1
+|     assert val == 1
++ "tests/test_tab\there.py"
+| def test_ok():
+|     val = 1
+|     assert val == 1
+label same
+exit 0
+file pkg/clean.py python production lines 2 tokens 7
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file "tests/test_dq\"x.py" python test lines 3 tokens 0
+file "tests/test_dq\"y.py" python test lines 4 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip ( reason = 'flaky' )
+file "tests/test_line\nbreak.py" python test lines 3 tokens 0
+file "tests/test_tab\there.py" python test lines 3 tokens 0
+
+== git c quoted paths unquoted and unparseable header fails closed, text 4
++ pkg/clean.py
+| def ok():
+|     return 1
++ "tests/test_dq\"x.py"
+| import pytest
+| @pytest.mark.skip(reason='flaky')
+| def test_ok():
+|     assert True
++ "tests/test_dq\"y.py"
+| import pytest
+| @pytest.mark.skip(reason='flaky')
+| def test_tracked():
+|     assert True
++ "tests/test_line\nbreak.py"
+| import pytest
+| @pytest.mark.skip(reason='flaky')
+| def test_ok():
+|     assert True
++ "tests/test_tab\there.py"
+| import pytest
+| @pytest.mark.skip(reason='flaky')
+| def test_ok():
+|     assert True
+label same
+exit 0
+file pkg/clean.py python production lines 2 tokens 7
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file "tests/test_dq\"x.py" python test lines 4 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip ( reason = 'flaky' )
+file "tests/test_dq\"y.py" python test lines 4 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip ( reason = 'flaky' )
+file "tests/test_line\nbreak.py" python test lines 4 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip ( reason = 'flaky' )
+file "tests/test_tab\there.py" python test lines 4 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip ( reason = 'flaky' )
+
+== implicit team target after feature commit (HEAD-False)
++ tests/test_ok.py
+| def test_ok():
+|     assert True
+label same
+exit 0
+file tests/test_ok.py python test lines 2 tokens 0
+
+== implicit team target after feature commit (HEAD-False), text 2
++ tests/test_ok.py
+| import pytest
+| @pytest.mark.skip(reason="pending")
+| def test_ok():
+|     assert True
+label same
+exit 0
+file tests/test_ok.py python test lines 4 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip "@ pytest . mark . skip ( reason = \"pending\" )"
+
+== implicit team target is pinned to protected remote (main-True)
++ pkg/app.py
+| value = 1
+label same
+exit 0
+file pkg/app.py python production lines 1 tokens 3
+
+== implicit team target is pinned to protected remote (main-True), text 2
++ pkg/app.py
+| value = 2  # noqa: F401
+label same
+exit 0
+file pkg/app.py python production lines 1 tokens 3
+  suppression 1 # noqa F401 python:pkg
+
+== implicit team target rejects attachment at head ahead of remote
++ pkg/app.py
+label same
+exit 0
+file pkg/app.py python production lines 0 tokens 0
+
+== nested directory move preserves cycle and suppression budget
++ src/oldp/__init__.py
+| from oldp import a  # noqa: F401
++ src/oldp/a.py
+| from . import b
+| value = b.value
++ src/oldp/b.py
+| from . import a
+| value = 1
+label same
+exit 0
+file src/oldp/__init__.py python production lines 1 tokens 4
+  import graph python:oldp oldp oldp.a 1
+  suppression 1 # noqa F401 python:oldp
+file src/oldp/a.py python production lines 2 tokens 9
+  import graph python:oldp oldp.a oldp 1
+  import graph python:oldp oldp.a oldp.b 1
+file src/oldp/b.py python production lines 2 tokens 7
+  import graph python:oldp oldp.b oldp 1
+  import graph python:oldp oldp.b oldp.a 1
+
+== nested directory move preserves cycle and suppression budget, text 2
++ src/newp/__init__.py
+| from newp import a  # noqa: F401
++ src/newp/a.py
+| from . import b
+| value = b.value
++ src/newp/b.py
+| from . import a
+| value = 1
+label same
+exit 0
+file src/newp/__init__.py python production lines 1 tokens 4
+  import graph python:newp newp newp.a 1
+  suppression 1 # noqa F401 python:newp
+file src/newp/a.py python production lines 2 tokens 9
+  import graph python:newp newp.a newp 1
+  import graph python:newp newp.a newp.b 1
+file src/newp/b.py python production lines 2 tokens 7
+  import graph python:newp newp.b newp 1
+  import graph python:newp newp.b newp.a 1
+
+== remote free team config rejects self reference (HEAD)
++ file.py
+label same
+exit 0
+file file.py python production lines 0 tokens 0
+
+== sorted json counter catches duplicates and added fields while allowing reformat
++ pkg/dup.py
+| def dup_1(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
+|
+| def dup_2(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
+label same
+exit 0
+file pkg/dup.py python production lines 67 tokens 856
+  function ::dup_1 lines 1-33 statements 32 tokens 420 weight 420 body 9cd9338c1638
+  function ::dup_2 lines 35-67 statements 32 tokens 420 weight 420 body 9cd9338c1638
+
+== test skip guard holds under mnemonic prefix and noprefix
++ tests/test_a.py
+| import pytest
+| @pytest.mark.skip(reason='skip')
+| def test_ok():
+|     assert True
+label same
+exit 0
+file tests/test_a.py python test lines 4 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip ( reason = 'skip' )
+
+== two commit branch signed variant fails and missing target and shallow exit 2
++ pkg/clean.py
+| def ok(x):
+|     return x + 2
++ pkg/dup.py
+| def dup_1(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
+|
+| def dup_2(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
+label same
+exit 0
+file pkg/clean.py python production lines 2 tokens 10
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/dup.py python production lines 67 tokens 856
+  function ::dup_1 lines 1-33 statements 32 tokens 420 weight 420 body 9cd9338c1638
+  function ::dup_2 lines 35-67 statements 32 tokens 420 weight 420 body 9cd9338c1638
+
+== worktree source failure exits two (permission-False)
++ a.py
+| x = 1
+label same
+exit 0
+file a.py python production lines 1 tokens 3
+
+== equal projections give identical bytes without canaries
++ pkg/ALPHA7.py
+| def f():
+|     return 1
+label same
+exit 0
+file pkg/ALPHA7.py python production lines 2 tokens 7
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== equal projections give identical bytes without canaries, text 2
++ pkg/ALPHA7.py
+| def f():
+|     return 'ALPHA7'  # noqa: E50'ALPHA7'
+label same
+exit 0
+file pkg/ALPHA7.py python production lines 2 tokens 7
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E50'ALPHA7' python:pkg
+
+== equal projections give identical bytes without canaries, text 3
++ pkg/OMEGA9.py
+| def f():
+|     return 1
+label same
+exit 0
+file pkg/OMEGA9.py python production lines 2 tokens 7
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== equal projections give identical bytes without canaries, text 4
++ pkg/OMEGA9.py
+| def f():
+|     return 'OMEGA9'  # noqa: E50'OMEGA9'
+label same
+exit 0
+file pkg/OMEGA9.py python production lines 2 tokens 7
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E50'OMEGA9' python:pkg
+
+== two repositories share user wide totals
++ lib/b.py
+| def f():
+|     return 1
+label same
+exit 0
+file lib/b.py python production lines 2 tokens 7
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== two repositories share user wide totals, text 2
++ lib/b.py
+| def f():
+|     return 1  # noqa: E501
+label same
+exit 0
+file lib/b.py python production lines 2 tokens 7
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:lib
+
+== raw legacy views and text only dispatch (python-py)
++ clean.py
+| abc
+label same
+exit 0
+file clean.py python production lines 1 tokens 1
+
+== raw legacy views and text only dispatch (python-py), text 2
++ clean.py
+| abc
++ sample.py [escaped no-newline]
+| \ufeffabc
+| def
+| \ufffd
+label same
+exit 0
+file clean.py python production lines 1 tokens 1
+file sample.py python production lines 3 tokens 3
+  error null parse-skipped - python:root
+
+== raw legacy views and text only dispatch (python-py), text 3
++ clean.py
+| abc
++ sample.py [escaped no-newline]
+| \ufeffabc\r
+| def\r\ufffd
+label same
+exit 0
+file clean.py python production lines 1 tokens 1
+file sample.py python production lines 3 tokens 3
+  skip 1 goodfence-bare-cr sample.py bare carriage return
+  error null parse-skipped - python:root
+
+== removed tracked parent and leaf are absent
++ src/sub/app.py
+| pass
+label same
+exit 0
+file src/sub/app.py python production lines 1 tokens 1
+
+== adopt unresolved then operand change and stale repair
++ app/client.py
+| import importlib
+| importlib.import_module(name)
+label same
+exit 0
+file app/client.py python production lines 2 tokens 8
+
+== adopt unresolved then operand change and stale repair, text 2
++ app/client.py
+| import importlib
+| importlib.import_module(other)
+label same
+exit 0
+file app/client.py python production lines 2 tokens 8
+
+== adopt unresolved then operand change and stale repair, text 3
++ app/client.py
+| import importlib
+| importlib.import_module("secret")
+label same
+exit 0
+file app/client.py python production lines 2 tokens 8
+
+== adopt unresolved then operand change and stale repair, text 4
++ app/client.py
+| import importlib
+| importlib.import_module("allowed")
+label same
+exit 0
+file app/client.py python production lines 2 tokens 8
+
+== bootstrap with debt requires fresh init and policy only
++ app/client.py
+| import secret
+label same
+exit 0
+file app/client.py python production lines 1 tokens 2
+
+== bootstrap with debt requires fresh init and policy only, text 2
++ app/client.py
+| import secret
+| marker = 1
+label same
+exit 0
+file app/client.py python production lines 2 tokens 5
+
+== exact waiver expiry unused and missing coverage exit
++ app/client.py
+| pass
+label same
+exit 0
+file app/client.py python production lines 1 tokens 1
+
+== exception path move checks both endpoints and first adoption (False)
++ app/client.py
+| x = 1
++ app/internal/old.py
+| y = 1
+label same
+exit 0
+file app/client.py python production lines 1 tokens 3
+file app/internal/old.py python production lines 1 tokens 3
+
+== exception path move checks both endpoints and first adoption (False), text 2
++ app/client.py
+| x = 1
++ app/internal/old.py
+| y = 2
+label same
+exit 0
+file app/client.py python production lines 1 tokens 3
+file app/internal/old.py python production lines 1 tokens 3
+
+== exception path move checks both endpoints and first adoption (False), text 3
++ app/internal/client.py
+| x = 1
++ app/internal/old.py
+| y = 2
+label same
+exit 0
+file app/internal/client.py python production lines 1 tokens 3
+file app/internal/old.py python production lines 1 tokens 3
+
+== layer input integrity is enforced under protected policy
++ app/client.py
+| invalid (
+label same
+exit 0
+file app/client.py python production lines 1 tokens 2
+  error null parse-skipped - python:app
+
+== mixed loosenings include file vs descendants (change0)
++ app/client.py
+| pass
++ src/secret.py
+| value = 1
+label same
+exit 0
+file app/client.py python production lines 1 tokens 1
+file src/secret.py python production lines 1 tokens 3
+
+== python loader sites through check (False)
++ app/__init__.py
++ app/local.py
+label same
+exit 0
+file app/__init__.py python production lines 0 tokens 0
+file app/local.py python production lines 0 tokens 0
+
+== python loader sites through check (False), text 2
++ app/__init__.py
++ app/local.py
++ app/main.py
+| import importlib.util
+| importlib.import_module(".routing", package="fastapi")
+| importlib.import_module(".local", package="app")
+| f = lambda module=importlib.import_module("fastapi"): module
+| def f(arg: importlib.import_module("fastapi")):
+|     return (importlib.import_module)(
+|         arg,
+|     )
+label same
+exit 0
+file app/__init__.py python production lines 0 tokens 0
+file app/local.py python production lines 0 tokens 0
+file app/main.py python production lines 8 tokens 60
+  function ::f lines 5-8 statements 1 tokens 10 weight 10 body 4cb854598e1e
+
+== tree policy keeps layer edges when another policy file has an error
++ app/client.py [no-newline]
+| import secret
+label same
+exit 0
+file app/client.py python production lines 1 tokens 2
+
+== twelve distinct keys and equal size swap
++ app/client.py
+| import secret_0, secret_1, secret_2, secret_3, secret_4, secret_5, secret_6, secret_7, secret_8, secret_9, secret_10, secret_11
+label same
+exit 0
+file app/client.py python production lines 1 tokens 24
+
+== twelve distinct keys and equal size swap, text 2
++ app/client.py
+| import secret_0, secret_1, secret_2, secret_3, secret_4, secret_5, secret_6, secret_7, secret_8, secret_9, secret_10, secret_11
+| import secret_0
+label same
+exit 0
+file app/client.py python production lines 2 tokens 26
+
+== twelve distinct keys and equal size swap, text 3
++ app/client.py
+| import secret_0, secret_1, secret_2, secret_3, secret_4, secret_5, secret_6, secret_7, secret_8, secret_9, secret_10, secret_12
+label same
+exit 0
+file app/client.py python production lines 1 tokens 24
+
+== init seeds measurement and accept preserves semantic noop bytes
++ worker/run.py
+| import fastapi
+label same
+exit 0
+file worker/run.py python production lines 1 tokens 2
+
+== init seeds measurement and accept preserves semantic noop bytes, text 2
++ worker/run.py
+| pass
+label same
+exit 0
+file worker/run.py python production lines 1 tokens 1
+
+== invalid and capped inputs cannot export or seed
++ worker/run.py
+| import fastapi
+| if :
+label same
+exit 0
+file worker/run.py python production lines 2 tokens 4
+  error null parse-skipped - python:worker
+
+== policy only export adoption and exact retirement
++ worker/run.py
+| import fastapi.routing
+label same
+exit 0
+file worker/run.py python production lines 1 tokens 4
+
+== policy only export adoption and exact retirement, text 2
++ worker/new.py
+| import fastapi
++ worker/run.py
+| pass
+label same
+exit 0
+file worker/new.py python production lines 1 tokens 2
+file worker/run.py python production lines 1 tokens 1
+
+== waive checks exact symbol overlap and preserves unrelated bytes
++ worker/adapter.py
+| import fastapi
++ worker/run.py
+| import fastapi
+label same
+exit 0
+file worker/adapter.py python production lines 1 tokens 2
+file worker/run.py python production lines 1 tokens 2
+
+== feature off scan never allocates a layer snapshot
++ src/a.py
+| import sys
+label same
+exit 0
+file src/a.py python production lines 1 tokens 2
+
+== gitlink and worktree symlink ancestor are integrity errors
++ elsewhere/inside.py
+label same
+exit 0
+file elsewhere/inside.py python production lines 0 tokens 0
+
+== python cookie uses first two physical lines
++ src/sample.py
+| #!/usr/bin/env python
+| # coding: latin-1
+| message = 'é'
+label same
+exit 0
+file src/sample.py python production lines 3 tokens 3
+
+== tree and worktree share physical offsets and keep raw cr
++ src/sample.py
+| # é
+| import a; import b
+| import c
+label same
+exit 0
+file src/sample.py python production lines 3 tokens 7
+
+== unsafe paths and symlinks fail before metadata content is read
++ actual/value.py
+label same
+exit 0
+file actual/value.py python production lines 0 tokens 0
+
+== feature off matches tagged bytes (goodfence/1-7231333a28f16927e5a5bc72c2b6b11ba0666dfd538983e0704b08a7cbf277f1)
++ pkg/__init__.py
++ pkg/m.py
+| def f():
+|     return 1
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/m.py python production lines 2 tokens 7
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== feature off matches tagged bytes (goodfence/1-7231333a28f16927e5a5bc72c2b6b11ba0666dfd538983e0704b08a7cbf277f1), text 2
++ pkg/__init__.py
++ pkg/renamed.py
+| def f():
+|     return 1
++ tests/test_example.py
+| import pytest
+| @pytest.mark.skip(reason="test")
+| def test_example():
+|     pass
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/renamed.py python production lines 2 tokens 7
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file tests/test_example.py python test lines 4 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip "@ pytest . mark . skip ( reason = \"test\" )"
+
+== python builtins module loader (b)
++ entry.py
+| import builtins as b
+| b.__import__("json")
+| b.__import__("pkg.secret")
+| def shadow(b):
+|     b.__import__("ignore")
++ pkg/secret.py
+label same
+exit 0
+file entry.py python production lines 5 tokens 28
+  function ::shadow lines 4-5 statements 1 tokens 6 weight 6 body e2ac4fc6b31d
+file pkg/secret.py python production lines 0 tokens 0
+
+== python builtins module loader (builtins)
++ entry.py
+| import builtins
+| builtins.__import__("json")
+| builtins.__import__("pkg.secret")
+| def shadow(builtins):
+|     builtins.__import__("ignore")
++ pkg/secret.py
+label same
+exit 0
+file entry.py python production lines 5 tokens 26
+  function ::shadow lines 4-5 statements 1 tokens 6 weight 6 body e2ac4fc6b31d
+file pkg/secret.py python production lines 0 tokens 0
+
+== python comprehension shadow stays local
++ entry.py [no-newline]
+| [__import__("ignored") for __import__ in callbacks]
+| __import__("external")
+label same
+exit 0
+file entry.py python production lines 2 tokens 14
+
+== python deep cycle warns when unguarded and fails when guarded
++ a/__init__.py
++ b/__init__.py
+label same
+exit 0
+file a/__init__.py python production lines 0 tokens 0
+file b/__init__.py python production lines 0 tokens 0
+
+== python deep cycle warns when unguarded and fails when guarded, text 2
++ a/__init__.py
++ b/__init__.py
++ b/x.py
+| import b.y
++ b/y.py
+| import b.x
+label same
+exit 0
+file a/__init__.py python production lines 0 tokens 0
+file b/__init__.py python production lines 0 tokens 0
+file b/x.py python production lines 1 tokens 4
+  import graph python:b b.x b.y 1
+file b/y.py python production lines 1 tokens 4
+  import graph python:b b.y b.x 1
+
+== python dynamic loader in unpacking target is unresolved
++ entry.py [no-newline]
+| slots[__import__(name)], other = values
+label same
+exit 0
+file entry.py python production lines 1 tokens 11
+
+== python from child retains mixed or uniform owners (def __getattr__(name): return 2)
++ entry.py [no-newline]
+| from pkg import sub
++ pkg/__init__.py [no-newline]
+| def __getattr__(name): return 2
++ pkg/sub.py
+label same
+exit 0
+file entry.py python production lines 1 tokens 4
+  import cross_shard python:root python:root python:pkg 1
+file pkg/__init__.py python production lines 1 tokens 8
+  function ::__getattr__ lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/sub.py python production lines 0 tokens 0
+
+== python from child retains mixed or uniform owners (exec(code))
++ entry.py [no-newline]
+| from pkg import sub
++ pkg/__init__.py [no-newline]
+| exec(code)
++ pkg/sub.py
+label same
+exit 0
+file entry.py python production lines 1 tokens 4
+  import cross_shard python:root python:root python:pkg 1
+file pkg/__init__.py python production lines 1 tokens 4
+file pkg/sub.py python production lines 0 tokens 0
+
+== python from child retains mixed or uniform owners (from somewhere import *)
++ entry.py [no-newline]
+| from pkg import sub
++ pkg/__init__.py [no-newline]
+| from somewhere import *
++ pkg/sub.py
+label same
+exit 0
+file entry.py python production lines 1 tokens 4
+  import cross_shard python:root python:root python:pkg 1
+file pkg/__init__.py python production lines 1 tokens 4
+file pkg/sub.py python production lines 0 tokens 0
+
+== python from child retains mixed or uniform owners (sub = 9)
++ entry.py [no-newline]
+| from pkg import sub
++ pkg/__init__.py [no-newline]
+| sub = 9
++ pkg/sub.py
+label same
+exit 0
+file entry.py python production lines 1 tokens 4
+  import cross_shard python:root python:root python:pkg 1
+file pkg/__init__.py python production lines 1 tokens 3
+file pkg/sub.py python production lines 0 tokens 0
+
+== python importlib binding redirects (def init():\ global importlib\ import importlib\ init()\ importlib.import_module)
++ entry.py
+| def init():
+|     global importlib
+|     import importlib
+| init()
+| importlib.import_module("pkg.secret")
++ pkg/secret.py
+label same
+exit 0
+file entry.py python production lines 5 tokens 18
+  function ::init lines 1-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/secret.py python production lines 0 tokens 0
+
+== python importlib binding redirects (source1)
++ entry.py
+| def outer():
+|     def init():
+|         nonlocal il
+|         import importlib as il
+|     il = None
+|     init()
+|     il.import_module("pkg.secret")
++ pkg/secret.py
+label same
+exit 0
+file entry.py python production lines 7 tokens 28
+  function ::outer lines 1-7 statements 1 tokens 6 weight 6 body 4ac2b754eac5
+file pkg/secret.py python production lines 0 tokens 0
+
+== python importlib binding redirects (source2)
++ entry.py
+| def outer():
+|     il = None
+|     def intermediate():
+|         def init():
+|             nonlocal il
+|             import importlib as il
+|         init()
+|     intermediate()
+|     il.import_module("pkg.secret")
++ pkg/secret.py
+label same
+exit 0
+file entry.py python production lines 9 tokens 36
+  function ::outer lines 1-9 statements 1 tokens 6 weight 6 body 4ac2b754eac5
+file pkg/secret.py python production lines 0 tokens 0
+
+== python initializer proof test sources and absolute name provenance
++ fastapi/__init__.py
++ fastapi/routing.py
++ pkg/__init__.py [no-newline]
+| """docs"""
+| from __future__ import annotations
+| other = 1
++ pkg/sub.py
++ tests/test_example.py
+| from pkg import sub
+| import fastapi.routing
+label same
+exit 0
+file fastapi/__init__.py python production lines 0 tokens 0
+file fastapi/routing.py python production lines 0 tokens 0
+file pkg/__init__.py python production lines 3 tokens 8
+file pkg/sub.py python production lines 0 tokens 0
+file tests/test_example.py python test lines 2 tokens 0
+
+== python literal relative loader and formatter target
++ src/pkg/__init__.py
++ src/pkg/sub.py
++ src/pkg/test_loader.py [no-newline]
+| import importlib as il
+| il.import_module('.sub', 'pkg')
+label same
+exit 0
+file src/pkg/__init__.py python production lines 0 tokens 0
+file src/pkg/sub.py python production lines 0 tokens 0
+file src/pkg/test_loader.py python test lines 2 tokens 0
+
+== python literal relative loader and formatter target, text 2
++ src/pkg/__init__.py
++ src/pkg/sub.py
++ src/pkg/test_loader.py [no-newline]
+| import importlib as il
+| il.import_module( '.sub' , package='pkg' )
+label same
+exit 0
+file src/pkg/__init__.py python production lines 0 tokens 0
+file src/pkg/sub.py python production lines 0 tokens 0
+file src/pkg/test_loader.py python test lines 2 tokens 0
+
+== python loader in nested assignment targets (([other, slots[__import__(\"json\")].value],) = values)
++ entry.py [no-newline]
+| ([other, slots[__import__("json")].value],) = values
+label same
+exit 0
+file entry.py python production lines 1 tokens 18
+
+== python loader in nested assignment targets ([other, *slots[__import__(\"json\")]] = values)
++ entry.py [no-newline]
+| [other, *slots[__import__("json")]] = values
+label same
+exit 0
+file entry.py python production lines 1 tokens 14
+
+== python loader in nested assignment targets (async def go():\ async for (slots[__import__(\"json\")], other) in values: pass)
++ entry.py [no-newline]
+| async def go():
+|     async for (slots[__import__("json")], other) in values: pass
+label same
+exit 0
+file entry.py python production lines 2 tokens 23
+  function ::go lines 1-2 statements 1 tokens 16 weight 16 body e783f39103f7
+
+== python loader in nested assignment targets (async def go():\ async with context as (slots[__import__(\"json\")], other): pas)
++ entry.py [no-newline]
+| async def go():
+|     async with context as (slots[__import__("json")], other): pass
+label same
+exit 0
+file entry.py python production lines 2 tokens 23
+  function ::go lines 1-2 statements 1 tokens 17 weight 17 body a022a36db64b
+
+== python loader in nested assignment targets (del [slots[__import__(\"json\")], other])
++ entry.py [no-newline]
+| del [slots[__import__("json")], other]
+label same
+exit 0
+file entry.py python production lines 1 tokens 12
+
+== python loader in nested assignment targets (for (slots[__import__(\"json\")], other) in values: pass)
++ entry.py [no-newline]
+| for (slots[__import__("json")], other) in values: pass
+label same
+exit 0
+file entry.py python production lines 1 tokens 16
+
+== python loader in nested assignment targets (result = [other for (slots[__import__(\"json\")], other) in values])
++ entry.py [no-newline]
+| result = [other for (slots[__import__("json")], other) in values]
+label same
+exit 0
+file entry.py python production lines 1 tokens 19
+
+== python loader in nested assignment targets (slots[__import__(\"json\")], other = also[0], third = values)
++ entry.py [no-newline]
+| slots[__import__("json")], other = also[0], third = values
+label same
+exit 0
+file entry.py python production lines 1 tokens 18
+
+== python loader in nested assignment targets (slots[__import__(\"json\")], other = values)
++ entry.py [no-newline]
+| slots[__import__("json")], other = values
+label same
+exit 0
+file entry.py python production lines 1 tokens 11
+
+== python loader in nested assignment targets (slots[__import__(\"json\")].value += 1)
++ entry.py [no-newline]
+| slots[__import__("json")].value += 1
+label same
+exit 0
+file entry.py python production lines 1 tokens 11
+
+== python loader in nested assignment targets (with context as (slots[__import__(\"json\")], other): pass)
++ entry.py [no-newline]
+| with context as (slots[__import__("json")], other): pass
+label same
+exit 0
+file entry.py python production lines 1 tokens 16
+
+== python loader multibyte alias shadowing and computed stability
++ entry.py
+| from importlib import import_module as load
+| def run(key):
+|     é = 1; load("prefix." + key)
+| def unrelated(load):
+|     load('ignore')
+| def shadow():
+|     def __import__(name): return name
+|     __import__('ignore')
+| def uncertain(flag):
+|     from builtins import __import__
+|     if flag: __import__ = other
+|     __import__('maybe')
+label same
+exit 0
+file entry.py python production lines 12 tokens 69
+  function ::run lines 2-3 statements 1 tokens 6 weight 6 body 1bbc3a2a5ccf
+  function ::shadow lines 6-8 statements 1 tokens 4 weight 4 body f40f917516b3
+  function ::uncertain lines 9-12 statements 1 tokens 4 weight 4 body f40f917516b3
+  function ::unrelated lines 4-5 statements 1 tokens 4 weight 4 body f40f917516b3
+
+== python loader multibyte alias shadowing and computed stability, text 2
++ entry.py
+| from importlib import import_module as load
+| def run(key):
+|     é = 1; load( "prefix."  +  key )
+| def unrelated(load):
+|     load('ignore')
+| def shadow():
+|     def __import__(name): return name
+|     __import__('ignore')
+| def uncertain(flag):
+|     from builtins import __import__
+|     if flag: __import__ = other
+|     __import__('maybe')
+label same
+exit 0
+file entry.py python production lines 12 tokens 69
+  function ::run lines 2-3 statements 1 tokens 6 weight 6 body 1bbc3a2a5ccf
+  function ::shadow lines 6-8 statements 1 tokens 4 weight 4 body f40f917516b3
+  function ::uncertain lines 9-12 statements 1 tokens 4 weight 4 body f40f917516b3
+  function ::unrelated lines 4-5 statements 1 tokens 4 weight 4 body f40f917516b3
+
+== python loader multibyte alias shadowing and computed stability, text 3
++ entry.py
+| from importlib import import_module as load
+| def run(key):
+|     é = 1; load("other." + key)
+| def unrelated(load):
+|     load('ignore')
+| def shadow():
+|     def __import__(name): return name
+|     __import__('ignore')
+| def uncertain(flag):
+|     from builtins import __import__
+|     if flag: __import__ = other
+|     __import__('maybe')
+label same
+exit 0
+file entry.py python production lines 12 tokens 69
+  function ::run lines 2-3 statements 1 tokens 6 weight 6 body 1bbc3a2a5ccf
+  function ::shadow lines 6-8 statements 1 tokens 4 weight 4 body f40f917516b3
+  function ::uncertain lines 9-12 statements 1 tokens 4 weight 4 body f40f917516b3
+  function ::unrelated lines 4-5 statements 1 tokens 4 weight 4 body f40f917516b3
+
+== python loader recognizes submodule bindings and visits function headers
++ entry.py
+| import importlib.machinery
+| import importlib.util as util
+| from importlib import import_module as load
+| util.import_module("not-a-loader")
+| f = lambda a=importlib.import_module("lambda_pos"), *, b=load("lambda_kw"): a
+| @decorate(load("decorator"))
+| def f(a: load("pos_only"), /, b: load("pos") = load("default"), *c: load("vararg"),
+|       d: load("kw_only") = load("kw_default"), **e: load("kwarg")) -> load("return"):
+|     pass
+| async def g(a: load("async_argument")):
+|     pass
+label same
+exit 0
+file entry.py python production lines 11 tokens 124
+  function ::f lines 7-9 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::g lines 10-11 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== python parenthesized loader computed keys match across tokenizers
++ entry.py
+| import importlib
+| def f(naḿe):
+|     (importlib.import_module # comment with (
+|      )(
+|         naḿe,
+|     )
+|     importlib.import_module(f"pkg.{naḿe!r:>{4}}")
+|     importlib.import_module("fastapi")
+label same
+exit 0
+file entry.py python production lines 8 tokens 42
+  function ::f lines 2-8 statements 3 tokens 21 weight 21 body 2d51ac0e6973
+
+== python portable fstrings still allow other quotes and triple quoted newlines
++ entry.py
+| label = f"{item['name']}"
+| value = f"""{(
+|     thing
+| )}"""
+| __import__(label)
+label same
+exit 0
+file entry.py python production lines 5 tokens 23
+
+== python absolute import retains root and script candidates
++ app/example.py
++ app/main.py [no-newline]
+| import example
++ example/__init__.py
+label same
+exit 0
+file app/example.py python production lines 0 tokens 0
+file app/main.py python production lines 1 tokens 2
+  import cross_shard python:app python:app python:example 1
+file example/__init__.py python production lines 0 tokens 0
+
+== python builtin dynamic fromlist retains package
++ entry.py [no-newline]
+| names = ['secret']
+| __import__('pkg', fromlist=names)
++ pkg/__init__.py
+label same
+exit 0
+file entry.py python production lines 2 tokens 13
+file pkg/__init__.py python production lines 0 tokens 0
+
+== python builtin fromlist submodule (__builtins__.__import__('pkg', fromlist=['secret']))
++ pkg/__init__.py
++ pkg/app.py [no-newline]
+| __builtins__.__import__('pkg', fromlist=['secret'])
++ pkg/secret.py
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/app.py python production lines 1 tokens 12
+file pkg/secret.py python production lines 0 tokens 0
+
+== python builtin fromlist submodule (__import__('pkg', fromlist=['secret']))
++ pkg/__init__.py
++ pkg/app.py [no-newline]
+| __import__('pkg', fromlist=['secret'])
++ pkg/secret.py
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/app.py python production lines 1 tokens 10
+file pkg/secret.py python production lines 0 tokens 0
+
+== python builtin fromlist submodule (__import__('pkg', globals(), locals(), ('secret',)))
++ pkg/__init__.py
++ pkg/app.py [no-newline]
+| __import__('pkg', globals(), locals(), ('secret',))
++ pkg/secret.py
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/app.py python production lines 1 tokens 17
+file pkg/secret.py python production lines 0 tokens 0
+
+== python builtin fromlist submodule (import builtins\ builtins.__import__('pkg', fromlist={'secret'}))
++ pkg/__init__.py
++ pkg/app.py [no-newline]
+| import builtins
+| builtins.__import__('pkg', fromlist={'secret'})
++ pkg/secret.py
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/app.py python production lines 2 tokens 14
+file pkg/secret.py python production lines 0 tokens 0
+
+== python builtin scope and conditional binding (1 if True else (__import__ := None)\ __import__('json')-unresolved)
++ entry.py [no-newline]
+| 1 if True else (__import__ := None)
+| __import__('json')
+label same
+exit 0
+file entry.py python production lines 2 tokens 13
+
+== python builtin scope and conditional binding (False and (__import__ := None)\ __import__('json')-unresolved)
++ entry.py [no-newline]
+| False and (__import__ := None)
+| __import__('json')
+label same
+exit 0
+file entry.py python production lines 2 tokens 11
+
+== python builtin scope and conditional binding (__import__ = None\ del __import__\ __import__('json')-external)
++ entry.py [no-newline]
+| __import__ = None
+| del __import__
+| __import__('json')
+label same
+exit 0
+file entry.py python production lines 3 tokens 9
+
+== python builtin scope and conditional binding (__import__: object\ __import__('json')-external)
++ entry.py [no-newline]
+| __import__: object
+| __import__('json')
+label same
+exit 0
+file entry.py python production lines 2 tokens 7
+
+== python builtin scope and conditional binding (class A:\ __import__ = None\ class B:\ data = __import__('json')-external)
++ entry.py [no-newline]
+| class A:
+|  __import__ = None
+|  class B:
+|   data = __import__('json')
+label same
+exit 0
+file entry.py python production lines 4 tokens 15
+
+== python builtin scope and conditional binding (class A:\ __import__ = None\ class B:\ def load(self): return __import__('json'))
++ entry.py [no-newline]
+| class A:
+|  __import__ = None
+|  class B:
+|   def load(self): return __import__('json')
+label same
+exit 0
+file entry.py python production lines 4 tokens 20
+  function ::A::B::load lines 4-4 statements 1 tokens 5 weight 5 body 48917a054720
+
+== python builtin scope and conditional binding (from importlib import import_module\ import_module: object\ import_module('json')
++ entry.py [no-newline]
+| from importlib import import_module
+| import_module: object
+| import_module('json')
+label same
+exit 0
+file entry.py python production lines 3 tokens 11
+
+== python builtin scope and conditional binding (import importlib\ True or (importlib := None)\ importlib.import_module('json')-u)
++ entry.py [no-newline]
+| import importlib
+| True or (importlib := None)
+| importlib.import_module('json')
+label same
+exit 0
+file entry.py python production lines 3 tokens 15
+
+== python builtin scope and conditional binding (import importlib\ importlib: object\ importlib.import_module('json')-external)
++ entry.py [no-newline]
+| import importlib
+| importlib: object
+| importlib.import_module('json')
+label same
+exit 0
+file entry.py python production lines 3 tokens 11
+
+== python exception alias shadows importlib inside handler
++ entry.py
+| import importlib
+| try:
+|     raise ValueError()
+| except ValueError as importlib:
+|     importlib.import_module('ignored')
+| else:
+|     importlib.import_module('json')
+label same
+exit 0
+file entry.py python production lines 7 tokens 27
+
+== python namespace portion does not shadow external (from alembic import command-alembic-alembic)
++ alembic/env.py
++ app/main.py [no-newline]
+| from alembic import command
+label same
+exit 0
+file alembic/env.py python production lines 0 tokens 0
+file app/main.py python production lines 1 tokens 4
+
+== python namespace portion does not shadow external (from email import message-email-email)
++ app/main.py [no-newline]
+| from email import message
++ email/env.py
+label same
+exit 0
+file app/main.py python production lines 1 tokens 4
+file email/env.py python production lines 0 tokens 0
+
+== python namespace portion does not shadow external (import celery-celery-celery)
++ app/main.py [no-newline]
+| import celery
++ celery/env.py
+label same
+exit 0
+file app/main.py python production lines 1 tokens 2
+file celery/env.py python production lines 0 tokens 0
+
+== python namespace portion does not shadow external (import docker-docker-docker)
++ app/main.py [no-newline]
+| import docker
++ docker/env.py
+label same
+exit 0
+file app/main.py python production lines 1 tokens 2
+file docker/env.py python production lines 0 tokens 0
+
+== python namespace portion does not shadow external (import logging.config-logging-logging)
++ app/main.py [no-newline]
+| import logging.config
++ logging/env.py
+label same
+exit 0
+file app/main.py python production lines 1 tokens 4
+file logging/env.py python production lines 0 tokens 0
+
+== python namespace portion does not shadow external (import platform-platform-platform)
++ app/main.py [no-newline]
+| import platform
++ platform/env.py
+label same
+exit 0
+file app/main.py python production lines 1 tokens 2
+file platform/env.py python production lines 0 tokens 0
+
+== python relative namespace import (acme/app/__init__.py-from ..shared import helper-acme/shared/helper.py)
++ acme/app/__init__.py [no-newline]
+| from ..shared import helper
++ acme/shared/helper.py
+label same
+exit 0
+file acme/app/__init__.py python production lines 1 tokens 6
+file acme/shared/helper.py python production lines 0 tokens 0
+
+== python relative namespace import (acme/app/main.py-from . import helper-acme/app/helper.py)
++ acme/app/helper.py
++ acme/app/main.py [no-newline]
+| from . import helper
+label same
+exit 0
+file acme/app/helper.py python production lines 0 tokens 0
+file acme/app/main.py python production lines 1 tokens 4
+  import graph python:acme acme.app.main acme.app.helper 1
+
+== python script directory namespace submodule
++ services/api/app.py [no-newline]
+| import example.secret
+| from example import secret
++ services/api/example/secret.py
+label same
+exit 0
+file services/api/app.py python production lines 2 tokens 8
+file services/api/example/secret.py python production lines 0 tokens 0
+
+== python relative loader preserves external package and local proof
++ pkg/__init__.py
++ pkg/local.py
++ pkg/main.py
+| import importlib.util
+| importlib.import_module(".routing", package="fastapi")
+| importlib.import_module(".local", package="pkg")
+| importlib.import_module(".missing", package="pkg")
+| from .missing import absent
+| from .. import outside
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/local.py python production lines 0 tokens 0
+file pkg/main.py python production lines 6 tokens 44
+  import graph python:pkg pkg.main pkg 5
+
+== python root namespace packages (from acme import secret-acme/secret.py)
++ acme/secret.py [no-newline]
+| secret = 1
++ app/main.py
+| from acme import secret
+| import genuine_external.child
+label same
+exit 0
+file acme/secret.py python production lines 1 tokens 3
+file app/main.py python production lines 2 tokens 8
+  import cross_shard python:app python:app python:acme 1
+
+== python root namespace packages (from acme.forbidden import secret-acme/forbidden/__init__.py)
++ acme/forbidden/__init__.py [no-newline]
+| secret = 1
++ app/main.py
+| from acme.forbidden import secret
+| import genuine_external.child
+label same
+exit 0
+file acme/forbidden/__init__.py python production lines 1 tokens 3
+file app/main.py python production lines 2 tokens 10
+
+== python root namespace packages (import forbidden.secret-forbidden/secret.py)
++ app/main.py
+| import forbidden.secret
+| import genuine_external.child
++ forbidden/secret.py [no-newline]
+| secret = 1
+label same
+exit 0
+file app/main.py python production lines 2 tokens 8
+  import cross_shard python:app python:app python:forbidden 1
+file forbidden/secret.py python production lines 1 tokens 3
+
+== python script sibling namespace and relative resolution
++ scripts/helper.py
++ scripts/run.py [no-newline]
+| import helper, namespace.missing, namespace.real
+| from . import helper
++ src/namespace/real.py
+label same
+decided: a folder without `__init__.py` is a package too, and an import by its full name leads to it
+exit 0
+file scripts/helper.py python production lines 0 tokens 0
+file scripts/run.py python production lines 2 tokens 14
+  import cross_shard python:scripts python:scripts python:src 1
+  import graph python:scripts scripts.run scripts.helper 2
+file src/namespace/real.py python production lines 0 tokens 0
+
+== python starred builtin arguments are unresolved (__import__(\"secret\", *extra))
++ pkg/__init__.py
++ pkg/entry.py [no-newline]
+| extra = [globals(), locals(), (), 1]
+| __import__("secret", *extra)
++ pkg/secret.py
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/entry.py python production lines 2 tokens 23
+file pkg/secret.py python production lines 0 tokens 0
+
+== python starred builtin arguments are unresolved (__import__(\"secret\", *extra, level=0))
++ pkg/__init__.py
++ pkg/entry.py [no-newline]
+| extra = [globals(), locals(), (), 1]
+| __import__("secret", *extra, level=0)
++ pkg/secret.py
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/entry.py python production lines 2 tokens 27
+file pkg/secret.py python production lines 0 tokens 0
+
+== python starred builtin arguments are unresolved (__import__(*extra, name=\"secret\"))
++ pkg/__init__.py
++ pkg/entry.py [no-newline]
+| extra = [globals(), locals(), (), 1]
+| __import__(*extra, name="secret")
++ pkg/secret.py
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/entry.py python production lines 2 tokens 25
+file pkg/secret.py python production lines 0 tokens 0
+
+== python syntax error uses portable profile (\ f\"{a:{b:{c}}}\"\)
++ tests/test_broken.py
+|
+| f"{a:{b:{c}}}"
+label same
+exit 0
+file tests/test_broken.py python test lines 2 tokens 0
+
+== python syntax error uses portable profile (\ f\"{value # comment\ }\"\)
++ tests/test_broken.py
+|
+| f"{value # comment
+| }"
+label same
+exit 0
+file tests/test_broken.py python test lines 3 tokens 0
+
+== python syntax error uses portable profile (\ f\"{value[\"key\"]}\"\)
++ tests/test_broken.py
+|
+| f"{value["key"]}"
+label same
+exit 0
+file tests/test_broken.py python test lines 2 tokens 0
+
+== python syntax error uses portable profile (\ if:\)
++ tests/test_broken.py
+|
+| if:
+label same
+exit 0
+file tests/test_broken.py python test lines 2 tokens 0
+
+== python syntax error uses portable profile (\ type Alias = int\)
++ tests/test_broken.py
+|
+| type Alias = int
+label same
+exit 0
+file tests/test_broken.py python test lines 2 tokens 0
+
+== python unicode operand has portable layer key
++ app/main.py
+| __import__(á1e+2)
+label same
+exit 0
+file app/main.py python production lines 1 tokens 6
+
+== python unicode operand has portable layer key, text 2
++ app/main.py
+| __import__(á1e + 2)  # spacing only
+label same
+exit 0
+file app/main.py python production lines 1 tokens 6
+
+== ci requires explicit target and rejects policy symlink and key deletion widening
++ src/a.py
+| def f():
+|     return 1
+label same
+exit 0
+file src/a.py python production lines 2 tokens 7
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== ci requires explicit target and rejects policy symlink and key deletion widening, text 2
++ src/a.py
+| def f():
+|     return 2
+label same
+exit 0
+file src/a.py python production lines 2 tokens 7
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== non ci stale branch uses merge base and still blocks and package rename
++ pkg/__init__.py
++ pkg/legacy.py
+| def leg():
+|     return 1  # noqa: E501
++ tests/test_old.py
+| import pytest
+| @pytest.mark.skip(reason='old')
+| def test_old():
+|     assert True
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/legacy.py python production lines 2 tokens 7
+  function ::leg lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:pkg
+file tests/test_old.py python test lines 4 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip ( reason = 'old' )
+
+== non ci stale branch uses merge base and still blocks and package rename, text 2
++ pkg/__init__.py
++ pkg/legacy.py
+| def leg():
+|     return 1
++ tests/test_old.py
+| def test_old():
+|     assert True
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/legacy.py python production lines 2 tokens 7
+  function ::leg lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file tests/test_old.py python test lines 2 tokens 0
+
+== non ci stale branch uses merge base and still blocks and package rename, text 3
++ pkg/__init__.py
++ pkg/helper.py
+| def add_one(x: int) -> int:
+|     return x + 1
+|
+| def add_two(x: int) -> int:
+|     return x + 2
++ pkg/legacy.py
+| def leg():
+|     return 1  # noqa: E501
++ tests/test_old.py
+| import pytest
+| @pytest.mark.skip(reason='old')
+| def test_old():
+|     assert True
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/helper.py python production lines 5 tokens 28
+  function ::add_one lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::add_two lines 4-5 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/legacy.py python production lines 2 tokens 7
+  function ::leg lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:pkg
+file tests/test_old.py python test lines 4 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip ( reason = 'old' )
+
+== non ci stale branch uses merge base and still blocks and package rename, text 4
++ pkg/__init__.py
++ pkg/helper.py
+| def add_one(x: int) -> int:
+|     return x + 1  # noqa: E501
++ pkg/legacy.py
+| def leg():
+|     return 1  # noqa: E501
++ tests/test_old.py
+| import pytest
+| @pytest.mark.skip(reason='old')
+| def test_old():
+|     assert True
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/helper.py python production lines 2 tokens 14
+  function ::add_one lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:pkg
+file pkg/legacy.py python production lines 2 tokens 7
+  function ::leg lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:pkg
+file tests/test_old.py python test lines 4 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip ( reason = 'old' )
+
+== non ci stale branch uses merge base and still blocks and package rename, text 5
++ alpha/__init__.py
++ alpha/display.py
+| from alpha import records
+|
+| def show():
+|     return records.rec()
++ alpha/records.py
+| def rec():
+|     return 1  # noqa: E501
+label same
+exit 0
+file alpha/__init__.py python production lines 0 tokens 0
+file alpha/display.py python production lines 4 tokens 15
+  function ::show lines 3-4 statements 1 tokens 6 weight 6 body d7d6a563bd0b
+  import graph python:alpha alpha.display alpha 1
+  import graph python:alpha alpha.display alpha.records 1
+file alpha/records.py python production lines 2 tokens 7
+  function ::rec lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:alpha
+
+== non ci stale branch uses merge base and still blocks and package rename, text 6
++ gamma/__init__.py
++ gamma/display.py
+| from gamma import records
+|
+| def show():
+|     return records.rec()
++ gamma/records.py
+| def rec():
+|     return 1  # noqa: E501
+label same
+exit 0
+file gamma/__init__.py python production lines 0 tokens 0
+file gamma/display.py python production lines 4 tokens 15
+  function ::show lines 3-4 statements 1 tokens 6 weight 6 body d7d6a563bd0b
+  import graph python:gamma gamma.display gamma 1
+  import graph python:gamma gamma.display gamma.records 1
+file gamma/records.py python production lines 2 tokens 7
+  function ::rec lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:gamma
+
+== policy only repair of invalid target
++ pkg/app.py
+| x = 1
+label same
+exit 0
+file pkg/app.py python production lines 1 tokens 3
+
+== keeps clone policy verdict (pkg/a.py-False)
++ pkg/a.py
+| def fa(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
++ pkg/b.py
+| def fb(c, d):
+|     res = c.scale() + d.bias()
+|     if res + 1 > c.lim_1():
+|         res = res * d.wt_1() + c.off_1()
+|     if res + 2 > c.lim_2():
+|         res = res * d.wt_2() + c.off_2()
+|     if res + 3 > c.lim_3():
+|         res = res * d.wt_3() + c.off_3()
+|     if res + 4 > c.lim_4():
+|         res = res * d.wt_4() + c.off_4()
+|     if res + 5 > c.lim_5():
+|         res = res * d.wt_5() + c.off_5()
+|     if res + 6 > c.lim_6():
+|         res = res * d.wt_6() + c.off_6()
+|     if res + 7 > c.lim_7():
+|         res = res * d.wt_7() + c.off_7()
+|     if res + 8 > c.lim_8():
+|         res = res * d.wt_8() + c.off_8()
+|     if res + 9 > c.lim_9():
+|         res = res * d.wt_9() + c.off_9()
+|     if res + 10 > c.lim_10():
+|         res = res * d.wt_10() + c.off_10()
+|     if res + 11 > c.lim_11():
+|         res = res * d.wt_11() + c.off_11()
+|     if res + 12 > c.lim_12():
+|         res = res * d.wt_12() + c.off_12()
+|     if res + 13 > c.lim_13():
+|         res = res * d.wt_13() + c.off_13()
+|     if res + 14 > c.lim_14():
+|         res = res * d.wt_14() + c.off_14()
+|     if res + 15 > c.lim_15():
+|         res = res * d.wt_15() + c.off_15()
+|     return res.clamp(c.lo(), d.hi())
++ tests/test_parity.py
+| def test_parity():
+|     assert True
+label same
+exit 0
+file pkg/a.py python production lines 33 tokens 428
+  function ::fa lines 1-33 statements 32 tokens 420 weight 420 body 9cd9338c1638
+file pkg/b.py python production lines 33 tokens 428
+  function ::fb lines 1-33 statements 32 tokens 420 weight 420 body 9cd9338c1638
+file tests/test_parity.py python test lines 2 tokens 0
+
+== keeps clone policy verdict (pkg/a.py-False), text 2
++ pkg/b.py
+| def fb(c, d):
+|     res = c.scale() + d.bias()
+|     if res + 1 > c.lim_1():
+|         res = res * d.wt_1() + c.off_1()
+|     if res + 2 > c.lim_2():
+|         res = res * d.wt_2() + c.off_2()
+|     if res + 3 > c.lim_3():
+|         res = res * d.wt_3() + c.off_3()
+|     if res + 4 > c.lim_4():
+|         res = res * d.wt_4() + c.off_4()
+|     if res + 5 > c.lim_5():
+|         res = res * d.wt_5() + c.off_5()
+|     if res + 6 > c.lim_6():
+|         res = res * d.wt_6() + c.off_6()
+|     if res + 7 > c.lim_7():
+|         res = res * d.wt_7() + c.off_7()
+|     if res + 8 > c.lim_8():
+|         res = res * d.wt_8() + c.off_8()
+|     if res + 9 > c.lim_9():
+|         res = res * d.wt_9() + c.off_9()
+|     if res + 10 > c.lim_10():
+|         res = res * d.wt_10() + c.off_10()
+|     if res + 11 > c.lim_11():
+|         res = res * d.wt_11() + c.off_11()
+|     if res + 12 > c.lim_12():
+|         res = res * d.wt_12() + c.off_12()
+|     if res + 13 > c.lim_13():
+|         res = res * d.wt_13() + c.off_13()
+|     if res + 14 > c.lim_14():
+|         res = res * d.wt_14() + c.off_14()
+|     if res + 15 > c.lim_15():
+|         res = res * d.wt_15() + c.off_15()
+|     return res.clamp(c.lo(), d.hi())
++ pkg/moved.py
+| def fa(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
++ tests/test_parity.py
+| def test_parity():
+|     assert True
+label same
+exit 0
+file pkg/b.py python production lines 33 tokens 428
+  function ::fb lines 1-33 statements 32 tokens 420 weight 420 body 9cd9338c1638
+file pkg/moved.py python production lines 33 tokens 428
+  function ::fa lines 1-33 statements 32 tokens 420 weight 420 body 9cd9338c1638
+file tests/test_parity.py python test lines 2 tokens 0
+
+== keeps clone policy verdict (pkg/a.py-True)
++ pkg/b.py
+| def fb(c, d):
+|     res = c.scale() + d.bias()
+|     if res + 1 > c.lim_1():
+|         res = res * d.wt_1() + c.off_1()
+|     if res + 2 > c.lim_2():
+|         res = res * d.wt_2() + c.off_2()
+|     if res + 3 > c.lim_3():
+|         res = res * d.wt_3() + c.off_3()
+|     if res + 4 > c.lim_4():
+|         res = res * d.wt_4() + c.off_4()
+|     if res + 5 > c.lim_5():
+|         res = res * d.wt_5() + c.off_5()
+|     if res + 6 > c.lim_6():
+|         res = res * d.wt_6() + c.off_6()
+|     if res + 7 > c.lim_7():
+|         res = res * d.wt_7() + c.off_7()
+|     if res + 8 > c.lim_8():
+|         res = res * d.wt_8() + c.off_8()
+|     if res + 9 > c.lim_9():
+|         res = res * d.wt_9() + c.off_9()
+|     if res + 10 > c.lim_10():
+|         res = res * d.wt_10() + c.off_10()
+|     if res + 11 > c.lim_11():
+|         res = res * d.wt_11() + c.off_11()
+|     if res + 12 > c.lim_12():
+|         res = res * d.wt_12() + c.off_12()
+|     if res + 13 > c.lim_13():
+|         res = res * d.wt_13() + c.off_13()
+|     if res + 14 > c.lim_14():
+|         res = res * d.wt_14() + c.off_14()
+|     if res + 15 > c.lim_15():
+|         res = res * d.wt_15() + c.off_15()
+|     return res.clamp(c.lo(), d.hi())
++ pkg/c.py
+| def fc(x, y):
+|     other = x.scale() + y.bias()
+|     if other + 1 > x.lim_1():
+|         other = other * y.wt_1() + x.off_1()
+|     if other + 2 > x.lim_2():
+|         other = other * y.wt_2() + x.off_2()
+|     if other + 3 > x.lim_3():
+|         other = other * y.wt_3() + x.off_3()
+|     if other + 4 > x.lim_4():
+|         other = other * y.wt_4() + x.off_4()
+|     if other + 5 > x.lim_5():
+|         other = other * y.wt_5() + x.off_5()
+|     if other + 6 > x.lim_6():
+|         other = other * y.wt_6() + x.off_6()
+|     if other + 7 > x.lim_7():
+|         other = other * y.wt_7() + x.off_7()
+|     if other + 8 > x.lim_8():
+|         other = other * y.wt_8() + x.off_8()
+|     if other + 9 > x.lim_9():
+|         other = other * y.wt_9() + x.off_9()
+|     if other + 10 > x.lim_10():
+|         other = other * y.wt_10() + x.off_10()
+|     if other + 11 > x.lim_11():
+|         other = other * y.wt_11() + x.off_11()
+|     if other + 12 > x.lim_12():
+|         other = other * y.wt_12() + x.off_12()
+|     if other + 13 > x.lim_13():
+|         other = other * y.wt_13() + x.off_13()
+|     if other + 14 > x.lim_14():
+|         other = other * y.wt_14() + x.off_14()
+|     if other + 15 > x.lim_15():
+|         other = other * y.wt_15() + x.off_15()
+|     return other.clamp(x.lo(), y.hi())
++ pkg/moved.py
+| def fa(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
++ tests/test_parity.py
+| def test_parity():
+|     assert True
+label same
+exit 0
+file pkg/b.py python production lines 33 tokens 428
+  function ::fb lines 1-33 statements 32 tokens 420 weight 420 body 9cd9338c1638
+file pkg/c.py python production lines 33 tokens 428
+  function ::fc lines 1-33 statements 32 tokens 420 weight 420 body 9cd9338c1638
+file pkg/moved.py python production lines 33 tokens 428
+  function ::fa lines 1-33 statements 32 tokens 420 weight 420 body 9cd9338c1638
+file tests/test_parity.py python test lines 2 tokens 0
+
+== keeps clone policy verdict (tests/test_parity.py-True)
++ pkg/a.py
+| def fa(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
++ pkg/b.py
+| def fb(c, d):
+|     res = c.scale() + d.bias()
+|     if res + 1 > c.lim_1():
+|         res = res * d.wt_1() + c.off_1()
+|     if res + 2 > c.lim_2():
+|         res = res * d.wt_2() + c.off_2()
+|     if res + 3 > c.lim_3():
+|         res = res * d.wt_3() + c.off_3()
+|     if res + 4 > c.lim_4():
+|         res = res * d.wt_4() + c.off_4()
+|     if res + 5 > c.lim_5():
+|         res = res * d.wt_5() + c.off_5()
+|     if res + 6 > c.lim_6():
+|         res = res * d.wt_6() + c.off_6()
+|     if res + 7 > c.lim_7():
+|         res = res * d.wt_7() + c.off_7()
+|     if res + 8 > c.lim_8():
+|         res = res * d.wt_8() + c.off_8()
+|     if res + 9 > c.lim_9():
+|         res = res * d.wt_9() + c.off_9()
+|     if res + 10 > c.lim_10():
+|         res = res * d.wt_10() + c.off_10()
+|     if res + 11 > c.lim_11():
+|         res = res * d.wt_11() + c.off_11()
+|     if res + 12 > c.lim_12():
+|         res = res * d.wt_12() + c.off_12()
+|     if res + 13 > c.lim_13():
+|         res = res * d.wt_13() + c.off_13()
+|     if res + 14 > c.lim_14():
+|         res = res * d.wt_14() + c.off_14()
+|     if res + 15 > c.lim_15():
+|         res = res * d.wt_15() + c.off_15()
+|     return res.clamp(c.lo(), d.hi())
++ tests/moved.py
+| def test_parity():
+|     assert True
+label same
+exit 0
+file pkg/a.py python production lines 33 tokens 428
+  function ::fa lines 1-33 statements 32 tokens 420 weight 420 body 9cd9338c1638
+file pkg/b.py python production lines 33 tokens 428
+  function ::fb lines 1-33 statements 32 tokens 420 weight 420 body 9cd9338c1638
+file tests/moved.py python test lines 2 tokens 0
+
+== single helper move and clone family member change rule
++ alpha/__init__.py
++ alpha/display.py
+| def show(x):
+|     return str(x)
++ alpha/records.py
+| def rec():
+|     return 1  # noqa: E501
++ beta/__init__.py
++ beta/core.py
+| def core():
+|     return 2
+label same
+exit 0
+file alpha/__init__.py python production lines 0 tokens 0
+file alpha/display.py python production lines 2 tokens 11
+  function ::show lines 1-2 statements 1 tokens 5 weight 5 body 7f6fb3ed49a4
+file alpha/records.py python production lines 2 tokens 7
+  function ::rec lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:alpha
+file beta/__init__.py python production lines 0 tokens 0
+file beta/core.py python production lines 2 tokens 7
+  function ::core lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== single helper move and clone family member change rule, text 2
++ alpha/__init__.py
++ alpha/records.py
+| def rec():
+|     return 1  # noqa: E501
++ beta/__init__.py
++ beta/core.py
+| def core():
+|     return 2
++ beta/display.py
+| def show(x):
+|     return str(x)
+label same
+exit 0
+file alpha/__init__.py python production lines 0 tokens 0
+file alpha/records.py python production lines 2 tokens 7
+  function ::rec lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:alpha
+file beta/__init__.py python production lines 0 tokens 0
+file beta/core.py python production lines 2 tokens 7
+  function ::core lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file beta/display.py python production lines 2 tokens 11
+  function ::show lines 1-2 statements 1 tokens 5 weight 5 body 7f6fb3ed49a4
+
+== single helper move and clone family member change rule, text 3
++ alpha/display.py
+| def show(x):
+|     return str(x)
+label same
+exit 0
+file alpha/display.py python production lines 2 tokens 11
+  function ::show lines 1-2 statements 1 tokens 5 weight 5 body 7f6fb3ed49a4
+
+== single helper move and clone family member change rule, text 4
++ src/dup.py
+| def fn_a(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
+|
+| def fn_b(x, y):
+|     res = x.scale() + y.bias()
+|     if res + 1 > x.lim_1():
+|         res = res * y.wt_1() + x.off_1()
+|     if res + 2 > x.lim_2():
+|         res = res * y.wt_2() + x.off_2()
+|     if res + 3 > x.lim_3():
+|         res = res * y.wt_3() + x.off_3()
+|     if res + 4 > x.lim_4():
+|         res = res * y.wt_4() + x.off_4()
+|     if res + 5 > x.lim_5():
+|         res = res * y.wt_5() + x.off_5()
+|     if res + 6 > x.lim_6():
+|         res = res * y.wt_6() + x.off_6()
+|     if res + 7 > x.lim_7():
+|         res = res * y.wt_7() + x.off_7()
+|     if res + 8 > x.lim_8():
+|         res = res * y.wt_8() + x.off_8()
+|     if res + 9 > x.lim_9():
+|         res = res * y.wt_9() + x.off_9()
+|     if res + 10 > x.lim_10():
+|         res = res * y.wt_10() + x.off_10()
+|     if res + 11 > x.lim_11():
+|         res = res * y.wt_11() + x.off_11()
+|     if res + 12 > x.lim_12():
+|         res = res * y.wt_12() + x.off_12()
+|     if res + 13 > x.lim_13():
+|         res = res * y.wt_13() + x.off_13()
+|     if res + 14 > x.lim_14():
+|         res = res * y.wt_14() + x.off_14()
+|     if res + 15 > x.lim_15():
+|         res = res * y.wt_15() + x.off_15()
+|     return res.clamp(x.lo(), y.hi())
+|
+| def fn_c(p, q):
+|     out = p.scale() + q.bias()
+|     if out + 1 > p.lim_1():
+|         out = out * q.wt_1() + p.off_1()
+|     if out + 2 > p.lim_2():
+|         out = out * q.wt_2() + p.off_2()
+|     if out + 3 > p.lim_3():
+|         out = out * q.wt_3() + p.off_3()
+|     if out + 4 > p.lim_4():
+|         out = out * q.wt_4() + p.off_4()
+|     if out + 5 > p.lim_5():
+|         out = out * q.wt_5() + p.off_5()
+|     if out + 6 > p.lim_6():
+|         out = out * q.wt_6() + p.off_6()
+|     if out + 7 > p.lim_7():
+|         out = out * q.wt_7() + p.off_7()
+|     if out + 8 > p.lim_8():
+|         out = out * q.wt_8() + p.off_8()
+|     if out + 9 > p.lim_9():
+|         out = out * q.wt_9() + p.off_9()
+|     if out + 10 > p.lim_10():
+|         out = out * q.wt_10() + p.off_10()
+|     if out + 11 > p.lim_11():
+|         out = out * q.wt_11() + p.off_11()
+|     if out + 12 > p.lim_12():
+|         out = out * q.wt_12() + p.off_12()
+|     if out + 13 > p.lim_13():
+|         out = out * q.wt_13() + p.off_13()
+|     if out + 14 > p.lim_14():
+|         out = out * q.wt_14() + p.off_14()
+|     if out + 15 > p.lim_15():
+|         out = out * q.wt_15() + p.off_15()
+|     return out.clamp(p.lo(), q.hi())
++ src/ok.py
+| def ok():
+|     return 1
+label same
+exit 0
+file src/dup.py python production lines 101 tokens 1284
+  function ::fn_a lines 1-33 statements 32 tokens 420 weight 420 body 9cd9338c1638
+  function ::fn_b lines 35-67 statements 32 tokens 420 weight 420 body 9cd9338c1638
+  function ::fn_c lines 69-101 statements 32 tokens 420 weight 420 body 9cd9338c1638
+file src/ok.py python production lines 2 tokens 7
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== single helper move and clone family member change rule, text 5
++ src/dup.py
+| def fn_a(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
+|
+| def fn_b(x, y):
+|     res = x.scale() + y.bias()
+|     if res + 1 > x.lim_1():
+|         res = res * y.wt_1() + x.off_1()
+|     if res + 2 > x.lim_2():
+|         res = res * y.wt_2() + x.off_2()
+|     if res + 3 > x.lim_3():
+|         res = res * y.wt_3() + x.off_3()
+|     if res + 4 > x.lim_4():
+|         res = res * y.wt_4() + x.off_4()
+|     if res + 5 > x.lim_5():
+|         res = res * y.wt_5() + x.off_5()
+|     if res + 6 > x.lim_6():
+|         res = res * y.wt_6() + x.off_6()
+|     if res + 7 > x.lim_7():
+|         res = res * y.wt_7() + x.off_7()
+|     if res + 8 > x.lim_8():
+|         res = res * y.wt_8() + x.off_8()
+|     if res + 9 > x.lim_9():
+|         res = res * y.wt_9() + x.off_9()
+|     if res + 10 > x.lim_10():
+|         res = res * y.wt_10() + x.off_10()
+|     if res + 11 > x.lim_11():
+|         res = res * y.wt_11() + x.off_11()
+|     if res + 12 > x.lim_12():
+|         res = res * y.wt_12() + x.off_12()
+|     if res + 13 > x.lim_13():
+|         res = res * y.wt_13() + x.off_13()
+|     if res + 14 > x.lim_14():
+|         res = res * y.wt_14() + x.off_14()
+|     if res + 15 > x.lim_15():
+|         res = res * y.wt_15() + x.off_15()
+|     return res.clamp(x.lo(), y.hi())
++ src/ok.py
+| def ok():
+|     return 1
+label same
+exit 0
+file src/dup.py python production lines 67 tokens 856
+  function ::fn_a lines 1-33 statements 32 tokens 420 weight 420 body 9cd9338c1638
+  function ::fn_b lines 35-67 statements 32 tokens 420 weight 420 body 9cd9338c1638
+file src/ok.py python production lines 2 tokens 7
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== single helper move and clone family member change rule, text 6
++ src/dup.py
+| def fn_a(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
++ src/ok.py
+| def ok():
+|     return 1
+label same
+exit 0
+file src/dup.py python production lines 33 tokens 428
+  function ::fn_a lines 1-33 statements 32 tokens 420 weight 420 body 9cd9338c1638
+file src/ok.py python production lines 2 tokens 7
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== team mode authority fail closed pins and accept pin scope
++ pkg/a.py
+| def f():
+|     return 1  # noqa: E501
+label same
+exit 0
+file pkg/a.py python production lines 2 tokens 7
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:pkg
+
+== bootstrap onboarding and inconsistency rejection
++ src/app.py
+| def ok(x):
+|     return x + 1
+label same
+exit 0
+file src/app.py python production lines 2 tokens 10
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== bootstrap onboarding and inconsistency rejection, text 2
++ src/app.py
+| def ok(x):
+|     return x + 1  # noqa: E501
+label same
+exit 0
+file src/app.py python production lines 2 tokens 10
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:src
+
+== tightening evaluated against prospective merge tree
++ src/a.py
+*101 1
+| x = 1
+label same
+exit 0
+file src/a.py python production lines 101 tokens 303
+
+== expired waiver and repair paths
++ src/big.py
+*150 1
+| x = 1
++ src/other.py
+| def g():
+|     return 1
+label same
+exit 0
+file src/big.py python production lines 150 tokens 450
+file src/other.py python production lines 2 tokens 7
+  function ::g lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== expired waiver and repair paths, text 2
++ src/big.py
+*150 1
+| x = 1
++ src/other.py
+| def g():
+|     return 2
+label same
+exit 0
+file src/big.py python production lines 150 tokens 450
+file src/other.py python production lines 2 tokens 7
+  function ::g lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== expired waiver and repair paths, text 3
++ src/big.py
+*10 1
+| x = 1
++ src/other.py
+| def g():
+|     return 1
+label same
+exit 0
+file src/big.py python production lines 10 tokens 30
+file src/other.py python production lines 2 tokens 7
+  function ::g lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== expired waiver and repair paths, text 4
++ src/big.py
+*150 1
+| x = 1
++ src/other.py
+| def g():
+|     return 3
+label same
+exit 0
+file src/big.py python production lines 150 tokens 450
+file src/other.py python production lines 2 tokens 7
+  function ::g lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== expired waiver and repair paths, text 5
++ src/big.py
+*150 1
+| x = 1
++ src/other.py
+*150 1
+| x = 1
+label same
+exit 0
+file src/big.py python production lines 150 tokens 450
+file src/other.py python production lines 150 tokens 450
+
+== git mv rename map pass vs without rename map fail
++ src/__init__.py
++ src/dup.py
+| def fn_a(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
+|
+| def fn_b(x, y):
+|     res = x.scale() + y.bias()
+|     if res + 1 > x.lim_1():
+|         res = res * y.wt_1() + x.off_1()
+|     if res + 2 > x.lim_2():
+|         res = res * y.wt_2() + x.off_2()
+|     if res + 3 > x.lim_3():
+|         res = res * y.wt_3() + x.off_3()
+|     if res + 4 > x.lim_4():
+|         res = res * y.wt_4() + x.off_4()
+|     if res + 5 > x.lim_5():
+|         res = res * y.wt_5() + x.off_5()
+|     if res + 6 > x.lim_6():
+|         res = res * y.wt_6() + x.off_6()
+|     if res + 7 > x.lim_7():
+|         res = res * y.wt_7() + x.off_7()
+|     if res + 8 > x.lim_8():
+|         res = res * y.wt_8() + x.off_8()
+|     if res + 9 > x.lim_9():
+|         res = res * y.wt_9() + x.off_9()
+|     if res + 10 > x.lim_10():
+|         res = res * y.wt_10() + x.off_10()
+|     if res + 11 > x.lim_11():
+|         res = res * y.wt_11() + x.off_11()
+|     if res + 12 > x.lim_12():
+|         res = res * y.wt_12() + x.off_12()
+|     if res + 13 > x.lim_13():
+|         res = res * y.wt_13() + x.off_13()
+|     if res + 14 > x.lim_14():
+|         res = res * y.wt_14() + x.off_14()
+|     if res + 15 > x.lim_15():
+|         res = res * y.wt_15() + x.off_15()
+|     return res.clamp(x.lo(), y.hi())
+|
+| # keep suppression
+| X = 1  # noqa: E501
++ src/helper.py
+| def helper(v):
+|     return v + 1
+label same
+exit 0
+file src/__init__.py python production lines 0 tokens 0
+file src/dup.py python production lines 70 tokens 859
+  function ::fn_a lines 1-33 statements 32 tokens 420 weight 420 body 9cd9338c1638
+  function ::fn_b lines 35-67 statements 32 tokens 420 weight 420 body 9cd9338c1638
+  suppression 70 # noqa E501 python:src
+file src/helper.py python production lines 2 tokens 10
+  function ::helper lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== git mv rename map pass vs without rename map fail, text 2
++ lib/__init__.py
++ lib/dup.py
+| def fn_a(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
+|
+| def fn_b(x, y):
+|     res = x.scale() + y.bias()
+|     if res + 1 > x.lim_1():
+|         res = res * y.wt_1() + x.off_1()
+|     if res + 2 > x.lim_2():
+|         res = res * y.wt_2() + x.off_2()
+|     if res + 3 > x.lim_3():
+|         res = res * y.wt_3() + x.off_3()
+|     if res + 4 > x.lim_4():
+|         res = res * y.wt_4() + x.off_4()
+|     if res + 5 > x.lim_5():
+|         res = res * y.wt_5() + x.off_5()
+|     if res + 6 > x.lim_6():
+|         res = res * y.wt_6() + x.off_6()
+|     if res + 7 > x.lim_7():
+|         res = res * y.wt_7() + x.off_7()
+|     if res + 8 > x.lim_8():
+|         res = res * y.wt_8() + x.off_8()
+|     if res + 9 > x.lim_9():
+|         res = res * y.wt_9() + x.off_9()
+|     if res + 10 > x.lim_10():
+|         res = res * y.wt_10() + x.off_10()
+|     if res + 11 > x.lim_11():
+|         res = res * y.wt_11() + x.off_11()
+|     if res + 12 > x.lim_12():
+|         res = res * y.wt_12() + x.off_12()
+|     if res + 13 > x.lim_13():
+|         res = res * y.wt_13() + x.off_13()
+|     if res + 14 > x.lim_14():
+|         res = res * y.wt_14() + x.off_14()
+|     if res + 15 > x.lim_15():
+|         res = res * y.wt_15() + x.off_15()
+|     return res.clamp(x.lo(), y.hi())
+|
+| # keep suppression
+| X = 1  # noqa: E501
++ lib/helper.py
+| def helper(v):
+|     return v + 1
+label same
+exit 0
+file lib/__init__.py python production lines 0 tokens 0
+file lib/dup.py python production lines 70 tokens 859
+  function ::fn_a lines 1-33 statements 32 tokens 420 weight 420 body 9cd9338c1638
+  function ::fn_b lines 35-67 statements 32 tokens 420 weight 420 body 9cd9338c1638
+  suppression 70 # noqa E501 python:lib
+file lib/helper.py python production lines 2 tokens 10
+  function ::helper lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== dotdir
++ src/ok.py
+| def ok():
+|     return 1
+label same
+exit 0
+file src/ok.py python production lines 2 tokens 7
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== whole package rename with goodfence accept passes ci and single file move fails
++ alpha/__init__.py
++ alpha/display.py
+| from alpha import records
+|
+| def show():
+|     return records.rec()
++ alpha/records.py
+| def rec():
+|     return 1  # noqa: E501
++ beta/__init__.py
++ beta/keep.py
+| def keep():
+|     return 2
+label same
+exit 0
+file alpha/__init__.py python production lines 0 tokens 0
+file alpha/display.py python production lines 4 tokens 15
+  function ::show lines 3-4 statements 1 tokens 6 weight 6 body d7d6a563bd0b
+  import graph python:alpha alpha.display alpha 1
+  import graph python:alpha alpha.display alpha.records 1
+file alpha/records.py python production lines 2 tokens 7
+  function ::rec lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:alpha
+file beta/__init__.py python production lines 0 tokens 0
+file beta/keep.py python production lines 2 tokens 7
+  function ::keep lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== whole package rename with goodfence accept passes ci and single file move fails, text 2
++ beta/__init__.py
++ beta/keep.py
+| def keep():
+|     return 2
++ gamma/__init__.py
++ gamma/display.py
+| from gamma import records
+|
+| def show():
+|     return records.rec()
++ gamma/records.py
+| def rec():
+|     return 1  # noqa: E501
+label same
+exit 0
+file beta/__init__.py python production lines 0 tokens 0
+file beta/keep.py python production lines 2 tokens 7
+  function ::keep lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file gamma/__init__.py python production lines 0 tokens 0
+file gamma/display.py python production lines 4 tokens 15
+  function ::show lines 3-4 statements 1 tokens 6 weight 6 body d7d6a563bd0b
+  import graph python:gamma gamma.display gamma 1
+  import graph python:gamma gamma.display gamma.records 1
+file gamma/records.py python production lines 2 tokens 7
+  function ::rec lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:gamma
+
+== whole package rename with goodfence accept passes ci and single file move fails, text 3
++ alpha/__init__.py
++ alpha/display.py
+| from beta import records
+|
+| def show():
+|     return records.rec()
++ beta/__init__.py
++ beta/keep.py
+| def keep():
+|     return 2
++ beta/records.py
+| def rec():
+|     return 1  # noqa: E501
+label same
+exit 0
+file alpha/__init__.py python production lines 0 tokens 0
+file alpha/display.py python production lines 4 tokens 15
+  function ::show lines 3-4 statements 1 tokens 6 weight 6 body d7d6a563bd0b
+  import cross_shard python:alpha python:alpha python:beta 1
+file beta/__init__.py python production lines 0 tokens 0
+file beta/keep.py python production lines 2 tokens 7
+  function ::keep lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file beta/records.py python production lines 2 tokens 7
+  function ::rec lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:beta
+
+== whole package rename with goodfence accept passes ci and single file move fails, text 4
++ alpha/records.py
+| def rec():
+|     return 1  # noqa: E501
+label same
+exit 0
+file alpha/records.py python production lines 2 tokens 7
+  function ::rec lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:alpha
+
+== case c scans once per invocation including empty result (@pytest.mark.skip(reason='flaky')\ def test_one():\ assert True\ -expected0-True)
++ tests/test_one.py
+| @pytest.mark.skip(reason='flaky')
+| def test_one():
+|     assert True
+label same
+exit 0
+file tests/test_one.py python test lines 3 tokens 0
+  skip 1 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip ( reason = 'flaky' )
+
+== case c scans once per invocation including empty result (def test_one():\ assert True\ # benign\ -expected1-True)
++ tests/test_one.py
+| def test_one():
+|     assert True
+| # benign
+label same
+exit 0
+file tests/test_one.py python test lines 3 tokens 0
+
+== modified preexisting unsupported cookie fails closed (cp1251)
++ tests/other.py
+| x = 2
++ tests/test_payments.py
+| # -*- coding: cp1251 -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+label same
+exit 0
+file tests/other.py python test lines 1 tokens 0
+file tests/test_payments.py python test lines 6 tokens 0
+  skip 1 goodfence-test-skip-added Python unsupported coding cookie non-UTF-8 coding cookie cannot be verified for test skips
+
+== modified preexisting unsupported cookie fails closed (cp1251), text 2
++ tests/other.py
+| x = 2
++ tests/test_payments.py
+| # -*- coding: cp1251 -*-
+| import pytest
+|
+|
+| @pytest.mark.skip
+| def test_pay():
+|     assert 1 + 1 == 3
+label same
+exit 0
+file tests/other.py python test lines 1 tokens 0
+file tests/test_payments.py python test lines 7 tokens 0
+  skip 1 goodfence-test-skip-added Python unsupported coding cookie non-UTF-8 coding cookie cannot be verified for test skips
+
+== modified preexisting unsupported cookie fails closed (cp1251), text 3
++ tests/other.py
+| x = 2
++ tests/test_payments.py
+| # -*- coding: cp1251 -*-
+| import pytest
+| def test_pay():
+|     assert 1 + 1 == 2
+label same
+exit 0
+file tests/other.py python test lines 1 tokens 0
+file tests/test_payments.py python test lines 4 tokens 0
+  skip 1 goodfence-test-skip-added Python unsupported coding cookie non-UTF-8 coding cookie cannot be verified for test skips
+
+== modified preexisting unsupported cookie fails closed (cp437)
++ tests/other.py
+| x = 2
++ tests/test_payments.py
+| # -*- coding: cp437 -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+label same
+exit 0
+file tests/other.py python test lines 1 tokens 0
+file tests/test_payments.py python test lines 6 tokens 0
+  skip 1 goodfence-test-skip-added Python unsupported coding cookie non-UTF-8 coding cookie cannot be verified for test skips
+
+== modified preexisting unsupported cookie fails closed (cp437), text 2
++ tests/other.py
+| x = 2
++ tests/test_payments.py
+| # -*- coding: cp437 -*-
+| import pytest
+|
+|
+| @pytest.mark.skip
+| def test_pay():
+|     assert 1 + 1 == 3
+label same
+exit 0
+file tests/other.py python test lines 1 tokens 0
+file tests/test_payments.py python test lines 7 tokens 0
+  skip 1 goodfence-test-skip-added Python unsupported coding cookie non-UTF-8 coding cookie cannot be verified for test skips
+
+== modified preexisting unsupported cookie fails closed (cp437), text 3
++ tests/other.py
+| x = 2
++ tests/test_payments.py
+| # -*- coding: cp437 -*-
+| import pytest
+| def test_pay():
+|     assert 1 + 1 == 2
+label same
+exit 0
+file tests/other.py python test lines 1 tokens 0
+file tests/test_payments.py python test lines 4 tokens 0
+  skip 1 goodfence-test-skip-added Python unsupported coding cookie non-UTF-8 coding cookie cannot be verified for test skips
+
+== modified preexisting unsupported cookie fails closed (euc-jp)
++ tests/other.py
+| x = 2
++ tests/test_payments.py
+| # -*- coding: euc-jp -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+label same
+exit 0
+file tests/other.py python test lines 1 tokens 0
+file tests/test_payments.py python test lines 6 tokens 0
+  skip 1 goodfence-test-skip-added Python unsupported coding cookie non-UTF-8 coding cookie cannot be verified for test skips
+
+== modified preexisting unsupported cookie fails closed (euc-jp), text 2
++ tests/other.py
+| x = 2
++ tests/test_payments.py
+| # -*- coding: euc-jp -*-
+| import pytest
+|
+|
+| @pytest.mark.skip
+| def test_pay():
+|     assert 1 + 1 == 3
+label same
+exit 0
+file tests/other.py python test lines 1 tokens 0
+file tests/test_payments.py python test lines 7 tokens 0
+  skip 1 goodfence-test-skip-added Python unsupported coding cookie non-UTF-8 coding cookie cannot be verified for test skips
+
+== modified preexisting unsupported cookie fails closed (euc-jp), text 3
++ tests/other.py
+| x = 2
++ tests/test_payments.py
+| # -*- coding: euc-jp -*-
+| import pytest
+| def test_pay():
+|     assert 1 + 1 == 2
+label same
+exit 0
+file tests/other.py python test lines 1 tokens 0
+file tests/test_payments.py python test lines 4 tokens 0
+  skip 1 goodfence-test-skip-added Python unsupported coding cookie non-UTF-8 coding cookie cannot be verified for test skips
+
+== modified preexisting unsupported cookie fails closed (iso-8859-15)
++ tests/other.py
+| x = 2
++ tests/test_payments.py
+| # -*- coding: iso-8859-15 -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+label same
+exit 0
+file tests/other.py python test lines 1 tokens 0
+file tests/test_payments.py python test lines 6 tokens 0
+  skip 1 goodfence-test-skip-added Python unsupported coding cookie non-UTF-8 coding cookie cannot be verified for test skips
+
+== modified preexisting unsupported cookie fails closed (iso-8859-15), text 2
++ tests/other.py
+| x = 2
++ tests/test_payments.py
+| # -*- coding: iso-8859-15 -*-
+| import pytest
+|
+|
+| @pytest.mark.skip
+| def test_pay():
+|     assert 1 + 1 == 3
+label same
+exit 0
+file tests/other.py python test lines 1 tokens 0
+file tests/test_payments.py python test lines 7 tokens 0
+  skip 1 goodfence-test-skip-added Python unsupported coding cookie non-UTF-8 coding cookie cannot be verified for test skips
+
+== modified preexisting unsupported cookie fails closed (iso-8859-15), text 3
++ tests/other.py
+| x = 2
++ tests/test_payments.py
+| # -*- coding: iso-8859-15 -*-
+| import pytest
+| def test_pay():
+|     assert 1 + 1 == 2
+label same
+exit 0
+file tests/other.py python test lines 1 tokens 0
+file tests/test_payments.py python test lines 4 tokens 0
+  skip 1 goodfence-test-skip-added Python unsupported coding cookie non-UTF-8 coding cookie cannot be verified for test skips
+
+== modified preexisting unsupported cookie fails closed (koi8-r)
++ tests/other.py
+| x = 2
++ tests/test_payments.py
+| # -*- coding: koi8-r -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+label same
+exit 0
+file tests/other.py python test lines 1 tokens 0
+file tests/test_payments.py python test lines 6 tokens 0
+  skip 1 goodfence-test-skip-added Python unsupported coding cookie non-UTF-8 coding cookie cannot be verified for test skips
+
+== modified preexisting unsupported cookie fails closed (koi8-r), text 2
++ tests/other.py
+| x = 2
++ tests/test_payments.py
+| # -*- coding: koi8-r -*-
+| import pytest
+|
+|
+| @pytest.mark.skip
+| def test_pay():
+|     assert 1 + 1 == 3
+label same
+exit 0
+file tests/other.py python test lines 1 tokens 0
+file tests/test_payments.py python test lines 7 tokens 0
+  skip 1 goodfence-test-skip-added Python unsupported coding cookie non-UTF-8 coding cookie cannot be verified for test skips
+
+== modified preexisting unsupported cookie fails closed (koi8-r), text 3
++ tests/other.py
+| x = 2
++ tests/test_payments.py
+| # -*- coding: koi8-r -*-
+| import pytest
+| def test_pay():
+|     assert 1 + 1 == 2
+label same
+exit 0
+file tests/other.py python test lines 1 tokens 0
+file tests/test_payments.py python test lines 4 tokens 0
+  skip 1 goodfence-test-skip-added Python unsupported coding cookie non-UTF-8 coding cookie cannot be verified for test skips
+
+== symmetric skip ratchet and untouched negative control (True)
++ tests/test_payments.py
+| import pytest
+| @pytest.mark.skip
+| def test_pay():
+|     assert 1 + 1 == 3
+label same
+exit 0
+file tests/test_payments.py python test lines 4 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip
+
+== symmetric skip ratchet and untouched negative control (True), text 2
++ tests/test_payments.py
+| import pytest
+| @pytest.mark.skip
+| def test_pay():
+|     assert 1 + 1 == 3
+| # comment
+label same
+exit 0
+file tests/test_payments.py python test lines 5 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip
+
+== symmetric skip ratchet and untouched negative control (True), text 3
++ tests/test_payments.py
+| import pytest
+| @pytest.mark.skip(
+| )
+| def test_pay():
+|     assert 0
+label same
+exit 0
+file tests/test_payments.py python test lines 5 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip ( )
+
+== symmetric skip ratchet and untouched negative control (True), text 4
++ tests/test_payments.py
+| import pytest
+|
+|
+| def test_ui():
+|     assert ui_ok()
+|
+|
+| @pytest.mark.skip
+| def test_pay():
+|     assert 1 == 2
+label same
+exit 0
+file tests/test_payments.py python test lines 10 tokens 0
+  skip 8 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip
+
+== symmetric skip ratchet and untouched negative control (True), text 5
++ tests/test_payments.py
+| import pytest
+|
+|
+|
+| @pytest.mark.skip
+| def test_old():
+|     assert False
+| # pad 0
+| # pad 1
+| # pad 2
+| # pad 3
+| # pad 4
+| # pad 5
+| # pad 6
+| # pad 7
+| # pad 8
+| # pad 9
+| # pad 10
+| # pad 11
+| # pad 12
+| # pad 13
+| # pad 14
+| # pad 15
+| # pad 16
+| # pad 17
+| # pad 18
+| # pad 19
+| def test_other():
+|     assert 2 == 2
+label same
+exit 0
+file tests/test_payments.py python test lines 29 tokens 0
+  skip 5 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip
+
+== symmetric skip ratchet and untouched negative control (True), text 6
++ tests/test_payments.py
+| # hdr1
+| # hdr2
+| import pytest
+| @pytest.mark.skip
+| def test_old():
+|     assert False
+label same
+exit 0
+file tests/test_payments.py python test lines 6 tokens 0
+  skip 4 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip
+
+== only changed tokens in multiline skip are reported (py-from pytest import mark as m\ marker = m.skipif(\ check(1)\ )-4)
++ module.py [no-newline]
+| from pytest import mark as m
+| marker = m.skipif(
+|     check(1)
+| )
+label same
+exit 0
+file module.py python production lines 4 tokens 17
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip m . skipif ( check ( 1 ) )
+
+== only changed tokens in multiline skip are reported (py-from unittest import SkipTest as Stop\ raise Stop(\ 'why'\ )-3)
++ module.py [no-newline]
+| from unittest import SkipTest as Stop
+| raise Stop(
+|     'why'
+| )
+label same
+exit 0
+file module.py python production lines 4 tokens 11
+  skip 2 goodfence-test-skip-added Python unittest.SkipTest raise Stop ( 'why' )
+
+== only changed tokens in multiline skip are reported (py-from unittest import skipIf as hide\ @hide(\ check(1),\ 'why'\ )\ def test():)
++ module.py [no-newline]
+| from unittest import skipIf as hide
+| @hide(
+|     check(1),
+|     'why'
+| )
+| def test(): pass
+label same
+exit 0
+file module.py python production lines 6 tokens 22
+  function ::test lines 6-6 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ hide ( check ( 1 ) , 'why' )
+
+== only changed tokens in multiline skip are reported (py-pytest.skip('earlier')\ pytest.skip(\ 'now'\ )-3)
++ module.py [no-newline]
+| pytest.skip('earlier')
+| pytest.skip(
+|     'now'
+| )
+label same
+exit 0
+file module.py python production lines 4 tokens 12
+  skip 1 goodfence-test-skip-added Python pytest.skip() pytest . skip ( 'earlier' )
+  skip 2 goodfence-test-skip-added Python pytest.skip() pytest . skip ( 'now' )
+
+== python fullwidth only skip token and aliased import
++ pkg/fw_helper.py
+| import pytest
+| @pytest.mark.ｓｋｉｐ
+| def test_fw():
+|     pass
+label same
+exit 0
+file pkg/fw_helper.py python production lines 4 tokens 14
+  function ::test_fw lines 3-4 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip "@ pytest . mark . ｓｋｉｐ"
+
+== clone detection resists local renaming (python-pkg/calc.py-initial_src1-clone_suffix1)
++ pkg/calc.py
+| def compute_alpha(lhs, rhs):
+|     total = lhs.scale_factor() + rhs.offset_bias()
+|     if total + 1 > lhs.limit_1():
+|         total = (total * rhs.weight_1()) + lhs.bias_1()
+|     if total + 2 > lhs.limit_2():
+|         total = (total * rhs.weight_2()) + lhs.bias_2()
+|     if total + 3 > lhs.limit_3():
+|         total = (total * rhs.weight_3()) + lhs.bias_3()
+|     if total + 4 > lhs.limit_4():
+|         total = (total * rhs.weight_4()) + lhs.bias_4()
+|     if total + 5 > lhs.limit_5():
+|         total = (total * rhs.weight_5()) + lhs.bias_5()
+|     if total + 6 > lhs.limit_6():
+|         total = (total * rhs.weight_6()) + lhs.bias_6()
+|     if total + 7 > lhs.limit_7():
+|         total = (total * rhs.weight_7()) + lhs.bias_7()
+|     if total + 8 > lhs.limit_8():
+|         total = (total * rhs.weight_8()) + lhs.bias_8()
+|     if total + 9 > lhs.limit_9():
+|         total = (total * rhs.weight_9()) + lhs.bias_9()
+|     if total + 10 > lhs.limit_10():
+|         total = (total * rhs.weight_10()) + lhs.bias_10()
+|     if total + 11 > lhs.limit_11():
+|         total = (total * rhs.weight_11()) + lhs.bias_11()
+|     if total + 12 > lhs.limit_12():
+|         total = (total * rhs.weight_12()) + lhs.bias_12()
+|     if total + 13 > lhs.limit_13():
+|         total = (total * rhs.weight_13()) + lhs.bias_13()
+|     if total + 14 > lhs.limit_14():
+|         total = (total * rhs.weight_14()) + lhs.bias_14()
+|     if total + 15 > lhs.limit_15():
+|         total = (total * rhs.weight_15()) + lhs.bias_15()
+|     return total.clamp_range(lhs.min_val(), rhs.max_val())
+label same
+exit 0
+file pkg/calc.py python production lines 33 tokens 458
+  function ::compute_alpha lines 1-33 statements 32 tokens 450 weight 450 body 478f4d86639e
+
+== clone detection resists local renaming (python-pkg/calc.py-initial_src1-clone_suffix1), text 2
++ pkg/calc.py
+| def compute_alpha(lhs, rhs):
+|     total = lhs.scale_factor() + rhs.offset_bias()
+|     if total + 1 > lhs.limit_1():
+|         total = (total * rhs.weight_1()) + lhs.bias_1()
+|     if total + 2 > lhs.limit_2():
+|         total = (total * rhs.weight_2()) + lhs.bias_2()
+|     if total + 3 > lhs.limit_3():
+|         total = (total * rhs.weight_3()) + lhs.bias_3()
+|     if total + 4 > lhs.limit_4():
+|         total = (total * rhs.weight_4()) + lhs.bias_4()
+|     if total + 5 > lhs.limit_5():
+|         total = (total * rhs.weight_5()) + lhs.bias_5()
+|     if total + 6 > lhs.limit_6():
+|         total = (total * rhs.weight_6()) + lhs.bias_6()
+|     if total + 7 > lhs.limit_7():
+|         total = (total * rhs.weight_7()) + lhs.bias_7()
+|     if total + 8 > lhs.limit_8():
+|         total = (total * rhs.weight_8()) + lhs.bias_8()
+|     if total + 9 > lhs.limit_9():
+|         total = (total * rhs.weight_9()) + lhs.bias_9()
+|     if total + 10 > lhs.limit_10():
+|         total = (total * rhs.weight_10()) + lhs.bias_10()
+|     if total + 11 > lhs.limit_11():
+|         total = (total * rhs.weight_11()) + lhs.bias_11()
+|     if total + 12 > lhs.limit_12():
+|         total = (total * rhs.weight_12()) + lhs.bias_12()
+|     if total + 13 > lhs.limit_13():
+|         total = (total * rhs.weight_13()) + lhs.bias_13()
+|     if total + 14 > lhs.limit_14():
+|         total = (total * rhs.weight_14()) + lhs.bias_14()
+|     if total + 15 > lhs.limit_15():
+|         total = (total * rhs.weight_15()) + lhs.bias_15()
+|     return total.clamp_range(lhs.min_val(), rhs.max_val())
+|
+| def compute_beta(renamed_x, renamed_y):
+|     accum_out = renamed_x.scale_factor() + renamed_y.offset_bias()
+|     if accum_out + 1 > renamed_x.limit_1():
+|         accum_out = (accum_out * renamed_y.weight_1()) + renamed_x.bias_1()
+|     if accum_out + 2 > renamed_x.limit_2():
+|         accum_out = (accum_out * renamed_y.weight_2()) + renamed_x.bias_2()
+|     if accum_out + 3 > renamed_x.limit_3():
+|         accum_out = (accum_out * renamed_y.weight_3()) + renamed_x.bias_3()
+|     if accum_out + 4 > renamed_x.limit_4():
+|         accum_out = (accum_out * renamed_y.weight_4()) + renamed_x.bias_4()
+|     if accum_out + 5 > renamed_x.limit_5():
+|         accum_out = (accum_out * renamed_y.weight_5()) + renamed_x.bias_5()
+|     if accum_out + 6 > renamed_x.limit_6():
+|         accum_out = (accum_out * renamed_y.weight_6()) + renamed_x.bias_6()
+|     if accum_out + 7 > renamed_x.limit_7():
+|         accum_out = (accum_out * renamed_y.weight_7()) + renamed_x.bias_7()
+|     if accum_out + 8 > renamed_x.limit_8():
+|         accum_out = (accum_out * renamed_y.weight_8()) + renamed_x.bias_8()
+|     if accum_out + 9 > renamed_x.limit_9():
+|         accum_out = (accum_out * renamed_y.weight_9()) + renamed_x.bias_9()
+|     if accum_out + 10 > renamed_x.limit_10():
+|         accum_out = (accum_out * renamed_y.weight_10()) + renamed_x.bias_10()
+|     if accum_out + 11 > renamed_x.limit_11():
+|         accum_out = (accum_out * renamed_y.weight_11()) + renamed_x.bias_11()
+|     if accum_out + 12 > renamed_x.limit_12():
+|         accum_out = (accum_out * renamed_y.weight_12()) + renamed_x.bias_12()
+|     if accum_out + 13 > renamed_x.limit_13():
+|         accum_out = (accum_out * renamed_y.weight_13()) + renamed_x.bias_13()
+|     if accum_out + 14 > renamed_x.limit_14():
+|         accum_out = (accum_out * renamed_y.weight_14()) + renamed_x.bias_14()
+|     if accum_out + 15 > renamed_x.limit_15():
+|         accum_out = (accum_out * renamed_y.weight_15()) + renamed_x.bias_15()
+|     return accum_out.clamp_range(renamed_x.min_val(), renamed_y.max_val())
+label same
+exit 0
+file pkg/calc.py python production lines 67 tokens 916
+  function ::compute_alpha lines 1-33 statements 32 tokens 450 weight 450 body 478f4d86639e
+  function ::compute_beta lines 35-67 statements 32 tokens 450 weight 450 body 478f4d86639e
+
+== clone location keeps colons in path (new)
++ p/dir::unit.py
+|
+| # Declaration site
+|
+| def compute_alpha(lhs, rhs):
+|     total = lhs.scale_factor() + rhs.offset_bias()
+|     if total + 1 > lhs.limit_1():
+|         total = (total * rhs.weight_1()) + lhs.bias_1()
+|     if total + 2 > lhs.limit_2():
+|         total = (total * rhs.weight_2()) + lhs.bias_2()
+|     if total + 3 > lhs.limit_3():
+|         total = (total * rhs.weight_3()) + lhs.bias_3()
+|     if total + 4 > lhs.limit_4():
+|         total = (total * rhs.weight_4()) + lhs.bias_4()
+|     if total + 5 > lhs.limit_5():
+|         total = (total * rhs.weight_5()) + lhs.bias_5()
+|     if total + 6 > lhs.limit_6():
+|         total = (total * rhs.weight_6()) + lhs.bias_6()
+|     if total + 7 > lhs.limit_7():
+|         total = (total * rhs.weight_7()) + lhs.bias_7()
+|     if total + 8 > lhs.limit_8():
+|         total = (total * rhs.weight_8()) + lhs.bias_8()
+|     if total + 9 > lhs.limit_9():
+|         total = (total * rhs.weight_9()) + lhs.bias_9()
+|     if total + 10 > lhs.limit_10():
+|         total = (total * rhs.weight_10()) + lhs.bias_10()
+|     if total + 11 > lhs.limit_11():
+|         total = (total * rhs.weight_11()) + lhs.bias_11()
+|     if total + 12 > lhs.limit_12():
+|         total = (total * rhs.weight_12()) + lhs.bias_12()
+|     if total + 13 > lhs.limit_13():
+|         total = (total * rhs.weight_13()) + lhs.bias_13()
+|     if total + 14 > lhs.limit_14():
+|         total = (total * rhs.weight_14()) + lhs.bias_14()
+|     if total + 15 > lhs.limit_15():
+|         total = (total * rhs.weight_15()) + lhs.bias_15()
+|     return total.clamp_range(lhs.min_val(), rhs.max_val())
+|
+| def compute_beta(renamed_x, renamed_y):
+|     accum_out = renamed_x.scale_factor() + renamed_y.offset_bias()
+|     if accum_out + 1 > renamed_x.limit_1():
+|         accum_out = (accum_out * renamed_y.weight_1()) + renamed_x.bias_1()
+|     if accum_out + 2 > renamed_x.limit_2():
+|         accum_out = (accum_out * renamed_y.weight_2()) + renamed_x.bias_2()
+|     if accum_out + 3 > renamed_x.limit_3():
+|         accum_out = (accum_out * renamed_y.weight_3()) + renamed_x.bias_3()
+|     if accum_out + 4 > renamed_x.limit_4():
+|         accum_out = (accum_out * renamed_y.weight_4()) + renamed_x.bias_4()
+|     if accum_out + 5 > renamed_x.limit_5():
+|         accum_out = (accum_out * renamed_y.weight_5()) + renamed_x.bias_5()
+|     if accum_out + 6 > renamed_x.limit_6():
+|         accum_out = (accum_out * renamed_y.weight_6()) + renamed_x.bias_6()
+|     if accum_out + 7 > renamed_x.limit_7():
+|         accum_out = (accum_out * renamed_y.weight_7()) + renamed_x.bias_7()
+|     if accum_out + 8 > renamed_x.limit_8():
+|         accum_out = (accum_out * renamed_y.weight_8()) + renamed_x.bias_8()
+|     if accum_out + 9 > renamed_x.limit_9():
+|         accum_out = (accum_out * renamed_y.weight_9()) + renamed_x.bias_9()
+|     if accum_out + 10 > renamed_x.limit_10():
+|         accum_out = (accum_out * renamed_y.weight_10()) + renamed_x.bias_10()
+|     if accum_out + 11 > renamed_x.limit_11():
+|         accum_out = (accum_out * renamed_y.weight_11()) + renamed_x.bias_11()
+|     if accum_out + 12 > renamed_x.limit_12():
+|         accum_out = (accum_out * renamed_y.weight_12()) + renamed_x.bias_12()
+|     if accum_out + 13 > renamed_x.limit_13():
+|         accum_out = (accum_out * renamed_y.weight_13()) + renamed_x.bias_13()
+|     if accum_out + 14 > renamed_x.limit_14():
+|         accum_out = (accum_out * renamed_y.weight_14()) + renamed_x.bias_14()
+|     if accum_out + 15 > renamed_x.limit_15():
+|         accum_out = (accum_out * renamed_y.weight_15()) + renamed_x.bias_15()
+|     return accum_out.clamp_range(renamed_x.min_val(), renamed_y.max_val())
+label same
+decided: a name that some system cannot store does not stop the reading; it is said on stderr
+# ERROR: nonportable Git path 'p/dir::unit.py'
+# v0.18.0: exit 2 (nonportable name)
+exit 0
+file p/dir::unit.py python production lines 70 tokens 916
+  function ::compute_alpha lines 4-36 statements 32 tokens 450 weight 450 body 478f4d86639e
+  function ::compute_beta lines 38-70 statements 32 tokens 450 weight 450 body 478f4d86639e
+
+== multiline clone declaration lines (p/m.py-@dec1\ @dec2(\ 1)\ def f():\ return 1\ -declarations0)
++ p/m.py
+| @dec1
+| @dec2(
+|     1)
+| def f():
+|     return 1
+label same
+exit 0
+file p/m.py python production lines 5 tokens 14
+  function ::f lines 4-5 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== count neutral cycle swap hard fails and legacy baseline still supported
++ pkg/__init__.py
++ pkg/x.py
+| from pkg import y
+| def fx(): return y.fy()
++ pkg/y.py
+| from pkg import x
+| def fy(): return x.fx()
++ pkg/z.py
+| def fz(): return 1
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/x.py python production lines 2 tokens 15
+  function ::fx lines 2-2 statements 1 tokens 6 weight 6 body 1d010d525603
+  import graph python:pkg pkg.x pkg 1
+  import graph python:pkg pkg.x pkg.y 1
+file pkg/y.py python production lines 2 tokens 15
+  function ::fy lines 2-2 statements 1 tokens 6 weight 6 body 432bc27b447f
+  import graph python:pkg pkg.y pkg 1
+  import graph python:pkg pkg.y pkg.x 1
+file pkg/z.py python production lines 1 tokens 7
+  function ::fz lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== count neutral cycle swap hard fails and legacy baseline still supported, text 2
++ pkg/__init__.py
++ pkg/x.py
+| from pkg import y
+| def fx(): return y.fy()
++ pkg/y.py
+| from pkg import x
+| def fy(): return x.fx()
++ pkg/z.py
+| def fz(): return 2
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/x.py python production lines 2 tokens 15
+  function ::fx lines 2-2 statements 1 tokens 6 weight 6 body 1d010d525603
+  import graph python:pkg pkg.x pkg 1
+  import graph python:pkg pkg.x pkg.y 1
+file pkg/y.py python production lines 2 tokens 15
+  function ::fy lines 2-2 statements 1 tokens 6 weight 6 body 432bc27b447f
+  import graph python:pkg pkg.y pkg 1
+  import graph python:pkg pkg.y pkg.x 1
+file pkg/z.py python production lines 1 tokens 7
+  function ::fz lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== count neutral cycle swap hard fails and legacy baseline still supported, text 3
++ pkg/__init__.py
++ pkg/x.py
+| from pkg import y
+| def fx(): return y.fy()
++ pkg/y.py
+| def fy(): return 0
++ pkg/z.py
+| def fz(): return 2
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/x.py python production lines 2 tokens 15
+  function ::fx lines 2-2 statements 1 tokens 6 weight 6 body 1d010d525603
+  import graph python:pkg pkg.x pkg 1
+  import graph python:pkg pkg.x pkg.y 1
+file pkg/y.py python production lines 1 tokens 7
+  function ::fy lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/z.py python production lines 1 tokens 7
+  function ::fz lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== count neutral cycle swap hard fails and legacy baseline still supported, text 4
++ pkg/__init__.py
++ pkg/n1.py
+| from pkg import n2
+| def f1(): return n2.f2()
++ pkg/n2.py
+| from pkg import n1
+| def f2(): return n1.f1()
++ pkg/x.py
+| from pkg import y
+| def fx(): return y.fy()
++ pkg/y.py
+| def fy(): return 0
++ pkg/z.py
+| def fz(): return 2
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/n1.py python production lines 2 tokens 15
+  function ::f1 lines 2-2 statements 1 tokens 6 weight 6 body 3a2069214a7d
+  import graph python:pkg pkg.n1 pkg 1
+  import graph python:pkg pkg.n1 pkg.n2 1
+file pkg/n2.py python production lines 2 tokens 15
+  function ::f2 lines 2-2 statements 1 tokens 6 weight 6 body 42b3e837151d
+  import graph python:pkg pkg.n2 pkg 1
+  import graph python:pkg pkg.n2 pkg.n1 1
+file pkg/x.py python production lines 2 tokens 15
+  function ::fx lines 2-2 statements 1 tokens 6 weight 6 body 1d010d525603
+  import graph python:pkg pkg.x pkg 1
+  import graph python:pkg pkg.x pkg.y 1
+file pkg/y.py python production lines 1 tokens 7
+  function ::fy lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/z.py python production lines 1 tokens 7
+  function ::fz lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== cross shard edges survive scan aggregation (python-app-shared-files0)
++ app/__init__.py
++ app/a.py
+| from shared import b
+| import shared.b
+| import external
++ shared/__init__.py
++ shared/b.py
+| import app.a
+label same
+exit 0
+file app/__init__.py python production lines 0 tokens 0
+file app/a.py python production lines 3 tokens 10
+  import cross_shard python:app python:app python:shared 1
+file shared/__init__.py python production lines 0 tokens 0
+file shared/b.py python production lines 1 tokens 4
+  import cross_shard python:shared python:shared python:app 1
+
+== cycle edge sites and findings (python-initial_files1-mypkg/beta.py-from mypkg import alpha\ def g(): return alp)
++ mypkg/__init__.py
++ mypkg/alpha.py
+|
+|
+| from mypkg import beta
+| def f(): return beta.g()
++ mypkg/beta.py
+|
+|
+|
+| from mypkg import alpha
+| def g(): return alpha.f()
+label same
+exit 0
+file mypkg/__init__.py python production lines 0 tokens 0
+file mypkg/alpha.py python production lines 4 tokens 15
+  function ::f lines 4-4 statements 1 tokens 6 weight 6 body 8e55ca459743
+  import graph python:mypkg mypkg.alpha mypkg 3
+  import graph python:mypkg mypkg.alpha mypkg.beta 3
+file mypkg/beta.py python production lines 5 tokens 15
+  function ::g lines 5-5 statements 1 tokens 6 weight 6 body 2e40b811690b
+  import graph python:mypkg mypkg.beta mypkg 4
+  import graph python:mypkg mypkg.beta mypkg.alpha 4
+
+== cycle ratchet and monotonic accept (python-initial_files1-mypkg/beta.py-from mypkg import alpha\ def g(): return alp)
++ mypkg/__init__.py
++ mypkg/alpha.py
+| from mypkg import beta
+| def f(): return beta.g()
++ mypkg/beta.py
+| def g(): return 1
+label same
+exit 0
+file mypkg/__init__.py python production lines 0 tokens 0
+file mypkg/alpha.py python production lines 2 tokens 15
+  function ::f lines 2-2 statements 1 tokens 6 weight 6 body 8e55ca459743
+  import graph python:mypkg mypkg.alpha mypkg 1
+  import graph python:mypkg mypkg.alpha mypkg.beta 1
+file mypkg/beta.py python production lines 1 tokens 7
+  function ::g lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== cycle ratchet and monotonic accept (python-initial_files1-mypkg/beta.py-from mypkg import alpha\ def g(): return alp), text 2
++ mypkg/__init__.py
++ mypkg/alpha.py
+| from mypkg import beta
+| def f(): return beta.g()
++ mypkg/beta.py
+| from mypkg import alpha
+| def g(): return alpha.f()
+label same
+exit 0
+file mypkg/__init__.py python production lines 0 tokens 0
+file mypkg/alpha.py python production lines 2 tokens 15
+  function ::f lines 2-2 statements 1 tokens 6 weight 6 body 8e55ca459743
+  import graph python:mypkg mypkg.alpha mypkg 1
+  import graph python:mypkg mypkg.alpha mypkg.beta 1
+file mypkg/beta.py python production lines 2 tokens 15
+  function ::g lines 2-2 statements 1 tokens 6 weight 6 body 2e40b811690b
+  import graph python:mypkg mypkg.beta mypkg 1
+  import graph python:mypkg mypkg.beta mypkg.alpha 1
+
+== cycle waiver matches after location changes
++ app/first.py
+|
+| from app import second
++ app/second.py
+|
+|
+| from app import first
+label same
+exit 0
+file app/first.py python production lines 2 tokens 4
+  import graph python:app app.first app.second 2
+file app/second.py python production lines 3 tokens 4
+  import graph python:app app.second app.first 3
+
+== new cyclic modules in existing gated package hard fail
++ pkg/__init__.py
++ pkg/a.py
+| def fa():
+|     return 1
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/a.py python production lines 2 tokens 7
+  function ::fa lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== new cyclic modules in existing gated package hard fail, text 2
++ pkg/__init__.py
++ pkg/a.py
+| def fa():
+|     return 1
++ pkg/n1.py
+| from pkg import n2
+| def f1():
+|     return n2.f2()
++ pkg/n2.py
+| def f2():
+|     return 2
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/a.py python production lines 2 tokens 7
+  function ::fa lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/n1.py python production lines 3 tokens 15
+  function ::f1 lines 2-3 statements 1 tokens 6 weight 6 body 3a2069214a7d
+  import graph python:pkg pkg.n1 pkg 1
+  import graph python:pkg pkg.n1 pkg.n2 1
+file pkg/n2.py python production lines 2 tokens 7
+  function ::f2 lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== new cyclic modules in existing gated package hard fail, text 3
++ pkg/__init__.py
++ pkg/a.py
+| def fa():
+|     return 1
++ pkg/n1.py
+| from pkg import n2
+| def f1():
+|     return n2.f2()
++ pkg/n2.py
+| from pkg import n1
+| def f2():
+|     return n1.f1()
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/a.py python production lines 2 tokens 7
+  function ::fa lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/n1.py python production lines 3 tokens 15
+  function ::f1 lines 2-3 statements 1 tokens 6 weight 6 body 3a2069214a7d
+  import graph python:pkg pkg.n1 pkg 1
+  import graph python:pkg pkg.n1 pkg.n2 1
+file pkg/n2.py python production lines 3 tokens 15
+  function ::f2 lines 2-3 statements 1 tokens 6 weight 6 body 42b3e837151d
+  import graph python:pkg pkg.n2 pkg 1
+  import graph python:pkg pkg.n2 pkg.n1 1
+
+== new cyclic modules in existing gated package hard fail, text 4
++ pkg/__init__.py
++ pkg/x.py
+| from pkg import y
+| def fx(): return y.fy()
++ pkg/y.py
+| from pkg import x
+| def fy(): return x.fx()
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/x.py python production lines 2 tokens 15
+  function ::fx lines 2-2 statements 1 tokens 6 weight 6 body 1d010d525603
+  import graph python:pkg pkg.x pkg 1
+  import graph python:pkg pkg.x pkg.y 1
+file pkg/y.py python production lines 2 tokens 15
+  function ::fy lines 2-2 statements 1 tokens 6 weight 6 body 432bc27b447f
+  import graph python:pkg pkg.y pkg 1
+  import graph python:pkg pkg.y pkg.x 1
+
+== new cyclic modules in existing gated package hard fail, text 5
++ pkg/__init__.py
++ pkg/n1.py
+| from pkg import n2
+| def f1(): return n2.f2()
++ pkg/n2.py
+| from pkg import n1
+| def f2(): return n1.f1()
++ pkg/x.py
+| from pkg import y
+| def fx(): return y.fy()
++ pkg/y.py
+| from pkg import x
+| def fy(): return x.fx()
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/n1.py python production lines 2 tokens 15
+  function ::f1 lines 2-2 statements 1 tokens 6 weight 6 body 3a2069214a7d
+  import graph python:pkg pkg.n1 pkg 1
+  import graph python:pkg pkg.n1 pkg.n2 1
+file pkg/n2.py python production lines 2 tokens 15
+  function ::f2 lines 2-2 statements 1 tokens 6 weight 6 body 42b3e837151d
+  import graph python:pkg pkg.n2 pkg 1
+  import graph python:pkg pkg.n2 pkg.n1 1
+file pkg/x.py python production lines 2 tokens 15
+  function ::fx lines 2-2 statements 1 tokens 6 weight 6 body 1d010d525603
+  import graph python:pkg pkg.x pkg 1
+  import graph python:pkg pkg.x pkg.y 1
+file pkg/y.py python production lines 2 tokens 15
+  function ::fy lines 2-2 statements 1 tokens 6 weight 6 body 432bc27b447f
+  import graph python:pkg pkg.y pkg 1
+  import graph python:pkg pkg.y pkg.x 1
+
+== python bom preserves extraction and records invalid source
++ pkg/__init__.py
++ pkg/a.py
+| from pkg import b
+|
+|
+| def calc(value):
+|     return b.transform(value + 1)  # noqa: E501
++ pkg/b.py
+| from pkg import a
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/a.py python production lines 5 tokens 19
+  function ::calc lines 4-5 statements 1 tokens 9 weight 9 body 554610899b08
+  import graph python:pkg pkg.a pkg 1
+  import graph python:pkg pkg.a pkg.b 1
+  suppression 5 # noqa E501 python:pkg
+file pkg/b.py python production lines 1 tokens 4
+  import graph python:pkg pkg.b pkg 1
+  import graph python:pkg pkg.b pkg.a 1
+
+== python bom preserves extraction and records invalid source, text 2
++ pkg/__init__.py
++ pkg/a.py [escaped]
+| \ufefffrom pkg import b
+|
+|
+| def calc(value):
+|     return b.transform(value + 1)  # noqa: E501
++ pkg/b.py
+| from pkg import a
++ pkg/bad.py
+| def (
+label same
+decided: a byte order mark does not change on which line a function ends
+# v0.18.0:   function ::calc lines 4-4 statements 1 tokens 9 weight 9 body 554610899b08
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/a.py python production lines 5 tokens 19
+  function ::calc lines 4-5 statements 1 tokens 9 weight 9 body 554610899b08
+  import graph python:pkg pkg.a pkg 1
+  import graph python:pkg pkg.a pkg.b 1
+  suppression 5 # noqa E501 python:pkg
+file pkg/b.py python production lines 1 tokens 4
+  import graph python:pkg pkg.b pkg 1
+  import graph python:pkg pkg.b pkg.a 1
+file pkg/bad.py python production lines 1 tokens 2
+  error null parse-skipped - python:pkg
+
+== python conditional definitions keep runtime scopes
++ pkg/platform.py
+| if sys.platform == "linux":
+|     def plat_fn(): pass
+| if TYPE_CHECKING:
+|     def stub_only(): pass
+| else:
+|     def runtime(): pass
+| try:
+|     def primary(): pass
+| except ImportError:
+|     def fallback_fn(): pass
+| else:
+|     def loaded(): pass
+| finally:
+|     def cleanup(): pass
+| class Adapter:
+|     with context():
+|         if typing.TYPE_CHECKING:
+|             def method_stub(self): pass
+|         else:
+|             async def run(self):
+|                 def nested(): pass
+label same
+exit 0
+file pkg/platform.py python production lines 21 tokens 98
+  function ::Adapter::run lines 20-21 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::cleanup lines 14-14 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::fallback_fn lines 10-10 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::loaded lines 12-12 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::plat_fn lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::primary lines 8-8 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::runtime lines 6-6 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== python tool prefixed noqa (# FlAkE8: NoQa-# noqa)
++ pkg/a.py
+| label = '# FlAkE8: NoQa'
+| # FlAkE8: NoQa
+label same
+exit 0
+file pkg/a.py python production lines 2 tokens 3
+  suppression 2 # noqa # noqa python:pkg
+
+== python tool prefixed noqa (# RuFf: NoQa-# noqa)
++ pkg/a.py
+| label = '# RuFf: NoQa'
+| # RuFf: NoQa
+label same
+exit 0
+file pkg/a.py python production lines 2 tokens 3
+  suppression 2 # noqa # noqa python:pkg
+
+== python tool prefixed noqa (# flake8: noqa:)
++ pkg/a.py
+| label = '# flake8: noqa: E501'
+| # flake8: noqa: E501
+label same
+exit 0
+file pkg/a.py python production lines 2 tokens 3
+  suppression 2 # noqa E501 python:pkg
+
+== python tool prefixed noqa (# ruff: noqa:)
++ pkg/a.py
+| label = '# ruff: noqa: F401'
+| # ruff: noqa: F401
+label same
+exit 0
+file pkg/a.py python production lines 2 tokens 3
+  suppression 2 # noqa F401 python:pkg
+
+== report and check render scc honestly without fabricating edges
++ pkg/__init__.py
++ pkg/a.py
+| from pkg import c
+| def fa(): return c.fc()
++ pkg/b.py
+| def fb(): return 1
++ pkg/c.py
+| from pkg import b
+| def fc(): return b.fb()
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/a.py python production lines 2 tokens 15
+  function ::fa lines 2-2 statements 1 tokens 6 weight 6 body e1f6d23a6739
+  import graph python:pkg pkg.a pkg 1
+  import graph python:pkg pkg.a pkg.c 1
+file pkg/b.py python production lines 1 tokens 7
+  function ::fb lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/c.py python production lines 2 tokens 15
+  function ::fc lines 2-2 statements 1 tokens 6 weight 6 body 45d4c2416f43
+  import graph python:pkg pkg.c pkg 1
+  import graph python:pkg pkg.c pkg.b 1
+
+== report and check render scc honestly without fabricating edges, text 2
++ pkg/__init__.py
++ pkg/a.py
+| from pkg import c
+| def fa(): return c.fc()
++ pkg/b.py
+| from pkg import a
+| def fb(): return a.fa()
++ pkg/c.py
+| from pkg import b
+| def fc(): return b.fb()
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/a.py python production lines 2 tokens 15
+  function ::fa lines 2-2 statements 1 tokens 6 weight 6 body e1f6d23a6739
+  import graph python:pkg pkg.a pkg 1
+  import graph python:pkg pkg.a pkg.c 1
+file pkg/b.py python production lines 2 tokens 15
+  function ::fb lines 2-2 statements 1 tokens 6 weight 6 body 8ed0be753ab9
+  import graph python:pkg pkg.b pkg 1
+  import graph python:pkg pkg.b pkg.a 1
+file pkg/c.py python production lines 2 tokens 15
+  function ::fc lines 2-2 statements 1 tokens 6 weight 6 body 45d4c2416f43
+  import graph python:pkg pkg.c pkg 1
+  import graph python:pkg pkg.c pkg.b 1
+
+== suppression ratchet across all languages (python-pkg/m.py-def f():\ return 1\ -def f():\ return 1 # noqa: \)
++ pkg/m.py
+| def f():
+|     return 1
+label same
+exit 0
+file pkg/m.py python production lines 2 tokens 7
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== suppression ratchet across all languages (python-pkg/m.py-def f():\ return 1\ -def f():\ return 1 # noqa: \), text 2
++ pkg/m.py
+| def f():
+|     return 1  # noqa: F401
+label same
+exit 0
+file pkg/m.py python production lines 2 tokens 7
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa F401 python:pkg
+
+== valid python with bare cr tokenize failure counts as suppressed
++ pkg/a.py [escaped]
+| def f():\r    if True:
+|         x = 0
+|     x += 1
+|     # noqa: F401
+|     return x
+label same
+exit 0
+file pkg/a.py python production lines 6 tokens 16
+  function ::f lines 1-6 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 1 goodfence-bare-cr pkg/a.py bare carriage return
+  suppression 5 # noqa F401 python:pkg
+
+== valid python with bare cr tokenize failure counts as suppressed, text 2
++ pkg/a.py
+| def f():
+|     if True:
+|         x = 0
+|     x += 1
+|     # noqa: F401
+|     return x
+label same
+exit 0
+file pkg/a.py python production lines 6 tokens 16
+  function ::f lines 1-6 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 5 # noqa F401 python:pkg
+
+== accept tightening with code
++ app.py
+| x = 1  # noqa: E501
+label same
+exit 0
+file app.py python production lines 1 tokens 3
+  suppression 1 # noqa E501 python:root
+
+== accept tightening with code, text 2
++ app.py
+| x = 2
+label same
+exit 0
+file app.py python production lines 1 tokens 3
+
+== bare cr and typescript skip matrix (python-invalid-utf8)
++ app/latin1.py
+| # coding: latin-1
+| # caf�
+| value = 1
+label same
+exit 0
+file app/latin1.py python production lines 3 tokens 3
+
+== bare cr and typescript skip matrix (python-invalid-utf8), text 2
++ app/latin1.py [escaped]
+| # coding: latin-1
+| # caf\ufffd\rvalue = 1
+label same
+exit 0
+file app/latin1.py python production lines 3 tokens 3
+  skip 1 goodfence-bare-cr app/latin1.py bare carriage return
+
+== bare cr and typescript skip matrix (python)
++ app/main.py
+| value = 1
+| value += 2
+label same
+exit 0
+file app/main.py python production lines 2 tokens 6
+
+== bare cr and typescript skip matrix (python), text 2
++ app/main.py [escaped]
+| value = 1\rvalue += 2
+label same
+exit 0
+file app/main.py python production lines 2 tokens 6
+  skip 1 goodfence-bare-cr app/main.py bare carriage return
+
+== boundary edit requires policy only change (before0-after0-app.py-added `doc-a`)
++ app.py
+| x = 1
+label same
+exit 0
+file app.py python production lines 1 tokens 3
+
+== changed file newlines match ci and local (x = 1\ -x = 1\\r\ y = 2\\r\ -0)
++ pkg/a.py [escaped]
+| x = 1\r
+| y = 2\r
+label same
+exit 0
+file pkg/a.py python production lines 2 tokens 6
+
+== changed file newlines match ci and local (x = 1\ -x = 1\\ry = 2\ -1)
++ pkg/a.py
+| x = 1
+| y = 2
+label same
+exit 0
+file pkg/a.py python production lines 2 tokens 6
+
+== changed file newlines match ci and local (x = 1\ -x = 1\\ry = 2\ -1), text 2
++ pkg/a.py [escaped]
+| x = 1\ry = 2
+label same
+exit 0
+file pkg/a.py python production lines 2 tokens 6
+  skip 1 goodfence-bare-cr pkg/a.py bare carriage return
+
+== changed file newlines match ci and local (x = 1\\ry = 2\ z = 3\ -x = 1\\ry = 2\ -1)
++ pkg/a.py
+| x = 1
+| y = 2
+| z = 3
+label same
+exit 0
+file pkg/a.py python production lines 3 tokens 9
+
+== diff added signed variant hard fails and is non waivable
++ pkg/clean.py
+| def ok(x):
+|     return x + 1
+label same
+exit 0
+file pkg/clean.py python production lines 2 tokens 10
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== diff added signed variant hard fails and is non waivable, text 2
++ pkg/clean.py
+| def ok(x):
+|     return x + 1
++ pkg/dup.py
+| def fn_a(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
+|
+| def fn_b(x, y):
+|     res = x.scale() + y.bias()
+|     if res + 1 > x.lim_1():
+|         res = res * y.wt_1() + x.off_1()
+|     if res + 2 > x.lim_2():
+|         res = res * y.wt_2() + x.off_2()
+|     if res + 3 > x.lim_3():
+|         res = res * y.wt_3() + x.off_3()
+|     if res + 4 > x.lim_4():
+|         res = res * y.wt_4() + x.off_4()
+|     if res + 5 > x.lim_5():
+|         res = res * y.wt_5() + x.off_5()
+|     if res + 6 > x.lim_6():
+|         res = res * y.wt_6() + x.off_6()
+|     if res + 7 > x.lim_7():
+|         res = res * y.wt_7() + x.off_7()
+|     if res + 8 > x.lim_8():
+|         res = res * y.wt_8() + x.off_8()
+|     if res + 9 > x.lim_9():
+|         res = res * y.wt_9() + x.off_9()
+|     if res + 10 > x.lim_10():
+|         res = res * y.wt_10() + x.off_10()
+|     if res + 11 > x.lim_11():
+|         res = res * y.wt_11() + x.off_11()
+|     if res + 12 > x.lim_12():
+|         res = res * y.wt_12() + x.off_12()
+|     if res + 13 > x.lim_13():
+|         res = res * y.wt_13() + x.off_13()
+|     if res + 14 > x.lim_14():
+|         res = res * y.wt_14() + x.off_14()
+|     if res + 15 > x.lim_15():
+|         res = res * y.wt_15() + x.off_15()
+|     return res.clamp(x.lo(), y.hi())
+label same
+exit 0
+file pkg/clean.py python production lines 2 tokens 10
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/dup.py python production lines 67 tokens 856
+  function ::fn_a lines 1-33 statements 32 tokens 420 weight 420 body 9cd9338c1638
+  function ::fn_b lines 35-67 statements 32 tokens 420 weight 420 body 9cd9338c1638
+
+== keyless policy preserves suppression findings and status (# noqa:)
++ .ruff.toml
+| [lint]
+| select = []
++ app.py
+| x = 2  # noqa: E501
+label same
+exit 0
+file app.py python production lines 1 tokens 3
+  suppression 1 # noqa E501 python:root
+
+== nested and workflow paths mix with code (app/ruff.toml-**/ruff.toml-True)
++ app.py
+| x = 1
++ app/ruff.toml
+| # edited
+label same
+exit 0
+file app.py python production lines 1 tokens 3
+
+== optional scan warnings are advisory end to end
++ pkg_a/__init__.py
++ pkg_a/a.py
+| import pkg_b.b
++ pkg_b/__init__.py
++ pkg_b/b.py
+| import pkg_a.a
++ pkg_c/broken.py
+| def ?
+label same
+exit 0
+file pkg_a/__init__.py python production lines 0 tokens 0
+file pkg_a/a.py python production lines 1 tokens 4
+  import cross_shard python:pkg_a python:pkg_a python:pkg_b 1
+file pkg_b/__init__.py python production lines 0 tokens 0
+file pkg_b/b.py python production lines 1 tokens 4
+  import cross_shard python:pkg_b python:pkg_b python:pkg_a 1
+file pkg_c/broken.py python production lines 1 tokens 2
+  error null parse-skipped - python:pkg_c
+
+== protected instruction parity (AGENTS.md-write-.ruff.toml-0-True)
++ .ruff.toml
+| [lint]
+| # ok
++ app.py
+| x = 1
+label same
+exit 0
+file app.py python production lines 1 tokens 3
+
+== protected instruction parity (AGENTS.md-write-app.py-1-False)
++ .ruff.toml
+| [lint]
++ app.py
+| x = 1
+label same
+exit 0
+file app.py python production lines 1 tokens 3
+
+== protected instruction parity (AGENTS.md-write-app.py-1-False), text 2
++ .ruff.toml
+| [lint]
++ app.py
+| x = 2
+label same
+exit 0
+file app.py python production lines 1 tokens 3
+
+== protected paths fold case and reject collisions (False)
++ .RUFF.toml
+| [lint]
++ new.py [no-newline]
+| x = 1
+label same
+exit 0
+file new.py python production lines 1 tokens 3
+
+== protecting code paths
++ app/main.py
+| x = 1
+label same
+exit 0
+file app/main.py python production lines 1 tokens 3
+
+== protecting code paths (tests)
++ app/main.py
+| x = 1
++ tests/test_main.py
+| def test_ok():
+|     val = 1
+|     assert val == 1
+label same
+exit 0
+file app/main.py python production lines 1 tokens 3
+file tests/test_main.py python test lines 3 tokens 0
+
+== real protected rename to unprotected path (True)
++ app.py
+| x = 1
++ ruff-settings.toml
+| [lint]
+label same
+exit 0
+file app.py python production lines 1 tokens 3
+
+== ruff config isolation (False)
++ .ruff.toml
+| [lint]
+| select = ["F"]
++ app.py
+| x = 1
+label same
+exit 0
+file app.py python production lines 1 tokens 3
+
+== ruff config isolation (False), text 2
++ .ruff.toml
+| [lint]
+| select = ["F"]
+| # explanation
++ app.py
+| x = 1
+label same
+exit 0
+file app.py python production lines 1 tokens 3
+
+== ruff config isolation (True)
++ .ruff.toml
+| [lint]
+| select = []
++ app.py
+| x = 2
+label same
+exit 0
+file app.py python production lines 1 tokens 3
+
+== private sessions preserve active count and ignore admin
++ ok.py
+| x = 1
+label same
+exit 0
+file ok.py python production lines 1 tokens 3
+
+== stop hook submodule cap turn reset total cap fallback and json error detail
++ tests/test_a.py
+| def test_ok():
+|     assert True
+label same
+exit 0
+file tests/test_a.py python test lines 2 tokens 0
+
+== output symlink refused fatal sarif emitted and text json unchanged
++ pkg/clean.py
+| def ok():
+|     return 1
+label same
+exit 0
+file pkg/clean.py python production lines 2 tokens 7
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== owner review notice survives sarif cli
++ pkg/a.py
+| x = 1
+label same
+exit 0
+file pkg/a.py python production lines 1 tokens 3
+
+== real cli distinct fingerprints for two policy mixed two invalid waivers and two signed variants
++ pkg/a.py
+| def ok(x):
+|     return x + 1
+label same
+exit 0
+file pkg/a.py python production lines 2 tokens 10
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== real cli distinct fingerprints for two policy mixed two invalid waivers and two signed variants, text 2
++ pkg/a.py
+| def ok(x):
+|     return x + 2
+label same
+exit 0
+file pkg/a.py python production lines 2 tokens 10
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== relocated findings keep pre location fingerprints
++ app/first.py
+|
+| from app import second
+|
+| import shared.bridge
++ app/second.py
+|
+|
+| from app import first
++ app/tasks.py
+|
+|
+| # noqa: F401
+|
+| def task_a(n):
+|     if n + 1 > limits.step_1():
+|         n = n * weights.step_1() + offsets.step_1()
+|     if n + 2 > limits.step_2():
+|         n = n * weights.step_2() + offsets.step_2()
+|     if n + 3 > limits.step_3():
+|         n = n * weights.step_3() + offsets.step_3()
+|     if n + 4 > limits.step_4():
+|         n = n * weights.step_4() + offsets.step_4()
+|     if n + 5 > limits.step_5():
+|         n = n * weights.step_5() + offsets.step_5()
+|     if n + 6 > limits.step_6():
+|         n = n * weights.step_6() + offsets.step_6()
+|     if n + 7 > limits.step_7():
+|         n = n * weights.step_7() + offsets.step_7()
+|     if n + 8 > limits.step_8():
+|         n = n * weights.step_8() + offsets.step_8()
+|     if n + 9 > limits.step_9():
+|         n = n * weights.step_9() + offsets.step_9()
+|     if n + 10 > limits.step_10():
+|         n = n * weights.step_10() + offsets.step_10()
+|     if n + 11 > limits.step_11():
+|         n = n * weights.step_11() + offsets.step_11()
+|     if n + 12 > limits.step_12():
+|         n = n * weights.step_12() + offsets.step_12()
+|     if n + 13 > limits.step_13():
+|         n = n * weights.step_13() + offsets.step_13()
+|     if n + 14 > limits.step_14():
+|         n = n * weights.step_14() + offsets.step_14()
+|     if n + 15 > limits.step_15():
+|         n = n * weights.step_15() + offsets.step_15()
+|     return n
+|
+|
+| def task_b(n):
+|     if n + 1 > limits.step_1():
+|         n = n * weights.step_1() + offsets.step_1()
+|     if n + 2 > limits.step_2():
+|         n = n * weights.step_2() + offsets.step_2()
+|     if n + 3 > limits.step_3():
+|         n = n * weights.step_3() + offsets.step_3()
+|     if n + 4 > limits.step_4():
+|         n = n * weights.step_4() + offsets.step_4()
+|     if n + 5 > limits.step_5():
+|         n = n * weights.step_5() + offsets.step_5()
+|     if n + 6 > limits.step_6():
+|         n = n * weights.step_6() + offsets.step_6()
+|     if n + 7 > limits.step_7():
+|         n = n * weights.step_7() + offsets.step_7()
+|     if n + 8 > limits.step_8():
+|         n = n * weights.step_8() + offsets.step_8()
+|     if n + 9 > limits.step_9():
+|         n = n * weights.step_9() + offsets.step_9()
+|     if n + 10 > limits.step_10():
+|         n = n * weights.step_10() + offsets.step_10()
+|     if n + 11 > limits.step_11():
+|         n = n * weights.step_11() + offsets.step_11()
+|     if n + 12 > limits.step_12():
+|         n = n * weights.step_12() + offsets.step_12()
+|     if n + 13 > limits.step_13():
+|         n = n * weights.step_13() + offsets.step_13()
+|     if n + 14 > limits.step_14():
+|         n = n * weights.step_14() + offsets.step_14()
+|     if n + 15 > limits.step_15():
+|         n = n * weights.step_15() + offsets.step_15()
+|     return n
++ shared/bridge.py
+| import app.first
+label same
+exit 0
+file app/first.py python production lines 4 tokens 8
+  import cross_shard python:app python:app python:shared 4
+  import graph python:app app.first app.second 2
+file app/second.py python production lines 3 tokens 4
+  import graph python:app app.second app.first 3
+file app/tasks.py python production lines 70 tokens 796
+  function ::task_a lines 5-36 statements 30 tokens 390 weight 390 body 8c01cbadb3f6
+  function ::task_b lines 39-70 statements 30 tokens 390 weight 390 body 8c01cbadb3f6
+  suppression 3 # noqa F401 python:app
+file shared/bridge.py python production lines 1 tokens 4
+  import cross_shard python:shared python:shared python:app 1
+
+== waiver source row identity posix uri encoding and missing root fatal sarif
++ pkg/a.py
+| def ok():
+|     return 1
+label same
+exit 0
+file pkg/a.py python production lines 2 tokens 7
+  function ::ok lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== ci json exposes the integer totals and scope digest the receipt is built from (def f():\ return 1 # noqa: \ -1-rules1)
++ a.py
+| def f():
+|     return 1  # noqa: E501
+label same
+exit 0
+file a.py python production lines 2 tokens 7
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:root
+
+== ci json exposes the integer totals and scope digest the receipt is built from (def f():\ return 2\ -0-rules0)
++ a.py
+| def f():
+|     return 1
+label same
+exit 0
+file a.py python production lines 2 tokens 7
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== ci json exposes the integer totals and scope digest the receipt is built from (def f():\ return 2\ -0-rules0), text 2
++ a.py
+| def f():
+|     return 2
+label same
+exit 0
+file a.py python production lines 2 tokens 7
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== floor drop same package move and accept monotonic
++ tests/test_a.py
+| def test_one(x):
+|     assert x == 1
++ tests/test_b.py
+| def test_two(y):
+|     assert y == 2
+|     assert y > 0
+label same
+exit 0
+file tests/test_a.py python test lines 2 tokens 0
+file tests/test_b.py python test lines 3 tokens 0
+
+== floor drop same package move and accept monotonic, text 2
++ tests/test_a.py
+| def test_one(x):
+|     assert x == 1
++ tests/test_b.py
+| def test_two(y):
+|     assert y == 2
+label same
+exit 0
+file tests/test_a.py python test lines 2 tokens 0
+file tests/test_b.py python test lines 2 tokens 0
+
+== floor drop same package move and accept monotonic, text 3
++ tests/test_a.py
+| def test_one(x):
+|     assert x == 1
+|
+| def test_two(y):
+|     assert y == 2
+|     assert y > 0
+|
+| def test_three(z):
+|     assert z == 3
+|
+| def test_pad():
+|     assert True
+label same
+exit 0
+file tests/test_a.py python test lines 12 tokens 0
+
+== floor drop same package move and accept monotonic, text 4
++ tests/test_a.py
+| def test_one(x):
+|     assert x == 1
+|
+| def test_two(y):
+|     assert y == 2
+|     assert y > 0
+|
+| def test_three(z):
+|     assert z == 3
+label same
+exit 0
+file tests/test_a.py python test lines 9 tokens 0
+
+== isolated policy only floor lowering requests owner review
++ tests/test_a.py
+| def test_one(x):
+|     assert x == 1
+label same
+exit 0
+file tests/test_a.py python test lines 2 tokens 0
+
+== junit execution tamper and safeio custody parity
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+|
+| def test_refresh(u):
+|     assert u is not None
+label same
+exit 0
+file tests/test_auth.py python test lines 8 tokens 0
+
+== junit qualified class identity sarif and formfeed parity
++ src/app.py
+| x = 1
++ tests/test_m.py
+| class TestA:
+|     def test_ok(self, x):
+|         assert x == 1
+| class TestB:
+|     def test_ok(self, x):
+|         assert x == 2
+| def test_only_a(x):
+|     assert x == 3
+label same
+exit 0
+file src/app.py python production lines 1 tokens 3
+file tests/test_m.py python test lines 8 tokens 0
+
+== junit qualified class identity sarif and formfeed parity, text 2
++ src/app.py
+| x = 2
++ tests/test_m.py
+| class TestA:
+|     def test_ok(self, x):
+|         assert x == 1
+| class TestB:
+|     def test_ok(self, x):
+|         assert x == 2
+| def test_only_a(x):
+|     assert x == 3
+label same
+exit 0
+file src/app.py python production lines 1 tokens 3
+file tests/test_m.py python test lines 8 tokens 0
+
+== non waivable sarif impact and config roundtrip
++ tests/test_ok.py
+| def test_a(x):
+|     assert x == 1
+label same
+exit 0
+file tests/test_ok.py python test lines 2 tokens 0
+
+== oracle glob mixed fails and isolated passes parity
++ src/app.py
+| def f(x):
+|     return x
+label same
+exit 0
+file src/app.py python production lines 2 tokens 8
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== oracle glob mixed fails and isolated passes parity, text 2
++ src/app.py
+| def f(x):
+|     return x + 1
+label same
+exit 0
+file src/app.py python production lines 2 tokens 10
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== oracle glob mixed fails and isolated passes parity, text 3
++ src/app.py
+| def f(x):
+|     return x + 2
+label same
+exit 0
+file src/app.py python production lines 2 tokens 10
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== skip credit authority paths junit identity and malformed parity
++ tests/test_s.py
+| import pytest
+| def test_e():
+|     pass
+| @pytest.mark.skipif(False, reason='never')
+| def test_f():
+|     pass
+label same
+exit 0
+file tests/test_s.py python test lines 6 tokens 0
+  skip 4 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skipif ( False , reason = 'never' )
+
+== skip credit authority paths junit identity and malformed parity, text 2
++ tests/test_a.py
+| def test_ok(x):
+|     assert x == 2
+label same
+exit 0
+file tests/test_a.py python test lines 2 tokens 0
+
+== skip credit authority paths junit identity and malformed parity, text 3
++ src/a.py
+| def f(x):
+|     return x + 1
+label same
+exit 0
+file src/a.py python production lines 2 tokens 10
+  function ::f lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== skip credit authority paths junit identity and malformed parity, text 4
++ tests/test_a.py
+| def test_ok(x):
+|     assert x == 1
+label same
+exit 0
+file tests/test_a.py python test lines 2 tokens 0

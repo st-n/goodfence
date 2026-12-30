@@ -1,0 +1,1171 @@
+== 6 hook stop state machine cap subdir deleted baseline and repeated errors
+source: v0.18.0
+-- commit 1: main
++ pkg/a.py
+| def f():
+|     return 1
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ pkg/a.py
+| def f():
+|     return 1  # noqa: E501
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "local",
+|   "schema": 1,
+|   "target": "main"
+| }
++ info/exclude
+| /.goodfence/
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown pkg/a.py:2 suppressions.python:pkg
+exit 1
+HARD FAIL goodfence-suppression-grown pkg/a.py:2 ignored codes python
+-- run check --format text --as-of 2026-12-23
+label same
+exit 1
+-- run check --format json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown pkg/a.py:2 suppressions.python:pkg
+exit 1
+HARD FAIL goodfence-suppression-grown pkg/a.py:2 ignored codes python
+-- run check --format sarif --as-of 2026-12-23
+label same
+exit 1
+error goodfence-suppression-grown pkg/a.py:2
+-- run check --ci --json --as-of 2026-12-23
+label same
+# `--ci` requires an explicit `--target <ref>` (cannot trust PR-controlled config target)
+exit 2 (no --target)
+
+== stop hook error after block submodules separate gitdir and bad json
+source: v0.18.0
+-- Git folder outside
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ pkg/a.py
+| def f():
+|     return 1
+-- HEAD main
+-- run check --json --as-of 2026-12-23
+label same
+exit 0
+
+== stop hook error after block submodules separate gitdir and bad json, state 2
+source: v0.18.0
+-- Git folder outside
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ pkg/a.py
+| def f():
+|     return 1
+-- HEAD main
+-- worktree
++ pkg/a.py
+| def f():
+|     return 1  # noqa: E501
+-- run check --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown pkg/a.py:2 suppressions.python:pkg
+exit 1
+HARD FAIL goodfence-suppression-grown pkg/a.py:2 ignored codes python
+
+== stop hook error after block submodules separate gitdir and bad json, state 3
+source: v0.18.0
+-- Git folder outside
+-- commit 1
++ pkg/a.py
+| def f():
+|     return 1
+-- commit 2: main, refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD main
+-- ref refs/remotes/origin/HEAD -> refs/remotes/origin/main
+-- git config
+| remote.origin.url={T}/sub_origin
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+| branch.main.remote=origin
+| branch.main.merge=refs/heads/main
+-- run check --json --as-of 2026-12-23
+label same
+exit 0
+
+== stop hook error after block submodules separate gitdir and bad json, state 4
+source: v0.18.0
+-- Git folder outside
+-- commit 1
++ pkg/a.py
+| def f():
+|     return 1
+-- commit 2: main, refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD main
+-- ref refs/remotes/origin/HEAD -> refs/remotes/origin/main
+-- worktree
++ pkg/a.py
+| def f():
+|     return 1  # noqa: E501
+-- git config
+| remote.origin.url={T}/sub_origin
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+| branch.main.remote=origin
+| branch.main.merge=refs/heads/main
+-- run check --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown pkg/a.py:2 suppressions.python:pkg
+exit 1
+HARD FAIL goodfence-suppression-grown pkg/a.py:2 ignored codes python
+
+== stop hook submodule cap turn reset total cap fallback and json error detail
+source: v0.18.0
+-- Git folder outside
+-- commit 1
++ pkg/a.py
+| def f():
+|     return 1
+-- commit 2: main, refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD main
+-- ref refs/remotes/origin/HEAD -> refs/remotes/origin/main
+-- worktree
++ pkg/a.py
+| def f():
+|     return 1  # noqa: E501
+-- git config
+| remote.origin.url={T}/sub_cap_origin
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+| branch.main.remote=origin
+| branch.main.merge=refs/heads/main
+-- run check --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown pkg/a.py:2 suppressions.python:pkg
+exit 1
+HARD FAIL goodfence-suppression-grown pkg/a.py:2 ignored codes python
+
+== stop hook submodule cap turn reset total cap fallback and json error detail, state 2
+source: v0.18.0
+-- commit 1: main
++ tests/test_a.py
+| def test_ok():
+|     assert True
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_a.py
+| import pytest
+| @pytest.mark.skip(reason='flaky')
+| def test_ok():
+|     assert True
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "local",
+|   "schema": 1,
+|   "target": "main"
+| }
++ info/exclude
+| /.goodfence/
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_a.py:2 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_a.py:3 tests/test_a.py::test_ok
+
+== stop hook submodule cap turn reset total cap fallback and json error detail, state 3
+source: v0.18.0
+-- commit 1: main
++ tests/test_a.py
+| def test_ok():
+|     assert True
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_a.py
+| import pytest
+|
+| @pytest.mark.skip(reason='flaky')
+| def test_ok():
+|     assert True
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "local",
+|   "schema": 1,
+|   "target": "main"
+| }
++ info/exclude
+| /.goodfence/
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_a.py:3 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_a.py:4 tests/test_a.py::test_ok
+
+== stop hook submodule cap turn reset total cap fallback and json error detail, state 4
+source: v0.18.0
+-- commit 1: main
++ tests/test_a.py
+| def test_ok():
+|     assert True
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_a.py
+| import pytest
+|
+|
+| @pytest.mark.skip(reason='flaky')
+| def test_ok():
+|     assert True
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "local",
+|   "schema": 1,
+|   "target": "main"
+| }
++ info/exclude
+| /.goodfence/
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_a.py:4 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_a.py:5 tests/test_a.py::test_ok
+
+== stop hook submodule cap turn reset total cap fallback and json error detail, state 5
+source: v0.18.0
+-- commit 1: main
++ tests/test_a.py
+| def test_ok():
+|     assert True
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_a.py
+| import pytest
+|
+|
+|
+| @pytest.mark.skip(reason='flaky')
+| def test_ok():
+|     assert True
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "local",
+|   "schema": 1,
+|   "target": "main"
+| }
++ info/exclude
+| /.goodfence/
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_a.py:5 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_a.py:6 tests/test_a.py::test_ok
+
+== stop hook submodule cap turn reset total cap fallback and json error detail, state 6
+source: v0.18.0
+-- commit 1: main
++ tests/test_a.py
+| def test_ok():
+|     assert True
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_a.py
+| import pytest
+|
+|
+|
+|
+| @pytest.mark.skip(reason='flaky')
+| def test_ok():
+|     assert True
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "local",
+|   "schema": 1,
+|   "target": "main"
+| }
++ info/exclude
+| /.goodfence/
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_a.py:6 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_a.py:7 tests/test_a.py::test_ok
+
+== stop hook submodule cap turn reset total cap fallback and json error detail, state 7
+source: v0.18.0
+-- commit 1: main
++ tests/test_a.py
+| def test_ok():
+|     assert True
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_a.py
+| import pytest
+|
+|
+|
+|
+|
+| @pytest.mark.skip(reason='flaky')
+| def test_ok():
+|     assert True
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "local",
+|   "schema": 1,
+|   "target": "main"
+| }
++ info/exclude
+| /.goodfence/
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_a.py:7 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_a.py:8 tests/test_a.py::test_ok
+
+== stop hook submodule cap turn reset total cap fallback and json error detail, state 8
+source: v0.18.0
+-- commit 1: main
++ tests/test_a.py
+| def test_ok():
+|     assert True
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_a.py
+| import pytest
+|
+|
+|
+|
+|
+|
+| @pytest.mark.skip(reason='flaky')
+| def test_ok():
+|     assert True
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "local",
+|   "schema": 1,
+|   "target": "main"
+| }
++ info/exclude
+| /.goodfence/
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_a.py:8 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_a.py:9 tests/test_a.py::test_ok
+
+== linked worktree attach writes goodfence gitignore and passes check
+source: v0.18.0
+-- linked worktree of main
+-- commit 1: feat/linked-wt, main
++ pkg/a.py
+| def f():
+|     return 1
+-- HEAD feat/linked-wt
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ .goodfence/.gitignore
+| *
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "local",
+|   "schema": 1,
+|   "target": "main"
+| }
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --as-of 2026-12-23
+label same
+exit 0
+
+== option shaped target refused
+source: v0.18.0
+-- commit 1: main
++ pkg/sample.py
+| def sample():
+|     return 1
+-- HEAD main
+-- run check --ci --target=--independent --json --as-of 2026-12-23
+label same
+# ambiguous or missing target
+exit 2 (target not found)
+
+== repeated checks during torn saves never pass
+source: v0.18.0
+-- commit 1: main
++ pkg/sample.py
+| def sample():
+|     return 1
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ pkg/sample.py
+*3000 1
+| x = 1
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "local",
+|   "schema": 1,
+|   "target": "main"
+| }
++ info/exclude
+| /.goodfence/
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --target main --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+exit 1
+HARD FAIL goodfence-file-size-limit pkg/sample.py:1 pkg/sample.py
+WARN goodfence-file-size-warn pkg/sample.py:1 pkg/sample.py
+
+== unreadable untracked directory fails closed
+source: v0.18.0
+-- commit 1
++ pkg/sample.py
+| def sample():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD main
+-- worktree
++ pkg/locked/huge.py
+*2600 1
+| x = 1
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "team",
+|   "schema": 1,
+|   "target": "main"
+| }
+-- run check --json --target main --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+exit 1
+HARD FAIL goodfence-file-size-limit pkg/locked/huge.py:1 pkg/locked/huge.py
+WARN goodfence-file-size-warn pkg/locked/huge.py:1 pkg/locked/huge.py
+
+== torn diff restored before lstat never passes (tests/test_a.py-extra0-local)
+source: v0.18.0
+-- commit 1
++ pkg/sample.py
+| def sample():
+|     return 1
+-- commit 2: main
++ tests/test_a.py
+| def test_ok():
+|     assert True
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_a.py
+| def test_ok():
+|     assert True
+|
+| @pytest.mark.skip
+| def test_z():
+|     pass
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "local",
+|   "schema": 1,
+|   "target": "main"
+| }
++ info/exclude
+| /.goodfence/
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --target main --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_a.py:4 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_a.py:5 tests/test_a.py::test_z
+-- run check --json --target main --langs rust --as-of 2026-12-23
+label dropped: the program has no option --langs, the key languages of the settings names what is checked
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_a.py:4 Python pytest/unittest skip
+
+== torn diff restored before lstat never passes (tests/test_a.py-extra0-team)
+source: v0.18.0
+-- commit 1
++ pkg/sample.py
+| def sample():
+|     return 1
+-- commit 2
++ tests/test_a.py
+| def test_ok():
+|     assert True
+-- commit 3: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD main
+-- worktree
++ tests/test_a.py
+| def test_ok():
+|     assert True
+|
+| @pytest.mark.skip
+| def test_z():
+|     pass
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "team",
+|   "schema": 1,
+|   "target": "main"
+| }
+-- run check --json --target main --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_a.py:4 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_a.py:5 tests/test_a.py::test_z
+-- run check --json --target main --langs rust --as-of 2026-12-23
+label dropped: the program has no option --langs, the key languages of the settings names what is checked
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_a.py:4 Python pytest/unittest skip
+
+== torn diff restored before lstat never passes (build/tests/test_a.py-extra2-local)
+source: v0.18.0
+-- commit 1
++ pkg/sample.py
+| def sample():
+|     return 1
+-- commit 2: main
++ build/tests/test_a.py
+| def test_ok():
+|     assert True
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "dist", "out", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ build/tests/test_a.py
+| def test_ok():
+|     assert True
+|
+| @pytest.mark.skip
+| def test_z():
+|     pass
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "local",
+|   "schema": 1,
+|   "target": "main"
+| }
++ info/exclude
+| /.goodfence/
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "dist", "out", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --target main --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added build/tests/test_a.py:4 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added build/tests/test_a.py:5 build/tests/test_a.py::test_z
+
+== torn diff restored before lstat never passes (build/tests/test_a.py-extra2-team)
+source: v0.18.0
+-- commit 1
++ pkg/sample.py
+| def sample():
+|     return 1
+-- commit 2
++ build/tests/test_a.py
+| def test_ok():
+|     assert True
+-- commit 3: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "dist", "out", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD main
+-- worktree
++ build/tests/test_a.py
+| def test_ok():
+|     assert True
+|
+| @pytest.mark.skip
+| def test_z():
+|     pass
+-- inside .git
++ goodfence-attached.json
+| {
+|   "mode": "team",
+|   "schema": 1,
+|   "target": "main"
+| }
+-- run check --json --target main --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added build/tests/test_a.py:4 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added build/tests/test_a.py:5 build/tests/test_a.py::test_z
+
+== lfs assets allowed and monitored source denied
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ src/app.py
+| x=1
+-- commit 2
+-- commit 3: main
++ .gitattributes
+| *.png filter=lfs
++ art.png
+| version https://git-lfs.github.com/spec/v1
+| oid sha256:0000000000000000000000000000000000000000000000000000000000000000
+| size 10
+-- HEAD main
+-- run check --target {commit-2} --json --as-of 2026-12-23
+label same
+exit 0
+-- run check --json --as-of 2026-12-23
+label same
+exit 0
+
+== lfs assets allowed and monitored source denied, state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ src/app.py
+| x=1
+-- commit 2
+-- commit 3: main
++ .gitattributes
+| *.png filter=lfs
++ art.png
+| version https://git-lfs.github.com/spec/v1
+| oid sha256:0000000000000000000000000000000000000000000000000000000000000000
+| size 10
+-- HEAD main
+-- worktree
++ .gitattributes
+| src/app.py filter=evil
+-- run check --target {commit-2} --json --as-of 2026-12-23
+label same
+# unsupported filter attribute for 'src/app.py'
+exit 2 (Git filter)
+-- run check --json --as-of 2026-12-23
+label same
+# unsupported filter attribute for 'src/app.py'
+exit 2 (Git filter)

@@ -1,0 +1,25 @@
+# What the text for people says in its own words. A reviewer writes this file, never the builder of the text.
+# `rule = words` stands in the place of the detail, `rule + words` behind it, `code : words` before the code.
+goodfence-parse-limit = goodfence cannot read this file to the end, so nobody would see a check that was taken out of it
+goodfence-file-size-warn = It comes close to the limit from which on it blocks.
+goodfence-test-surface-dropped = The package has fewer tests or assertions than recorded. Bring them back. If they should go, the owner first lowers the number in .goodfence/baseline.toml, in a pull request that changes nothing else.
+goodfence-test-skip-added = A skipped test finds nothing. Let it run again, or write a reason into the skip that begins with `reproducer:`.
+goodfence-suppression-grown = This mutes more lint warnings than before. Repair what the lint found and take the new suppression out again.
+goodfence-script-suppression-widened = This mutes more lint warnings than before. Repair what the lint found and take the new suppression out again.
+goodfence-clone-new = One function only if the copies must change together; if it needs a switch, do not. Never join lines, drop comments, move unrelated code or add an ignore to get past this.
+goodfence-clone-grown + One function only if the copies must change together; if it needs a switch, do not. Never join lines, drop comments, move unrelated code or add an ignore to get past this.
+goodfence-file-size-limit + Move out a unit with a job of its own, not a slice of lines, not a wrapper. Never join lines, drop comments, move unrelated code or add an ignore. If a tool writes this file, do not edit it; the owner can leave this file out.
+goodfence-gate-bypass-added + Let the command fail when it finds something.
+goodfence-ci-gate-removed + Bring the step back. If it should go, put that into a pull request that changes nothing else. The owner merges that one without goodfence.
+goodfence-ci-required-missing = The policy requires this command, and no workflow runs it. Add a step that runs it to a workflow that starts on each pull request.
+goodfence-layer-input-integrity = The rules for imports need this file, and goodfence cannot read it. Correct the mistake in it.
+goodfence-lockfile-checksum-changed + If this update should stay, the owner first sets `allow_checksum_change = true` in `[lockfiles.cargo]` of .goodfence/config.toml, in a pull request that changes nothing else, and after the update sets it back to `false`.
+goodfence-lockfile-dep-added + If this update should stay, the owner first sets `allow_dep_edge_add = true` in `[lockfiles.cargo]` of .goodfence/config.toml, in a pull request that changes nothing else, and after the update sets it back to `false`.
+goodfence-lockfile-package-added + If this update should stay, the owner first sets `allow_new_packages = true` in `[lockfiles.cargo]` of .goodfence/config.toml, in a pull request that changes nothing else, and after the update sets it back to `false`.
+goodfence-lockfile-source-changed + If this update should stay, the owner first sets `allow_source_change = true` in `[lockfiles.cargo]` of .goodfence/config.toml, in a pull request that changes nothing else, and after the update sets it back to `false`.
+goodfence-lockfile-version-changed + If this update should stay, the owner first sets `allow_version_change = true` in `[lockfiles.cargo]` of .goodfence/config.toml, in a pull request that changes nothing else, and after the update sets it back to `false`.
+goodfence-policy-mixed + Put this file into a pull request of its own.
+goodfence-cycle-new + Take out one of the imports that close the circle.
+goodfence-bootstrap-inconsistent + A new policy stores no numbers: run `goodfence migrate --write`, which takes them away, then commit it.
+manifest-syntax : its JSON or TOML is broken
+shell-unterminated-quote : a quote or bracket in a script is never closed

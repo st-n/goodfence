@@ -1,0 +1,352 @@
+[package]
+name = "goodfence-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[lib]
+path = "src/lib.rs"
+test = false
+doctest = false
+
+[dependencies]
+goodfence-native = { path = "..", features = ["fuzzing"] }
+libfuzzer-sys = "0.4"
+
+# A workspace of its own: the engine never sees these dependencies.
+[workspace]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "python"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rust"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "c"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cpp"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "csharp"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "swift"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kotlin"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "javascript"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jsx"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "typescript"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tsx"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wgsl"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "shell"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "powershell"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "toml"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "yaml"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "json"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "makefile"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "git_config"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "git_index"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "git_pack"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "git_objects"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "git_refs"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "git_rules"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hook_payload"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "policy"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "junit"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "formatting"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "check"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "layers_rust"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "layers_python"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "layers_cpp"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "layers_csharp"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "layers_jsts"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "layers_wgsl"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "layers_hlsl"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "layers_gdshader"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "unity_change"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cpp_import"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rules"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "request"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lease"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "secrets"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "git_merge"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "known"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "migrate"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "unity_import"
+path = "targets/reader.rs"
+test = false
+doc = false
+bench = false

@@ -1,0 +1,1843 @@
+== jsts skip edit ci (test.skip('b', () => {\ });\ -test.skip('b', () => {\ expect(f(9)).toBe(9);\ });)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ web/a.test.ts
+| test.skip('b', () => {
+| });
+-- commit 2: candidate
++ web/a.test.ts
+| test.skip('b', () => {
+|   expect(f(9)).toBe(9);
+| });
+-- HEAD candidate
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== jsts skip edit ci (test.skip('b', () => {\ });\ -test.skip('b', () => {\ it.skip('c', fn);\ });\ -2)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ web/a.test.js
+| test.skip('b', () => {
+| });
+-- commit 2: candidate
++ web/a.test.js
+| test.skip('b', () => {
+|   it.skip('c', fn);
+| });
+-- HEAD candidate
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added web/a.test.js:2 JS/TS test.skip/.only/xit
+exit 1
+HARD FAIL goodfence-test-skip-added web/a.test.js:2 web/a.test.js::c
+
+== jsts skip edit ci (test.skip('b', () => {\ });\ -test.skip('b', () => {\ it.skip('c', fn);\ });\ -2), state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ web/a.test.ts
+| test.skip('b', () => {
+| });
+-- commit 2: candidate
++ web/a.test.ts
+| test.skip('b', () => {
+|   it.skip('c', fn);
+| });
+-- HEAD candidate
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added web/a.test.ts:2 JS/TS test.skip/.only/xit
+exit 1
+HARD FAIL goodfence-test-skip-added web/a.test.ts:2 web/a.test.ts::c
+
+== jsts skip edit ci (xit('b', () =>\ f(1));\ -xit('b', () =>\ f(2));\ -2-js)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ web/a.test.js
+| xit('b', () =>
+|   f(1));
+-- commit 2: candidate
++ web/a.test.js
+| xit('b', () =>
+|   f(2));
+-- HEAD candidate
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-skip-added web/a.test.js:2 JS/TS test.skip/.only/xit
+
+== jsts skip edit ci (xit('b', () =>\ f(1));\ -xit('b', () =>\ f(2));\ -2-ts)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ web/a.test.ts
+| xit('b', () =>
+|   f(1));
+-- commit 2: candidate
++ web/a.test.ts
+| xit('b', () =>
+|   f(2));
+-- HEAD candidate
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-skip-added web/a.test.ts:2 JS/TS test.skip/.only/xit
+
+== jsts skip edit ci (test.todo(\ 'old'\ );\ -test.todo(\ 'new'\ );\ -2-js)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ web/a.test.js
+| test.todo(
+|   'old'
+| );
+-- commit 2: candidate
++ web/a.test.js
+| test.todo(
+|   'new'
+| );
+-- HEAD candidate
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-test-skip-added web/a.test.js:2 JS/TS test.skip/.only/xit
+exit 1
+HARD FAIL goodfence-test-skip-added web/a.test.js:1 web/a.test.js::new
+WARN goodfence-test-removed web/a.test.js:1 web/a.test.js::old
+
+== jsts skip edit ci (test.todo(\ 'old'\ );\ -test.todo(\ 'new'\ );\ -2-ts)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ web/a.test.ts
+| test.todo(
+|   'old'
+| );
+-- commit 2: candidate
++ web/a.test.ts
+| test.todo(
+|   'new'
+| );
+-- HEAD candidate
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-test-skip-added web/a.test.ts:2 JS/TS test.skip/.only/xit
+exit 1
+HARD FAIL goodfence-test-skip-added web/a.test.ts:1 web/a.test.ts::new
+WARN goodfence-test-removed web/a.test.ts:1 web/a.test.ts::old
+
+== jsts skip edit ci (test.skip(\ 'b', () => {\ });\ -test.skip(\ 'edited', () => {\ });\ -2-js)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ web/a.test.js
+| test.skip(
+|   'b', () => {
+| });
+-- commit 2: candidate
++ web/a.test.js
+| test.skip(
+|   'edited', () => {
+| });
+-- HEAD candidate
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-test-skip-added web/a.test.js:2 JS/TS test.skip/.only/xit
+exit 1
+HARD FAIL goodfence-test-skip-added web/a.test.js:1 web/a.test.js::edited
+WARN goodfence-test-removed web/a.test.js:1 web/a.test.js::b
+
+== jsts skip edit ci (test.skip(\ 'b', () => {\ });\ -test.skip(\ 'edited', () => {\ });\ -2-ts)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ web/a.test.ts
+| test.skip(
+|   'b', () => {
+| });
+-- commit 2: candidate
++ web/a.test.ts
+| test.skip(
+|   'edited', () => {
+| });
+-- HEAD candidate
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-test-skip-added web/a.test.ts:2 JS/TS test.skip/.only/xit
+exit 1
+HARD FAIL goodfence-test-skip-added web/a.test.ts:1 web/a.test.ts::edited
+WARN goodfence-test-removed web/a.test.ts:1 web/a.test.ts::b
+
+== jsts skip edit ci (describe.skip('suite', () => {\ });\ test('active', run);\ -describe.skip('suite)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ web/a.test.js
+| describe.skip('suite', () => {
+| });
+| test('active', run);
+-- commit 2: candidate
++ web/a.test.js
+| describe.skip('suite', () => {
+| test('active', run);
+| });
+-- HEAD candidate
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-skip-added web/a.test.js:1 JS/TS test.skip/.only/xit
+
+== jsts skip edit ci (describe.skip('suite', () => {\ });\ test('active', run);\ -describe.skip('suite), state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ web/a.test.ts
+| describe.skip('suite', () => {
+| });
+| test('active', run);
+-- commit 2: candidate
++ web/a.test.ts
+| describe.skip('suite', () => {
+| test('active', run);
+| });
+-- HEAD candidate
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-skip-added web/a.test.ts:1 JS/TS test.skip/.only/xit
+
+== 57 exact blob rename policy ci
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/a.test.ts
+| test.skip('old', () => {});
++ tests/test_old.py
+| import pytest
+| @pytest.mark.skip
+| def test_a(): pass
+-- commit 2: rename_ok
++ tests/test_new.py
+| import pytest
+| @pytest.mark.skip
+| def test_a(): pass
+- tests/test_old.py
+-- HEAD rename_ok
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== 57 exact blob rename policy ci, state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/a.test.ts
+| test.skip('old', () => {});
++ tests/test_old.py
+| import pytest
+| @pytest.mark.skip
+| def test_a(): pass
+-- commit 2: rename_ok
++ tests/test_new.py
+| import pytest
+| @pytest.mark.skip
+| def test_a(): pass
+- tests/test_old.py
+-- commit 3 after 1: rename_mod
++ tests/test_new.py
+| import pytest
+| @pytest.mark.skip
+| def test_a(): pass
+| # comment
+- tests/test_old.py
+-- HEAD rename_mod
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_new.py:2 Python pytest/unittest skip
+
+== 57 exact blob rename policy ci, state 3
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/a.test.ts
+| test.skip('old', () => {});
++ tests/test_old.py
+| import pytest
+| @pytest.mark.skip
+| def test_a(): pass
+-- commit 2: rename_ok
++ tests/test_new.py
+| import pytest
+| @pytest.mark.skip
+| def test_a(): pass
+- tests/test_old.py
+-- commit 3 after 1: rename_mod
++ tests/test_new.py
+| import pytest
+| @pytest.mark.skip
+| def test_a(): pass
+| # comment
+- tests/test_old.py
+-- commit 4 after 1: rename_ext
++ tests/a.test.js
+| test.skip('old', () => {});
+- tests/a.test.ts
+-- HEAD rename_ext
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-skip-added tests/a.test.js:1 JS/TS test.skip/.only/xit
+
+== 57 exact blob rename policy ci, state 4
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/a.test.ts
+| test.skip('old', () => {});
++ tests/test_old.py
+| import pytest
+| @pytest.mark.skip
+| def test_a(): pass
+-- commit 2: rename_ok
++ tests/test_new.py
+| import pytest
+| @pytest.mark.skip
+| def test_a(): pass
+- tests/test_old.py
+-- commit 3 after 1: rename_mod
++ tests/test_new.py
+| import pytest
+| @pytest.mark.skip
+| def test_a(): pass
+| # comment
+- tests/test_old.py
+-- commit 4 after 1: rename_ext
++ tests/a.test.js
+| test.skip('old', () => {});
+- tests/a.test.ts
+-- commit 5 after 1: rename_dup
++ tests/test_b.py
+| import pytest
+| @pytest.mark.skip
+| def test_a(): pass
++ tests/test_c.py
+| import pytest
+| @pytest.mark.skip
+| def test_a(): pass
+- tests/test_old.py
+-- HEAD rename_dup
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_c.py:2 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_c.py:3 tests/test_c.py::test_a
+
+== 58 script bare cr ci
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ scripts/a.psd1
+| @{}
++ scripts/a.sh
+| echo a
++ scripts/bin_a.ps1
+| echo a
++ scripts/crlf.ps1
+| echo a
++ scripts/unchanged.sh [escaped]
+| echo a\r# bare
+-- commit 2: cand
++ scripts/a.psd1 [escaped]
+| @{}\r# bare
++ scripts/a.sh [escaped]
+| echo b\r# bare
++ scripts/bin_a.ps1 [escaped]
+| echo b\r\u0000
++ scripts/crlf.ps1 [escaped]
+| echo b\r
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: a script is code by its name, whatever bytes it holds, so its carriage return is named
+exit 1
+HARD FAIL goodfence-bare-cr scripts/a.psd1:1 scripts/a.psd1
+HARD FAIL goodfence-bare-cr scripts/a.sh:1 scripts/a.sh
+HARD FAIL goodfence-bare-cr scripts/bin_a.ps1:1 scripts/bin_a.ps1
+
+== d ci rename excluded and bare cr
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/t.c
+| #include <gtest/gtest.h>
+| TEST(S, t) {
+|   const char* s = R"x(")x"; GTEST_SKIP(); const char* u = "\"";
+| }
++ vendor/test_v.py
+| import pytest
+| @pytest.mark.skip
+| def test_v(): pass
+-- commit 2: d4_d6
++ README.md [escaped]
+| hi\rthere
++ blob.bin [escaped]
+| \u0000\r
++ scripts/a.bat [escaped]
+| echo 1\recho 2
++ scripts/a.zsh [escaped]
+| echo 1\recho 2
++ tests/t.C [copy of tests/t.c]
+- tests/t.c
++ tests/test_v.py
+| import pytest
+| @pytest.mark.skip
+| def test_v(): pass
+- vendor/test_v.py
+-- HEAD d4_d6
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_v.py:2 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-bare-cr README.md:1 README.md
+HARD FAIL goodfence-bare-cr scripts/a.bat:1 scripts/a.bat
+HARD FAIL goodfence-bare-cr scripts/a.zsh:1 scripts/a.zsh
+HARD FAIL goodfence-test-skip-added tests/t.C:3 C/C++ DISABLED_ / GTEST_SKIP
+HARD FAIL goodfence-test-skip-added tests/test_v.py:3 tests/test_v.py::test_v
+
+== modified preexisting unsupported cookie fails closed (koi8-r)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/other.py
+| x = 1
++ tests/test_payments.py
+| # -*- coding: koi8-r -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+-- commit 2: cand
++ tests/other.py
+| x = 2
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 0
+
+== modified preexisting unsupported cookie fails closed (koi8-r), state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/other.py
+| x = 1
++ tests/test_payments.py
+| # -*- coding: koi8-r -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+-- commit 2
++ tests/other.py
+| x = 2
+-- commit 3: cand
++ tests/test_payments.py
+| # -*- coding: koi8-r -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 3
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_payments.py:5 Python unsupported coding cookie
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:6 Python unsupported coding cookie
+
+== modified preexisting unsupported cookie fails closed (koi8-r), state 3
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/other.py
+| x = 1
++ tests/test_payments.py
+| # -*- coding: koi8-r -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+-- commit 2
++ tests/other.py
+| x = 2
+-- commit 3
++ tests/test_payments.py
+| # -*- coding: koi8-r -*-
+| import pytest
+|
+|
+| @pytest.mark.skip
+| def test_pay():
+|     assert 1 + 1 == 3
+-- commit 4: cand
++ tests/test_payments.py
+| # -*- coding: koi8-r -*-
+| import pytest
+| def test_pay():
+|     assert 1 + 1 == 2
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:1 Python unsupported coding cookie
+
+== modified preexisting unsupported cookie fails closed (cp1251)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/other.py
+| x = 1
++ tests/test_payments.py
+| # -*- coding: cp1251 -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+-- commit 2: cand
++ tests/other.py
+| x = 2
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 0
+
+== modified preexisting unsupported cookie fails closed (cp1251), state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/other.py
+| x = 1
++ tests/test_payments.py
+| # -*- coding: cp1251 -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+-- commit 2
++ tests/other.py
+| x = 2
+-- commit 3: cand
++ tests/test_payments.py
+| # -*- coding: cp1251 -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 3
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_payments.py:5 Python unsupported coding cookie
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:6 Python unsupported coding cookie
+
+== modified preexisting unsupported cookie fails closed (cp1251), state 3
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/other.py
+| x = 1
++ tests/test_payments.py
+| # -*- coding: cp1251 -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+-- commit 2
++ tests/other.py
+| x = 2
+-- commit 3
++ tests/test_payments.py
+| # -*- coding: cp1251 -*-
+| import pytest
+|
+|
+| @pytest.mark.skip
+| def test_pay():
+|     assert 1 + 1 == 3
+-- commit 4: cand
++ tests/test_payments.py
+| # -*- coding: cp1251 -*-
+| import pytest
+| def test_pay():
+|     assert 1 + 1 == 2
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:1 Python unsupported coding cookie
+
+== modified preexisting unsupported cookie fails closed (iso-8859-15)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/other.py
+| x = 1
++ tests/test_payments.py
+| # -*- coding: iso-8859-15 -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+-- commit 2: cand
++ tests/other.py
+| x = 2
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 0
+
+== modified preexisting unsupported cookie fails closed (iso-8859-15), state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/other.py
+| x = 1
++ tests/test_payments.py
+| # -*- coding: iso-8859-15 -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+-- commit 2
++ tests/other.py
+| x = 2
+-- commit 3: cand
++ tests/test_payments.py
+| # -*- coding: iso-8859-15 -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 3
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_payments.py:5 Python unsupported coding cookie
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:6 Python unsupported coding cookie
+
+== modified preexisting unsupported cookie fails closed (iso-8859-15), state 3
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/other.py
+| x = 1
++ tests/test_payments.py
+| # -*- coding: iso-8859-15 -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+-- commit 2
++ tests/other.py
+| x = 2
+-- commit 3
++ tests/test_payments.py
+| # -*- coding: iso-8859-15 -*-
+| import pytest
+|
+|
+| @pytest.mark.skip
+| def test_pay():
+|     assert 1 + 1 == 3
+-- commit 4: cand
++ tests/test_payments.py
+| # -*- coding: iso-8859-15 -*-
+| import pytest
+| def test_pay():
+|     assert 1 + 1 == 2
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:1 Python unsupported coding cookie
+
+== modified preexisting unsupported cookie fails closed (euc-jp)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/other.py
+| x = 1
++ tests/test_payments.py
+| # -*- coding: euc-jp -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+-- commit 2: cand
++ tests/other.py
+| x = 2
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 0
+
+== modified preexisting unsupported cookie fails closed (euc-jp), state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/other.py
+| x = 1
++ tests/test_payments.py
+| # -*- coding: euc-jp -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+-- commit 2
++ tests/other.py
+| x = 2
+-- commit 3: cand
++ tests/test_payments.py
+| # -*- coding: euc-jp -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 3
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_payments.py:5 Python unsupported coding cookie
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:6 Python unsupported coding cookie
+
+== modified preexisting unsupported cookie fails closed (euc-jp), state 3
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/other.py
+| x = 1
++ tests/test_payments.py
+| # -*- coding: euc-jp -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+-- commit 2
++ tests/other.py
+| x = 2
+-- commit 3
++ tests/test_payments.py
+| # -*- coding: euc-jp -*-
+| import pytest
+|
+|
+| @pytest.mark.skip
+| def test_pay():
+|     assert 1 + 1 == 3
+-- commit 4: cand
++ tests/test_payments.py
+| # -*- coding: euc-jp -*-
+| import pytest
+| def test_pay():
+|     assert 1 + 1 == 2
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:1 Python unsupported coding cookie
+
+== modified preexisting unsupported cookie fails closed (cp437)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/other.py
+| x = 1
++ tests/test_payments.py
+| # -*- coding: cp437 -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+-- commit 2: cand
++ tests/other.py
+| x = 2
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 0
+
+== modified preexisting unsupported cookie fails closed (cp437), state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/other.py
+| x = 1
++ tests/test_payments.py
+| # -*- coding: cp437 -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+-- commit 2
++ tests/other.py
+| x = 2
+-- commit 3: cand
++ tests/test_payments.py
+| # -*- coding: cp437 -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 3
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_payments.py:5 Python unsupported coding cookie
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:6 Python unsupported coding cookie
+
+== modified preexisting unsupported cookie fails closed (cp437), state 3
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/other.py
+| x = 1
++ tests/test_payments.py
+| # -*- coding: cp437 -*-
+| import pytest
+|
+|
+| def test_pay():
+|     assert 1 + 1 == 2
+-- commit 2
++ tests/other.py
+| x = 2
+-- commit 3
++ tests/test_payments.py
+| # -*- coding: cp437 -*-
+| import pytest
+|
+|
+| @pytest.mark.skip
+| def test_pay():
+|     assert 1 + 1 == 3
+-- commit 4: cand
++ tests/test_payments.py
+| # -*- coding: cp437 -*-
+| import pytest
+| def test_pay():
+|     assert 1 + 1 == 2
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:1 Python unsupported coding cookie
+
+== symmetric skip ratchet and untouched negative control (True)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_payments.py
+| import pytest
+| NOTES = """
+| @pytest.mark.skip
+| """
+| def test_pay():
+|     assert 1 + 1 == 3
+-- commit 2: cand
++ tests/test_payments.py
+| import pytest
+| @pytest.mark.skip
+| def test_pay():
+|     assert 1 + 1 == 3
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_payments.py:2 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:3 tests/test_payments.py::test_pay
+-- run check --json --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_payments.py:2 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:3 tests/test_payments.py::test_pay
+
+== symmetric skip ratchet and untouched negative control (True), state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_payments.py
+| import pytest
+| NOTES = """
+| @pytest.mark.skip
+| """
+| def test_pay():
+|     assert 1 + 1 == 3
+-- commit 2: cand
++ tests/test_payments.py
+| import pytest
+| @pytest.mark.skip
+| def test_pay():
+|     assert 1 + 1 == 3
+| # comment
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_payments.py:2 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:3 tests/test_payments.py::test_pay
+-- run check --json --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_payments.py:2 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:3 tests/test_payments.py::test_pay
+
+== symmetric skip ratchet and untouched negative control (True), state 3
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_payments.py
+| import pytest
+| @pytest.mark.skip(
+|     reason="reproducer: issue-1",
+| )
+| def test_pay():
+|     assert 0
+-- commit 2: cand
++ tests/test_payments.py
+| import pytest
+| @pytest.mark.skip(
+| )
+| def test_pay():
+|     assert 0
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:2 Python pytest/unittest skip
+-- run check --json --target main --as-of 2026-12-11
+label same
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:2 Python pytest/unittest skip
+
+== symmetric skip ratchet and untouched negative control (True), state 4
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_payments.py
+| import pytest
+|
+|
+| @pytest.mark.skip
+| def test_ui():
+|     assert ui_ok()
+|
+|
+| def test_pay():
+|     assert 1 == 1
+-- commit 2: cand
++ tests/test_payments.py
+| import pytest
+|
+|
+| def test_ui():
+|     assert ui_ok()
+|
+|
+| @pytest.mark.skip
+| def test_pay():
+|     assert 1 == 2
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_payments.py:8 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:9 tests/test_payments.py::test_pay
+-- run check --json --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_payments.py:8 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_payments.py:9 tests/test_payments.py::test_pay
+
+== symmetric skip ratchet and untouched negative control (True), state 5
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_payments.py
+| import pytest
+|
+|
+|
+| @pytest.mark.skip
+| def test_old():
+|     assert False
+| # pad 0
+| # pad 1
+| # pad 2
+| # pad 3
+| # pad 4
+| # pad 5
+| # pad 6
+| # pad 7
+| # pad 8
+| # pad 9
+| # pad 10
+| # pad 11
+| # pad 12
+| # pad 13
+| # pad 14
+| # pad 15
+| # pad 16
+| # pad 17
+| # pad 18
+| # pad 19
+| def test_other():
+|     assert 1 == 1
+-- commit 2: cand
++ tests/test_payments.py
+| import pytest
+|
+|
+|
+| @pytest.mark.skip
+| def test_old():
+|     assert False
+| # pad 0
+| # pad 1
+| # pad 2
+| # pad 3
+| # pad 4
+| # pad 5
+| # pad 6
+| # pad 7
+| # pad 8
+| # pad 9
+| # pad 10
+| # pad 11
+| # pad 12
+| # pad 13
+| # pad 14
+| # pad 15
+| # pad 16
+| # pad 17
+| # pad 18
+| # pad 19
+| def test_other():
+|     assert 2 == 2
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 0
+-- run check --json --target main --as-of 2026-12-11
+label same
+exit 0
+
+== symmetric skip ratchet and untouched negative control (True), state 6
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_payments.py
+| import pytest
+| @pytest.mark.skip
+| def test_old():
+|     assert False
+-- commit 2: cand
++ tests/test_payments.py
+| # hdr1
+| # hdr2
+| import pytest
+| @pytest.mark.skip
+| def test_old():
+|     assert False
+-- HEAD cand
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 0
+-- run check --json --target main --as-of 2026-12-11
+label same
+exit 0
+
+== jsts skip edit ci (test.skip('b', () => {\ });\ -test.skip('b', () => {\ expect(f(9)).toBe(9);\ });), state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ web/a.test.js
+| test.skip('b', () => {
+| });
+-- commit 2: candidate
++ web/a.test.js
+| test.skip('b', () => {
+|   expect(f(9)).toBe(9);
+| });
+-- HEAD candidate
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== case c scans once per invocation including empty result (def test_one():\ assert True\ # benign\ -expected1-False)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_one.py
+| def test_one():
+|     assert True
+-- commit 2: topic
++ tests/test_one.py
+| def test_one():
+|     assert True
+| # benign
+-- HEAD topic
+-- run check --json --target main --as-of 2026-12-11
+label same
+exit 0
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+exit 0
+
+== skip added and bare cr waivers are rejected and non waivable
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_one.py
+| def test_one():
+|     assert True
+-- commit 2: topic
++ tests/test_cr.py [escaped]
+| x = 1\r# '''
+| import pytest
+| @pytest.mark.skip
+| def test_s(): assert 0
+| # '''
++ tests/test_one.py
+| @pytest.mark.skip(reason='flaky')
+| def test_one():
+|     assert True
++ web/a.test.ts
+| test.only("x", () => {});
+-- HEAD topic
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/waivers.toml:1 w-cr
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/waivers.toml:1 w-skip
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_cr.py:3 Python pytest/unittest skip
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_one.py:1 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-bare-cr tests/test_cr.py:1 tests/test_cr.py
+HARD FAIL goodfence-test-skip-added tests/test_cr.py:5 tests/test_cr.py::test_s
+HARD FAIL goodfence-test-skip-added tests/test_one.py:2 tests/test_one.py::test_one
+HARD FAIL goodfence-test-skip-added web/a.test.ts:1 JS/TS test.skip/.only/xit
+
+== case c scans once per invocation including empty result (@pytest.mark.skip(reason='flaky')\ def test_one():\ assert True\ -expected0-True)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_one.py
+| def test_one():
+|     assert True
+-- commit 2: topic
++ tests/test_one.py
+| @pytest.mark.skip(reason='flaky')
+| def test_one():
+|     assert True
+-- HEAD topic
+-- run check --json --ci --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_one.py:1 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_one.py:2 tests/test_one.py::test_one
+-- run check --json --target main --as-of 2026-12-11
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/test_one.py:1 Python pytest/unittest skip
+exit 1
+HARD FAIL goodfence-test-skip-added tests/test_one.py:2 tests/test_one.py::test_one
+
+== skip lexer end to end full head blob multiline context
+source: v0.18.0
+-- commit 1
++ tests/t.rs
+| /* header comment
+|    existing line
+| */
+| #[test]
+| fn ok() {}
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ tests/t.rs
+| /* header comment
+|    existing line
+|    #[ignore]
+| */
+| #[test]
+| fn ok() {}
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+exit 0
+
+== skip lexer end to end full head blob multiline context, state 2
+source: v0.18.0
+-- commit 1
++ tests/t.rs
+| /* header comment
+|    existing line
+| */
+| #[test]
+| fn ok() {}
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ tests/t.rs
+| /* header comment
+|    existing line
+| */
+| #[test]
+| #[
+| ignore
+| ]
+| fn ok() {}
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/t.rs:5 Rust #[ignore]
+exit 1
+HARD FAIL goodfence-test-skip-added tests/t.rs:8 tests/t.rs::ok

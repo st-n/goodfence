@@ -1,0 +1,3643 @@
+# What `goodfence facts` reads from small csharp sources. Recorded from v0.18.0.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+
+== no permission transport across roles (.asmref-.cs)
++ app/z.cs
+label same
+exit 0
+file app/z.cs csharp production lines 0 tokens 0
+
+== no permission transport across roles (.cs-.asmdef)
++ app/a.cs
+label same
+exit 0
+file app/a.cs csharp production lines 0 tokens 0
+
+== excluded g cs
++ Assets/.hidden/X.cs [no-newline]
+| using UnityEditor;
++ Assets/Generated.g.cs [no-newline]
+| using UnityEditor;
++ Packages/Samples~/X.cs [no-newline]
+| using UnityEditor;
+label same
+exit 0
+file Assets/.hidden/X.cs csharp production lines 1 tokens 3
+file Packages/Samples~/X.cs csharp production lines 1 tokens 3
+
+== global conditional partial
++ Assets/Api/A.cs [no-newline]
+| namespace Tools; partial class Tool {}
++ Assets/Api/B.g.cs [no-newline]
+| namespace Tools; partial class Tool {}
++ Assets/Use.cs [no-newline]
+| #if UNITY_EDITOR
+| Tool.Open();
+| #else
+| Tool.Close();
+| #endif
++ Assets/Usings.g.cs [no-newline]
+| global using Tools;
+label same
+exit 0
+file Assets/Api/A.cs csharp production lines 1 tokens 8
+file Assets/Use.cs csharp production lines 5 tokens 12
+
+== guard spoof and shadow
++ Assets/X.cs
+| class X {
+|     void F(object UnityEditor) { UnityEditor.Call(); }
+| #if UNITY_EDITOR
+|     void G() { UnityEditor.Call(); UnityEditor.Call(); }
+| #endif
+| }
+label same
+exit 0
+file Assets/X.cs csharp production lines 6 tokens 36
+  function ::X::F lines 2-2 statements 1 tokens 6 weight 6 body 6e618da10b44
+  function ::X::G lines 4-4 statements 2 tokens 12 weight 12 body e42856b1fc59
+
+== guard spoof and shadow, text 2
++ Assets/X.cs [no-newline]
+| class X {
+|     void F(object UnityEditor) { UnityEditor.Call(); }
+| #if UNITY_EDITOR
+|     void G() { UnityEditor.Call(); UnityEditor.Call(); }
+| #endif
+| }
+| #undef UNITY_EDITOR
+label same
+exit 0
+file Assets/X.cs csharp production lines 7 tokens 36
+  function ::X::F lines 2-2 statements 1 tokens 6 weight 6 body 6e618da10b44
+  function ::X::G lines 4-4 statements 2 tokens 12 weight 12 body e42856b1fc59
+
+== nested asmref and missing guid
++ Assets/Game.asmdef [no-newline]
+| {"name":"Game"}
++ Assets/Linked/Inner/Inner.asmref [no-newline]
+| {"reference":"GUID:11111111111111111111111111111111"}
++ Assets/Linked/Inner/Use.cs [no-newline]
+| using UnityEditor;
++ Assets/Linked/Link.asmref [no-newline]
+| {"reference":"Tools"}
++ Assets/Linked/Use.cs [no-newline]
+| using UnityEditor;
++ Assets/Tools/Tools.asmdef [no-newline]
+| {"name":"Tools","includePlatforms":["Editor"]}
+label same
+exit 0
+file Assets/Linked/Inner/Use.cs csharp production lines 1 tokens 3
+file Assets/Linked/Use.cs csharp production lines 1 tokens 3
+
+== tests still runtime
++ Assets/Tests/T.asmdef [no-newline]
+| {"name":"GameTests","references":["UnityEditor"]}
++ Assets/Tests/X.cs [no-newline]
+| using UnityEditor;
+label same
+exit 0
+file Assets/Tests/X.cs csharp test lines 1 tokens 0
+
+== budget charged before yield (state-250000)
++ a.cs [no-newline]
+| using Lib; Api.Call();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 9
+
+== builtins (Microsoft)
++ a.cs [no-newline]
+| using Microsoft.Api; global::Microsoft.Api.Call(); MicrosoftSuffix.Member();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 21
+
+== builtins (NUnit)
++ a.cs [no-newline]
+| using NUnit.Api; global::NUnit.Api.Call(); NUnitSuffix.Member();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 21
+
+== builtins (System)
++ a.cs [no-newline]
+| using System.Api; global::System.Api.Call(); SystemSuffix.Member();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 21
+
+== builtins (UnityEditor)
++ a.cs [no-newline]
+| using UnityEditor.Api; global::UnityEditor.Api.Call(); UnityEditorSuffix.Member();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 21
+
+== builtins (UnityEngine)
++ a.cs [no-newline]
+| using UnityEngine.Api; global::UnityEngine.Api.Call(); UnityEngineSuffix.Member();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 21
+
+== conditional aliases and overlapping imports
++ a.cs
+| using One;
+| using Two;
+| #if FIRST
+| using X = One;
+| #else
+| using X = Two;
+| #endif
+| X.Api.Run(); Api.Run();
+label same
+exit 0
+file a.cs csharp production lines 8 tokens 30
+
+== conditional aliases and overlapping imports, text 2
++ a.cs [no-newline]
+| namespace One; class Api {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 7
+
+== conditional aliases and overlapping imports, text 3
++ a.cs [no-newline]
+| namespace Two; class Api {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 7
+
+== conditional declaration allows outer owner
++ a.cs [no-newline]
+| namespace Game; Lib.Api.Run();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 11
+
+== conditional declaration allows outer owner, text 2
++ a.cs [no-newline]
+| #if FEATURE
+| namespace Game.Lib; class Api {}
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 9
+
+== conditional import does not hide outer type
++ a.cs [no-newline]
+| namespace Game;
+| #if FEATURE
+| using Lib;
+| #endif
+| Api.Run();
+label same
+exit 0
+file a.cs csharp production lines 5 tokens 12
+
+== conditional import does not hide outer type, text 2
++ a.cs [no-newline]
+| class Api {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 4
+
+== deeper external does not bypass managed rule
++ a.cs [no-newline]
+| using UnityEditor.SceneManagement;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 5
+
+== distinct candidate limit
++ a.cs [no-newline]
+| namespace N; partial class T {} partial class T {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 13
+
+== distinct candidate limit, text 2
++ a.cs [no-newline]
+| N.T.Run();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 8
+
+== distinct candidate limit, text 3
++ a.cs [no-newline]
+| namespace N; partial class T {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 8
+
+== distinct unknown asmrefs do not share global aliases
++ a.cs [no-newline]
+| global using A = UnityEditor;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 6
+
+== distinct unknown asmrefs do not share global aliases, text 2
++ a.cs [no-newline]
+| A.Api.Run();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 8
+
+== dotted namespace contributes to parent alias
++ a.cs [no-newline]
+| using T = Tools; T.Math.Api.Run();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 15
+
+== dotted namespace contributes to parent alias, text 2
++ a.cs [no-newline]
+| namespace Tools.Math; class Api {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 9
+
+== dotted namespace contributes to parent alias, text 3
++ a.cs [no-newline]
+| namespace ToolsExtra.Math; class Api {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 9
+
+== external longest dotted prefix and alias
++ a.cs
+| using A = Vendor.Lib.Tools;
+| using Vendor.Library;
+| using Vendor.Lib.Tools.Experimental;
+| A.Api.Call(); Vendor.LibTools.Run(); vendor.Lib.Tools.Run(); Vendor.Lib.Feature.Run();
+label same
+exit 0
+file a.cs csharp production lines 4 tokens 59
+
+== global conditional partial, text 2
++ a.cs
+| #if UNITY_EDITOR
+| Tool.Open();
+| #else
+| Tool.Close();
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 5 tokens 12
+
+== global conditional partial, text 3
++ a.cs [no-newline]
+| global using Tools;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 4
+
+== global conditional partial, text 4
++ a.cs [no-newline]
+| namespace Tools; partial class Tool {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 8
+
+== global conditional partial, text 5
++ a.cs [no-newline]
+| namespace Tools { partial class Tool {} }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 9
+
+== global static nested type and guard are site specific
++ a.cs [no-newline]
+| class Outer { public class Nested {} }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 9
+
+== global static nested type and guard are site specific, text 2
++ a.cs [no-newline]
+| #if UNITY_EDITOR
+| global using static global::Outer;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 7
+
+== global static nested type and guard are site specific, text 3
++ a.cs [no-newline]
+| Nested.Run(); global::Nested.Run();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 14
+
+== grouped and indexed values keep field shadow ((EditorApi.Value) is string)
++ a.cs [no-newline]
+| class C { object EditorApi; object Run() => (EditorApi.Value) is string; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 20
+  function ::C::Run lines 1-1 statements 1 tokens 7 weight 7 body b72e71ba8c9a
+
+== grouped and indexed values keep field shadow ((EditorApi.Value)!)
++ a.cs [no-newline]
+| class C { object EditorApi; object Run() => (EditorApi.Value)!; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 19
+  function ::C::Run lines 1-1 statements 1 tokens 6 weight 6 body 68407b2e9ab5
+
+== grouped and indexed values keep field shadow (EditorApi.Value ? Get() : null)
++ a.cs [no-newline]
+| class C { object EditorApi; object Run() => EditorApi.Value ? Get() : null; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 22
+  function ::C::Run lines 1-1 statements 1 tokens 9 weight 9 body 4af64426a618
+
+== grouped and indexed values keep field shadow (EditorApi.Value[0])
++ a.cs [no-newline]
+| class C { object EditorApi; object Run() => EditorApi.Value[0]; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 19
+  function ::C::Run lines 1-1 statements 1 tokens 6 weight 6 body 168a36a5e0b9
+
+== grouped and indexed values keep field shadow (Use(EditorApi.Value))
++ a.cs [no-newline]
+| class C { object EditorApi; object Run() => Use(EditorApi.Value); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 19
+  function ::C::Run lines 1-1 statements 1 tokens 6 weight 6 body ad3f335cd20e
+
+== grouped and indexed values keep field shadow (items[EditorApi.Value])
++ a.cs [no-newline]
+| class C { object EditorApi; object Run() => items[EditorApi.Value]; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 19
+  function ::C::Run lines 1-1 statements 1 tokens 6 weight 6 body 44281d8b79e9
+
+== guard only changes site source role
++ a.cs [no-newline]
+| #if UNITY_EDITOR
+| using UnityEditor;
+| #endif
+| UnityEditor.Open();
+label same
+exit 0
+file a.cs csharp production lines 4 tokens 9
+
+== guard spoof and shadow, text 3
++ a.cs
+| using UnityEditor;
+| class C {
+|     void M(object UnityEditor) {
+|         UnityEditor.Run();
+|         var Local = Get(); Local.Run();
+|         Field.Run(); global::Field.Run();
+|     }
+|     object Field;
+| #if UNITY_EDITOR
+|     void F() { UnityEditor.Call(); }
+| #endif
+| }
+label same
+exit 0
+file a.cs csharp production lines 12 tokens 63
+  function ::C::F lines 10-10 statements 1 tokens 6 weight 6 body 6e618da10b44
+  function ::C::M lines 3-7 statements 5 tokens 33 weight 33 body b1531c10c680
+
+== guard spoof and shadow, text 4
++ a.cs [no-newline]
+| class Field {} class Local {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 8
+
+== guard spoof and shadow, text 5
++ a.cs
+| #define UNITY_EDITOR
+| using UnityEditor;
+| class C {
+|     void M(object UnityEditor) {
+|         UnityEditor.Run();
+|         var Local = Get(); Local.Run();
+|         Field.Run(); global::Field.Run();
+|     }
+|     object Field;
+| #if UNITY_EDITOR
+|     void F() { UnityEditor.Call(); }
+| #endif
+| }
+label same
+exit 0
+file a.cs csharp production lines 13 tokens 63
+  function ::C::F lines 11-11 statements 1 tokens 6 weight 6 body 6e618da10b44
+  function ::C::M lines 4-8 statements 5 tokens 33 weight 33 body b1531c10c680
+
+== import does not own an arbitrary receiver
++ a.cs [no-newline]
+| using System; using Lib; namespace Game; obj.Method(); result.Value.ToString();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 23
+
+== imports are lexical and resolve at declaration
++ a.cs
+| namespace Game {
+|     using Sub;
+|     using A = Sub;
+|     namespace N {
+|         using static A.Api;
+|         using B = Api;
+|         class C { void F() { Api.Run(); A.Api.Run(); B.Run(); } }
+|     }
+|     namespace N { class D { void F() { B.Run(); A.Api.Run(); } } }
+| }
+| namespace Game { class E { void F() { A.Api.Run(); Api.Run(); } } }
+label same
+exit 0
+file a.cs csharp production lines 11 tokens 113
+  function ::Game::E::F lines 11-11 statements 2 tokens 14 weight 14 body a906cdcd7301
+  function ::Game::N::C::F lines 7-7 statements 3 tokens 20 weight 20 body c93ceae87aff
+  function ::Game::N::D::F lines 9-9 statements 2 tokens 14 weight 14 body ec33e25887a4
+
+== imports are lexical and resolve at declaration, text 2
++ a.cs [no-newline]
+| namespace Game.Sub; class Api {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 9
+
+== imports are lexical and resolve at declaration, text 3
++ a.cs [no-newline]
+| namespace Game.N.Sub; class Api {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 11
+
+== imports are lexical and resolve at declaration, text 4
++ a.cs [no-newline]
+| namespace Game; class F { void F1() { Api.Run(); A.Api.Run(); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 27
+  function ::F::F1 lines 1-1 statements 2 tokens 14 weight 14 body ec33e25887a4
+
+== index errors and missing seeds fail closed
++ a.cs [no-newline]
+| using Broken
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 2
+
+== local owners survive external classification (NUnit)
++ a.cs [no-newline]
+| namespace NUnit; class Local {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 7
+
+== local owners survive external classification (NUnit), text 2
++ a.cs [no-newline]
+| using NUnit; using static NUnit.Local; NUnit.Local.Run();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 17
+
+== local owners survive external classification (System)
++ a.cs [no-newline]
+| namespace System; class Local {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 7
+
+== local owners survive external classification (System), text 2
++ a.cs [no-newline]
+| using System; using static System.Local; System.Local.Run();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 17
+
+== local owners survive external classification (UnityEditor)
++ a.cs [no-newline]
+| namespace UnityEditor; class Local {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 7
+
+== local owners survive external classification (UnityEditor), text 2
++ a.cs [no-newline]
+| using UnityEditor; using static UnityEditor.Local; UnityEditor.Local.Run();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 17
+
+== local owners survive external classification (Vendor.Lib)
++ a.cs [no-newline]
+| namespace Vendor.Lib; class Local {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 9
+
+== local owners survive external classification (Vendor.Lib), text 2
++ a.cs [no-newline]
+| using Vendor.Lib; using static Vendor.Lib.Local; Vendor.Lib.Local.Run();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 23
+
+== longest prefix nested generics and distinct sites
++ a.cs
+| using static Lib.Outer<int>.Inner;
+| using T = Lib.Outer<int>;
+| T.Inner.Call();
+| Lib.Outer<string>.Run();
+| global::Lib.Outer<int>.Inner.Run(); global::Lib.Outer<int>.Inner.Run();
+label same
+exit 0
+file a.cs csharp production lines 5 tokens 70
+
+== longest prefix nested generics and distinct sites, text 2
++ a.cs [no-newline]
+| namespace Lib; partial class Outer<T> {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 11
+
+== longest prefix nested generics and distinct sites, text 3
++ a.cs [no-newline]
+| namespace Lib; partial class Outer<T> { class Inner {} }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 15
+
+== longest prefix nested generics and distinct sites, text 4
++ a.cs [no-newline]
+| namespace Lib; class Something {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 7
+
+== more specific external preserves local prefix
++ a.cs [no-newline]
+| namespace Vendor.Local; class Thing {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 9
+
+== more specific external preserves local prefix, text 2
++ a.cs [no-newline]
+| Vendor.SDK.Run();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 8
+
+== parent search and absolute root by form
++ a.cs [no-newline]
+| namespace Game.Feature {
+|     namespace Inner {
+|         using Lib;
+|         using static Lib.Api;
+|         using X = Lib;
+|         using Y = Lib.Api;
+|         using static global::Lib.Api;
+|         class C { void F() { Lib.Api.Run(); global::Lib.Api.Run(); X.Api.Run(); Y.Run(); } }
+|     }
+| }
+label same
+exit 0
+file a.cs csharp production lines 10 tokens 81
+  function ::Game::Inner::C::F lines 8-8 statements 4 tokens 32 weight 32 body 9edf44a8202d
+
+== parent search and absolute root by form, text 2
++ a.cs [no-newline]
+| namespace Lib { class Api {} }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 8
+
+== parent search and absolute root by form, text 3
++ a.cs [no-newline]
+| namespace Game.Lib; class Api {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 9
+
+== parent search and absolute root by form, text 4
++ a.cs [no-newline]
+| namespace Game.Lib; class Other {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 9
+
+== partial owners and unknown debt in collector
++ a.cs [no-newline]
+| using Missing; global::Lib.Api.Call(); global::Lib.Api.Call();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 23
+
+== partial owners and unknown debt in collector, text 2
++ a.cs [no-newline]
+| namespace Lib; partial class Api {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 8
+
+== primary and ordinary constructor parameters
++ a.cs
+|
+| class Primary(object P) { void Run() { P.Run(); } }
+| class C {
+|     C(object Param) : base(Param.Name) { Param.Call(); }
+|     void Other() { Param.Call(); }
+| }
+label same
+exit 0
+file a.cs csharp production lines 6 tokens 56
+  function ::C::C lines 4-4 statements 1 tokens 6 weight 6 body 6e618da10b44
+  function ::C::Other lines 5-5 statements 1 tokens 6 weight 6 body 6e618da10b44
+  function ::Primary::Run lines 2-2 statements 1 tokens 6 weight 6 body ad6626bb6149
+
+== primary and ordinary constructor parameters, text 2
++ a.cs [no-newline]
+| namespace P { class Run {} } namespace Param { class Call {} }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 16
+
+== replay same blob against changed ownership
++ a.cs [no-newline]
+| Tool.Show();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 6
+
+== replay same blob against changed ownership, text 2
++ a.cs [no-newline]
+| global using Tool = UnityEditor.EditorWindow;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 8
+
+== shadow field only applies to relative chains
++ a.cs [no-newline]
+| using System; System.Console.Write(); global::System.Console.Write();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 21
+
+== type head ignores field shadow (EditorApi.Tool[] Run() => null;)
++ a.cs [no-newline]
+| class C { object EditorApi; EditorApi.Tool[] Run() => null; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 18
+  function ::C::Run lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== type head ignores field shadow ([EditorApi.Tool] void Run() {})
++ a.cs [no-newline]
+| class C { object EditorApi; [EditorApi.Tool] void Run() {} }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 18
+  function ::C::Run lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== type head ignores field shadow ([Other, EditorApi.Tool()] void Run() {})
++ a.cs [no-newline]
+| class C { object EditorApi; [Other, EditorApi.Tool()] void Run() {} }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 22
+  function ::C::Run lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== type head ignores field shadow ([return: EditorApi.Tool] object Run() => null;)
++ a.cs [no-newline]
+| class C { object EditorApi; [return: EditorApi.Tool] object Run() => null; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 21
+  function ::C::Run lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== type head ignores field shadow (object Run(object value) => (EditorApi.Tool)value;)
++ a.cs [no-newline]
+| class C { object EditorApi; object Run(object value) => (EditorApi.Tool)value; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 21
+  function ::C::Run lines 1-1 statements 1 tokens 6 weight 6 body df03f48a6f78
+
+== type head ignores field shadow (object Run(object value) => (EditorApi.Tool)value;), text 2
++ a.cs [no-newline]
+| namespace EditorApi; class Tool {} class ToolException {} struct S {} class Value {} class Val {} class Level {} class Attr {} class Run {} class Arr {} class Flag {} class Bits {} class Items {} class Key {} class Idx {} class A {} class B {} class Error {} class Task {} class Group {} interface ITool {} class Count {} class Max {} class Open {} class Get {} class Name {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 103
+
+== type head ignores field shadow (object Run(object value) => (EditorApi.Tool[])(value);)
++ a.cs [no-newline]
+| class C { object EditorApi; object Run(object value) => (EditorApi.Tool[])(value); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+  function ::C::Run lines 1-1 statements 1 tokens 10 weight 10 body 87eab668b112
+
+== type head ignores field shadow (void Run(EditorApi.Tool arg) {})
++ a.cs [no-newline]
+| class C { object EditorApi; void Run(EditorApi.Tool arg) {} }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 17
+  function ::C::Run lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== type head ignores field shadow (void Run<T>() where T : class, EditorApi.Tool {})
++ a.cs [no-newline]
+| class C { object EditorApi; void Run<T>() where T : class, EditorApi.Tool {} }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 24
+  function ::C::Run lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== value shadow keeps only absolute reference (object EditorApi; void F() { var x = EditorApi.Value; EditorApi.Run(); })
++ a.cs [no-newline]
+| class C { object EditorApi; void F() { var x = EditorApi.Value; EditorApi.Run(); } object EditorApiValue => global::EditorApi.Value; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 35
+  function ::C::F lines 1-1 statements 2 tokens 13 weight 13 body f82a5f2184a5
+
+== value shadow keeps only absolute reference (object EditorApi; void F() { var x = EditorApi.Value; EditorApi.Run(); }), text 2
++ a.cs [no-newline]
+| namespace EditorApi; class Value {} class Run {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 11
+
+== value shadow keeps only absolute reference (void F() { object EditorApi; var x = EditorApi.Value; EditorApi.Run(); })
++ a.cs [no-newline]
+| class C { void F() { object EditorApi; var x = EditorApi.Value; EditorApi.Run(); } object EditorApiValue => global::EditorApi.Value; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 35
+  function ::C::F lines 1-1 statements 2 tokens 16 weight 13 body f82a5f2184a5
+
+== value shadow keeps only absolute reference (void F(object EditorApi) { var x = EditorApi.Value; EditorApi.Run(); })
++ a.cs [no-newline]
+| class C { void F(object EditorApi) { var x = EditorApi.Value; EditorApi.Run(); } object EditorApiValue => global::EditorApi.Value; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 34
+  function ::C::F lines 1-1 statements 2 tokens 13 weight 13 body f82a5f2184a5
+
+== workspace global alias and import from nonseed
++ a.cs [no-newline]
+| Api.Call(); Short.Run(); global::Short.Run();
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 20
+
+== workspace global alias and import from nonseed, text 2
++ a.cs [no-newline]
+| namespace Lib; class Api {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 7
+
+== workspace global alias and import from nonseed, text 3
++ a.cs [no-newline]
+| global using Lib; global using @Sh\u006Frt /* = */ = global::Lib.Api;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 14
+
+== wrong kind and unknown directives absolute and unsupported
++ a.cs
+| namespace Game;
+| using Lib.T;
+| using static Lib;
+| using Unknown;
+| using static Missing.T;
+| using Z = Nowhere;
+| using Pair = (int X, int Y);
+| global::Missing.Api.Call();
+| obj.Member(); Other.Foo();
+label same
+exit 0
+file a.cs csharp production lines 9 tokens 59
+
+== wrong kind and unknown directives absolute and unsupported, text 2
++ a.cs [no-newline]
+| namespace Lib; class T {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 7
+
+== cast and member access with same head (field)
++ a.cs [no-newline]
+| class C { object EditorApi; void Run() {  
+|         Use(EditorApi.Tool);
+|         var item = (EditorApi.Tool)value;
+|         var x = (EditorApi.Value);
+|         var y = items[EditorApi.Index];
+|         EditorApi.Run();
+|         global::EditorApi.Value();
+|      } }
+label same
+exit 0
+file a.cs csharp production lines 8 tokens 63
+  function ::C::Run lines 1-8 statements 6 tokens 50 weight 50 body 7155ad0ae95e
+
+== cast and member access with same head (local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; 
+|         Use(EditorApi.Tool);
+|         var item = (EditorApi.Tool)value;
+|         var x = (EditorApi.Value);
+|         var y = items[EditorApi.Index];
+|         EditorApi.Run();
+|         global::EditorApi.Value();
+|      } }
+label same
+exit 0
+file a.cs csharp production lines 8 tokens 63
+  function ::C::Run lines 1-8 statements 6 tokens 53 weight 50 body 7155ad0ae95e
+
+== cast and member access with same head (parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  
+|         Use(EditorApi.Tool);
+|         var item = (EditorApi.Tool)value;
+|         var x = (EditorApi.Value);
+|         var y = items[EditorApi.Index];
+|         EditorApi.Run();
+|         global::EditorApi.Value();
+|      } }
+label same
+exit 0
+file a.cs csharp production lines 8 tokens 62
+  function ::C::Run lines 1-8 statements 6 tokens 50 weight 50 body 7155ad0ae95e
+
+== declarations
++ a.cs
+|
+| namespace @outer.\u0042 {
+|     partial class @class<T> where T : class {
+|         public readonly record struct R(int I);
+|         record class Nested { enum E { Red } }
+|         internal interface I<TItem> {}
+|         public delegate System.Collections.Generic.List<T> Callback<T>(T value);
+|         void F() { var f = delegate(int a) { return a; }; }
+|     }
+|     namespace Inner {
+|         partial struct Data {}
+|         record Message(string Text);
+|     }
+|     partial class @class<T> {}
+| }
+| namespace Next { class \U00000043afé {} }
+| struct Root {}
+label same
+exit 0
+file a.cs csharp production lines 17 tokens 123
+  function ::@outer::@class::F lines 8-8 statements 0 tokens 14 weight 0 body e3b0c44298fc
+
+== delegates and constraint keywords
++ a.cs
+|
+| class C<T> where T : class {
+|     delegate ref readonly T ByRef(T x);
+|     delegate (T, T) Pair(T x);
+|     delegate void Generic<U>(U x) where U : struct;
+|     unsafe delegate*<int, void> pointer;
+| }
+label same
+exit 0
+file a.cs csharp production lines 7 tokens 58
+
+== directives and source spelling
++ a.cs
+| global using Foo.Bar;
+| global using static global::Foo.Generic<int>.Nested<X<Y<Z>>>;
+| global using @alias = global::Foo.\u0042ar<X>;
+| namespace Foo.@class;
+| using Foo.Bar;
+| using static Foo.Bar.X;
+| using A = Foo.Bar;
+| using B=global::Foo.Bar.X;
+| using @C = @one.\U00000054wo;
+| partial record @type(int Count);
+label same
+exit 0
+file a.cs csharp production lines 10 tokens 91
+
+== expression body and lambda extents
++ a.cs [no-newline]
+| class C {
+|     object F(object \u0041) => A.Text;
+|     void M() {
+|         Call(B => B.Name, B.Name);
+|         Call((object C) => C.Name, C.Name);
+|         foreach (var Item in Items) { Item.Name(); }
+|         Item.Name();
+|         A.Text();
+|     }
+| }
+label same
+exit 0
+file a.cs csharp production lines 10 tokens 77
+  function ::C::F lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::C::M lines 3-9 statements 6 tokens 56 weight 55 body c8565719af97
+
+== file scoped namespaces in sibling arms
++ a.cs
+| #if UNITY_EDITOR
+| namespace Tool;
+| class ToolWindow { void Run() { Service.Call(); } }
+| #elif OTHER
+| namespace Alternate;
+| struct Test { void Run() { Service.Call(); } }
+| #else
+| namespace Player;
+| record App { void Run() { Service.Call(); } }
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 10 tokens 57
+  function ::App::Run lines 9-9 statements 1 tokens 6 weight 6 body 6e618da10b44
+  function ::Test::Run lines 6-6 statements 1 tokens 6 weight 6 body 6e618da10b44
+  function ::ToolWindow::Run lines 3-3 statements 1 tokens 6 weight 6 body 6e618da10b44
+
+== file wide spoof (False- # undef UNITY_EDITOR // tail)
++ a.cs
+| #if UNITY_EDITOR
+| using UnityEditor;
+| #endif
+| #if OTHER
+|  # undef UNITY_EDITOR // tail
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 6 tokens 3
+
+== file wide spoof (False-#define UNITY_EDITOR)
++ a.cs
+| #if UNITY_EDITOR
+| using UnityEditor;
+| #endif
+| #if OTHER
+| #define UNITY_EDITOR
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 6 tokens 3
+
+== file wide spoof (True- # undef UNITY_EDITOR // tail)
++ a.cs
+| #if OTHER
+|  # undef UNITY_EDITOR // tail
+| #endif
+| #if UNITY_EDITOR
+| using UnityEditor;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 6 tokens 3
+
+== file wide spoof (True-#define UNITY_EDITOR)
++ a.cs
+| #if OTHER
+| #define UNITY_EDITOR
+| #endif
+| #if UNITY_EDITOR
+| using UnityEditor;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 6 tokens 3
+
+== generic method multiple bindings and declaration order
++ a.cs
+|
+| class C {
+|     void F<T>([Attr] ref T @Left, Map<T, int>[] Right) where T : class {
+|         @Left.Call(); Right.Call(); One.Call(); Two.Call();
+|         var A = Build(1, 2); A.Call();
+|         object B, C; B.Call(); C.Call();
+|         using var Resource = Open(); Resource.Call();
+|         { object Local; Local.Call(); }
+|         Local.Call();
+|     }
+|     static readonly object One, Two;
+| }
+label same
+exit 0
+file a.cs csharp production lines 12 tokens 128
+  function ::C::F lines 3-10 statements 12 tokens 88 weight 75 body 691574a8f679
+
+== guard spoof and shadow, text 6
++ a.cs
+| namespace Game;
+| class C {
+|     void One(object Param) {
+|         Param.Run(); Param.Run(); Field.Run();
+|         { var Local = Get(); Local.Run(); Local.Run(); }
+|         Local.Run(); Conditional.Run(); global::Field.Run();
+|     }
+|     void Two() { Param.Run(); Field.Run(); }
+|     private readonly object Field;
+| #if UNITY_EDITOR
+|     object Conditional;
+|     void Three() { Conditional.Run(); }
+| #endif
+| }
+| class D { void F() { Field.Run(); } }
+label same
+exit 0
+file a.cs csharp production lines 15 tokens 128
+  function ::C::One lines 3-7 statements 9 tokens 59 weight 57 body c3e9dd77609b
+  function ::C::Three lines 12-12 statements 1 tokens 6 weight 6 body ad6626bb6149
+  function ::C::Two lines 8-8 statements 2 tokens 12 weight 12 body f5255bd8f995
+  function ::D::F lines 15-15 statements 1 tokens 6 weight 6 body ad6626bb6149
+
+== guard spoof and shadow, text 7
++ a.cs [no-newline]
+| namespace Game;
+| class C {
+|     void One(object Param) {
+|         Param.Run(); Param.Run(); Field.Run();
+|         { var Local = Get(); Local.Run(); Local.Run(); }
+|         Local.Run(); Conditional.Run(); global::Field.Run();
+|     }
+|     void Two() { Param.Run(); Field.Run(); }
+|     private readonly object Field;
+| #if UNITY_EDITOR
+|     object Conditional;
+|     void Three() { Conditional.Run(); }
+| #endif
+| }
+| class D { void F() { Field.Run(); } }
+| #undef UNITY_EDITOR
+label same
+exit 0
+file a.cs csharp production lines 16 tokens 128
+  function ::C::One lines 3-7 statements 9 tokens 59 weight 57 body c3e9dd77609b
+  function ::C::Three lines 12-12 statements 1 tokens 6 weight 6 body ad6626bb6149
+  function ::C::Two lines 8-8 statements 2 tokens 12 weight 12 body f5255bd8f995
+  function ::D::F lines 15-15 statements 1 tokens 6 weight 6 body ad6626bb6149
+
+== guarded directives and generic argument dependencies
++ a.cs [no-newline]
+| #if UNITY_EDITOR
+| global using A = global::Game.Map<One.Item, Other.Box<global::Two.Item[]>>.Node;
+| global using static Game.Set<Three.Item>;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 4 tokens 41
+
+== integrity errors (#else\ using A;)
++ a.cs [no-newline]
+| #else
+| using A;
+label same
+exit 0
+file a.cs csharp production lines 2 tokens 3
+
+== integrity errors (#endif)
++ a.cs [no-newline]
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 0
+
+== integrity errors (#if UNITY_EDITOR\ using A;)
++ a.cs [no-newline]
+| #if UNITY_EDITOR
+| using A;
+label same
+exit 0
+file a.cs csharp production lines 2 tokens 3
+
+== integrity errors (class \\\\u0030Oops {})
++ a.cs [no-newline]
+| class \u0030Oops {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 5
+
+== integrity errors (class {})
++ a.cs [no-newline]
+| class {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 3
+
+== integrity errors (global using static ;)
++ a.cs [no-newline]
+| global using static ;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 4
+
+== integrity errors (namespace ;)
++ a.cs [no-newline]
+| namespace ;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 2
+
+== integrity errors (namespace Foo. {})
++ a.cs [no-newline]
+| namespace Foo. {}
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 5
+
+== integrity errors (using ;)
++ a.cs [no-newline]
+| using ;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 2
+
+== integrity errors (using @;)
++ a.cs [no-newline]
+| using @;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 3
+
+== integrity errors (using A = ;)
++ a.cs [no-newline]
+| using A = ;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 4
+
+== integrity errors (using A = Foo<Bar;)
++ a.cs [no-newline]
+| using A = Foo<Bar;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 7
+
+== integrity errors (using A = global::;)
++ a.cs [no-newline]
+| using A = global::;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 6
+
+== integrity errors (using A =)
++ a.cs [no-newline]
+| using A =
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 3
+
+== integrity errors (using Bad.\\\\u00zz;)
++ a.cs [no-newline]
+| using Bad.\u00zz;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 6
+
+== integrity errors (using Foo..Bar;)
++ a.cs [no-newline]
+| using Foo..Bar;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 5
+
+== integrity errors (using Foo.Bar)
++ a.cs [no-newline]
+| using Foo.Bar
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 4
+
+== integrity errors (using Foo.)
++ a.cs [no-newline]
+| using Foo.
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 3
+
+== integrity errors (using \\\\U00110000.Name;)
++ a.cs [no-newline]
+| using \U00110000.Name;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 6
+
+== integrity errors (using)
++ a.cs [no-newline]
+| using
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 1
+
+== interpolation captures unconditional parameter
++ a.cs
+|
+| class View {
+|     string Render(object Value) {
+| #if UNITY_EDITOR
+|         return $"{Value.Text}";
+| #else
+|         return "";
+| #endif
+|     }
+| }
+label same
+exit 0
+file a.cs csharp production lines 10 tokens 18
+  function ::View::Render lines 3-9 statements 0 tokens 6 weight 0 body e3b0c44298fc
+
+== interpolations
++ a.cs
+|
+| namespace N;
+| #if UNITY_EDITOR
+| class C {
+|     string F(object Local) => $"a {{Ignore.This}} {Local.Name} {A.B():Fake.Format} {$"{C.D()}"}";
+|     string b = $@"{E.F()}";
+|     string c = $$"""ignore {Not.Code} {{global::G.H()}}""";
+| }
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 9 tokens 26
+  function ::C::F lines 5-5 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== later siblings void proof (#elif FOO)
++ a.cs [no-newline]
+| #if UNITY_EDITOR
+| using First;
+| #elif FOO
+| using Second;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 5 tokens 6
+
+== later siblings void proof (#elif UNITY_EDITOR\ using Other;\ #else)
++ a.cs [no-newline]
+| #if UNITY_EDITOR
+| using First;
+| #elif UNITY_EDITOR
+| using Other;
+| #else
+| using Second;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 7 tokens 9
+
+== later siblings void proof (#else)
++ a.cs [no-newline]
+| #if UNITY_EDITOR
+| using First;
+| #else
+| using Second;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 5 tokens 6
+
+== logical breaks and physical lines
++ a.cs [escaped no-newline]
+| // #undef UNITY_EDITOR\u2028#if UNITY_EDITOR\u0085@Foo.\u03b1();\u2029#endif
+| End.Test();
+label same
+exit 0
+file a.cs csharp production lines 2 tokens 17
+
+== maximal chains and inner expressions
++ a.cs
+|
+| this.Editor.Foo(); base.Editor.Foo(); Get().Editor.Foo(); list[Inner.Index].Editor.Foo();
+| "x".Editor.Foo(); 'z'.Editor.Foo(); 1.Editor.Foo(); true.Editor.Foo(); null?.Editor.Foo();
+| (Get(Other.Call())).Editor.Foo(); Get()?.Editor.Foo<Argument.Type>.Run();
+| Game.Core<Box<A.B>>.Inner<C>.Run(D.E());
+| global::Foo.Bar.Call(); global::Foo.Bar.Call(); global::Single();
+| @Game . \u0043ore<int> . Inner<X> . Run();
+label same
+exit 0
+file a.cs csharp production lines 7 tokens 180
+
+== namespace scope offsets and lexical dedup
++ a.cs [no-newline]
+| namespace A.B {
+|     using Example;
+|     namespace C { X.Y(); X.Y(); }
+|     X.Y();
+| }
+| namespace A.B { X.Y(); }
+| X.Y();
+label same
+exit 0
+file a.cs csharp production lines 7 tokens 49
+
+== nested groups and spoof decoys
++ a.cs
+|
+| #define UNITY_EDITOR_EXT
+| /* #undef UNITY_EDITOR */
+| var text = @"
+| #define UNITY_EDITOR
+| ";
+| #if UNITY_EDITOR
+| #if FOO
+| A.B();
+| #else
+| C.D();
+| #endif
+| #endif
+| #if UNITY_EDITOR
+| #if UNITY_EDITOR
+| E.F();
+| #endif
+| #elif BAR
+| G.H();
+| #else
+| I.J();
+| #endif
+| A.B();
+label same
+exit 0
+file a.cs csharp production lines 23 tokens 41
+
+== nested types never share field proof
++ a.cs [no-newline]
+| class Outer {
+|         class Child { void M() { Game.Run(); } }
+|         void M() { Game.Run(); }
+|         object Game;
+|     }
+label same
+exit 0
+file a.cs csharp production lines 5 tokens 35
+  function ::Outer::Child::M lines 2-2 statements 1 tokens 6 weight 6 body ad6626bb6149
+  function ::Outer::M lines 3-3 statements 1 tokens 6 weight 6 body ad6626bb6149
+
+== positive guards (((UNITY_EDITOR)))
++ a.cs [no-newline]
+| #if ((UNITY_EDITOR))
+| namespace N { using A.B; class C { void M() { E.F(); } } }
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 25
+  function ::N::C::M lines 2-2 statements 1 tokens 6 weight 6 body d7563add5b10
+
+== positive guards ((A && (UNITY_EDITOR && B)) && C)
++ a.cs [no-newline]
+| #if (A && (UNITY_EDITOR && B)) && C
+| namespace N { using A.B; class C { void M() { E.F(); } } }
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 25
+  function ::N::C::M lines 2-2 statements 1 tokens 6 weight 6 body d7563add5b10
+
+== positive guards (FOO && (UNITY_EDITOR))
++ a.cs [no-newline]
+| #if FOO && (UNITY_EDITOR)
+| namespace N { using A.B; class C { void M() { E.F(); } } }
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 25
+  function ::N::C::M lines 2-2 statements 1 tokens 6 weight 6 body d7563add5b10
+
+== positive guards (UNITY_EDITOR && FOO)
++ a.cs [no-newline]
+| #if UNITY_EDITOR && FOO
+| namespace N { using A.B; class C { void M() { E.F(); } } }
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 25
+  function ::N::C::M lines 2-2 statements 1 tokens 6 weight 6 body d7563add5b10
+
+== positive guards (UNITY_EDITOR // || disabled)
++ a.cs [no-newline]
+| #if UNITY_EDITOR // || disabled
+| namespace N { using A.B; class C { void M() { E.F(); } } }
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 25
+  function ::N::C::M lines 2-2 statements 1 tokens 6 weight 6 body d7563add5b10
+
+== positive guards (UNITY_EDITOR)
++ a.cs [no-newline]
+| #if UNITY_EDITOR
+| namespace N { using A.B; class C { void M() { E.F(); } } }
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 25
+  function ::N::C::M lines 2-2 statements 1 tokens 6 weight 6 body d7563add5b10
+
+== resources and literal decoys
++ a.cs
+|
+| // namespace No.One; using Nope.Here;
+| /* Foo.Bar(); using static Example.Type; */
+| [assembly: Test("using Ignore.This;")]
+| class C {
+|     string a = @"using Fake.Space; X.Y";
+|     string b = """using Fake.Space; X.Y""";
+|     void Run() {
+|         using (var x = A.New()) { B.Read(); }
+|         using var y = Open();
+|         using System.IO.Stream z = Z.Open();
+|         await using var w = W.Read();
+|         using (x) { }
+|     }
+| }
+label same
+exit 0
+file a.cs csharp production lines 15 tokens 86
+  function ::C::Run lines 8-14 statements 2 tokens 58 weight 17 body 90b9c6e6b20e
+
+== same head in type and value positions
++ a.cs [no-newline]
+| class C {
+|     Game.Value Field;
+|     void M() {
+|         Game.Call();
+|         var x = new Game.Value();
+|         var y = typeof(Game.Type);
+|         var z = Set<Game.Element>.Create();
+|     }
+|     object Game;
+| }
+label same
+exit 0
+file a.cs csharp production lines 10 tokens 58
+  function ::C::M lines 3-8 statements 4 tokens 40 weight 40 body 046cba6e7aab
+
+== shadowed value expressions (EditorApi.Val *= n;-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  EditorApi.Val *= n; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 18
+  function ::C::Run lines 1-1 statements 1 tokens 6 weight 6 body 7725b30457c3
+
+== shadowed value expressions (EditorApi.Val >>= n;-field)
++ a.cs [no-newline]
+| class C { object EditorApi; void Run() {  EditorApi.Val >>= n; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 19
+  function ::C::Run lines 1-1 statements 1 tokens 6 weight 6 body d72b048f4a18
+
+== shadowed value expressions (EditorApi.Val!.Foo();-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  EditorApi.Val!.Foo(); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 21
+  function ::C::Run lines 1-1 statements 1 tokens 9 weight 9 body bb444056b196
+
+== shadowed value expressions (EditorApi.Val++;-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; EditorApi.Val++; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 18
+  function ::C::Run lines 1-1 statements 1 tokens 8 weight 5 body 0d91680d27a7
+
+== shadowed value expressions (for (; i * EditorApi.Val < 3; i++) {}-field)
++ a.cs [no-newline]
+| class C { object EditorApi; void Run() {  for (; i * EditorApi.Val < 3; i++) {} } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 29
+  function ::C::Run lines 1-1 statements 1 tokens 16 weight 15 body 63251f91b69b
+
+== shadowed value expressions (foreach (var x in EditorApi.Items) {}-field)
++ a.cs [no-newline]
+| class C { object EditorApi; void Run() {  foreach (var x in EditorApi.Items) {} } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 24
+  function ::C::Run lines 1-1 statements 1 tokens 11 weight 10 body d6117b7b801b
+
+== shadowed value expressions (if (i < EditorApi.Max) return a > b;-field)
++ a.cs [no-newline]
+| class C { object EditorApi; void Run() {  if (i < EditorApi.Max) return a > b; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 26
+  function ::C::Run lines 1-1 statements 1 tokens 13 weight 13 body 551a3a8c4389
+
+== shadowed value expressions (int this[int i] { set { x = 1; EditorApi.Val = value; } }-parameter)
++ a.cs [no-newline]
+| class C(object EditorApi) { int this[int i] { set { x = 1; EditorApi.Val = value; } } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 29
+
+== shadowed value expressions (object F() => ((EditorApi.Val));-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F() => ((EditorApi.Val)); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 26
+  function ::C::Run lines 1-1 statements 1 tokens 16 weight 13 body a275938e7052
+
+== shadowed value expressions (object F() => (EditorApi.Val) * x;-field)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => (EditorApi.Val) * x; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 20
+  function ::C::F lines 1-1 statements 1 tokens 7 weight 7 body d9d4a63c0959
+
+== shadowed value expressions (object F() => (EditorApi.Value)! is int;-field)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => (EditorApi.Value)! is int; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 21
+  function ::C::F lines 1-1 statements 1 tokens 8 weight 8 body 8b5937797369
+
+== shadowed value expressions (object F() => (int[])EditorApi.Val;-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F() => (int[])EditorApi.Val; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 27
+  function ::C::Run lines 1-1 statements 1 tokens 17 weight 14 body 7b489be740d9
+
+== shadowed value expressions (object F() => EditorApi.Run!();-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => EditorApi.Run!(); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 18
+  function ::C::F lines 1-1 statements 1 tokens 6 weight 6 body 3789c457f39d
+
+== shadowed value expressions (object F() => EditorApi.Val * 2;-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => EditorApi.Val * 2; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 17
+  function ::C::F lines 1-1 statements 1 tokens 5 weight 5 body 27aa9421c564
+
+== shadowed value expressions (object F() => EditorApi.Val ?? fallback;-field)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => EditorApi.Val ?? fallback; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 18
+  function ::C::F lines 1-1 statements 1 tokens 5 weight 5 body 81645ac22ee8
+
+== shadowed value expressions (object F() => EditorApi.Val is int;-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F() => EditorApi.Val is int; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 24
+  function ::C::Run lines 1-1 statements 1 tokens 14 weight 11 body d69643525ee0
+
+== shadowed value expressions (object F() => EditorApi.Val?.ToString();-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F() => EditorApi.Val?.ToString(); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 26
+  function ::C::Run lines 1-1 statements 1 tokens 16 weight 13 body b4aa9047c14e
+
+== shadowed value expressions (object F() => Foo((int)EditorApi.Val);-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => Foo((int)EditorApi.Val); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 21
+  function ::C::F lines 1-1 statements 1 tokens 9 weight 9 body 8b0563244f29
+
+== shadowed value expressions (object F() => Foo(a < EditorApi.Max + b, c > d);-field)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => Foo(a < EditorApi.Max + b, c > d); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 27
+  function ::C::F lines 1-1 statements 1 tokens 14 weight 14 body c7bc4e26fd45
+
+== shadowed value expressions (object F() => Foo(a < EditorApi.Max, b > 3);-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F() => Foo(a < EditorApi.Max, b > 3); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 31
+  function ::C::Run lines 1-1 statements 1 tokens 21 weight 18 body 52f2992024d4
+
+== shadowed value expressions (object F() => Foo(a < EditorApi.Max, b > null);-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => Foo(a < EditorApi.Max, b > null); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 24
+  function ::C::F lines 1-1 statements 1 tokens 12 weight 12 body 5c8b765c8f41
+
+== shadowed value expressions (object F() => Foo(in EditorApi.Val);-field)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => Foo(in EditorApi.Val); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 20
+  function ::C::F lines 1-1 statements 1 tokens 7 weight 7 body 2c03012221ec
+
+== shadowed value expressions (object F() => Foo<int>(EditorApi.Val);-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F() => Foo<int>(EditorApi.Val); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 28
+  function ::C::Run lines 1-1 statements 1 tokens 18 weight 15 body 086386bf63df
+
+== shadowed value expressions (object F() => GetFn()(EditorApi.Value)(1);-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F() => GetFn()(EditorApi.Value)(1); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 30
+  function ::C::Run lines 1-1 statements 1 tokens 20 weight 17 body e36909bb0d0f
+
+== shadowed value expressions (object F() => Use(EditorApi.Value);-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => Use(EditorApi.Value); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 18
+  function ::C::F lines 1-1 statements 1 tokens 6 weight 6 body ad3f335cd20e
+
+== shadowed value expressions (object F() => [EditorApi.Val];-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => [EditorApi.Val]; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 17
+  function ::C::F lines 1-1 statements 1 tokens 5 weight 5 body 7fdf90853016
+
+== shadowed value expressions (object F() => a[i < EditorApi.Max] > b;-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F() => a[i < EditorApi.Max] > b; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 29
+  function ::C::Run lines 1-1 statements 1 tokens 19 weight 16 body 77b414fb3c2c
+
+== shadowed value expressions (object F() => ascending(EditorApi.Val);-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F() => ascending(EditorApi.Val); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+  function ::C::Run lines 1-1 statements 1 tokens 15 weight 12 body 70dc78f1aeb5
+
+== shadowed value expressions (object F() => await EditorApi.Val;-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => await EditorApi.Val; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 16
+  function ::C::F lines 1-1 statements 0 tokens 4 weight 0 body e3b0c44298fc
+
+== shadowed value expressions (object F() => c ? () => { return 1; } : d ? EditorApi.Val : EditorApi.A;-field)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => c ? () => { return 1; } : d ? EditorApi.Val : EditorApi.A; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 33
+  function ::C::F lines 1-1 statements 1 tokens 20 weight 10 body 69a131406951
+
+== shadowed value expressions (object F() => c ? EditorApi.Items?[0] : 0;-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F() => c ? EditorApi.Items?[0] : 0; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 30
+  function ::C::Run lines 1-1 statements 1 tokens 20 weight 17 body 019a70495258
+
+== shadowed value expressions (object F() => default(Foo).Bar(EditorApi.Val);-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F() => default(Foo).Bar(EditorApi.Val); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 30
+  function ::C::Run lines 1-1 statements 1 tokens 20 weight 17 body 84f633bff577
+
+== shadowed value expressions (object F() => from i in items orderby i ascending, EditorApi.Key descending sele)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F() => from i in items orderby i ascending, EditorApi.Key descending select i; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 33
+  function ::C::Run lines 1-1 statements 1 tokens 23 weight 20 body c9e3b17e1443
+
+== shadowed value expressions (object F() => from x in items orderby Key(EditorApi.Value) descending select x;-)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => from x in items orderby Key(EditorApi.Value) descending select x; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 27
+  function ::C::F lines 1-1 statements 1 tokens 14 weight 14 body 0cc9ba034cf5
+
+== shadowed value expressions (object F() => from x in xs let y = EditorApi.Val select y;-field)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => from x in xs let y = EditorApi.Val select y; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+  function ::C::F lines 1-1 statements 1 tokens 12 weight 12 body ecc150918883
+
+== shadowed value expressions (object F() => from x in xs select (int)EditorApi.Val;-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => from x in xs select (int)EditorApi.Val; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 23
+  function ::C::F lines 1-1 statements 1 tokens 11 weight 11 body f81302c2dcfc
+
+== shadowed value expressions (object F() => join(EditorApi.Val);-field)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => join(EditorApi.Val); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 19
+  function ::C::F lines 1-1 statements 1 tokens 6 weight 6 body cc6a319d7040
+
+== shadowed value expressions (object F() => new Dictionary<string, int> { { \"k\", EditorApi.Val } };-field)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => new Dictionary<string, int> { { "k", EditorApi.Val } }; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 29
+  function ::C::F lines 1-1 statements 1 tokens 16 weight 5 body 3f5f877d0610
+
+== shadowed value expressions (object F() => new Foo<int>() { EditorApi.Val };-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => new Foo<int>() { EditorApi.Val }; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 24
+  function ::C::F lines 1-1 statements 0 tokens 12 weight 0 body e3b0c44298fc
+
+== shadowed value expressions (object F() => new int[] { EditorApi.Val * n };-field)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => new int[] { EditorApi.Val * n }; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 24
+  function ::C::F lines 1-1 statements 1 tokens 11 weight 5 body 41b6a9a90cef
+
+== shadowed value expressions (object F() => new(EditorApi.Val);-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F() => new(EditorApi.Val); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+  function ::C::Run lines 1-1 statements 1 tokens 15 weight 12 body 652032328168
+
+== shadowed value expressions (object F() => new[] { (1, (EditorApi.Val, b)) };-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => new[] { (1, (EditorApi.Val, b)) }; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 28
+  function ::C::F lines 1-1 statements 1 tokens 16 weight 11 body 9e100220466b
+
+== shadowed value expressions (object F() => new[] { 1 }.Any() ? EditorApi.A : EditorApi.B;-field)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => new[] { 1 }.Any() ? EditorApi.A : EditorApi.B; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 31
+  function ::C::F lines 1-1 statements 1 tokens 18 weight 12 body 3ca322f771f2
+
+== shadowed value expressions (object F() => new[] { c ? EditorApi.A : EditorApi.B };-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => new[] { c ? EditorApi.A : EditorApi.B }; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 26
+  function ::C::F lines 1-1 statements 1 tokens 14 weight 9 body 0aaa264de973
+
+== shadowed value expressions (object F() => stackalloc int[EditorApi.Count];-field)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => stackalloc int[EditorApi.Count]; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 20
+  function ::C::F lines 1-1 statements 1 tokens 7 weight 7 body 91ad7f3f81dd
+
+== shadowed value expressions (object F() => typeof(Foo).GetMethod(EditorApi.Name);-field)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => typeof(Foo).GetMethod(EditorApi.Name); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 24
+  function ::C::F lines 1-1 statements 1 tokens 11 weight 11 body 74f37a8b1d5e
+
+== shadowed value expressions (object F() => v switch { int => EditorApi.Value, _ => 0 };-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => v switch { int => EditorApi.Value, _ => 0 }; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+  function ::C::F lines 1-1 statements 1 tokens 13 weight 9 body 66b514f75bf8
+
+== shadowed value expressions (object F() => where(EditorApi.Val);-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => where(EditorApi.Val); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 18
+  function ::C::F lines 1-1 statements 1 tokens 6 weight 6 body cc6a319d7040
+
+== shadowed value expressions (object F() => x => EditorApi.Val;-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => x => EditorApi.Val; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 17
+  function ::C::F lines 1-1 statements 1 tokens 5 weight 5 body 7b970449af37
+
+== shadowed value expressions (object F() => x is int == EditorApi.Flag;-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F() => x is int == EditorApi.Flag; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 26
+  function ::C::Run lines 1-1 statements 1 tokens 16 weight 13 body 54e351860d79
+
+== shadowed value expressions (ref var q = ref EditorApi.Val;-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; ref var q = ref EditorApi.Val; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 22
+  function ::C::Run lines 1-1 statements 1 tokens 12 weight 9 body 89458f0addbb
+
+== shadowed value expressions (switch (EditorApi.Val * n) { default: break; }-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; switch (EditorApi.Val * n) { default: break; } } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 27
+  function ::C::Run lines 1-1 statements 1 tokens 17 weight 9 body a12e7edec673
+
+== shadowed value expressions (switch (x) { case 1: Foo(EditorApi.Val); break; }-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  switch (x) { case 1: Foo(EditorApi.Val); break; } } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 30
+  function ::C::Run lines 1-1 statements 2 tokens 18 weight 15 body 2c3b7a8e1c64
+
+== shadowed value expressions (typeof(int).Foo(EditorApi.Val);-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; typeof(int).Foo(EditorApi.Val); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+  function ::C::Run lines 1-1 statements 1 tokens 15 weight 12 body 29d7ef365280
+
+== shadowed value expressions (using (s) Foo(EditorApi.Val);-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; using (s) Foo(EditorApi.Val); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 24
+  function ::C::Run lines 1-1 statements 0 tokens 14 weight 0 body e3b0c44298fc
+
+== shadowed value expressions (var x = (EditorApi.Val)! + y;-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; var x = (EditorApi.Val)! + y; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+  function ::C::Run lines 1-1 statements 1 tokens 15 weight 12 body 6696b9585b04
+
+== shadowed value expressions (var x = (EditorApi.Val)! < y;-field)
++ a.cs [no-newline]
+| class C { object EditorApi; void Run() {  var x = (EditorApi.Val)! < y; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+  function ::C::Run lines 1-1 statements 1 tokens 12 weight 12 body 6c9c048330d6
+
+== shadowed value expressions (var x = (EditorApi.Val)! == y;-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  var x = (EditorApi.Val)! == y; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 24
+  function ::C::Run lines 1-1 statements 1 tokens 12 weight 12 body 12a761b66a88
+
+== shadowed value expressions (while (ok) Foo(EditorApi.Val);-field)
++ a.cs [no-newline]
+| class C { object EditorApi; void Run() {  while (ok) Foo(EditorApi.Val); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 24
+  function ::C::Run lines 1-1 statements 1 tokens 11 weight 11 body 6a360a456f64
+
+== shadowed value expressions (x += EditorApi.Val;-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  x += EditorApi.Val; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 18
+  function ::C::Run lines 1-1 statements 1 tokens 6 weight 6 body 948a5e38d00d
+
+== uncertain bindings do not hide owners
++ a.cs [no-newline]
+| class C {
+|     object Property { get; set; }
+|     object Expression => Expression.Name;
+|     object Get() { return Maybe; }
+|     void Run() {
+| #if X
+|         var Temp = Make();
+| #endif
+|         Temp.Use(); Property.Use(); Maybe.Use();
+|         Do(Argument); Argument.Use();
+|         var result = value switch { Constant => Constant.Use(), _ => null };
+|     }
+| }
+label same
+exit 0
+file a.cs csharp production lines 13 tokens 89
+  function ::C::Get lines 4-4 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::C::Run lines 5-12 statements 7 tokens 55 weight 47 body 6148597d1dfb
+
+== uncertain targets ((int X, int Y))
++ a.cs [no-newline]
+| using A = (int X, int Y);
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 11
+
+== uncertain targets (externAlias::Thing)
++ a.cs [no-newline]
+| using A = externAlias::Thing;
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 7
+
+== uncertain targets (int[])
++ a.cs [no-newline]
+| using A = int[];
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 7
+
+== unicode dedup absolute and source coordinates
++ a.cs
+| // π
+|     @G\u0061me . @Foo.Bar(); Game.Foo.Bar(); global::@Game.Foo.Bar();
+|     global::Game.Foo.Bar();
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 36
+
+== unproven guards (!UNITY_EDITOR)
++ a.cs [no-newline]
+| #if !UNITY_EDITOR
+| using A.B;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 5
+
+== unproven guards ((UNITY_EDITOR)
++ a.cs [no-newline]
+| #if (UNITY_EDITOR
+| using A.B;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 5
+
+== unproven guards (A UNITY_EDITOR)
++ a.cs [no-newline]
+| #if A UNITY_EDITOR
+| using A.B;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 5
+
+== unproven guards (FOO // UNITY_EDITOR)
++ a.cs [no-newline]
+| #if FOO // UNITY_EDITOR
+| using A.B;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 5
+
+== unproven guards (NOT_UNITY_EDITOR)
++ a.cs [no-newline]
+| #if NOT_UNITY_EDITOR
+| using A.B;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 5
+
+== unproven guards (UNITY_EDITOR != false)
++ a.cs [no-newline]
+| #if UNITY_EDITOR != false
+| using A.B;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 5
+
+== unproven guards (UNITY_EDITOR & FOO)
++ a.cs [no-newline]
+| #if UNITY_EDITOR & FOO
+| using A.B;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 5
+
+== unproven guards (UNITY_EDITOR && !FOO)
++ a.cs [no-newline]
+| #if UNITY_EDITOR && !FOO
+| using A.B;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 5
+
+== unproven guards (UNITY_EDITOR && (A || B))
++ a.cs [no-newline]
+| #if UNITY_EDITOR && (A || B)
+| using A.B;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 5
+
+== unproven guards (UNITY_EDITOR &&)
++ a.cs [no-newline]
+| #if UNITY_EDITOR &&
+| using A.B;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 5
+
+== unproven guards (UNITY_EDITOR ())
++ a.cs [no-newline]
+| #if UNITY_EDITOR ()
+| using A.B;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 5
+
+== unproven guards (UNITY_EDITOR + A)
++ a.cs [no-newline]
+| #if UNITY_EDITOR + A
+| using A.B;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 5
+
+== unproven guards (UNITY_EDITOR == true)
++ a.cs [no-newline]
+| #if UNITY_EDITOR == true
+| using A.B;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 5
+
+== unproven guards (UNITY_EDITOR || FOO)
++ a.cs [no-newline]
+| #if UNITY_EDITOR || FOO
+| using A.B;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 5
+
+== unproven guards (UNITY_EDITOR))
++ a.cs [no-newline]
+| #if UNITY_EDITOR)
+| using A.B;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 5
+
+== unproven guards (UNITY_EDITOR_X)
++ a.cs [no-newline]
+| #if UNITY_EDITOR_X
+| using A.B;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 5
+
+== unproven guards (defined(UNITY_EDITOR))
++ a.cs [no-newline]
+| #if defined(UNITY_EDITOR)
+| using A.B;
+| #endif
+label same
+exit 0
+file a.cs csharp production lines 3 tokens 5
+
+== unshadowed type positions ((int, int) F(EditorApi.Group ascending);-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  (int, int) F(EditorApi.Group ascending); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+  function ::C::Run lines 1-1 statements 1 tokens 13 weight 13 body 58281ecd4bcb
+
+== unshadowed type positions ((int, int) F(EditorApi.Group by);-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; (int, int) F(EditorApi.Group by); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 26
+  function ::C::Run lines 1-1 statements 1 tokens 16 weight 13 body 58281ecd4bcb
+
+== unshadowed type positions ((int, int) F(EditorApi.Group from);-field)
++ a.cs [no-newline]
+| class C { object EditorApi; (int, int) F(EditorApi.Group from); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 20
+
+== unshadowed type positions (EditorApi.Tool? Find() { return null; } void H<T>() where T : Foo { }-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; EditorApi.Tool? Find() { return null; } void H<T>() where T : Foo { } } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 38
+  function ::C::Run lines 1-1 statements 0 tokens 28 weight 0 body e3b0c44298fc
+
+== unshadowed type positions (EditorApi.Tool? Find() { return null; }-field)
++ a.cs [no-newline]
+| class C { object EditorApi; EditorApi.Tool? Find() { return null; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 19
+  function ::C::Find lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== unshadowed type positions ([EditorApi.Attr] [A] void F() {}-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  [EditorApi.Attr] [A] void F() {} } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 26
+  function ::C::Run lines 1-1 statements 0 tokens 14 weight 0 body e3b0c44298fc
+
+== unshadowed type positions ([Obsolete] (EditorApi.Tool, int) G() => default;-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; [Obsolete] (EditorApi.Tool, int) G() => default; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 29
+  function ::C::Run lines 1-1 statements 1 tokens 19 weight 16 body 438ae1cdd959
+
+== unshadowed type positions ([Other, EditorApi.Attr()] void F() {}-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; [Other, EditorApi.Attr()] void F() {} } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 28
+  function ::C::Run lines 1-1 statements 0 tokens 18 weight 0 body e3b0c44298fc
+
+== unshadowed type positions ([assembly: EditorApi.Attr()] void F() {}-field)
++ a.cs [no-newline]
+| class C { object EditorApi; [assembly: EditorApi.Attr()] void F() {} }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 22
+  function ::C::F lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== unshadowed type positions (abstract List<T[]> F<U>(EditorApi.Group equals);-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; abstract List<T[]> F<U>(EditorApi.Group equals); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 31
+  function ::C::Run lines 1-1 statements 1 tokens 21 weight 18 body 3530ddf0a680
+
+== unshadowed type positions (abstract List<T[]> F<U>(EditorApi.Group group);-field)
++ a.cs [no-newline]
+| class C { object EditorApi; abstract List<T[]> F<U>(EditorApi.Group group); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+
+== unshadowed type positions (abstract List<int> F(EditorApi.Group ascending);-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  abstract List<int> F(EditorApi.Group ascending); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+  function ::C::Run lines 1-1 statements 1 tokens 13 weight 13 body 916102e4519b
+
+== unshadowed type positions (abstract List<int> F(EditorApi.Group by);-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; abstract List<int> F(EditorApi.Group by); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 26
+  function ::C::Run lines 1-1 statements 1 tokens 16 weight 13 body 916102e4519b
+
+== unshadowed type positions (abstract List<int> F(EditorApi.Group from);-field)
++ a.cs [no-newline]
+| class C { object EditorApi; abstract List<int> F(EditorApi.Group from); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 20
+
+== unshadowed type positions (abstract List<int> F(EditorApi.S* p);-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  abstract List<int> F(EditorApi.S* p); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 26
+  function ::C::Run lines 1-1 statements 1 tokens 14 weight 14 body c962addc67e4
+
+== unshadowed type positions (abstract T? F(EditorApi.Group on);-field)
++ a.cs [no-newline]
+| class C { object EditorApi; abstract T? F(EditorApi.Group on); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 18
+
+== unshadowed type positions (abstract T? F(EditorApi.Group where);-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  abstract T? F(EditorApi.Group where); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 23
+  function ::C::Run lines 1-1 statements 1 tokens 11 weight 11 body b788c88cd914
+
+== unshadowed type positions (abstract T[,] F(EditorApi.Group descending);-field)
++ a.cs [no-newline]
+| class C { object EditorApi; abstract T[,] F(EditorApi.Group descending); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 20
+
+== unshadowed type positions (abstract T[,] F(EditorApi.Group from);-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; abstract T[,] F(EditorApi.Group from); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 26
+  function ::C::Run lines 1-1 statements 1 tokens 16 weight 13 body 428aca20b12b
+
+== unshadowed type positions (abstract T[,] F(EditorApi.Group into);-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  abstract T[,] F(EditorApi.Group into); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+  function ::C::Run lines 1-1 statements 1 tokens 13 weight 13 body 428aca20b12b
+
+== unshadowed type positions (abstract void F<T>(EditorApi.Group join);-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  abstract void F<T>(EditorApi.Group join); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+  function ::C::Run lines 1-1 statements 1 tokens 13 weight 13 body 6195090ec456
+
+== unshadowed type positions (abstract void F<T>(EditorApi.Group select);-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; abstract void F<T>(EditorApi.Group select); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 26
+  function ::C::Run lines 1-1 statements 1 tokens 16 weight 13 body 6195090ec456
+
+== unshadowed type positions (bool F(object v) => v is not (EditorApi.Tool);-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  bool F(object v) => v is not (EditorApi.Tool); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 28
+  function ::C::Run lines 1-1 statements 1 tokens 16 weight 16 body 7b03fc5c5d46
+
+== unshadowed type positions (bool F(object v) => v is not EditorApi.Tool;-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  bool F(object v) => v is not EditorApi.Tool; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 26
+  function ::C::Run lines 1-1 statements 1 tokens 14 weight 14 body 458335bb4604
+
+== unshadowed type positions (delegate void D<T>(EditorApi.Group equals);-field)
++ a.cs [no-newline]
+| class C { object EditorApi; delegate void D<T>(EditorApi.Group equals); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 20
+
+== unshadowed type positions (delegate void D<T>(EditorApi.Group orderby);-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  delegate void D<T>(EditorApi.Group orderby); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+  function ::C::Run lines 1-1 statements 0 tokens 13 weight 0 body e3b0c44298fc
+
+== unshadowed type positions (int* EditorApi.ITool.this[int i] => null;-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; int* EditorApi.ITool.this[int i] => null; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 27
+  function ::C::Run lines 1-1 statements 1 tokens 17 weight 14 body cdb04ca40688
+
+== unshadowed type positions (object F() => (EditorApi.Group)by;-field)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => (EditorApi.Group)by; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 19
+  function ::C::F lines 1-1 statements 1 tokens 6 weight 6 body 3e406969d56b
+
+== unshadowed type positions (object F() => (EditorApi.Group)let;-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F() => (EditorApi.Group)let; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+  function ::C::Run lines 1-1 statements 1 tokens 15 weight 12 body b90feef40664
+
+== unshadowed type positions (object F() => (EditorApi.Tool)nameof(value);-field)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => (EditorApi.Tool)nameof(value); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 22
+  function ::C::F lines 1-1 statements 1 tokens 9 weight 9 body 4cc7b0325e2e
+
+== unshadowed type positions (object F() => (EditorApi.Tool, int)[]? () => null;-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => (EditorApi.Tool, int)[]? () => null; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 26
+  function ::C::F lines 1-1 statements 1 tokens 14 weight 14 body e2dced679dad
+
+== unshadowed type positions (object F() => default(EditorApi.Tool);-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => default(EditorApi.Tool); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 18
+  function ::C::F lines 1-1 statements 1 tokens 6 weight 6 body 8bbfebcbe077
+
+== unshadowed type positions (object F() => from x in xs join y in ys on x equals (EditorApi.Tool)y select x;-)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => from x in xs join y in ys on x equals (EditorApi.Tool)y select x; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 32
+  function ::C::F lines 1-1 statements 1 tokens 19 weight 19 body 9500984ba736
+
+== unshadowed type positions (object F() => from x in xs orderby (EditorApi.Tool)x select x;-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => from x in xs orderby (EditorApi.Tool)x select x; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+  function ::C::F lines 1-1 statements 1 tokens 13 weight 13 body fe1f8d7664aa
+
+== unshadowed type positions (object F() => from x in xs select (EditorApi.Tool)x;-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F() => from x in xs select (EditorApi.Tool)x; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 30
+  function ::C::Run lines 1-1 statements 1 tokens 20 weight 17 body 8f6f1328aac4
+
+== unshadowed type positions (object F() => sizeof(EditorApi.Tool).Bar(x);-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => sizeof(EditorApi.Tool).Bar(x); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 23
+  function ::C::F lines 1-1 statements 1 tokens 11 weight 11 body 1356c882d019
+
+== unshadowed type positions (object F() => v switch { 1 => 0, Geo.Pair(EditorApi.Tool, _) when ok => 1 };-fie)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => v switch { 1 => 0, Geo.Pair(EditorApi.Tool, _) when ok => 1 }; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 35
+  function ::C::F lines 1-1 statements 1 tokens 22 weight 18 body da57d2363907
+
+== unshadowed type positions (object F() => v switch { 1 => 0, Geo.Pair<int>([.. EditorApi.Tool], _) when ok =)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F() => v switch { 1 => 0, Geo.Pair<int>([.. EditorApi.Tool], _) when ok => 1 }; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 47
+  function ::C::Run lines 1-1 statements 1 tokens 37 weight 24 body 6dde28b09d1e
+
+== unshadowed type positions (object F() => x is Pair<int>(EditorApi.Tool, _);-parameter)
++ a.cs [no-newline]
+| class C { object F(object EditorApi) => x is Pair<int>(EditorApi.Tool, _); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+  function ::C::F lines 1-1 statements 1 tokens 13 weight 13 body eb69acccb3ca
+
+== unshadowed type positions (object F() => x is not (A or Geo.Pair(EditorApi.Tool, _)) && ok;-field)
++ a.cs [no-newline]
+| class C { object EditorApi; object F() => x is not (A or Geo.Pair(EditorApi.Tool, _)) && ok; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 32
+  function ::C::F lines 1-1 statements 1 tokens 19 weight 19 body bb7857ae144e
+
+== unshadowed type positions (object F(object x) => ((EditorApi.Tool, int))x;-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F(object x) => ((EditorApi.Tool, int))x; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 31
+  function ::C::Run lines 1-1 statements 1 tokens 21 weight 18 body 293a5d906b1d
+
+== unshadowed type positions (object F(object x) => (EditorApi.Tool)x;-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; object F(object x) => (EditorApi.Tool)x; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 27
+  function ::C::Run lines 1-1 statements 1 tokens 17 weight 14 body 35792a137211
+
+== unshadowed type positions (object F(object x) { return (EditorApi.Tool)x; }-field)
++ a.cs [no-newline]
+| class C { object EditorApi; object F(object x) { return (EditorApi.Tool)x; } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 23
+  function ::C::F lines 1-1 statements 1 tokens 8 weight 8 body e2d1517f70aa
+
+== unshadowed type positions (record D<T>(EditorApi.Group equals);-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; record D<T>(EditorApi.Group equals); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 25
+  function ::C::Run lines 1-1 statements 0 tokens 15 weight 0 body e3b0c44298fc
+
+== unshadowed type positions (record D<T>(EditorApi.Group group);-field)
++ a.cs [no-newline]
+| class C { object EditorApi; record D<T>(EditorApi.Group group); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 19
+
+== unshadowed type positions (static extern Native.S** F(EditorApi.Group join);-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  static extern Native.S** F(EditorApi.Group join); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 27
+  function ::C::Run lines 1-1 statements 1 tokens 15 weight 15 body 17cd698d6255
+
+== unshadowed type positions (static extern Native.S** F(EditorApi.Group select);-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; static extern Native.S** F(EditorApi.Group select); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 28
+  function ::C::Run lines 1-1 statements 1 tokens 18 weight 15 body 17cd698d6255
+
+== unshadowed type positions (static extern Native.S** F(EditorApi.S* p);-field)
++ a.cs [no-newline]
+| class C { object EditorApi; static extern Native.S** F(EditorApi.S* p); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 23
+
+== unshadowed type positions (static extern int* F(EditorApi.Group equals);-field)
++ a.cs [no-newline]
+| class C { object EditorApi; static extern int* F(EditorApi.Group equals); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 19
+
+== unshadowed type positions (static extern int* F(EditorApi.Group orderby);-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  static extern int* F(EditorApi.Group orderby); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 24
+  function ::C::Run lines 1-1 statements 1 tokens 12 weight 12 body ae56eae54d90
+
+== unshadowed type positions (static extern void Native(EditorApi.S* p);-field)
++ a.cs [no-newline]
+| class C { object EditorApi; static extern void Native(EditorApi.S* p); }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 19
+
+== unshadowed type positions (unsafe EditorApi.S* F() => null;-field)
++ a.cs [no-newline]
+| class C { object EditorApi; unsafe EditorApi.S* F() => null; }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 18
+  function ::C::F lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== unshadowed type positions (unsafe class D<T>(EditorApi.Group group);-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; unsafe class D<T>(EditorApi.Group group); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 26
+  function ::C::Run lines 1-1 statements 1 tokens 16 weight 13 body 6195090ec456
+
+== unshadowed type positions (unsafe class D<T>(EditorApi.Group let);-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; unsafe class D<T>(EditorApi.Group let); } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 26
+  function ::C::Run lines 1-1 statements 1 tokens 16 weight 13 body 6195090ec456
+
+== unshadowed type positions (void F() { EditorApi.S* p = &s; }-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  void F() { EditorApi.S* p = &s; } } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 27
+  function ::C::Run lines 1-1 statements 1 tokens 15 weight 9 body 5c5df1f111f1
+
+== unshadowed type positions (void F() { fixed (EditorApi.S* p = data) {} }-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  void F() { fixed (EditorApi.S* p = data) {} } } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 30
+  function ::C::Run lines 1-1 statements 0 tokens 18 weight 0 body e3b0c44298fc
+
+== unshadowed type positions (void F() { switch (v) { case [{ P: [.. EditorApi.Tool] }]: break; } }-parameter)
++ a.cs [no-newline]
+| class C {  void Run(object EditorApi) {  void F() { switch (v) { case [{ P: [.. EditorApi.Tool] }]: break; } } } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 40
+  function ::C::Run lines 1-1 statements 2 tokens 28 weight 13 body c6c2280e1732
+
+== unshadowed type positions (void F() { var f = EditorApi.Tool? () => null; }-local)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; void F() { var f = EditorApi.Tool? () => null; } } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 31
+  function ::C::Run lines 1-1 statements 1 tokens 21 weight 12 body c2c8cbc13934
+
+== unshadowed type positions (void F() { var q = from x in xs select x; var t = (EditorApi.Tool)select; }-loca)
++ a.cs [no-newline]
+| class C {  void Run() { object EditorApi; void F() { var q = from x in xs select x; var t = (EditorApi.Tool)select; } } }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 39
+  function ::C::Run lines 1-1 statements 2 tokens 29 weight 20 body ed54f760752c
+
+== unshadowed type positions (void F(EditorApi.Tool arg) {}-field)
++ a.cs [no-newline]
+| class C { object EditorApi; void F(EditorApi.Tool arg) {} }
+label same
+exit 0
+file a.cs csharp production lines 1 tokens 17
+  function ::C::F lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== registry oracle
++ Assets/Game/Linked/Link.asmref
+| {"reference":"GUID:0123456789abcdef0123456789abcdef"}
++ Assets/Game/Linked/Part.cs
+| class Part {}
++ Assets/Game/Runtime.asmdef
+| {"name":"Runtime","references":[
+|   "Game.Editor",
+|   "GUID:ffffffffffffffffffffffffffffffff"
+| ]}
++ Assets/Game/Tests/StillRuntime.cs
+| using UnityEditor;
+| class Player {}
++ Assets/Gone/Missing.asmref
+| {"reference":"GUID:ffffffffffffffffffffffffffffffff"}
++ Assets/Other/Other.asmdef
+| {"name":"Other","references":["GUID:0123456789abcdef0123456789abcdef"]}
++ Assets/Tools/Editor.asmdef
+| {"name":"Game.Editor","includePlatforms":["Editor"]}
++ Assets/Tools/Editor.asmdef.meta
+| fileFormatVersion: 2
+| guid: 0123456789abcdef0123456789abcdef
+label same
+exit 0
+file Assets/Game/Linked/Part.cs csharp production lines 1 tokens 4
+file Assets/Game/Tests/StillRuntime.cs csharp test lines 2 tokens 0
+
+== registry oracle, text 2
++ Assets/Defined.cs
+| #define UNITY_EDITOR
+| #if UNITY_EDITOR
+| using UnityEditor;
+| #endif
+| class Defined {}
++ Assets/Guard.cs
+| #if UNITY_EDITOR
+| using UnityEditor;
+| #endif
+| class Guard {}
+label same
+exit 0
+file Assets/Defined.cs csharp production lines 5 tokens 7
+file Assets/Guard.cs csharp production lines 4 tokens 7
+
+== csharp namespace sees unfiltered tokens and structural code does not
++ src/A.cs [no-newline]
+| #if 0
+| namespace First; class Skip { int F() => 1; }
+| #endif
+| namespace Second; class Keep { int F() => 2; }
+label same
+exit 0
+file src/A.cs csharp production lines 4 tokens 14
+  function ::Keep::F lines 4-4 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== move rebuilds fallback and suppression owner (src/A.cs-lib/B.cs-#pragma warning disable \ class A { void M() {} }-csharp:lib-l)
++ src/A.cs [no-newline]
+| #pragma warning disable CS42
+| class A { void M() {} }
+label same
+exit 0
+file src/A.cs csharp production lines 2 tokens 10
+  function ::A::M lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 1 #pragma warning disable CS42 csharp:src
+
+== move rebuilds fallback and suppression owner (src/A.cs-lib/B.cs-#pragma warning disable \ class A { void M() {} }-csharp:lib-l), text 2
++ lib/B.cs [no-newline]
+| #pragma warning disable CS42
+| class A { void M() {} }
+label same
+exit 0
+file lib/B.cs csharp production lines 2 tokens 10
+  function ::A::M lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 1 #pragma warning disable CS42 csharp:lib
+
+== sibling addition binds a previously absent module (src/A.cs-using Data.Deep.Model; namespace Ui;-src/B.cs-namespace Data.Deep;-csha)
++ src/A.cs [no-newline]
+| using Data.Deep.Model; namespace Ui;
+label same
+exit 0
+file src/A.cs csharp production lines 1 tokens 10
+
+== sibling addition binds a previously absent module (src/A.cs-using Data.Deep.Model; namespace Ui;-src/B.cs-namespace Data.Deep;-csha), text 2
++ src/A.cs [no-newline]
+| using Data.Deep.Model; namespace Ui;
++ src/B.cs [no-newline]
+| namespace Data.Deep;
+label same
+exit 0
+file src/A.cs csharp production lines 1 tokens 10
+  import graph csharp:src Ui Data.Deep 1
+file src/B.cs csharp production lines 1 tokens 5
+
+== text only and missing raw entries never reach backend
++ core/Api.cs
+| #pragma warning disable CS123
+| using Alias = global::Core.Storage.Driver;
+| [SuppressMessage("category", "rule")]
+| namespace Core.Api; class Api {
+| public void Send() {
+*16 1
+|     target.write(value + delta * 17, source.read(key));
+| }
+| public void Send() {
+*16 1
+|     target.write(value + delta * 17, source.read(key));
+| }
+| }
+label same
+exit 0
+file core/Api.cs csharp production lines 41 tokens 618
+  function ::Api::Send lines 5-22 statements 16 tokens 288 weight 288 body adbffc66d990
+  function ::Api::Send#2 lines 23-40 statements 16 tokens 288 weight 288 body adbffc66d990
+  suppression 1 #pragma warning disable CS123 csharp:core
+  suppression 3 [SuppressMessage] "\"category\", \"rule\"" csharp:core
+
+== csharp namespace or path rename and split (False-False)
++ app/A.cs
+| using Peer;
+| class A {}
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
++ app/B.cs
+| using app.A;
+| namespace Peer;
+| class B {}
+label same
+exit 0
+file app/A.cs csharp production lines 22 tokens 7
+  import graph csharp:app app.A Peer 1
+file app/B.cs csharp production lines 3 tokens 12
+  import graph csharp:app Peer app.A 1
+
+== csharp namespace or path rename and split (False-False), text 2
++ app/B.cs
+| using app.Moved;
+| namespace Peer;
+| class B {}
++ app/Moved.cs
+| using Peer;
+| class A {}
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
+label same
+exit 0
+file app/B.cs csharp production lines 3 tokens 12
+  import graph csharp:app Peer app.Moved 1
+file app/Moved.cs csharp production lines 22 tokens 7
+  import graph csharp:app app.Moved Peer 1
+
+== csharp namespace or path rename and split (True-False)
++ app/A.cs
+| using Peer;
+| namespace Legacy;
+| class A {}
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
++ app/B.cs
+| using Legacy;
+| namespace Peer;
+| class B {}
+label same
+exit 0
+file app/A.cs csharp production lines 23 tokens 10
+  import graph csharp:app Legacy Peer 1
+file app/B.cs csharp production lines 3 tokens 10
+  import graph csharp:app Peer Legacy 1
+
+== csharp namespace or path rename and split (True-False), text 2
++ app/B.cs
+| using Renamed;
+| namespace Peer;
+| class B {}
++ app/Moved.cs
+| using Peer;
+| namespace Renamed;
+| class A {}
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
+label same
+exit 0
+file app/B.cs csharp production lines 3 tokens 10
+  import graph csharp:app Peer Renamed 1
+file app/Moved.cs csharp production lines 23 tokens 10
+  import graph csharp:app Renamed Peer 1
+
+== csharp namespace or path rename and split (True-True)
++ app/A.cs
+| using Peer;
+| namespace Legacy;
+| class A {}
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
++ app/B.cs
+| using Legacy;
+| namespace Peer;
+| class B {}
++ app/Other.cs
+| namespace Legacy;
+| class Other {}
+label same
+exit 0
+file app/A.cs csharp production lines 23 tokens 10
+  import graph csharp:app Legacy Peer 1
+file app/B.cs csharp production lines 3 tokens 10
+  import graph csharp:app Peer Legacy 1
+file app/Other.cs csharp production lines 2 tokens 7
+
+== csharp namespace or path rename and split (True-True), text 2
++ app/B.cs
+| using Renamed;
+| namespace Peer;
+| class B {}
++ app/Moved.cs
+| using Peer;
+| namespace Renamed;
+| class A {}
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
++ app/Other.cs
+| namespace Legacy;
+| class Other {}
+label same
+exit 0
+file app/B.cs csharp production lines 3 tokens 10
+  import graph csharp:app Peer Renamed 1
+file app/Moved.cs csharp production lines 23 tokens 10
+  import graph csharp:app Renamed Peer 1
+file app/Other.cs csharp production lines 2 tokens 7
+
+== raw legacy views and text only dispatch (csharp-cs)
++ clean.cs
+| abc
+label same
+exit 0
+file clean.cs csharp production lines 1 tokens 1
+
+== raw legacy views and text only dispatch (csharp-cs), text 2
++ clean.cs
+| abc
++ sample.cs [escaped no-newline]
+| \ufeffabc
+| def
+| \ufffd
+label same
+decided: a byte order mark is no part of the source text, so it is no token and hides no directive
+# v0.18.0: file sample.cs csharp production lines 3 tokens 4
+exit 0
+file clean.cs csharp production lines 1 tokens 1
+file sample.cs csharp production lines 3 tokens 3
+
+== raw legacy views and text only dispatch (csharp-cs), text 3
++ clean.cs
+| abc
++ sample.cs [escaped no-newline]
+| \ufeffabc\r
+| def\r\ufffd
+label same
+decided: a byte order mark is no part of the source text, so it is no token and hides no directive
+# v0.18.0: file sample.cs csharp production lines 3 tokens 4
+exit 0
+file clean.cs csharp production lines 1 tokens 1
+file sample.cs csharp production lines 3 tokens 3
+  skip 1 goodfence-bare-cr sample.cs bare carriage return
+
+== dedupe csharp cycles from two file sets
++ App/A1.cs
+|
+|
+|
+| using App.B;
+| namespace App.A { class A {} }
++ App/B1.cs
+|
+|
+| using App.A;
+| namespace App.B { class B {} }
+label same
+exit 0
+file App/A1.cs csharp production lines 5 tokens 15
+  import graph csharp:App App.A App.B 4
+file App/B1.cs csharp production lines 4 tokens 15
+  import graph csharp:App App.B App.A 3
+
+== dedupe csharp cycles from two file sets, text 2
++ App/A2.cs
+|
+| using App.B;
+| namespace App.A { class A {} }
++ App/B2.cs
+|
+|
+| using App.A;
+| namespace App.B { class B {} }
+label same
+exit 0
+file App/A2.cs csharp production lines 3 tokens 15
+  import graph csharp:App App.A App.B 2
+file App/B2.cs csharp production lines 4 tokens 15
+  import graph csharp:App App.B App.A 3
+
+== clone detection resists local renaming (csharp-App/Calc.cs-initial_src3-clone_suffix3)
++ App/Calc.cs
+| namespace App {
+| public class Calc {
+|     public long ComputeAlpha(State lhs, State rhs) {
+|         long total = lhs.ScaleFactor() + rhs.OffsetBias();
+|         if (total + 1 > lhs.Limit1()) { total = total * rhs.Weight1() + lhs.Bias1(); }
+|         if (total + 2 > lhs.Limit2()) { total = total * rhs.Weight2() + lhs.Bias2(); }
+|         if (total + 3 > lhs.Limit3()) { total = total * rhs.Weight3() + lhs.Bias3(); }
+|         if (total + 4 > lhs.Limit4()) { total = total * rhs.Weight4() + lhs.Bias4(); }
+|         if (total + 5 > lhs.Limit5()) { total = total * rhs.Weight5() + lhs.Bias5(); }
+|         if (total + 6 > lhs.Limit6()) { total = total * rhs.Weight6() + lhs.Bias6(); }
+|         if (total + 7 > lhs.Limit7()) { total = total * rhs.Weight7() + lhs.Bias7(); }
+|         if (total + 8 > lhs.Limit8()) { total = total * rhs.Weight8() + lhs.Bias8(); }
+|         if (total + 9 > lhs.Limit9()) { total = total * rhs.Weight9() + lhs.Bias9(); }
+|         if (total + 10 > lhs.Limit10()) { total = total * rhs.Weight10() + lhs.Bias10(); }
+|         if (total + 11 > lhs.Limit11()) { total = total * rhs.Weight11() + lhs.Bias11(); }
+|         if (total + 12 > lhs.Limit12()) { total = total * rhs.Weight12() + lhs.Bias12(); }
+|         if (total + 13 > lhs.Limit13()) { total = total * rhs.Weight13() + lhs.Bias13(); }
+|         if (total + 14 > lhs.Limit14()) { total = total * rhs.Weight14() + lhs.Bias14(); }
+|         if (total + 15 > lhs.Limit15()) { total = total * rhs.Weight15() + lhs.Bias15(); }
+|         return total.ClampRange(lhs.MinVal(), rhs.MaxVal());
+|     }
+| }
+| }
+label same
+exit 0
+file App/Calc.cs csharp production lines 23 tokens 504
+  function ::App::Calc::ComputeAlpha lines 3-21 statements 32 tokens 483 weight 468 body c6f6da78afe2
+
+== clone detection resists local renaming (csharp-App/Calc.cs-initial_src3-clone_suffix3), text 2
++ App/Calc.cs
+| namespace App {
+| public class Calc {
+|     public long ComputeAlpha(State lhs, State rhs) {
+|         long total = lhs.ScaleFactor() + rhs.OffsetBias();
+|         if (total + 1 > lhs.Limit1()) { total = total * rhs.Weight1() + lhs.Bias1(); }
+|         if (total + 2 > lhs.Limit2()) { total = total * rhs.Weight2() + lhs.Bias2(); }
+|         if (total + 3 > lhs.Limit3()) { total = total * rhs.Weight3() + lhs.Bias3(); }
+|         if (total + 4 > lhs.Limit4()) { total = total * rhs.Weight4() + lhs.Bias4(); }
+|         if (total + 5 > lhs.Limit5()) { total = total * rhs.Weight5() + lhs.Bias5(); }
+|         if (total + 6 > lhs.Limit6()) { total = total * rhs.Weight6() + lhs.Bias6(); }
+|         if (total + 7 > lhs.Limit7()) { total = total * rhs.Weight7() + lhs.Bias7(); }
+|         if (total + 8 > lhs.Limit8()) { total = total * rhs.Weight8() + lhs.Bias8(); }
+|         if (total + 9 > lhs.Limit9()) { total = total * rhs.Weight9() + lhs.Bias9(); }
+|         if (total + 10 > lhs.Limit10()) { total = total * rhs.Weight10() + lhs.Bias10(); }
+|         if (total + 11 > lhs.Limit11()) { total = total * rhs.Weight11() + lhs.Bias11(); }
+|         if (total + 12 > lhs.Limit12()) { total = total * rhs.Weight12() + lhs.Bias12(); }
+|         if (total + 13 > lhs.Limit13()) { total = total * rhs.Weight13() + lhs.Bias13(); }
+|         if (total + 14 > lhs.Limit14()) { total = total * rhs.Weight14() + lhs.Bias14(); }
+|         if (total + 15 > lhs.Limit15()) { total = total * rhs.Weight15() + lhs.Bias15(); }
+|         return total.ClampRange(lhs.MinVal(), rhs.MaxVal());
+|     }
+|     public long ComputeBeta(State xArg, State yArg) {
+|         long accumVal = xArg.ScaleFactor() + yArg.OffsetBias();
+|         if (accumVal + 1 > xArg.Limit1()) { accumVal = accumVal * yArg.Weight1() + xArg.Bias1(); }
+|         if (accumVal + 2 > xArg.Limit2()) { accumVal = accumVal * yArg.Weight2() + xArg.Bias2(); }
+|         if (accumVal + 3 > xArg.Limit3()) { accumVal = accumVal * yArg.Weight3() + xArg.Bias3(); }
+|         if (accumVal + 4 > xArg.Limit4()) { accumVal = accumVal * yArg.Weight4() + xArg.Bias4(); }
+|         if (accumVal + 5 > xArg.Limit5()) { accumVal = accumVal * yArg.Weight5() + xArg.Bias5(); }
+|         if (accumVal + 6 > xArg.Limit6()) { accumVal = accumVal * yArg.Weight6() + xArg.Bias6(); }
+|         if (accumVal + 7 > xArg.Limit7()) { accumVal = accumVal * yArg.Weight7() + xArg.Bias7(); }
+|         if (accumVal + 8 > xArg.Limit8()) { accumVal = accumVal * yArg.Weight8() + xArg.Bias8(); }
+|         if (accumVal + 9 > xArg.Limit9()) { accumVal = accumVal * yArg.Weight9() + xArg.Bias9(); }
+|         if (accumVal + 10 > xArg.Limit10()) { accumVal = accumVal * yArg.Weight10() + xArg.Bias10(); }
+|         if (accumVal + 11 > xArg.Limit11()) { accumVal = accumVal * yArg.Weight11() + xArg.Bias11(); }
+|         if (accumVal + 12 > xArg.Limit12()) { accumVal = accumVal * yArg.Weight12() + xArg.Bias12(); }
+|         if (accumVal + 13 > xArg.Limit13()) { accumVal = accumVal * yArg.Weight13() + xArg.Bias13(); }
+|         if (accumVal + 14 > xArg.Limit14()) { accumVal = accumVal * yArg.Weight14() + xArg.Bias14(); }
+|         if (accumVal + 15 > xArg.Limit15()) { accumVal = accumVal * yArg.Weight15() + xArg.Bias15(); }
+|         return accumVal.ClampRange(xArg.MinVal(), yArg.MaxVal());
+|     }
+| }
+| }
+label same
+exit 0
+file App/Calc.cs csharp production lines 42 tokens 999
+  function ::App::Calc::ComputeAlpha lines 3-21 statements 32 tokens 483 weight 468 body c6f6da78afe2
+  function ::App::Calc::ComputeBeta lines 22-40 statements 32 tokens 483 weight 468 body c6f6da78afe2
+
+== csharp arrow boundaries (bad-property)
++ M.cs [no-newline]
+| class C { int Bad => 1
+|  int Good() => 1; }
+label same
+exit 0
+file M.cs csharp production lines 2 tokens 15
+  function ::C::Good lines 2-2 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== csharp arrow boundaries (block-sibling)
++ M.cs [no-newline]
+| class C { int Bad() => 1
+|  int Good() {return 1;} int Tail()=>2; }
+label same
+exit 0
+file M.cs csharp production lines 2 tokens 26
+  function ::C::Good lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::C::Tail lines 2-2 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== csharp arrow boundaries (cast-delegate)
++ M.cs [no-newline]
+| delegate int D(int x); class C { D F() => (D)
+|  delegate(int x) {return x;}; }
+label same
+exit 0
+file M.cs csharp production lines 2 tokens 31
+  function ::C::F lines 1-1 statements 0 tokens 13 weight 0 body e3b0c44298fc
+
+== csharp arrow boundaries (cast-lambda)
++ M.cs [no-newline]
+| class C { object F() =>
+|  (object)
+|  int (int x) => x; int Good() => 1; }
+label same
+exit 0
+file M.cs csharp production lines 3 tokens 27
+  function ::C::F lines 1-3 statements 1 tokens 10 weight 10 body 62f97bf914cd
+  function ::C::Good lines 3-3 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== csharp arrow boundaries (missing-semicolon)
++ M.cs [no-newline]
+| class C { int Bad() => 1
+|  int Good() => 1; }
+label same
+exit 0
+file M.cs csharp production lines 2 tokens 17
+  function ::C::Good lines 2-2 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== csharp arrow boundaries (nested-semicolon)
++ M.cs [no-newline]
+| class C { int bad = 1 int Good() {return 2;} int later = 3
+| }
+label same
+exit 0
+file M.cs csharp production lines 2 tokens 21
+  function ::C::Good lines 1-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== csharp arrow boundaries (newline-lambda-ternary)
++ M.cs [no-newline]
+| class C { object F() =>
+|  static int (int x) => x < 0 ? 0 : x; int Good() => 1; }
+label same
+exit 0
+file M.cs csharp production lines 2 tokens 31
+  function ::C::F lines 1-2 statements 1 tokens 14 weight 14 body a9ca3b8ac74f
+  function ::C::Good lines 2-2 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== csharp arrow boundaries (newline-lambda)
++ M.cs [no-newline]
+| class C { object F() =>
+|  static int (int x) => x; int Good() => 1; }
+label same
+exit 0
+file M.cs csharp production lines 2 tokens 25
+  function ::C::F lines 1-2 statements 1 tokens 8 weight 8 body 6b97c96738d0
+  function ::C::Good lines 2-2 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== csharp arrow boundaries (pointer-return)
++ M.cs [no-newline]
+| interface I {unsafe int* M();} unsafe class C:I {int* I.M(){return null;}}
+label same
+exit 0
+file M.cs csharp production lines 1 tokens 30
+  function ::C::M lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== csharp arrow boundaries (pointer-sibling)
++ M.cs [no-newline]
+| unsafe class C { int Bad => 0
+|  int* Good() {return null;} int tail = 1; }
+label same
+exit 0
+file M.cs csharp production lines 2 tokens 24
+  function ::C::Good lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== csharp arrow boundaries (property-pattern)
++ M.cs [no-newline]
+| class P { bool AtOrigin => this is Point(0, 0) { Z: 0 }; int After(){return 1;} }
+label same
+exit 0
+file M.cs csharp production lines 1 tokens 30
+  function ::P::After lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== csharp arrow boundaries (record-name)
++ M.cs [no-newline]
+| class C { int record(){return 1;} void G(){} }
+label same
+exit 0
+file M.cs csharp production lines 1 tokens 19
+  function ::C::G lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::C::record lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== csharp arrow boundaries (ternary-and-ctor)
++ M.cs [no-newline]
+| class C { int F() => flag ? Call() : x => x; C() : base(1) => Run(); }
+label same
+exit 0
+file M.cs csharp production lines 1 tokens 32
+  function ::C::C lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::C::F lines 1-1 statements 1 tokens 9 weight 9 body 406b2f8d3b03
+
+== csharp arrow boundaries (unmatched-paren)
++ M.cs [no-newline]
+| class C { int Bad() => Foo(1;
+|  int Good() => 1; }
+label same
+exit 0
+file M.cs csharp production lines 2 tokens 20
+  function ::C::Good lines 2-2 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== csharp arrow boundaries (unmatched-type)
++ M.cs [no-newline]
+| class C { int F() => 7;
+label same
+exit 0
+file M.cs csharp production lines 1 tokens 10
+  function ::C::F lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== csharp arrow members preserve block body ids
++ M.cs
+|
+| class M {
+|     Func<int,int> _f = x => x + 1;
+|     Func<int,int> _g = (x) => x + 2;
+|     Func<int,Task> _h = async (x) => await Run(x);
+|     static readonly Func<int,int> _s = static (x) => x;
+|     Func<int,int> _t = int (int x) => x;
+|     public int Count => _items.Count;
+|     public int this[int i] => _items[i];
+|     public int Prop { get => _p; set => _p = Check(value); }
+|     public string Label => _kind switch { Point(var x, _) => Fmt(x), Kind.A => "a", _ => "?" };
+|     public int Getter { get { Func<int,int> f = x => x; return f(1); } }
+|     public event Action E { add => Sub(value); remove => Unsub(value); }
+|     abstract int NoBody();
+|     public static M operator +(M a, M b) => a.Add(b);
+|     ~M() => Clean(this);
+|     int? Maybe() => null;
+|     object IEnumerable.GetEnumerator() => GetItems();
+|     int Dup() => 1;
+|     int Dup(int a) { return a; }
+| }
+label same
+exit 0
+file M.cs csharp production lines 21 tokens 275
+  function ::M::Dup lines 20-20 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::M::Dup#2 lines 19-19 statements 0 tokens 1 weight 0 body e3b0c44298fc
+  function ::M::GetEnumerator lines 18-18 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::M::M lines 16-16 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::M::Maybe lines 17-17 statements 0 tokens 1 weight 0 body e3b0c44298fc
+  function ::M::operator+ lines 15-15 statements 1 tokens 6 weight 6 body e7c915e11abb
+
+== csharp getter lambdas and primitive conversion operators
++ M.cs
+|
+| class C {
+|     object P { get { return flag ? int (int x) => x : null; } }
+|     object Q { get { return static int (int x) => x; } }
+|     public static implicit operator string(C c) { return c.Text; }
+|     public static explicit operator int(C c) => c.Value;
+|     void Good() {}
+| }
+label same
+exit 0
+file M.cs csharp production lines 8 tokens 77
+  function ::C::Good lines 7-7 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::C::int lines 6-6 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::C::string lines 5-5 statements 1 tokens 5 weight 5 body 4a01d2abe24d
+
+== csharp member initializers do not look like methods (field-initializer)
++ M.cs [no-newline]
+| class C { D d = first ?? Make() ?? new D { X=1 }; void Good() {} }
+label same
+exit 0
+file M.cs csharp production lines 1 tokens 27
+  function ::C::Good lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== csharp member initializers do not look like methods (static-lambda)
++ M.cs [no-newline]
+| class C { Func<int,int> f = static int (int x) => x; void Good() {} }
+label same
+exit 0
+file M.cs csharp production lines 1 tokens 27
+  function ::C::Good lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== csharp member initializers do not look like methods (ternary-call)
++ M.cs [no-newline]
+| class C { Func<int,int> f = flag ? a + Call() : x => x; void Good() {} }
+label same
+exit 0
+file M.cs csharp production lines 1 tokens 30
+  function ::C::Good lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== csharp member initializers do not look like methods (ternary-typed-lambda)
++ M.cs [no-newline]
+| class C { Func<int,int> f = flag ? int (int x) => x : null; void Good() {} }
+label same
+exit 0
+file M.cs csharp production lines 1 tokens 30
+  function ::C::Good lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== csharp metadata global usings and attribute lists
++ B.cs [no-newline]
+| namespace B;
++ C.cs [no-newline]
+| namespace C;
++ D.cs [no-newline]
+| namespace D;
++ P.cs
+| using global::B;
+| using Alias = global::C;
+| using static global::D.Tools;
+| namespace A;
+| [Obsolete, SuppressMessage("Usage", "CA1")]
+| [Marker(1, 2),
+|  global::System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2"), Another]
+| class E {}
+label same
+exit 0
+file B.cs csharp production lines 1 tokens 3
+file C.cs csharp production lines 1 tokens 3
+file D.cs csharp production lines 1 tokens 3
+file P.cs csharp production lines 8 tokens 62
+  import graph csharp:root A B 1
+  import graph csharp:root A C 2
+  import graph csharp:root A D 3
+  suppression 5 [SuppressMessage] "\"Usage\", \"CA1\"" csharp:root
+  suppression 7 [SuppressMessage] "\"Usage\", \"CA2\"" csharp:root
+
+== csharp metadata uses code tokens and source lines
++ src/A.cs
+|
+| /* namespace Wrong { }
+| using Wrong;
+| [SuppressMessage("Fake", "Comment")]
+| */
+| namespace /* before name */ A.Core;
+| class C { string Text = @"namespace Wrong
+| using Wrong;
+| [SuppressMessage(""Fake"", ""String"")]"; }
+| global using Alias = B.More;
+| [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA(101)")]
+| class Marked { }
++ src/B.cs [no-newline]
+| namespace B;
++ src/C.cs [no-newline]
+| namespace Wrong;
+label same
+exit 0
+file src/A.cs csharp production lines 12 tokens 42
+  import graph csharp:src A.Core B 10
+  suppression 11 [SuppressMessage] "\"Usage\", \"CA(101)\"" csharp:src
+file src/B.cs csharp production lines 1 tokens 3
+file src/C.cs csharp production lines 1 tokens 3
+
+== csharp properties and attributed lambda rhs are not methods
++ main.cs
+|
+| class C {
+|     int Value { [Auth] get { return await GetAsync() switch { _ => 0 }; } private init {} }
+|     Func<int, Dto> Factory() => [Auth]
+|         Dto (int id) => new Dto(id);
+|     public static C operator checked +(C a, C b) { return a; }
+|     public static bool operator true(C a) { return true; }
+|     public static bool operator false(C a) { return false; }
+|     public static explicit operator Dto?(C a) { return null; }
+|     public static implicit operator int[](C a) { return new int[0]; }
+|     public static implicit operator (A, B)(C a) { return default; }
+| }
+label same
+exit 0
+file main.cs csharp production lines 12 tokens 154
+  function ::C::(A,B) lines 11-11 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::C::Dto lines 9-9 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::C::Factory lines 4-5 statements 1 tokens 14 weight 14 body a73a7bf1a971
+  function ::C::int lines 10-10 statements 1 tokens 7 weight 7 body 402d33f307c6
+  function ::C::operator checked+ lines 6-6 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::C::operator false lines 8-8 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::C::operator true lines 7-7 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== csharp record method headers (record class)
++ Model.cs [no-newline]
+| record class Name(int Value) {
+|     object Map() { return Value; }
+|     object NS.IFace<List<int>>.Method() { return Value; }
+|     DateTimeOffset? BuildDate() { return null; }
+|     Result MapCore<A, B>(A a) where A : B { return Convert(a); }
+|     public static (A, B) Scratchpad() { return default; }
+|     Bar Factory() => new Bar { Value = 1 };
+|     Bar Nested() => Wrap(Call(), items[Lookup()]) ?? new Bar { Value = 2 };
+|     Bar Maybe() => obj?.Call() ?? new Bar { Value = 3 };
+|     Bar Choice() => flag ? Left() : new Bar { Value = 4 };
+| }
+label same
+exit 0
+file Model.cs csharp production lines 11 tokens 162
+  function ::Name::BuildDate lines 4-4 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::Name::Choice lines 10-10 statements 0 tokens 13 weight 0 body e3b0c44298fc
+  function ::Name::Factory lines 7-7 statements 0 tokens 7 weight 0 body e3b0c44298fc
+  function ::Name::Map lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::Name::MapCore lines 5-5 statements 1 tokens 6 weight 6 body 7e6d24f30bee
+  function ::Name::Maybe lines 9-9 statements 0 tokens 13 weight 0 body e3b0c44298fc
+  function ::Name::Method lines 3-3 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::Name::Nested lines 8-8 statements 0 tokens 21 weight 0 body e3b0c44298fc
+  function ::Name::Scratchpad lines 6-6 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== csharp record method headers (record struct)
++ Model.cs [no-newline]
+| record struct Name(int Value) {
+|     object Map() { return Value; }
+|     object NS.IFace<List<int>>.Method() { return Value; }
+|     DateTimeOffset? BuildDate() { return null; }
+|     Result MapCore<A, B>(A a) where A : B { return Convert(a); }
+|     public static (A, B) Scratchpad() { return default; }
+|     Bar Factory() => new Bar { Value = 1 };
+|     Bar Nested() => Wrap(Call(), items[Lookup()]) ?? new Bar { Value = 2 };
+|     Bar Maybe() => obj?.Call() ?? new Bar { Value = 3 };
+|     Bar Choice() => flag ? Left() : new Bar { Value = 4 };
+| }
+label same
+exit 0
+file Model.cs csharp production lines 11 tokens 162
+  function ::Name::BuildDate lines 4-4 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::Name::Choice lines 10-10 statements 0 tokens 13 weight 0 body e3b0c44298fc
+  function ::Name::Factory lines 7-7 statements 0 tokens 7 weight 0 body e3b0c44298fc
+  function ::Name::Map lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::Name::MapCore lines 5-5 statements 1 tokens 6 weight 6 body 7e6d24f30bee
+  function ::Name::Maybe lines 9-9 statements 0 tokens 13 weight 0 body e3b0c44298fc
+  function ::Name::Method lines 3-3 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::Name::Nested lines 8-8 statements 0 tokens 21 weight 0 body e3b0c44298fc
+  function ::Name::Scratchpad lines 6-6 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== csharp record method headers (record)
++ Model.cs [no-newline]
+| record Name(int Value) {
+|     object Map() { return Value; }
+|     object NS.IFace<List<int>>.Method() { return Value; }
+|     DateTimeOffset? BuildDate() { return null; }
+|     Result MapCore<A, B>(A a) where A : B { return Convert(a); }
+|     public static (A, B) Scratchpad() { return default; }
+|     Bar Factory() => new Bar { Value = 1 };
+|     Bar Nested() => Wrap(Call(), items[Lookup()]) ?? new Bar { Value = 2 };
+|     Bar Maybe() => obj?.Call() ?? new Bar { Value = 3 };
+|     Bar Choice() => flag ? Left() : new Bar { Value = 4 };
+| }
+label same
+exit 0
+file Model.cs csharp production lines 11 tokens 161
+  function ::Name::BuildDate lines 4-4 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::Name::Choice lines 10-10 statements 0 tokens 13 weight 0 body e3b0c44298fc
+  function ::Name::Factory lines 7-7 statements 0 tokens 7 weight 0 body e3b0c44298fc
+  function ::Name::Map lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::Name::MapCore lines 5-5 statements 1 tokens 6 weight 6 body 7e6d24f30bee
+  function ::Name::Maybe lines 9-9 statements 0 tokens 13 weight 0 body e3b0c44298fc
+  function ::Name::Method lines 3-3 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::Name::Nested lines 8-8 statements 0 tokens 21 weight 0 body e3b0c44298fc
+  function ::Name::Scratchpad lines 6-6 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== csharp rhs scans visit at most linear tokens (default-parameters)
++ M.cs [no-newline]
+| abstract class C { public abstract int F(int a0=1, int a1=1, int a2=1, int a3=1, int a4=1, int a5=1, int a6=1, int a7=1, int a8=1, int a9=1, int a10=1, int a11=1, int a12=1, int a13=1, int a14=1, int a15=1, int a16=1, int a17=1, int a18=1, int a19=1, int a20=1, int a21=1, int a22=1, int a23=1, int a24=1, int a25=1, int a26=1, int a27=1, int a28=1, int a29=1, int a30=1, int a31=1, int a32=1, int a33=1, int a34=1, int a35=1, int a36=1, int a37=1, int a38=1, int a39=1, int a40=1, int a41=1, int a42=1, int a43=1, int a44=1, int a45=1, int a46=1, int a47=1, int a48=1, int a49=1, int a50=1, int a51=1, int a52=1, int a53=1, int a54=1, int a55=1, int a56=1, int a57=1, int a58=1, int a59=1, int a60=1, int a61=1, int a62=1, int a63=1, int a64=1, int a65=1, int a66=1, int a67=1, int a68=1, int a69=1, int a70=1, int a71=1, int a72=1, int a73=1, int a74=1, int a75=1, int a76=1, int a77=1, int a78=1, int a79=1, int a80=1, int a81=1, int a82=1, int a83=1, int a84=1, int a85=1, int a86=1, int a87=1, int a88=1, int a89=1, int a90=1, int a91=1, int a92=1, int a93=1, int a94=1, int a95=1, int a96=1, int a97=1, int a98=1, int a99=1, int a100=1, int a101=1, int a102=1, int a103=1, int a104=1, int a105=1, int a106=1, int a107=1, int a108=1, int a109=1, int a110=1, int a111=1, int a112=1, int a113=1, int a114=1, int a115=1, int a116=1, int a117=1, int a118=1, int a119=1, int a120=1, int a121=1, int a122=1, int a123=1, int a124=1, int a125=1, int a126=1, int a127=1); }
+label same
+exit 0
+file M.cs csharp production lines 1 tokens 651
+
+== csharp rhs scans visit at most linear tokens (missing-semicolons)
++ M.cs [no-newline]
+| class C {
+*128 1
+| int x = 1
+| }
+label same
+exit 0
+file M.cs csharp production lines 130 tokens 516
+
+== multiline clone declaration lines (App/M.cs-class C {\ int\ M() => 1;\ \ int\ M(\ int x) { return x; }\ }\ -declara)
++ App/M.cs
+| class C {
+|     int
+|     M() => 1;
+|
+|     int
+|     M(
+|         int x) { return x; }
+| }
+label same
+exit 0
+file App/M.cs csharp production lines 8 tokens 22
+  function ::C::M lines 6-7 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::C::M#2 lines 3-3 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== canonical suppressions across csharp kotlin and rust (csharp-src/A.cs-class A { [@SuppressMessage(\"Cat\", \"Rule\")] void M() {} }\ -)
++ src/A.cs
+| class A { [@SuppressMessage("Cat", "Rule")] void M() {} }
+label same
+exit 0
+file src/A.cs csharp production lines 1 tokens 18
+  function ::A::M lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 1 [SuppressMessage] "\"Cat\", \"Rule\"" csharp:src
+
+== canonical suppressions across csharp kotlin and rust (csharp-src/A.cs-class A { [\\\\U00000053uppressMessage(\"Cat\", \"Rule\")] void )
++ src/A.cs
+| class A { [\U00000053uppressMessage("Cat", "Rule")] void M() {} }
+label same
+exit 0
+file src/A.cs csharp production lines 1 tokens 18
+  function ::A::M lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 1 [SuppressMessage] "\"Cat\", \"Rule\"" csharp:src
+
+== canonical suppressions across csharp kotlin and rust (csharp-src/A.cs-class A { [\\\\u0053uppressMessage(\"Cat\", \"Rule\")] void M() )
++ src/A.cs
+| class A { [\u0053uppressMessage("Cat", "Rule")] void M() {} }
+label same
+exit 0
+file src/A.cs csharp production lines 1 tokens 18
+  function ::A::M lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 1 [SuppressMessage] "\"Cat\", \"Rule\"" csharp:src
+
+== csharp suppression attribute targets and optional suffix
++ App/Code.cs
+| [assembly: global::System.Diagnostics.CodeAnalysis.SuppressMessageAttribute("x", "CA1000")]
+| [module: Obsolete, SuppressMessage("x", "CA1001")]
+| [SuppressMessageAttribute("x", "CA1002")]
+| class C {}
+label same
+exit 0
+file App/Code.cs csharp production lines 4 tokens 42
+  suppression 1 [SuppressMessage] "\"x\", \"CA1000\"" csharp:App
+  suppression 2 [SuppressMessage] "\"x\", \"CA1001\"" csharp:App
+  suppression 3 [SuppressMessage] "\"x\", \"CA1002\"" csharp:App
+
+== cycle edge sites and findings (csharp-initial_files3-Svc/Beta.cs-using Svc.Alpha;\ namespace Svc.Beta { public )
++ Svc/Alpha.cs
+|
+|
+| using Svc.Beta;
+| namespace Svc.Alpha { public class A {} }
++ Svc/Beta.cs
+|
+|
+|
+| using Svc.Alpha;
+| namespace Svc.Beta { public class B {} }
+label same
+exit 0
+file Svc/Alpha.cs csharp production lines 4 tokens 16
+  import graph csharp:Svc Svc.Alpha Svc.Beta 3
+file Svc/Beta.cs csharp production lines 5 tokens 16
+  import graph csharp:Svc Svc.Beta Svc.Alpha 4
+
+== cycle ratchet and monotonic accept (csharp-initial_files3-Svc/Beta.cs-using Svc.Alpha;\ namespace Svc.Beta { public )
++ Svc/Alpha.cs
+| using Svc.Beta;
+| namespace Svc.Alpha { public class A {} }
++ Svc/Beta.cs
+| namespace Svc.Beta { public class B {} }
+label same
+exit 0
+file Svc/Alpha.cs csharp production lines 2 tokens 16
+  import graph csharp:Svc Svc.Alpha Svc.Beta 1
+file Svc/Beta.cs csharp production lines 1 tokens 11
+
+== cycle ratchet and monotonic accept (csharp-initial_files3-Svc/Beta.cs-using Svc.Alpha;\ namespace Svc.Beta { public ), text 2
++ Svc/Alpha.cs
+| using Svc.Beta;
+| namespace Svc.Alpha { public class A {} }
++ Svc/Beta.cs
+| using Svc.Alpha;
+| namespace Svc.Beta { public class B {} }
+label same
+exit 0
+file Svc/Alpha.cs csharp production lines 2 tokens 16
+  import graph csharp:Svc Svc.Alpha Svc.Beta 1
+file Svc/Beta.cs csharp production lines 2 tokens 16
+  import graph csharp:Svc Svc.Beta Svc.Alpha 1
+
+== suppression ratchet across all languages (csharp-App/M.cs-namespace App { public class M { public int F() { return 1; } } )
++ App/M.cs
+| namespace App { public class M { public int F() { return 1; } } }
+label same
+exit 0
+file App/M.cs csharp production lines 1 tokens 19
+  function ::App::M::F lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== suppression ratchet across all languages (csharp-App/M.cs-namespace App { public class M { public int F() { return 1; } } ), text 2
++ App/M.cs
+| #pragma warning disable CS0168
+| namespace App { public class M { public int F() { return 1; } } }
+label same
+exit 0
+file App/M.cs csharp production lines 2 tokens 19
+  function ::App::M::F lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  suppression 1 #pragma warning disable CS0168 csharp:App

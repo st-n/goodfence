@@ -1,0 +1,6554 @@
+== init accept and report keep the unit of an existing policy
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ pkg/x.py
+| def ap_x(a, b, c):
+|     vp0 = ((a.mp0(b)) + (c * 2))
+|     vp1 = ((a.mp1(b)) + (c * 2))
+|     vp2 = ((a.mp2(b)) + (c * 2))
+|     vp3 = ((a.mp3(b)) + (c * 2))
+|     vp4 = ((a.mp4(b)) + (c * 2))
+|     vp5 = ((a.mp5(b)) + (c * 2))
+|     vp6 = ((a.mp6(b)) + (c * 2))
+|     vp7 = ((a.mp7(b)) + (c * 2))
+|     vp8 = ((a.mp8(b)) + (c * 2))
+|     vp9 = ((a.mp9(b)) + (c * 2))
+|     vp10 = ((a.mp10(b)) + (c * 2))
+|     vp11 = ((a.mp11(b)) + (c * 2))
+|     vp12 = ((a.mp12(b)) + (c * 2))
+|     vp13 = ((a.mp13(b)) + (c * 2))
+|
+|
+| def va_x(a, b, c):
+|     vw0 = kw0(g(h(a, b), c), a, b, c)
+|     vw1 = kw1(g(h(a, b), c), a, b, c)
+|     vw2 = kw2(g(h(a, b), c), a, b, c)
+|     vw3 = kw3(g(h(a, b), c), a, b, c)
+|     vw4 = kw4(g(h(a, b), c), a, b, c)
+|     vw5 = kw5(g(h(a, b), c), a, b, c)
+|     vw6 = kw6(g(h(a, b), c), a, b, c)
+|     vw7 = kw7(g(h(a, b), c), a, b, c)
+|
+|
+| def sh_x(a, b, c):
+|     vs0 = ks0(g(h(a, b), c), a, b, c)
+|     vs1 = ks1(g(h(a, b), c), a, b, c)
+|     vs2 = ks2(g(h(a, b), c), a, b, c)
+|     vs3 = ks3(g(h(a, b), c), a, b, c)
+|     vs4 = ks4(g(h(a, b), c), a, b, c)
+|     vs5 = ks5(g(h(a, b), c), a, b, c)
+|     vs6 = ks6(g(h(a, b), c), a, b, c)
+|     vs7 = ks7(g(h(a, b), c), a, b, c)
+|     vs8 = ks8(g(h(a, b), c), a, b, c)
+|     vs9 = ks9(g(h(a, b), c), a, b, c)
+|     vs10 = ks10(g(h(a, b), c), a, b, c)
+|     vs11 = ks11(g(h(a, b), c), a, b, c)
+|
+|
+| def ex_x(a, b, c):
+|     ve0 = ((a.me0(b)) + (c * 2))
+|     ve1 = ((a.me1(b)) + (c * 2))
+|     ve2 = ((a.me2(b)) + (c * 2))
+|     ve3 = ((a.me3(b)) + (c * 2))
+|     ve4 = ((a.me4(b)) + (c * 2))
+|     ve5 = ((a.me5(b)) + (c * 2))
+|     vf0 = kf0(g(h(a, b), c), a, b, c)
+|     vf1 = kf1(g(h(a, b), c), a, b, c)
+|     vf2 = kf2(g(h(a, b), c), a, b, c)
+|     vf3 = kf3(g(h(a, b), c), a, b, c)
+|     vf4 = kf4(g(h(a, b), c), a, b, c)
+|     vf5 = kf5(g(h(a, b), c), a, b, c)
++ pkg/y.py
+| def ap_y(a, b, c):
+|     vp0 = ((a.mp0(b)) + (c * 2))
+|     vp1 = ((a.mp1(b)) + (c * 2))
+|     vp2 = ((a.mp2(b)) + (c * 2))
+|     vp3 = ((a.mp3(b)) + (c * 2))
+|     vp4 = ((a.mp4(b)) + (c * 2))
+|     vp5 = ((a.mp5(b)) + (c * 2))
+|     vp6 = ((a.mp6(b)) + (c * 2))
+|     vp7 = ((a.mp7(b)) + (c * 2))
+|     vp8 = ((a.mp8(b)) + (c * 2))
+|     vp9 = ((a.mp9(b)) + (c * 2))
+|     vp10 = ((a.mp10(b)) + (c * 2))
+|     vp11 = ((a.mp11(b)) + (c * 2))
+|     vp12 = ((a.mp12(b)) + (c * 2))
+|     vp13 = ((a.mp13(b)) + (c * 2))
+|
+|
+| def va_y(a, b, c):
+|     vw0 = kw0(g(h(a, b), c), a, b, c)
+|     vw1 = kw1(g(h(a, b), c), a, b, c)
+|     vw2 = kw2(g(h(a, b), c), a, b, c)
+|     vw3 = kw3(g(h(a, b), c), a, b, c)
+|     vw4 = kw4(g(h(a, b), c), a, b, c)
+|     vw5 = kw5(g(h(a, b), c), a, b, c)
+|     vw6 = kw6(g(h(a, b), c), a, b, c)
+|     vw7 = kw7(g(h(a, b), c), a, b, c)
+|
+|
+| def sh_y(a, b, c):
+|     vs0 = ks0(g(h(a, b), c), a, b, c)
+|     vs1 = ks1(g(h(a, b), c), a, b, c)
+|     vs2 = ks2(g(h(a, b), c), a, b, c)
+|     vs3 = ks3(g(h(a, b), c), a, b, c)
+|     vs4 = ks4(g(h(a, b), c), a, b, c)
+|     vs5 = ks5(g(h(a, b), c), a, b, c)
+|     vs6 = ks6(g(h(a, b), c), a, b, c)
+|     vs7 = ks7(g(h(a, b), c), a, b, c)
+|     vs8 = ks8(g(h(a, b), c), a, b, c)
+|     vs9 = ks9(g(h(a, b), c), a, b, c)
+|     vs10 = ks10(g(h(a, b), c), a, b, c)
+|     vs11 = ks11(g(h(a, b), c), a, b, c)
+|
+|
+| def ex_y(a, b, c):
+|     ve0 = ((a.me0(b)) + (c * 2))
+|     ve1 = ((a.me1(b)) + (c * 2))
+|     ve2 = ((a.me2(b)) + (c * 2))
+|     ve3 = ((a.me3(b)) + (c * 2))
+|     ve4 = ((a.me4(b)) + (c * 2))
+|     ve5 = ((a.me5(b)) + (c * 2))
+|     vf0 = kf0(g(h(a, b), c), a, b, c)
+|     vf1 = kf1(g(h(a, b), c), a, b, c)
+|     vf2 = kf2(g(h(a, b), c), a, b, c)
+|     vf3 = kf3(g(h(a, b), c), a, b, c)
+|     vf4 = kf4(g(h(a, b), c), a, b, c)
+|     vf5 = kf5(g(h(a, b), c), a, b, c)
++ pkg/z.py
+| def ex_z(a, b, c):
+|     ve0 = ((a.me0(b)) + (c * 2))
+|     ve1 = ((a.me1(b)) + (c * 2))
+|     ve2 = ((a.me2(b)) + (c * 2))
+|     ve3 = ((a.me3(b)) + (c * 2))
+|     ve4 = ((a.me4(b)) + (c * 2))
+|     ve5 = ((a.me5(b)) + (c * 2))
+|     uu0 = a
++ web/x.js
+| export function web_x(a, b, c) {
+|   const v0 = k0(g(h(a, b), c), a, b, c);
+|   const v1 = k1(g(h(a, b), c), a, b, c);
+|   const v2 = k2(g(h(a, b), c), a, b, c);
+|   const v3 = k3(g(h(a, b), c), a, b, c);
+|   const v4 = k4(g(h(a, b), c), a, b, c);
+|   const v5 = k5(g(h(a, b), c), a, b, c);
+|   const v6 = k6(g(h(a, b), c), a, b, c);
+|   const v7 = k7(g(h(a, b), c), a, b, c);
+|   const v8 = k8(g(h(a, b), c), a, b, c);
+|   const v9 = k9(g(h(a, b), c), a, b, c);
+|   const v10 = k10(g(h(a, b), c), a, b, c);
+|   const v11 = k11(g(h(a, b), c), a, b, c);
+|   return v0;
+| }
++ web/y.js
+| export function web_y(a, b, c) {
+|   const v0 = k0(g(h(a, b), c), a, b, c);
+|   const v1 = k1(g(h(a, b), c), a, b, c);
+|   const v2 = k2(g(h(a, b), c), a, b, c);
+|   const v3 = k3(g(h(a, b), c), a, b, c);
+|   const v4 = k4(g(h(a, b), c), a, b, c);
+|   const v5 = k5(g(h(a, b), c), a, b, c);
+|   const v6 = k6(g(h(a, b), c), a, b, c);
+|   const v7 = k7(g(h(a, b), c), a, b, c);
+|   const v8 = k8(g(h(a, b), c), a, b, c);
+|   const v9 = k9(g(h(a, b), c), a, b, c);
+|   const v10 = k10(g(h(a, b), c), a, b, c);
+|   const v11 = k11(g(h(a, b), c), a, b, c);
+|   return v0;
+| }
+-- commit 2: feat, main
+-- HEAD feat
+-- run report --json
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: >   "detector": "goodfence/1",
+# v0.18.0: >       "tokens": 300,
+# v0.18.0: >       "id": "cf-a7a5e679",
+# v0.18.0: >       "tokens": 222,
+# v0.18.0: >         "pkg/y.py::ex_y"
+# v0.18.0: >       "id": "cf-3b5af0bd",
+# v0.18.0: >       "tokens": 200,
+# v0.18.0: >         "pkg/x.py::va_x",
+# v0.18.0: >         "pkg/y.py::va_y"
+exit 0
+> {
+>   "files_by_lang": {
+>     "jsts": 2,
+>     "python": 3
+>   },
+>   "total_files": 5,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [
+>     {
+>       "id": "cf-b743f700",
+>       "tokens": 348,
+>       "members": [
+>         "pkg/x.py::ex_x",
+>         "pkg/y.py::ex_y",
+>         "pkg/z.py::ex_z"
+>       ]
+>     },
+>     {
+>       "id": "cf-a40d438c",
+>       "tokens": 288,
+>       "members": [
+>         "web/x.js::web_x",
+>         "web/y.js::web_y"
+>       ]
+>     },
+>     {
+>       "id": "cf-860914ba",
+>       "tokens": 264,
+>       "members": [
+>         "pkg/x.py::sh_x",
+>         "pkg/y.py::sh_y"
+>       ]
+>     },
+>     {
+>       "id": "cf-b85013cd",
+>       "tokens": 252,
+>       "members": [
+>         "pkg/x.py::ap_x",
+>         "pkg/y.py::ap_y"
+>       ]
+>     }
+>   ],
+>   "cycles": {
+>     "jsts:web": {
+>       "lang": "jsts",
+>       "modules": 2,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "python:pkg": {
+>       "lang": "python",
+>       "modules": 3,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {},
+>   "largest_files": [
+>     {
+>       "file": "pkg/x.py",
+>       "lines": 56
+>     },
+>     {
+>       "file": "pkg/y.py",
+>       "lines": 56
+>     },
+>     {
+>       "file": "web/x.js",
+>       "lines": 15
+>     },
+>     {
+>       "file": "web/y.js",
+>       "lines": 15
+>     },
+>     {
+>       "file": "pkg/z.py",
+>       "lines": 8
+>     }
+>   ]
+> }
+
+== check and sarif identify all four layer rules
+source: v0.18.0
+-- no repository
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
+| languages = ["py", "ts", "rust"]
+|
+| [[layers.forbid]]
+| id = "sample-private"
+| langs = ["jsts"]
+| from = ["samples/**"]
+| to = ["engine/private/**"]
+| reason = "Use the stable SDK."
+|
+| [[layers.forbid]]
+| id = "offline"
+| langs = ["python"]
+| from = ["worker/**"]
+| to_external = ["fastapi"]
+| reason = "The worker runs offline."
++ engine/private/session.ts
+| export const session = 1;
++ samples/café #?.ts
+| import
+|  "../engine/private/session";
+| // sample
+| import "../engine/private/session";
+| import "./missing";
+-- run report --json
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: >   "files_by_lang": {},
+# v0.18.0: >   "total_files": 0,
+# v0.18.0: >   "unresolved_edges": {},
+# v0.18.0: >   "cycles": {},
+# v0.18.0: >   "largest_files": [],
+# v0.18.0: >         "stale_keys": [
+# v0.18.0: >             "offline",
+# v0.18.0: >             "python",
+# v0.18.0: >             "worker/run.py",
+# v0.18.0: >             "external",
+# v0.18.0: >             "fastapi"
+# v0.18.0: >         ]
+# v0.18.0: >           "engine/private/**",
+# v0.18.0: >           "samples/**"
+exit 0
+> {
+>   "files_by_lang": {
+>     "jsts": 2
+>   },
+>   "total_files": 2,
+>   "unresolved_edges": {
+>     "jsts:samples": 1
+>   },
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {
+>     "jsts:engine": {
+>       "lang": "jsts",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "jsts:samples": {
+>       "lang": "jsts",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 1,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {},
+>   "largest_files": [
+>     {
+>       "file": "samples/caf\u00e9 #?.ts",
+>       "lines": 5
+>     },
+>     {
+>       "file": "engine/private/session.ts",
+>       "lines": 1
+>     }
+>   ],
+>   "layers": {
+>     "status": "complete",
+>     "omitted_rules": [],
+>     "integrity": [],
+>     "rules": [
+>       {
+>         "id": "offline",
+>         "source_count": 0,
+>         "reference_count": 0,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [],
+>         "unmatched_selectors": [
+>           "worker/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [],
+>         "stale_keys": []
+>       },
+>       {
+>         "id": "sample-private",
+>         "source_count": 1,
+>         "reference_count": 3,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "path",
+>             "engine/private/session.ts"
+>           ]
+>         ],
+>         "unmatched_selectors": [],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [
+>           {
+>             "key": [
+>               "sample-private",
+>               "jsts",
+>               "samples/caf\u00e9 #?.ts",
+>               "path",
+>               "engine/private/session.ts"
+>             ],
+>             "coverage": "new",
+>             "sites": [
+>               {
+>                 "file": "samples/caf\u00e9 #?.ts",
+>                 "line": 1,
+>                 "offset": 0,
+>                 "form": "js-import",
+>                 "provenance": "value"
+>               },
+>               {
+>                 "file": "samples/caf\u00e9 #?.ts",
+>                 "line": 4,
+>                 "offset": 47,
+>                 "form": "js-import",
+>                 "provenance": "value"
+>               }
+>             ]
+>           }
+>         ],
+>         "stale_keys": []
+>       }
+>     ]
+>   }
+> }
+
+== report exact schema and coverage for all sites
+source: v0.18.0
+-- no repository
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
+| languages = ["py", "ts", "rust"]
+|
+| [[layers.forbid]]
+| id = "offline"
+| langs = ["python"]
+| from = ["worker/**"]
+| to_external = ["fastapi"]
+| reason = "The worker runs offline."
+|
+| [[layers.forbid]]
+| id = "zero-source"
+| langs = ["jsts"]
+| from = ["unused/**"]
+| to = ["engine/private/**"]
+| reason = "Catch future imports."
++ engine/private/session.ts
++ worker/adapter.py
+| import fastapi
++ worker/new.py
+| import fastapi
+| import harmless
++ worker/run.py
+| import fastapi; import fastapi
+-- run report --json
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: >   "files_by_lang": {},
+# v0.18.0: >   "total_files": 0,
+# v0.18.0: >   "cycles": {},
+# v0.18.0: >   "largest_files": [],
+# v0.18.0: >         "source_count": 0,
+# v0.18.0: >         "reference_count": 0,
+# v0.18.0: >         "owners_seen": [],
+# v0.18.0: >           "worker/**"
+# v0.18.0: >         "stale_keys": [
+# v0.18.0: >             "offline",
+# v0.18.0: >             "python",
+# v0.18.0: >             "worker/run.py",
+# v0.18.0: >         ]
+# v0.18.0: >         "source_count": 0,
+# v0.18.0: >         "reference_count": 0,
+# v0.18.0: >         "owners_seen": [],
+# v0.18.0: >           "engine/private/**",
+exit 0
+> {
+>   "files_by_lang": {
+>     "jsts": 1,
+>     "python": 3
+>   },
+>   "total_files": 4,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {
+>     "jsts:engine": {
+>       "lang": "jsts",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "python:worker": {
+>       "lang": "python",
+>       "modules": 3,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {},
+>   "largest_files": [
+>     {
+>       "file": "worker/new.py",
+>       "lines": 2
+>     },
+>     {
+>       "file": "worker/adapter.py",
+>       "lines": 1
+>     },
+>     {
+>       "file": "worker/run.py",
+>       "lines": 1
+>     },
+>     {
+>       "file": "engine/private/session.ts",
+>       "lines": 0
+>     }
+>   ],
+>   "layers": {
+>     "status": "complete",
+>     "omitted_rules": [],
+>     "integrity": [],
+>     "rules": [
+>       {
+>         "id": "offline",
+>         "source_count": 3,
+>         "reference_count": 5,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "external",
+>             "fastapi"
+>           ],
+>           [
+>             "external",
+>             "harmless"
+>           ]
+>         ],
+>         "unmatched_selectors": [],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [
+>           {
+>             "key": [
+>               "offline",
+>               "python",
+>               "worker/adapter.py",
+>               "external",
+>               "fastapi"
+>             ],
+>             "coverage": "new",
+>             "sites": [
+>               {
+>                 "file": "worker/adapter.py",
+>                 "line": 1,
+>                 "offset": 0,
+>                 "form": "py-import",
+>                 "provenance": "python-import-name"
+>               }
+>             ]
+>           },
+>           {
+>             "key": [
+>               "offline",
+>               "python",
+>               "worker/new.py",
+>               "external",
+>               "fastapi"
+>             ],
+>             "coverage": "new",
+>             "sites": [
+>               {
+>                 "file": "worker/new.py",
+>                 "line": 1,
+>                 "offset": 0,
+>                 "form": "py-import",
+>                 "provenance": "python-import-name"
+>               }
+>             ]
+>           },
+>           {
+>             "key": [
+>               "offline",
+>               "python",
+>               "worker/run.py",
+>               "external",
+>               "fastapi"
+>             ],
+>             "coverage": "new",
+>             "sites": [
+>               {
+>                 "file": "worker/run.py",
+>                 "line": 1,
+>                 "offset": 0,
+>                 "form": "py-import",
+>                 "provenance": "python-import-name"
+>               },
+>               {
+>                 "file": "worker/run.py",
+>                 "line": 1,
+>                 "offset": 16,
+>                 "form": "py-import",
+>                 "provenance": "python-import-name"
+>               }
+>             ]
+>           }
+>         ],
+>         "stale_keys": []
+>       },
+>       {
+>         "id": "zero-source",
+>         "source_count": null,
+>         "reference_count": null,
+>         "unresolved_reference_count": null,
+>         "owners_seen": null,
+>         "unmatched_selectors": [
+>           "unused/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [],
+>         "stale_keys": []
+>       }
+>     ]
+>   }
+> }
+
+== metadata only change reports unchanged alias site and excluded owner
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
+| languages = ["py", "ts", "rust"]
+|
+| [[layers.forbid]]
+| id = "sample-private"
+| langs = ["jsts"]
+| from = ["samples/**"]
+| to = ["vendor/private/**"]
+| reason = "Use the published SDK."
++ public/x.ts
++ samples/demo.ts
+|
+|
+|
+|
+|
+|
+| import "@app/x";
++ samples/tsconfig.json [no-newline]
+| {"compilerOptions":{"paths":{"@app/*":["../public/*"]}}}
++ vendor/private/x.ts
+-- commit 2: main
+-- commit 3: redirect
++ samples/tsconfig.json [no-newline]
+| {"compilerOptions":{"paths":{"@app/*":["../vendor/private/*"]}}}
+-- HEAD redirect
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
+| languages = ["py", "ts", "rust"]
+|
+| [[layers.forbid]]
+| id = "sample-private"
+| langs = ["jsts"]
+| from = ["samples/**"]
+| to = ["engine/private/**"]
+| reason = "Use the published SDK."
+|
+| [[layers.forbid]]
+| id = "zero-source"
+| langs = ["jsts"]
+| from = ["unused/**"]
+| to = ["engine/private/**"]
+| reason = "Catch future imports."
++ engine/private/session.ts
+-- run report --json
+label todo: report
+decided: a folder is left out if Git ignores it or the policy names it, not because it is called build or vendor
+# v0.18.0: >     "jsts": 3
+# v0.18.0: >   "total_files": 3,
+# v0.18.0: >             "excluded_path",
+# v0.18.0: >         "excluded_owners": [
+# v0.18.0: >           "vendor/private/x.ts"
+exit 0
+> {
+>   "files_by_lang": {
+>     "jsts": 4
+>   },
+>   "total_files": 4,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {
+>     "jsts:engine": {
+>       "lang": "jsts",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "jsts:public": {
+>       "lang": "jsts",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "jsts:samples": {
+>       "lang": "jsts",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "jsts:vendor": {
+>       "lang": "jsts",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {},
+>   "largest_files": [
+>     {
+>       "file": "samples/demo.ts",
+>       "lines": 7
+>     },
+>     {
+>       "file": "engine/private/session.ts",
+>       "lines": 0
+>     },
+>     {
+>       "file": "public/x.ts",
+>       "lines": 0
+>     },
+>     {
+>       "file": "vendor/private/x.ts",
+>       "lines": 0
+>     }
+>   ],
+>   "layers": {
+>     "status": "complete",
+>     "omitted_rules": [],
+>     "integrity": [],
+>     "rules": [
+>       {
+>         "id": "sample-private",
+>         "source_count": 1,
+>         "reference_count": 1,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "path",
+>             "vendor/private/x.ts"
+>           ]
+>         ],
+>         "unmatched_selectors": [],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [],
+>         "stale_keys": []
+>       },
+>       {
+>         "id": "zero-source",
+>         "source_count": 0,
+>         "reference_count": 0,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [],
+>         "unmatched_selectors": [
+>           "unused/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [],
+>         "stale_keys": []
+>       }
+>     ]
+>   }
+> }
+
+== feature off matches tagged bytes (goodfence/1-7231333a28f16927e5a5bc72c2b6b11ba0666dfd538983e0704b08a7cbf277f1)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "origin/main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ pkg/__init__.py
++ pkg/m.py
+| def f():
+|     return 1
+-- commit 2: main
+-- commit 3: legacy
+- pkg/m.py
++ pkg/renamed.py
+| def f():
+|     return 1
++ tests/test_example.py
+| import pytest
+| @pytest.mark.skip(reason="test")
+| def test_example():
+|     pass
+-- HEAD legacy
+-- run report --json
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: >   "detector": "goodfence/1",
+exit 0
+> {
+>   "files_by_lang": {
+>     "python": 3
+>   },
+>   "total_files": 3,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {
+>     "python:pkg": {
+>       "lang": "python",
+>       "modules": 2,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {},
+>   "largest_files": [
+>     {
+>       "file": "tests/test_example.py",
+>       "lines": 4
+>     },
+>     {
+>       "file": "pkg/renamed.py",
+>       "lines": 2
+>     },
+>     {
+>       "file": "pkg/__init__.py",
+>       "lines": 0
+>     }
+>   ]
+> }
+
+== feature off matches tagged bytes (goodfence/2-6b49ad822270dd2a426a1bbb51d6283c33adb01d68fb39ac9b6474d950fb50f4)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "origin/main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ pkg/__init__.py
++ pkg/m.py
+| def f():
+|     return 1
+-- commit 2: main
+-- commit 3: legacy
+- pkg/m.py
++ pkg/renamed.py
+| def f():
+|     return 1
++ tests/test_example.py
+| import pytest
+| @pytest.mark.skip(reason="test")
+| def test_example():
+|     pass
+-- HEAD legacy
+-- run report --json
+label same
+exit 0
+> {
+>   "files_by_lang": {
+>     "python": 3
+>   },
+>   "total_files": 3,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {
+>     "python:pkg": {
+>       "lang": "python",
+>       "modules": 2,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {},
+>   "largest_files": [
+>     {
+>       "file": "tests/test_example.py",
+>       "lines": 4
+>     },
+>     {
+>       "file": "pkg/renamed.py",
+>       "lines": 2
+>     },
+>     {
+>       "file": "pkg/__init__.py",
+>       "lines": 0
+>     }
+>   ]
+> }
+
+== partial report and omitted language refusal
+source: v0.18.0
+-- no repository
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
+| languages = ["py", "ts", "rust"]
+|
+| [[layers.forbid]]
+| id = "offline"
+| langs = ["python"]
+| from = ["worker/**"]
+| to_external = ["fastapi"]
+| reason = "The worker runs offline."
+|
+| [[layers.forbid]]
+| id = "sample-private"
+| langs = ["jsts"]
+| from = ["samples/**"]
+| to = ["engine/private/**"]
+| reason = "Samples only use public entry points."
++ worker/run.py
+| import fastapi
+-- run report --json --langs py
+label dropped: the program has no option --langs, the key languages of the settings names what is checked
+exit 0
+> {
+>   "files_by_lang": {},
+>   "total_files": 0,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {},
+>   "suppressions": {},
+>   "largest_files": [],
+>   "layers": {
+>     "status": "partial",
+>     "omitted_rules": [
+>       "sample-private"
+>     ],
+>     "integrity": [],
+>     "rules": [
+>       {
+>         "id": "offline",
+>         "source_count": 0,
+>         "reference_count": 0,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [],
+>         "unmatched_selectors": [
+>           "worker/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [],
+>         "stale_keys": []
+>       }
+>     ]
+>   }
+> }
+-- run report --layer-baseline --langs py
+label dropped: the program has no option --langs, the key languages of the settings names what is checked
+# ERROR: layer language coverage required for: sample-private
+exit 2 (language of a layer rule left out)
+-- run report --json --layer-baseline
+label same
+# goodfence report: error: argument --layer-baseline: not allowed with argument --json
+exit 2 (arguments)
+
+== verify has no writes and import never executes
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- HEAD main
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "-DKEY=DO_NOT_PRINT", "-isystem/opt/DO_NOT_PRINT", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=.
+label same
+exit 0
+> [[layers.cpp.search]]
+> id = "db-d893a0d4e7d9da926955-001"
+> from = ["src/a.cpp"]
+> include_roots = ["inc"]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --verify
+label same
+exit 1
+
+== verify has no writes and import never executes, state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+| [[layers.cpp.search]]
+| id = "db-d893a0d4e7d9da926955-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc"]
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "-DKEY=DO_NOT_PRINT", "-isystem/opt/DO_NOT_PRINT", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --verify
+label same
+exit 1
+
+== verify has no writes and import never executes, state 3
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+| [[layers.cpp.search]]
+| id = "db-d893a0d4e7d9da926955-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc"]
+-- HEAD main
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "-DKEY=DO_NOT_PRINT", "-isystem/opt/DO_NOT_PRINT", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --verify
+label same
+exit 0
+
+== verify has no writes and import never executes, state 4
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+| [[layers.cpp.search]]
+| id = "db-d893a0d4e7d9da926955-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc"]
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+| [[layers.cpp.search]]
+| id = "db-d893a0d4e7d9da926955-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc"]
+| # change bytes only
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "-DKEY=DO_NOT_PRINT", "-isystem/opt/DO_NOT_PRINT", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --verify
+label same
+exit 1
+
+== verify has no writes and import never executes, state 5
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- commit 2
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+| [[layers.cpp.search]]
+| id = "db-d893a0d4e7d9da926955-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc"]
+-- commit 3: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+| [[layers.cpp.search]]
+| id = "db-d893a0d4e7d9da926955-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc"]
+| # change bytes only
+-- HEAD main
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "-DKEY=DO_NOT_PRINT", "-isystem/opt/DO_NOT_PRINT", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --verify
+label same
+exit 0
+
+== verify has no writes and import never executes, state 6
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- commit 2
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+| [[layers.cpp.search]]
+| id = "db-d893a0d4e7d9da926955-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc"]
+-- commit 3: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+| [[layers.cpp.search]]
+| id = "db-d893a0d4e7d9da926955-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc"]
+| # change bytes only
+-- HEAD main
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"directory": "{T}/repo", "file": "src/a.cpp", "command": "clang++ $(touch DO_NOT_PRINT)"}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=.
+label same
+exit 1
+> # Partial proposal - review required
+>
+
+== verify has no writes and import never executes, state 7
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- commit 2
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+| [[layers.cpp.search]]
+| id = "db-d893a0d4e7d9da926955-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc"]
+-- commit 3: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+| [[layers.cpp.search]]
+| id = "db-d893a0d4e7d9da926955-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc"]
+| # change bytes only
+-- HEAD main
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"DO_NOT_PRINT":
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=.
+label same
+# cpp-import refused: invalid or unstable compilation database input
+exit 2 (compilation database)
+
+== colcon scope cwd variants and incomplete
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- HEAD main
+-- worktree
++ src/b.C
+-- run cpp-import --colcon build --map-prefix /builder/tree=. --scope ** --verify
+label same
+# cpp-import refused: --scope conflicts with --unreal and --verify
+exit 2 (arguments)
+-- run cpp-import --colcon build --map-prefix /builder/tree=. --scope ** --unreal
+label same
+# cpp-import refused: --scope conflicts with --unreal and --verify
+exit 2 (arguments)
+-- run cpp-import
+label same
+# cpp-import refused: supply --db, --colcon or --unreal
+exit 2 (arguments)
+-- run cpp-import --unreal --map-prefix /foo=.
+label same
+# cpp-import refused: --map-prefix and --scope require a database
+exit 2 (arguments)
+
+== colcon scope cwd variants and incomplete, state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- HEAD main
+-- worktree
++ src/b.C
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --db {T}/pkg/compile_commands.json
+label same
+# cpp-import refused: invalid or unstable compilation database input
+exit 2 (compilation database)
+
+== write tty idempotence and db deletion
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- commit 2: main
++ .goodfence/config.toml [escaped]
+| schema = 2\r
+| exclude_dirs = [\".git\", \"target\", \"build\", \"dist\", \"out\", \"third_party\", \"vendor\", \"node_modules\", \".venv\", \"venv\", \"__pycache__\", \".next\", \".build\", \".gradle\", \"Pods\", \"DerivedData\", \"obj\", \"external\"]\r
+| generated_globs = [\"**/*.pb.h\", \"**/*.pb.cc\", \"**/*_pb2.py\", \"**/*.g.cs\", \"**/*.min.js\", \"**/build/generated/**\"]\r
+| # keep this comment\r
+| languages = [\"cpp\"]\r
+| [layers.cpp]\r
+| include_roots = []\r
+| [[layers.forbid]]\r
+| id = \"private\"\r
+| langs = [\"cpp\"]\r
+| from = [\"src/**\"]\r
+| to = [\"inc/**\"]\r
+| reason = \"Private implementation\"\r
+| \r
+| [[layers.cpp.search]]\r
+| id = \"db-d893a0d4e7d9da926955-001\"\r
+| from = [\"src/a.cpp\"]\r
+| include_roots = [\"inc\"]\r
+-- HEAD main
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --verify
+label same
+exit 0
+
+== managed drift refuses write (stale)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- HEAD main
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "-Iother", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=.
+label same
+exit 0
+> [[layers.cpp.search]]
+> id = "db-f3a34880f22a4d77b42c-001"
+> from = ["src/a.cpp"]
+> include_roots = ["inc", "other"]
+
+== managed drift refuses write (stale), state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+| [[layers.cpp.search]]
+| id = "db-xf3a34880f22a4d77b42c-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc", "other"]
+-- HEAD main
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "-Iother", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --verify
+label same
+exit 1
+
+== managed drift refuses write (overlap)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+| [[layers.cpp.search]]
+| id = "db-f3a34880f22a4d77b42c-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc", "other"]
+| [[layers.cpp.search]]
+| id = "manual-f3a34880f22a4d77b42c-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc", "other"]
+-- HEAD main
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "-Iother", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --verify
+label same
+exit 1
+
+== managed drift refuses write (order)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+| [[layers.cpp.search]]
+| id = "db-f3a34880f22a4d77b42c-001"
+| from = ["src/a.cpp"]
+| include_roots = ["other", "inc"]
+-- HEAD main
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "-Iother", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --verify
+label same
+exit 1
+
+== managed drift refuses write (extra-rule)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+| [[layers.cpp.search]]
+| id = "db-f3a34880f22a4d77b42c-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc", "other"]
+| [[layers.forbid]]
+| id = "ue-incorrect"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+-- HEAD main
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "-Iother", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --verify
+label same
+exit 1
+
+== unreal inventory verify and append (False)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
++ Game.uproject [no-newline]
+| {"Modules":[{"Name":"Game","Type":"Runtime"}]}
++ Source/Game/Game.Build.cs
++ Source/Game/main.cpp
+-- HEAD main
+-- run cpp-import --unreal
+label same
+exit 0
+> # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+> [layers.cpp]
+> include_roots = []
+> internal_headers = ["Game/**"]
+> external_headers = []
+> uht_generated_headers = true
+>
+> [[layers.cpp.search]]
+> id = "ue-search-5e171bdd56b4436a0e72-001"
+> from = ["Source/Game/**"]
+> include_roots = ["Source/Game"]
+>
+> [[layers.forbid]]
+> id = "ue-editor-sdk-2605e6d8ad2c2028ca93-001"
+> langs = ["cpp"]
+> from = ["Source/Game/**"]
+> to_external = ["KismetCompiler/**", "UnrealEd/**"]
+> reason = "Unreal editor-sdk rules forbid direct dependencies on sdk from these sources."
+
+== unreal inventory verify and append (False), state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
++ Game.uproject [no-newline]
+| {"Modules":[{"Name":"Game","Type":"Runtime"}]}
++ Source/Game/Game.Build.cs
++ Source/Game/main.cpp
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
+|
+| # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+| [layers.cpp]
+| include_roots = []
+| internal_headers = ["Game/**"]
+| external_headers = []
+| uht_generated_headers = true
+|
+| [[layers.cpp.search]]
+| id = "ue-search-5e171bdd56b4436a0e72-001"
+| from = ["Source/Game/**"]
+| include_roots = ["Source/Game"]
+|
+| [[layers.forbid]]
+| id = "ue-editor-sdk-2605e6d8ad2c2028ca93-001"
+| langs = ["cpp"]
+| from = ["Source/Game/**"]
+| to_external = ["KismetCompiler/**", "UnrealEd/**"]
+| reason = "Unreal editor-sdk rules forbid direct dependencies on sdk from these sources."
+-- HEAD main
+-- run cpp-import --unreal --verify
+label same
+exit 0
+
+== unreal inventory verify and append (False), state 3
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
++ Game.uproject [no-newline]
+| {"Modules":[{"Name":"Game","Type":"Runtime"}]}
++ Source/Game/Game.Build.cs
++ Source/Game/main.cpp
+-- commit 2
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
+|
+| # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+| [layers.cpp]
+| include_roots = []
+| internal_headers = ["Game/**"]
+| external_headers = []
+| uht_generated_headers = true
+|
+| [[layers.cpp.search]]
+| id = "ue-search-5e171bdd56b4436a0e72-001"
+| from = ["Source/Game/**"]
+| include_roots = ["Source/Game"]
+|
+| [[layers.forbid]]
+| id = "ue-editor-sdk-2605e6d8ad2c2028ca93-001"
+| langs = ["cpp"]
+| from = ["Source/Game/**"]
+| to_external = ["KismetCompiler/**", "UnrealEd/**"]
+| reason = "Unreal editor-sdk rules forbid direct dependencies on sdk from these sources."
+-- commit 3: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
+|
+| # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+| [layers.cpp]
+| include_roots = []
+| internal_headers = ["Game/**"]
+| external_headers = []
+| uht_generated_headers = true
+|
+| [[layers.cpp.search]]
+| id = "ue-search-5e171bdd56b4436a0e72-001"
+| from = ["Source/Game/**"]
+| include_roots = ["Source/Game"]
+|
+| [[layers.forbid]]
+| id = "ue-editor-sdk-2605e6d8ad2c2028ca93-001"
+| langs = ["cpp"]
+| from = ["Source/Game/**"]
+| to_external = ["KismetCompiler/**", "UnrealEd/**"]
+| reason = "Unreal editor-sdk rules forbid direct dependencies on sdk from these sources."
+| # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+-- HEAD main
+-- run cpp-import --unreal --verify
+label same
+exit 1
+
+== unreal inventory verify and append (False), state 4
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
++ Game.uproject [no-newline]
+| {"Modules":[{"Name":"Game","Type":"Runtime"}]}
++ Source/Game/Game.Build.cs
++ Source/Game/main.cpp
+-- commit 2
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
+|
+| # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+| [layers.cpp]
+| include_roots = []
+| internal_headers = ["Game/**"]
+| external_headers = []
+| uht_generated_headers = true
+|
+| [[layers.cpp.search]]
+| id = "ue-search-5e171bdd56b4436a0e72-001"
+| from = ["Source/Game/**"]
+| include_roots = ["Source/Game"]
+|
+| [[layers.forbid]]
+| id = "ue-editor-sdk-2605e6d8ad2c2028ca93-001"
+| langs = ["cpp"]
+| from = ["Source/Game/**"]
+| to_external = ["KismetCompiler/**", "UnrealEd/**"]
+| reason = "Unreal editor-sdk rules forbid direct dependencies on sdk from these sources."
+-- commit 3
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
+|
+| # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+| [layers.cpp]
+| include_roots = []
+| internal_headers = ["Game/**"]
+| external_headers = []
+| uht_generated_headers = true
+|
+| [[layers.cpp.search]]
+| id = "ue-search-5e171bdd56b4436a0e72-001"
+| from = ["Source/Game/**"]
+| include_roots = ["Source/Game"]
+|
+| [[layers.forbid]]
+| id = "ue-editor-sdk-2605e6d8ad2c2028ca93-001"
+| langs = ["cpp"]
+| from = ["Source/Game/**"]
+| to_external = ["KismetCompiler/**", "UnrealEd/**"]
+| reason = "Unreal editor-sdk rules forbid direct dependencies on sdk from these sources."
+| # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+-- commit 4: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
+|
+| # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+| [layers.cpp]
+| include_roots = []
+| internal_headers = ["Game/**"]
+| external_headers = []
+| uht_generated_headers = true
+|
+| [[layers.cpp.search]]
+| id = "ue-search-5e171bdd56b4436a0e72-001"
+| from = ["Source/Game/**"]
+| include_roots = ["Source/Game"]
+|
+| [[layers.forbid]]
+| id = "ue-editor-sdk-2605e6d8ad2c2028ca93-001"
+| langs = ["cpp"]
+| from = ["Source/Game/**"]
+| to_external = ["KismetCompiler/**", "UnrealEd/**"]
+| reason = "Unreal editor-sdk rules forbid direct dependencies on sdk from these sources."
++ Plugins/Content/Content.uplugin [no-newline]
+| {}
+-- HEAD main
+-- run cpp-import --unreal --verify
+label same
+exit 1
+
+== unreal inventory verify and append (True)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
++ Game.uproject [no-newline]
+| {"Modules":[{"Name":"Game","Type":"Runtime"}]}
++ Source/Game/Game.Build.cs
++ Source/Game/main.cpp
+-- HEAD main
+-- outside
++ db.json [no-newline]
+| [{"file": "Source/Game/main.cpp", "directory": "/builder/tree", "arguments": ["clang++", "Source/Game/main.cpp"]}]
+-- run cpp-import --unreal --db {T}/db.json --map-prefix /builder/tree=.
+label same
+exit 0
+> # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+> [layers.cpp]
+> include_roots = []
+> internal_headers = ["Game/**"]
+> external_headers = []
+> uht_generated_headers = true
+>
+> [[layers.cpp.search]]
+> id = "db-5ae1625b488b3935122d-001"
+> from = ["Source/Game/main.cpp"]
+> include_roots = []
+>
+> [[layers.forbid]]
+> id = "ue-editor-sdk-2605e6d8ad2c2028ca93-001"
+> langs = ["cpp"]
+> from = ["Source/Game/**"]
+> to_external = ["KismetCompiler/**", "UnrealEd/**"]
+> reason = "Unreal editor-sdk rules forbid direct dependencies on sdk from these sources."
+
+== unreal inventory verify and append (True), state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
++ Game.uproject [no-newline]
+| {"Modules":[{"Name":"Game","Type":"Runtime"}]}
++ Source/Game/Game.Build.cs
++ Source/Game/main.cpp
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
+|
+| # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+| [layers.cpp]
+| include_roots = []
+| internal_headers = ["Game/**"]
+| external_headers = []
+| uht_generated_headers = true
+|
+| [[layers.cpp.search]]
+| id = "db-5ae1625b488b3935122d-001"
+| from = ["Source/Game/main.cpp"]
+| include_roots = []
+|
+| [[layers.forbid]]
+| id = "ue-editor-sdk-2605e6d8ad2c2028ca93-001"
+| langs = ["cpp"]
+| from = ["Source/Game/**"]
+| to_external = ["KismetCompiler/**", "UnrealEd/**"]
+| reason = "Unreal editor-sdk rules forbid direct dependencies on sdk from these sources."
+-- HEAD main
+-- outside
++ db.json [no-newline]
+| [{"file": "Source/Game/main.cpp", "directory": "/builder/tree", "arguments": ["clang++", "Source/Game/main.cpp"]}]
+-- run cpp-import --unreal --db {T}/db.json --map-prefix /builder/tree=. --verify
+label same
+exit 0
+
+== unreal inventory verify and append (True), state 3
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
++ Game.uproject [no-newline]
+| {"Modules":[{"Name":"Game","Type":"Runtime"}]}
++ Source/Game/Game.Build.cs
++ Source/Game/main.cpp
+-- commit 2
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
+|
+| # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+| [layers.cpp]
+| include_roots = []
+| internal_headers = ["Game/**"]
+| external_headers = []
+| uht_generated_headers = true
+|
+| [[layers.cpp.search]]
+| id = "db-5ae1625b488b3935122d-001"
+| from = ["Source/Game/main.cpp"]
+| include_roots = []
+|
+| [[layers.forbid]]
+| id = "ue-editor-sdk-2605e6d8ad2c2028ca93-001"
+| langs = ["cpp"]
+| from = ["Source/Game/**"]
+| to_external = ["KismetCompiler/**", "UnrealEd/**"]
+| reason = "Unreal editor-sdk rules forbid direct dependencies on sdk from these sources."
+-- commit 3: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
+|
+| # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+| [layers.cpp]
+| include_roots = []
+| internal_headers = ["Game/**"]
+| external_headers = []
+| uht_generated_headers = true
+|
+| [[layers.cpp.search]]
+| id = "db-5ae1625b488b3935122d-001"
+| from = ["Source/Game/main.cpp"]
+| include_roots = []
+|
+| [[layers.forbid]]
+| id = "ue-editor-sdk-2605e6d8ad2c2028ca93-001"
+| langs = ["cpp"]
+| from = ["Source/Game/**"]
+| to_external = ["KismetCompiler/**", "UnrealEd/**"]
+| reason = "Unreal editor-sdk rules forbid direct dependencies on sdk from these sources."
+| # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+-- HEAD main
+-- outside
++ db.json [no-newline]
+| [{"file": "Source/Game/main.cpp", "directory": "/builder/tree", "arguments": ["clang++", "Source/Game/main.cpp"]}]
+-- run cpp-import --unreal --db {T}/db.json --map-prefix /builder/tree=. --verify
+label same
+exit 1
+
+== unreal inventory verify and append (True), state 4
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
++ Game.uproject [no-newline]
+| {"Modules":[{"Name":"Game","Type":"Runtime"}]}
++ Source/Game/Game.Build.cs
++ Source/Game/main.cpp
+-- commit 2
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
+|
+| # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+| [layers.cpp]
+| include_roots = []
+| internal_headers = ["Game/**"]
+| external_headers = []
+| uht_generated_headers = true
+|
+| [[layers.cpp.search]]
+| id = "db-5ae1625b488b3935122d-001"
+| from = ["Source/Game/main.cpp"]
+| include_roots = []
+|
+| [[layers.forbid]]
+| id = "ue-editor-sdk-2605e6d8ad2c2028ca93-001"
+| langs = ["cpp"]
+| from = ["Source/Game/**"]
+| to_external = ["KismetCompiler/**", "UnrealEd/**"]
+| reason = "Unreal editor-sdk rules forbid direct dependencies on sdk from these sources."
+-- commit 3
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
+|
+| # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+| [layers.cpp]
+| include_roots = []
+| internal_headers = ["Game/**"]
+| external_headers = []
+| uht_generated_headers = true
+|
+| [[layers.cpp.search]]
+| id = "db-5ae1625b488b3935122d-001"
+| from = ["Source/Game/main.cpp"]
+| include_roots = []
+|
+| [[layers.forbid]]
+| id = "ue-editor-sdk-2605e6d8ad2c2028ca93-001"
+| langs = ["cpp"]
+| from = ["Source/Game/**"]
+| to_external = ["KismetCompiler/**", "UnrealEd/**"]
+| reason = "Unreal editor-sdk rules forbid direct dependencies on sdk from these sources."
+| # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+-- commit 4: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages = ["cpp"]
+|
+| # goodfence-ue-inventory-sha256=ede9c2e1bc19ad502853dfa80b1c41916a0f6e901f310d482ab34c488c61d05b
+| [layers.cpp]
+| include_roots = []
+| internal_headers = ["Game/**"]
+| external_headers = []
+| uht_generated_headers = true
+|
+| [[layers.cpp.search]]
+| id = "db-5ae1625b488b3935122d-001"
+| from = ["Source/Game/main.cpp"]
+| include_roots = []
+|
+| [[layers.forbid]]
+| id = "ue-editor-sdk-2605e6d8ad2c2028ca93-001"
+| langs = ["cpp"]
+| from = ["Source/Game/**"]
+| to_external = ["KismetCompiler/**", "UnrealEd/**"]
+| reason = "Unreal editor-sdk rules forbid direct dependencies on sdk from these sources."
++ Plugins/Content/Content.uplugin [no-newline]
+| {}
+-- HEAD main
+-- outside
++ db.json [no-newline]
+| [{"file": "Source/Game/main.cpp", "directory": "/builder/tree", "arguments": ["clang++", "Source/Game/main.cpp"]}]
+-- run cpp-import --unreal --db {T}/db.json --map-prefix /builder/tree=. --verify
+label same
+exit 1
+
+== scan only observed generated miss
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- HEAD main
+-- worktree
++ inc/generated/present.h
++ src/a.cpp
+| #include "build/missing.h"
+| #include "generated/present.h"
+| #include "ordinary.h"
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=.
+label same
+exit 0
+> [[layers.cpp.search]]
+> id = "db-d893a0d4e7d9da926955-001"
+> from = ["src/a.cpp"]
+> include_roots = ["inc"]
+
+== invalid policy and non git verify
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- HEAD main
+-- worktree
++ .goodfence/config.toml [no-newline]
+| unknown = "DO_NOT_PRINT"
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=.
+label same
+exit 2 (policy file)
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --verify
+label same
+exit 2 (policy file)
+
+== invalid policy and non git verify, state 2
+source: v0.18.0
+-- no repository
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --verify
+label same
+# cpp-import refused: expected repository root
+exit 2 (arguments)
+
+== combined cap and incomplete never install
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+| [[layers.cpp.search]]
+| id="other-0"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-1"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-2"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-3"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-4"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-5"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-6"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-7"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-8"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-9"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-10"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-11"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-12"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-13"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-14"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-15"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-16"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-17"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-18"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-19"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-20"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-21"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-22"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-23"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-24"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-25"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-26"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-27"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-28"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-29"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-30"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-31"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-32"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-33"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-34"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-35"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-36"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-37"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-38"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-39"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-40"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-41"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-42"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-43"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-44"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-45"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-46"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-47"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-48"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-49"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-50"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-51"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-52"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-53"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-54"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-55"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-56"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-57"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-58"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-59"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-60"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-61"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-62"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-63"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-64"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-65"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-66"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-67"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-68"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-69"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-70"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-71"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-72"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-73"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-74"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-75"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-76"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-77"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-78"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-79"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-80"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-81"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-82"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-83"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-84"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-85"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-86"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-87"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-88"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-89"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-90"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-91"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-92"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-93"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-94"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-95"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-96"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-97"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-98"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-99"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-100"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-101"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-102"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-103"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-104"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-105"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-106"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-107"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-108"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-109"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-110"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-111"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-112"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-113"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-114"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-115"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-116"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-117"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-118"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-119"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-120"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-121"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-122"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-123"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-124"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-125"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-126"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-127"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-128"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-129"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-130"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-131"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-132"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-133"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-134"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-135"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-136"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-137"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-138"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-139"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-140"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-141"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-142"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-143"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-144"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-145"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-146"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-147"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-148"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-149"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-150"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-151"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-152"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-153"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-154"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-155"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-156"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-157"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-158"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-159"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-160"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-161"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-162"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-163"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-164"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-165"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-166"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-167"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-168"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-169"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-170"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-171"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-172"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-173"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-174"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-175"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-176"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-177"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-178"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-179"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-180"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-181"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-182"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-183"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-184"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-185"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-186"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-187"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-188"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-189"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-190"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-191"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-192"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-193"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-194"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-195"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-196"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-197"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-198"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-199"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-200"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-201"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-202"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-203"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-204"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-205"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-206"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-207"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-208"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-209"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-210"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-211"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-212"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-213"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-214"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-215"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-216"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-217"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-218"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-219"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-220"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-221"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-222"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-223"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-224"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-225"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-226"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-227"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-228"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-229"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-230"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-231"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-232"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-233"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-234"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-235"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-236"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-237"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-238"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-239"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-240"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-241"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-242"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-243"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-244"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-245"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-246"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-247"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-248"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-249"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-250"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-251"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-252"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-253"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-254"
+| from=["other/**"]
+| include_roots=[]
+| [[layers.cpp.search]]
+| id="other-255"
+| from=["other/**"]
+| include_roots=[]
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=.
+label same
+exit 1
+> # Partial proposal - review required
+> [[layers.cpp.search]]
+> id = "db-d893a0d4e7d9da926955-001"
+> from = ["src/a.cpp"]
+> include_roots = ["inc"]
+
+== ue append missing and reject changed globals
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| languages=["cpp"]
++ Core.uproject [no-newline]
+| {"Modules":[{"Name":"Core","Type":"Runtime"}]}
++ Source/Core/Core.Build.cs
++ Source/Core/x.cpp
+-- HEAD main
+-- run cpp-import --unreal
+label same
+exit 0
+> # goodfence-ue-inventory-sha256=e9f843c427c043731d4a2d3a71ba1fd18786e1e277f5a12d4d7bc4b56b5b9919
+> [layers.cpp]
+> include_roots = []
+> internal_headers = ["Core/**"]
+> external_headers = []
+> uht_generated_headers = true
+>
+> [[layers.cpp.search]]
+> id = "ue-search-bca65c814bf0445357de-001"
+> from = ["Source/Core/**"]
+> include_roots = ["Source/Core"]
+>
+> [[layers.forbid]]
+> id = "ue-editor-sdk-2605e6d8ad2c2028ca93-001"
+> langs = ["cpp"]
+> from = ["Source/Core/**"]
+> to_external = ["KismetCompiler/**", "UnrealEd/**"]
+> reason = "Unreal editor-sdk rules forbid direct dependencies on sdk from these sources."
+
+== verified policy pins cover all four files
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+|
+| [[layers.cpp.search]]
+| id = "db-d893a0d4e7d9da926955-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc"]
+-- HEAD main
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --verify
+label same
+exit 0
+
+== verified policy pins cover all four files, state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+|
+| [[layers.cpp.search]]
+| id = "db-d893a0d4e7d9da926955-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc"]
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+|
+| [[layers.cpp.search]]
+| id = "db-d893a0d4e7d9da926955-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc"]
+|
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --verify
+label same
+exit 1
+
+== verified policy pins cover all four files, state 3
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 1
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- commit 2: main
++ .goodfence/baseline.toml
+| schema = 1
+| detector = "goodfence/2"
+|
+| [limits]
+| warn_lines = 1200
+| hard_fail_lines = 2500
+|
+| [cycles."cpp:inc"]
+| modules = 1
+| in_cycle = 0
+| acyclic = ["inc/secret.h"]
+|
+| [cycles."cpp:other"]
+| modules = 1
+| in_cycle = 0
+| acyclic = ["other/a.h"]
+|
+| [cycles."cpp:src"]
+| modules = 1
+| in_cycle = 0
+| acyclic = ["src/a.cpp"]
+|
+| [suppressions]
+| "cpp:inc" = 0
+| "cpp:other" = 0
+| "cpp:src" = 0
++ .goodfence/config.toml
+| schema = 1
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+|
+| [[layers.cpp.search]]
+| id = "db-d893a0d4e7d9da926955-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc"]
++ .goodfence/variants.toml [shared variants]
++ .goodfence/waivers.toml [shared waivers]
+-- HEAD main
+-- worktree
++ .goodfence/baseline.toml
+| schema = 1
+| detector = "goodfence/2"
+|
+| [limits]
+| warn_lines = 1200
+| hard_fail_lines = 2500
+|
+| [cycles."cpp:inc"]
+| modules = 1
+| in_cycle = 0
+| acyclic = ["inc/secret.h"]
+|
+| [cycles."cpp:other"]
+| modules = 1
+| in_cycle = 0
+| acyclic = ["other/a.h"]
+|
+| [cycles."cpp:src"]
+| modules = 1
+| in_cycle = 0
+| acyclic = ["src/a.cpp"]
+|
+| [suppressions]
+| "cpp:inc" = 0
+| "cpp:other" = 0
+| "cpp:src" = 0
+|
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --verify
+label same
+exit 1
+
+== verified policy pins cover all four files, state 4
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 1
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- commit 2: main
++ .goodfence/baseline.toml
+| schema = 1
+| detector = "goodfence/2"
+|
+| [limits]
+| warn_lines = 1200
+| hard_fail_lines = 2500
+|
+| [cycles."cpp:inc"]
+| modules = 1
+| in_cycle = 0
+| acyclic = ["inc/secret.h"]
+|
+| [cycles."cpp:other"]
+| modules = 1
+| in_cycle = 0
+| acyclic = ["other/a.h"]
+|
+| [cycles."cpp:src"]
+| modules = 1
+| in_cycle = 0
+| acyclic = ["src/a.cpp"]
+|
+| [suppressions]
+| "cpp:inc" = 0
+| "cpp:other" = 0
+| "cpp:src" = 0
++ .goodfence/config.toml
+| schema = 1
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+|
+| [[layers.cpp.search]]
+| id = "db-d893a0d4e7d9da926955-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc"]
++ .goodfence/variants.toml [shared variants]
++ .goodfence/waivers.toml [shared waivers]
+-- HEAD main
+-- worktree
++ .goodfence/variants.toml
+| schema = 1
+| detector = "goodfence/2"
+|
+| # Signed intentional clone variants (must match protected target policy).
+| # [[variant]]
+| # tokens = 250
+| # members = ["src/a.py::fn_a", "src/b.py::fn_b"]
+| # reason = "intentional platform split"
+| # parity = "tests/test_parity.py"
+| # signed = "owner 2026-01-01"
+|
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --verify
+label same
+exit 1
+
+== verified policy pins cover all four files, state 5
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 1
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
++ inc/secret.h
++ other/a.h
++ src/a.cpp
+-- commit 2: main
++ .goodfence/baseline.toml
+| schema = 1
+| detector = "goodfence/2"
+|
+| [limits]
+| warn_lines = 1200
+| hard_fail_lines = 2500
+|
+| [cycles."cpp:inc"]
+| modules = 1
+| in_cycle = 0
+| acyclic = ["inc/secret.h"]
+|
+| [cycles."cpp:other"]
+| modules = 1
+| in_cycle = 0
+| acyclic = ["other/a.h"]
+|
+| [cycles."cpp:src"]
+| modules = 1
+| in_cycle = 0
+| acyclic = ["src/a.cpp"]
+|
+| [suppressions]
+| "cpp:inc" = 0
+| "cpp:other" = 0
+| "cpp:src" = 0
++ .goodfence/config.toml
+| schema = 1
+| # keep this comment
+| languages = ["cpp"]
+| [layers.cpp]
+| include_roots = []
+| [[layers.forbid]]
+| id = "private"
+| langs = ["cpp"]
+| from = ["src/**"]
+| to = ["inc/**"]
+| reason = "Private implementation"
+|
+| [[layers.cpp.search]]
+| id = "db-d893a0d4e7d9da926955-001"
+| from = ["src/a.cpp"]
+| include_roots = ["inc"]
++ .goodfence/variants.toml [shared variants]
++ .goodfence/waivers.toml [shared waivers]
+-- HEAD main
+-- worktree
++ .goodfence/waivers.toml
+| schema = 1
+|
+| # Time-boxed waivers (hard-fail once expired; variant authority rules are non-waivable).
+| # [[waiver]]
+| # id = "W-001"
+| # rule = "goodfence-suppression-grown"
+| # symbol = "*"
+| # reason = "migration cleanup"
+| # expires = "2026-12-31"
+|
+-- outside
++ pkg/compile_commands.json [no-newline]
+| [{"file": "src/a.cpp", "directory": "/builder/tree", "arguments": ["clang++", "-Iinc", "src/a.cpp"]}]
+-- run cpp-import --db {T}/pkg/compile_commands.json --map-prefix /builder/tree=. --verify
+label same
+exit 1
+
+== output matrix (goodfence/1)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["ui/**"]
+| to = ["store/**"]
+| reason = "Use the adapter."
++ Cargo.toml
+| [package]
+| name="app"
+| version="1.0.0"
++ android/App.kt
+| package app
+| import app.model.View
+| fun show() { println(1) }
++ ios/App.swift
+| import UIKit
+| func show() { print(1) }
++ pkg/__init__.py
++ pkg/a.py
+| from . import b
+| def compute(x):
+*28 1
+|     x = (x.convert(1, 2) + x)
++ pkg/b.py
+| from . import a
+| def compute(x):
+*28 1
+|     x = (x.convert(1, 2) + x)
++ pkg/broken.py
+| def bad(:
++ src/App.cs
+| using System; namespace Project { class App { int F() { return 3; } } }
++ src/dep.rs
+| pub fn foo() { let café = 4; }
++ src/lib.rs
+| mod dep; use crate::dep::foo; #[cfg(test)] mod tests { fn t() {} }
++ store/db.h
+| int fetch(void);
++ ui/view.c
+| #include "view.h"
++ ui/view.cpp
+| int count(int x) { return x; }
++ ui/view.h
+| #pragma once
++ web/api.js
+| export const x = require("./ui");
++ web/ui.ts
+| import {x} from "./api"; export function f() { return x; }
+-- commit 2: main
+-- commit 3: pr
++ ui/view.cpp
+| #include "store/db.h"
+| #define LIMIT 4
+| int count(int x) { return x + LIMIT; } // NOLINT
+-- HEAD pr
+-- run report --json --no-cache
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: >   "detector": "goodfence/1",
+# v0.18.0: >       "tokens": 336,
+exit 0
+> {
+>   "files_by_lang": {
+>     "cpp": 4,
+>     "csharp": 1,
+>     "jsts": 2,
+>     "mobile": 2,
+>     "python": 4,
+>     "rust": 2
+>   },
+>   "total_files": 15,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [
+>     {
+>       "id": "cf-7b181ee3",
+>       "tokens": 392,
+>       "members": [
+>         "pkg/a.py::compute",
+>         "pkg/b.py::compute"
+>       ]
+>     }
+>   ],
+>   "cycles": {
+>     "cpp:store": {
+>       "lang": "cpp",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "cpp:ui": {
+>       "lang": "cpp",
+>       "modules": 3,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "csharp:src": {
+>       "lang": "csharp",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "jsts:web": {
+>       "lang": "jsts",
+>       "modules": 2,
+>       "in_cycle": 2,
+>       "unresolved_edges": 0,
+>       "sccs": [
+>         [
+>           "web/api.js",
+>           "web/ui.ts"
+>         ]
+>       ]
+>     },
+>     "kotlin:workspace": {
+>       "lang": "kotlin",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "python:pkg": {
+>       "lang": "python",
+>       "modules": 4,
+>       "in_cycle": 2,
+>       "unresolved_edges": 0,
+>       "sccs": [
+>         [
+>           "pkg.a",
+>           "pkg.b"
+>         ]
+>       ]
+>     },
+>     "rust:root": {
+>       "lang": "rust",
+>       "modules": 2,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "swift:workspace": {
+>       "lang": "swift",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {
+>     "cpp:ui": 1
+>   },
+>   "largest_files": [
+>     {
+>       "file": "pkg/a.py",
+>       "lines": 30
+>     },
+>     {
+>       "file": "pkg/b.py",
+>       "lines": 30
+>     },
+>     {
+>       "file": "android/App.kt",
+>       "lines": 3
+>     },
+>     {
+>       "file": "ui/view.cpp",
+>       "lines": 3
+>     },
+>     {
+>       "file": "ios/App.swift",
+>       "lines": 2
+>     },
+>     {
+>       "file": "pkg/broken.py",
+>       "lines": 1
+>     },
+>     {
+>       "file": "src/App.cs",
+>       "lines": 1
+>     },
+>     {
+>       "file": "src/dep.rs",
+>       "lines": 1
+>     },
+>     {
+>       "file": "src/lib.rs",
+>       "lines": 1
+>     },
+>     {
+>       "file": "store/db.h",
+>       "lines": 1
+>     },
+>     {
+>       "file": "ui/view.c",
+>       "lines": 1
+>     },
+>     {
+>       "file": "ui/view.h",
+>       "lines": 1
+>     },
+>     {
+>       "file": "web/api.js",
+>       "lines": 1
+>     },
+>     {
+>       "file": "web/ui.ts",
+>       "lines": 1
+>     },
+>     {
+>       "file": "pkg/__init__.py",
+>       "lines": 0
+>     }
+>   ],
+>   "read_in_part": [
+>     {
+>       "severity": "WARN",
+>       "rule": "goodfence-parse-skipped",
+>       "file": "pkg/broken.py",
+>       "line": 1,
+>       "symbol": "python:pkg",
+>       "expected": "parseable source",
+>       "actual": "parsing skipped",
+>       "detail": "clone and cycle analysis may be incomplete for this package"
+>     }
+>   ],
+>   "layers": {
+>     "status": "complete",
+>     "omitted_rules": [],
+>     "integrity": [],
+>     "rules": [
+>       {
+>         "id": "ui",
+>         "source_count": 3,
+>         "reference_count": 2,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "path",
+>             "store/db.h"
+>           ],
+>           [
+>             "path",
+>             "ui/view.h"
+>           ]
+>         ],
+>         "unmatched_selectors": [],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [
+>           {
+>             "key": [
+>               "ui",
+>               "cpp",
+>               "ui/view.cpp",
+>               "path",
+>               "store/db.h"
+>             ],
+>             "coverage": "new",
+>             "sites": [
+>               {
+>                 "file": "ui/view.cpp",
+>                 "line": 1,
+>                 "offset": 0,
+>                 "form": "cpp-include",
+>                 "provenance": "primary owner 'store/db.h'"
+>               }
+>             ]
+>           }
+>         ],
+>         "stale_keys": []
+>       }
+>     ]
+>   }
+> }
+-- run report --json
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: >   "detector": "goodfence/1",
+# v0.18.0: >       "tokens": 336,
+exit 0
+> {
+>   "files_by_lang": {
+>     "cpp": 4,
+>     "csharp": 1,
+>     "jsts": 2,
+>     "mobile": 2,
+>     "python": 4,
+>     "rust": 2
+>   },
+>   "total_files": 15,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [
+>     {
+>       "id": "cf-7b181ee3",
+>       "tokens": 392,
+>       "members": [
+>         "pkg/a.py::compute",
+>         "pkg/b.py::compute"
+>       ]
+>     }
+>   ],
+>   "cycles": {
+>     "cpp:store": {
+>       "lang": "cpp",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "cpp:ui": {
+>       "lang": "cpp",
+>       "modules": 3,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "csharp:src": {
+>       "lang": "csharp",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "jsts:web": {
+>       "lang": "jsts",
+>       "modules": 2,
+>       "in_cycle": 2,
+>       "unresolved_edges": 0,
+>       "sccs": [
+>         [
+>           "web/api.js",
+>           "web/ui.ts"
+>         ]
+>       ]
+>     },
+>     "kotlin:workspace": {
+>       "lang": "kotlin",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "python:pkg": {
+>       "lang": "python",
+>       "modules": 4,
+>       "in_cycle": 2,
+>       "unresolved_edges": 0,
+>       "sccs": [
+>         [
+>           "pkg.a",
+>           "pkg.b"
+>         ]
+>       ]
+>     },
+>     "rust:root": {
+>       "lang": "rust",
+>       "modules": 2,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "swift:workspace": {
+>       "lang": "swift",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {
+>     "cpp:ui": 1
+>   },
+>   "largest_files": [
+>     {
+>       "file": "pkg/a.py",
+>       "lines": 30
+>     },
+>     {
+>       "file": "pkg/b.py",
+>       "lines": 30
+>     },
+>     {
+>       "file": "android/App.kt",
+>       "lines": 3
+>     },
+>     {
+>       "file": "ui/view.cpp",
+>       "lines": 3
+>     },
+>     {
+>       "file": "ios/App.swift",
+>       "lines": 2
+>     },
+>     {
+>       "file": "pkg/broken.py",
+>       "lines": 1
+>     },
+>     {
+>       "file": "src/App.cs",
+>       "lines": 1
+>     },
+>     {
+>       "file": "src/dep.rs",
+>       "lines": 1
+>     },
+>     {
+>       "file": "src/lib.rs",
+>       "lines": 1
+>     },
+>     {
+>       "file": "store/db.h",
+>       "lines": 1
+>     },
+>     {
+>       "file": "ui/view.c",
+>       "lines": 1
+>     },
+>     {
+>       "file": "ui/view.h",
+>       "lines": 1
+>     },
+>     {
+>       "file": "web/api.js",
+>       "lines": 1
+>     },
+>     {
+>       "file": "web/ui.ts",
+>       "lines": 1
+>     },
+>     {
+>       "file": "pkg/__init__.py",
+>       "lines": 0
+>     }
+>   ],
+>   "read_in_part": [
+>     {
+>       "severity": "WARN",
+>       "rule": "goodfence-parse-skipped",
+>       "file": "pkg/broken.py",
+>       "line": 1,
+>       "symbol": "python:pkg",
+>       "expected": "parseable source",
+>       "actual": "parsing skipped",
+>       "detail": "clone and cycle analysis may be incomplete for this package"
+>     }
+>   ],
+>   "layers": {
+>     "status": "complete",
+>     "omitted_rules": [],
+>     "integrity": [],
+>     "rules": [
+>       {
+>         "id": "ui",
+>         "source_count": 3,
+>         "reference_count": 2,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "path",
+>             "store/db.h"
+>           ],
+>           [
+>             "path",
+>             "ui/view.h"
+>           ]
+>         ],
+>         "unmatched_selectors": [],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [
+>           {
+>             "key": [
+>               "ui",
+>               "cpp",
+>               "ui/view.cpp",
+>               "path",
+>               "store/db.h"
+>             ],
+>             "coverage": "new",
+>             "sites": [
+>               {
+>                 "file": "ui/view.cpp",
+>                 "line": 1,
+>                 "offset": 0,
+>                 "form": "cpp-include",
+>                 "provenance": "primary owner 'store/db.h'"
+>               }
+>             ]
+>           }
+>         ],
+>         "stale_keys": []
+>       }
+>     ]
+>   }
+> }
+-- run report --layer-baseline --no-cache
+label same
+decided: version 2 stores no rows for imports, so there are none to print
+# v0.18.0: exit 0
+# v0.18.0: > [[layer_edge]]
+# v0.18.0: > rule = "ui"
+# v0.18.0: > lang = "cpp"
+# v0.18.0: > source = "ui/view.cpp"
+# v0.18.0: > kind = "path"
+# v0.18.0: > target = "store/db.h"
+exit 2 (no layer rows in version 2)
+-- run report --layer-baseline
+label same
+decided: version 2 stores no rows for imports, so there are none to print
+# v0.18.0: exit 0
+# v0.18.0: > [[layer_edge]]
+# v0.18.0: > rule = "ui"
+# v0.18.0: > lang = "cpp"
+# v0.18.0: > source = "ui/view.cpp"
+# v0.18.0: > kind = "path"
+# v0.18.0: > target = "store/db.h"
+exit 2 (no layer rows in version 2)
+
+== output matrix (goodfence/2)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [layers.cpp]
+| include_roots = ["."]
+| internal_headers = []
+| external_headers = []
+|
+| [[layers.forbid]]
+| id = "ui"
+| langs = ["cpp"]
+| from = ["ui/**"]
+| to = ["store/**"]
+| reason = "Use the adapter."
++ Cargo.toml
+| [package]
+| name="app"
+| version="1.0.0"
++ android/App.kt
+| package app
+| import app.model.View
+| fun show() { println(1) }
++ ios/App.swift
+| import UIKit
+| func show() { print(1) }
++ pkg/__init__.py
++ pkg/a.py
+| from . import b
+| def compute(x):
+*28 1
+|     x = (x.convert(1, 2) + x)
++ pkg/b.py
+| from . import a
+| def compute(x):
+*28 1
+|     x = (x.convert(1, 2) + x)
++ pkg/broken.py
+| def bad(:
++ src/App.cs
+| using System; namespace Project { class App { int F() { return 3; } } }
++ src/dep.rs
+| pub fn foo() { let café = 4; }
++ src/lib.rs
+| mod dep; use crate::dep::foo; #[cfg(test)] mod tests { fn t() {} }
++ store/db.h
+| int fetch(void);
++ ui/view.c
+| #include "view.h"
++ ui/view.cpp
+| int count(int x) { return x; }
++ ui/view.h
+| #pragma once
++ web/api.js
+| export const x = require("./ui");
++ web/ui.ts
+| import {x} from "./api"; export function f() { return x; }
+-- commit 2: main
+-- commit 3: pr
++ ui/view.cpp
+| #include "store/db.h"
+| #define LIMIT 4
+| int count(int x) { return x + LIMIT; } // NOLINT
+-- HEAD pr
+-- run report --json --no-cache
+label todo: report
+exit 0
+> {
+>   "files_by_lang": {
+>     "cpp": 4,
+>     "csharp": 1,
+>     "jsts": 2,
+>     "mobile": 2,
+>     "python": 4,
+>     "rust": 2
+>   },
+>   "total_files": 15,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [
+>     {
+>       "id": "cf-7b181ee3",
+>       "tokens": 392,
+>       "members": [
+>         "pkg/a.py::compute",
+>         "pkg/b.py::compute"
+>       ]
+>     }
+>   ],
+>   "cycles": {
+>     "cpp:store": {
+>       "lang": "cpp",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "cpp:ui": {
+>       "lang": "cpp",
+>       "modules": 3,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "csharp:src": {
+>       "lang": "csharp",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "jsts:web": {
+>       "lang": "jsts",
+>       "modules": 2,
+>       "in_cycle": 2,
+>       "unresolved_edges": 0,
+>       "sccs": [
+>         [
+>           "web/api.js",
+>           "web/ui.ts"
+>         ]
+>       ]
+>     },
+>     "kotlin:workspace": {
+>       "lang": "kotlin",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "python:pkg": {
+>       "lang": "python",
+>       "modules": 4,
+>       "in_cycle": 2,
+>       "unresolved_edges": 0,
+>       "sccs": [
+>         [
+>           "pkg.a",
+>           "pkg.b"
+>         ]
+>       ]
+>     },
+>     "rust:root": {
+>       "lang": "rust",
+>       "modules": 2,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "swift:workspace": {
+>       "lang": "swift",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {
+>     "cpp:ui": 1
+>   },
+>   "largest_files": [
+>     {
+>       "file": "pkg/a.py",
+>       "lines": 30
+>     },
+>     {
+>       "file": "pkg/b.py",
+>       "lines": 30
+>     },
+>     {
+>       "file": "android/App.kt",
+>       "lines": 3
+>     },
+>     {
+>       "file": "ui/view.cpp",
+>       "lines": 3
+>     },
+>     {
+>       "file": "ios/App.swift",
+>       "lines": 2
+>     },
+>     {
+>       "file": "pkg/broken.py",
+>       "lines": 1
+>     },
+>     {
+>       "file": "src/App.cs",
+>       "lines": 1
+>     },
+>     {
+>       "file": "src/dep.rs",
+>       "lines": 1
+>     },
+>     {
+>       "file": "src/lib.rs",
+>       "lines": 1
+>     },
+>     {
+>       "file": "store/db.h",
+>       "lines": 1
+>     },
+>     {
+>       "file": "ui/view.c",
+>       "lines": 1
+>     },
+>     {
+>       "file": "ui/view.h",
+>       "lines": 1
+>     },
+>     {
+>       "file": "web/api.js",
+>       "lines": 1
+>     },
+>     {
+>       "file": "web/ui.ts",
+>       "lines": 1
+>     },
+>     {
+>       "file": "pkg/__init__.py",
+>       "lines": 0
+>     }
+>   ],
+>   "layers": {
+>     "status": "complete",
+>     "omitted_rules": [],
+>     "integrity": [],
+>     "rules": [
+>       {
+>         "id": "ui",
+>         "source_count": 3,
+>         "reference_count": 2,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "path",
+>             "store/db.h"
+>           ],
+>           [
+>             "path",
+>             "ui/view.h"
+>           ]
+>         ],
+>         "unmatched_selectors": [],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [
+>           {
+>             "key": [
+>               "ui",
+>               "cpp",
+>               "ui/view.cpp",
+>               "path",
+>               "store/db.h"
+>             ],
+>             "coverage": "new",
+>             "sites": [
+>               {
+>                 "file": "ui/view.cpp",
+>                 "line": 1,
+>                 "offset": 0,
+>                 "form": "cpp-include",
+>                 "provenance": "primary owner 'store/db.h'"
+>               }
+>             ]
+>           }
+>         ],
+>         "stale_keys": []
+>       }
+>     ]
+>   }
+> }
+-- run report --json
+label todo: report
+exit 0
+> {
+>   "files_by_lang": {
+>     "cpp": 4,
+>     "csharp": 1,
+>     "jsts": 2,
+>     "mobile": 2,
+>     "python": 4,
+>     "rust": 2
+>   },
+>   "total_files": 15,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [
+>     {
+>       "id": "cf-7b181ee3",
+>       "tokens": 392,
+>       "members": [
+>         "pkg/a.py::compute",
+>         "pkg/b.py::compute"
+>       ]
+>     }
+>   ],
+>   "cycles": {
+>     "cpp:store": {
+>       "lang": "cpp",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "cpp:ui": {
+>       "lang": "cpp",
+>       "modules": 3,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "csharp:src": {
+>       "lang": "csharp",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "jsts:web": {
+>       "lang": "jsts",
+>       "modules": 2,
+>       "in_cycle": 2,
+>       "unresolved_edges": 0,
+>       "sccs": [
+>         [
+>           "web/api.js",
+>           "web/ui.ts"
+>         ]
+>       ]
+>     },
+>     "kotlin:workspace": {
+>       "lang": "kotlin",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "python:pkg": {
+>       "lang": "python",
+>       "modules": 4,
+>       "in_cycle": 2,
+>       "unresolved_edges": 0,
+>       "sccs": [
+>         [
+>           "pkg.a",
+>           "pkg.b"
+>         ]
+>       ]
+>     },
+>     "rust:root": {
+>       "lang": "rust",
+>       "modules": 2,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "swift:workspace": {
+>       "lang": "swift",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {
+>     "cpp:ui": 1
+>   },
+>   "largest_files": [
+>     {
+>       "file": "pkg/a.py",
+>       "lines": 30
+>     },
+>     {
+>       "file": "pkg/b.py",
+>       "lines": 30
+>     },
+>     {
+>       "file": "android/App.kt",
+>       "lines": 3
+>     },
+>     {
+>       "file": "ui/view.cpp",
+>       "lines": 3
+>     },
+>     {
+>       "file": "ios/App.swift",
+>       "lines": 2
+>     },
+>     {
+>       "file": "pkg/broken.py",
+>       "lines": 1
+>     },
+>     {
+>       "file": "src/App.cs",
+>       "lines": 1
+>     },
+>     {
+>       "file": "src/dep.rs",
+>       "lines": 1
+>     },
+>     {
+>       "file": "src/lib.rs",
+>       "lines": 1
+>     },
+>     {
+>       "file": "store/db.h",
+>       "lines": 1
+>     },
+>     {
+>       "file": "ui/view.c",
+>       "lines": 1
+>     },
+>     {
+>       "file": "ui/view.h",
+>       "lines": 1
+>     },
+>     {
+>       "file": "web/api.js",
+>       "lines": 1
+>     },
+>     {
+>       "file": "web/ui.ts",
+>       "lines": 1
+>     },
+>     {
+>       "file": "pkg/__init__.py",
+>       "lines": 0
+>     }
+>   ],
+>   "layers": {
+>     "status": "complete",
+>     "omitted_rules": [],
+>     "integrity": [],
+>     "rules": [
+>       {
+>         "id": "ui",
+>         "source_count": 3,
+>         "reference_count": 2,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "path",
+>             "store/db.h"
+>           ],
+>           [
+>             "path",
+>             "ui/view.h"
+>           ]
+>         ],
+>         "unmatched_selectors": [],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [
+>           {
+>             "key": [
+>               "ui",
+>               "cpp",
+>               "ui/view.cpp",
+>               "path",
+>               "store/db.h"
+>             ],
+>             "coverage": "new",
+>             "sites": [
+>               {
+>                 "file": "ui/view.cpp",
+>                 "line": 1,
+>                 "offset": 0,
+>                 "form": "cpp-include",
+>                 "provenance": "primary owner 'store/db.h'"
+>               }
+>             ]
+>           }
+>         ],
+>         "stale_keys": []
+>       }
+>     ]
+>   }
+> }
+-- run report --layer-baseline --no-cache
+label same
+decided: version 2 stores no rows for imports, so there are none to print
+# v0.18.0: exit 0
+# v0.18.0: > [[layer_edge]]
+# v0.18.0: > rule = "ui"
+# v0.18.0: > lang = "cpp"
+# v0.18.0: > source = "ui/view.cpp"
+# v0.18.0: > kind = "path"
+# v0.18.0: > target = "store/db.h"
+exit 2 (no layer rows in version 2)
+-- run report --layer-baseline
+label same
+decided: version 2 stores no rows for imports, so there are none to print
+# v0.18.0: exit 0
+# v0.18.0: > [[layer_edge]]
+# v0.18.0: > rule = "ui"
+# v0.18.0: > lang = "cpp"
+# v0.18.0: > source = "ui/view.cpp"
+# v0.18.0: > kind = "path"
+# v0.18.0: > target = "store/db.h"
+exit 2 (no layer rows in version 2)
+
+== unity import and excluded dependency
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode="team"
+| languages=["csharp"]
+| target="main"
++ Assets/Game.asmdef [no-newline]
+| {"name":"Game"}
+-- HEAD main
+-- run unity-import
+label same
+exit 0
+> [layers.csharp]
+> unity = true
+>
+> [[layers.forbid]]
+> id = "unity-runtime-no-editor"
+> langs = ["csharp"]
+> from = ["Assets/**", "Packages/**"]
+> to = ["Assets/**", "Packages/**"]
+> from_role = "runtime"
+> to_role = "editor"
+> reason = "Runtime code cannot depend on editor code."
+>
+> [[layers.forbid]]
+> id = "unity-runtime-no-editor-sdk"
+> langs = ["csharp"]
+> from = ["Assets/**", "Packages/**"]
+> to_external = ["asm:UnityEditor", "ns:UnityEditor"]
+> from_role = "runtime"
+> reason = "Runtime code cannot depend on editor APIs."
+>
+> [[layers.forbid]]
+> id = "unity-runtime-no-test-sdk"
+> langs = ["csharp"]
+> from = ["Assets/**", "Packages/**"]
+> to_external = ["asm:UnityEditor.TestRunner", "asm:UnityEngine.TestRunner", "dll:nunit.framework.dll", "ns:NUnit"]
+> from_role = "runtime"
+> reason = "Runtime code cannot depend on test APIs."
+>
+> [[layers.forbid]]
+> id = "unity-runtime-no-tests"
+> langs = ["csharp"]
+> from = ["Assets/**", "Packages/**"]
+> to = ["Assets/**", "Packages/**"]
+> from_role = "runtime"
+> to_role = "tests"
+> reason = "Runtime code cannot depend on test code."
+
+== unity import and excluded dependency, state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode="team"
+| languages=["csharp"]
+| target="main"
++ Assets/Game.asmdef [no-newline]
+| {"name":"Game"}
+-- commit 2: candidate, main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode="team"
+| languages=["csharp"]
+| target="main"
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-editor"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "runtime"
+| to_role = "editor"
+| reason = "Runtime code cannot depend on editor code."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-editor-sdk"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to_external = ["asm:UnityEditor", "ns:UnityEditor"]
+| from_role = "runtime"
+| reason = "Runtime code cannot depend on editor APIs."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-test-sdk"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to_external = ["asm:UnityEditor.TestRunner", "asm:UnityEngine.TestRunner", "dll:nunit.framework.dll", "ns:NUnit"]
+| from_role = "runtime"
+| reason = "Runtime code cannot depend on test APIs."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-tests"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "runtime"
+| to_role = "tests"
+| reason = "Runtime code cannot depend on test code."
+-- HEAD candidate
+-- run unity-import --verify
+label same
+exit 0
+
+== unity import and excluded dependency, state 3
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode="team"
+| languages=["csharp"]
+| target="main"
++ Assets/Game.asmdef [no-newline]
+| {"name":"Game"}
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode="team"
+| languages=["csharp"]
+| target="main"
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-editor"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "runtime"
+| to_role = "editor"
+| reason = "Runtime code cannot depend on editor code."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-editor-sdk"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to_external = ["asm:UnityEditor", "ns:UnityEditor"]
+| from_role = "runtime"
+| reason = "Runtime code cannot depend on editor APIs."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-test-sdk"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to_external = ["asm:UnityEditor.TestRunner", "asm:UnityEngine.TestRunner", "dll:nunit.framework.dll", "ns:NUnit"]
+| from_role = "runtime"
+| reason = "Runtime code cannot depend on test APIs."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-tests"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "runtime"
+| to_role = "tests"
+| reason = "Runtime code cannot depend on test code."
+-- commit 3: candidate
++ Assets/Generated.g.cs [no-newline]
+| using UnityEditor;
+-- HEAD candidate
+-- run unity-import --verify
+label same
+exit 0
+-- run report --json
+label todo: report
+exit 0
+> {
+>   "files_by_lang": {},
+>   "total_files": 0,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {},
+>   "suppressions": {},
+>   "largest_files": [],
+>   "layers": {
+>     "status": "complete",
+>     "omitted_rules": [],
+>     "integrity": [],
+>     "rules": [
+>       {
+>         "id": "unity-runtime-no-editor",
+>         "source_count": 2,
+>         "reference_count": 1,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "external",
+>             "ns:UnityEditor"
+>           ]
+>         ],
+>         "unmatched_selectors": [
+>           "Packages/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [],
+>         "stale_keys": []
+>       },
+>       {
+>         "id": "unity-runtime-no-editor-sdk",
+>         "source_count": 2,
+>         "reference_count": 1,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "external",
+>             "ns:UnityEditor"
+>           ]
+>         ],
+>         "unmatched_selectors": [
+>           "Packages/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [
+>           {
+>             "key": [
+>               "unity-runtime-no-editor-sdk",
+>               "csharp",
+>               "Assets/Generated.g.cs",
+>               "external",
+>               "ns:UnityEditor"
+>             ],
+>             "coverage": "new",
+>             "sites": [
+>               {
+>                 "file": "Assets/Generated.g.cs",
+>                 "line": 1,
+>                 "offset": 0,
+>                 "form": "cs-import",
+>                 "provenance": "Game"
+>               }
+>             ]
+>           }
+>         ],
+>         "stale_keys": []
+>       },
+>       {
+>         "id": "unity-runtime-no-test-sdk",
+>         "source_count": 2,
+>         "reference_count": 1,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "external",
+>             "ns:UnityEditor"
+>           ]
+>         ],
+>         "unmatched_selectors": [
+>           "Packages/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [],
+>         "stale_keys": []
+>       },
+>       {
+>         "id": "unity-runtime-no-tests",
+>         "source_count": 2,
+>         "reference_count": 1,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "external",
+>             "ns:UnityEditor"
+>           ]
+>         ],
+>         "unmatched_selectors": [
+>           "Packages/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [],
+>         "stale_keys": []
+>       }
+>     ]
+>   }
+> }
+
+== unity import and excluded dependency, state 4
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode="team"
+| languages=["csharp"]
+| target="main"
++ Assets/Game.asmdef [no-newline]
+| {"name":"Game"}
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode="team"
+| languages=["csharp"]
+| target="main"
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-editor"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "runtime"
+| to_role = "editor"
+| reason = "Runtime code cannot depend on editor code."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-editor-sdk"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to_external = ["asm:UnityEditor", "ns:UnityEditor"]
+| from_role = "runtime"
+| reason = "Runtime code cannot depend on editor APIs."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-test-sdk"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to_external = ["asm:UnityEditor.TestRunner", "asm:UnityEngine.TestRunner", "dll:nunit.framework.dll", "ns:NUnit"]
+| from_role = "runtime"
+| reason = "Runtime code cannot depend on test APIs."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-tests"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "runtime"
+| to_role = "tests"
+| reason = "Runtime code cannot depend on test code."
+-- commit 3: candidate
++ Assets/Generated.g.cs [no-newline]
+| using UnityEditor;
+-- HEAD candidate
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode="team"
+| languages=["csharp"]
+| target="main"
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-editor"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "runtime"
+| to_role = "editor"
+| reason = "Runtime code cannot depend on editor code."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-editor-sdk"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to_external = ["asm:UnityEditor", "ns:UnityEditor"]
+| from_role = "runtime"
+| reason = "Runtime code cannot depend on editor APIs."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-test-sdk"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to_external = ["asm:UnityEditor.TestRunner", "asm:UnityEngine.TestRunner", "dll:nunit.framework.dll", "ns:NUnit"]
+| from_role = "runtime"
+| reason = "Runtime code cannot depend on test APIs."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-tests"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "runtime"
+| to_role = "tests"
+| reason = "Runtime code cannot depend on test code."
+| # drift
+-- run unity-import --verify
+label same
+exit 1
+
+== cache cli and snapshot parity
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["csharp", "hlsl"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [layers.csharp]
+| unity = true
+|
+| [[layers.forbid]]
+| id = "gpu"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["private/**"]
+| reason = "Boundary."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-editor"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "runtime"
+| to_role = "editor"
+| reason = "Runtime code cannot depend on editor code."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-editor-sdk"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to_external = ["asm:UnityEditor", "ns:UnityEditor"]
+| from_role = "runtime"
+| reason = "Runtime code cannot depend on editor APIs."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-test-sdk"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to_external = ["asm:UnityEditor.TestRunner", "asm:UnityEngine.TestRunner", "dll:nunit.framework.dll", "ns:NUnit"]
+| from_role = "runtime"
+| reason = "Runtime code cannot depend on test APIs."
+|
+| [[layers.forbid]]
+| id = "unity-runtime-no-tests"
+| langs = ["csharp"]
+| from = ["Assets/**", "Packages/**"]
+| to = ["Assets/**", "Packages/**"]
+| from_role = "runtime"
+| to_role = "tests"
+| reason = "Runtime code cannot depend on test code."
++ Assets/Game.asmdef [no-newline]
+| {"name":"Game"}
++ private/a
+-- commit 2: candidate
++ Assets/Generated.g.cs [escaped no-newline]
+| \ufeff// \u00c5\r
+| using UnityEditor;
++ Assets/X.cs [no-newline]
+| class X {}
++ main.HLSL [escaped no-newline]
+| \ufeff// \u03b1\r
+| #include \"vendor/bridge\"\rvoid run() {}
++ vendor/bridge [no-newline]
+| #include "../private/a"
+-- HEAD candidate
+-- run report --json
+label todo: report
+exit 0
+> {
+>   "files_by_lang": {
+>     "csharp": 1,
+>     "hlsl": 1
+>   },
+>   "total_files": 2,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {
+>     "csharp:Assets": {
+>       "lang": "csharp",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "hlsl:workspace": {
+>       "lang": "hlsl",
+>       "modules": 3,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {},
+>   "largest_files": [
+>     {
+>       "file": "main.HLSL",
+>       "lines": 3
+>     },
+>     {
+>       "file": "Assets/X.cs",
+>       "lines": 1
+>     }
+>   ],
+>   "layers": {
+>     "status": "complete",
+>     "omitted_rules": [],
+>     "integrity": [],
+>     "rules": [
+>       {
+>         "id": "gpu",
+>         "source_count": 3,
+>         "reference_count": 2,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "excluded_path",
+>             "vendor/bridge"
+>           ],
+>           [
+>             "path",
+>             "private/a"
+>           ]
+>         ],
+>         "unmatched_selectors": [],
+>         "excluded_owners": [
+>           "vendor/bridge"
+>         ],
+>         "uncovered_files": [],
+>         "edges": [
+>           {
+>             "key": [
+>               "gpu",
+>               "hlsl",
+>               "vendor/bridge",
+>               "path",
+>               "private/a"
+>             ],
+>             "coverage": "new",
+>             "sites": [
+>               {
+>                 "file": "vendor/bridge",
+>                 "line": 1,
+>                 "offset": 0,
+>                 "form": "hlsl-include",
+>                 "provenance": "FLAT"
+>               }
+>             ]
+>           }
+>         ],
+>         "stale_keys": []
+>       },
+>       {
+>         "id": "unity-runtime-no-editor",
+>         "source_count": 3,
+>         "reference_count": 1,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "external",
+>             "ns:UnityEditor"
+>           ]
+>         ],
+>         "unmatched_selectors": [
+>           "Packages/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [],
+>         "stale_keys": []
+>       },
+>       {
+>         "id": "unity-runtime-no-editor-sdk",
+>         "source_count": 3,
+>         "reference_count": 1,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "external",
+>             "ns:UnityEditor"
+>           ]
+>         ],
+>         "unmatched_selectors": [
+>           "Packages/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [
+>           {
+>             "key": [
+>               "unity-runtime-no-editor-sdk",
+>               "csharp",
+>               "Assets/Generated.g.cs",
+>               "external",
+>               "ns:UnityEditor"
+>             ],
+>             "coverage": "new",
+>             "sites": [
+>               {
+>                 "file": "Assets/Generated.g.cs",
+>                 "line": 2,
+>                 "offset": 5,
+>                 "form": "cs-import",
+>                 "provenance": "Game"
+>               }
+>             ]
+>           }
+>         ],
+>         "stale_keys": []
+>       },
+>       {
+>         "id": "unity-runtime-no-test-sdk",
+>         "source_count": 3,
+>         "reference_count": 1,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "external",
+>             "ns:UnityEditor"
+>           ]
+>         ],
+>         "unmatched_selectors": [
+>           "Packages/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [],
+>         "stale_keys": []
+>       },
+>       {
+>         "id": "unity-runtime-no-tests",
+>         "source_count": 3,
+>         "reference_count": 1,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "external",
+>             "ns:UnityEditor"
+>           ]
+>         ],
+>         "unmatched_selectors": [
+>           "Packages/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [],
+>         "stale_keys": []
+>       }
+>     ]
+>   }
+> }
+-- run report --json --no-cache
+label todo: report
+exit 0
+> {
+>   "files_by_lang": {
+>     "csharp": 1,
+>     "hlsl": 1
+>   },
+>   "total_files": 2,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {
+>     "csharp:Assets": {
+>       "lang": "csharp",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "hlsl:workspace": {
+>       "lang": "hlsl",
+>       "modules": 3,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {},
+>   "largest_files": [
+>     {
+>       "file": "main.HLSL",
+>       "lines": 3
+>     },
+>     {
+>       "file": "Assets/X.cs",
+>       "lines": 1
+>     }
+>   ],
+>   "layers": {
+>     "status": "complete",
+>     "omitted_rules": [],
+>     "integrity": [],
+>     "rules": [
+>       {
+>         "id": "gpu",
+>         "source_count": 3,
+>         "reference_count": 2,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "excluded_path",
+>             "vendor/bridge"
+>           ],
+>           [
+>             "path",
+>             "private/a"
+>           ]
+>         ],
+>         "unmatched_selectors": [],
+>         "excluded_owners": [
+>           "vendor/bridge"
+>         ],
+>         "uncovered_files": [],
+>         "edges": [
+>           {
+>             "key": [
+>               "gpu",
+>               "hlsl",
+>               "vendor/bridge",
+>               "path",
+>               "private/a"
+>             ],
+>             "coverage": "new",
+>             "sites": [
+>               {
+>                 "file": "vendor/bridge",
+>                 "line": 1,
+>                 "offset": 0,
+>                 "form": "hlsl-include",
+>                 "provenance": "FLAT"
+>               }
+>             ]
+>           }
+>         ],
+>         "stale_keys": []
+>       },
+>       {
+>         "id": "unity-runtime-no-editor",
+>         "source_count": 3,
+>         "reference_count": 1,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "external",
+>             "ns:UnityEditor"
+>           ]
+>         ],
+>         "unmatched_selectors": [
+>           "Packages/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [],
+>         "stale_keys": []
+>       },
+>       {
+>         "id": "unity-runtime-no-editor-sdk",
+>         "source_count": 3,
+>         "reference_count": 1,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "external",
+>             "ns:UnityEditor"
+>           ]
+>         ],
+>         "unmatched_selectors": [
+>           "Packages/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [
+>           {
+>             "key": [
+>               "unity-runtime-no-editor-sdk",
+>               "csharp",
+>               "Assets/Generated.g.cs",
+>               "external",
+>               "ns:UnityEditor"
+>             ],
+>             "coverage": "new",
+>             "sites": [
+>               {
+>                 "file": "Assets/Generated.g.cs",
+>                 "line": 2,
+>                 "offset": 5,
+>                 "form": "cs-import",
+>                 "provenance": "Game"
+>               }
+>             ]
+>           }
+>         ],
+>         "stale_keys": []
+>       },
+>       {
+>         "id": "unity-runtime-no-test-sdk",
+>         "source_count": 3,
+>         "reference_count": 1,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "external",
+>             "ns:UnityEditor"
+>           ]
+>         ],
+>         "unmatched_selectors": [
+>           "Packages/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [],
+>         "stale_keys": []
+>       },
+>       {
+>         "id": "unity-runtime-no-tests",
+>         "source_count": 3,
+>         "reference_count": 1,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "external",
+>             "ns:UnityEditor"
+>           ]
+>         ],
+>         "unmatched_selectors": [
+>           "Packages/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [],
+>         "stale_keys": []
+>       }
+>     ]
+>   }
+> }
+
+== shaderlab and baseline lifecycle
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["hlsl"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "gpu"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["private/**"]
+| reason = "Boundary."
++ Assets/Example.SHADER [no-newline]
+| ShaderLab
++ a.hlsl [no-newline]
+| #include "private/x"
++ private/x
+-- HEAD main
+-- run report --json
+label todo: report
+exit 0
+> {
+>   "files_by_lang": {
+>     "hlsl": 1
+>   },
+>   "total_files": 1,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {
+>     "hlsl:workspace": {
+>       "lang": "hlsl",
+>       "modules": 2,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {},
+>   "largest_files": [
+>     {
+>       "file": "a.hlsl",
+>       "lines": 1
+>     }
+>   ],
+>   "layers": {
+>     "status": "complete",
+>     "omitted_rules": [],
+>     "integrity": [],
+>     "rules": [
+>       {
+>         "id": "gpu",
+>         "source_count": 2,
+>         "reference_count": 1,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [
+>           [
+>             "path",
+>             "private/x"
+>           ]
+>         ],
+>         "unmatched_selectors": [],
+>         "excluded_owners": [],
+>         "uncovered_files": [
+>           "Assets/Example.SHADER"
+>         ],
+>         "edges": [
+>           {
+>             "key": [
+>               "gpu",
+>               "hlsl",
+>               "a.hlsl",
+>               "path",
+>               "private/x"
+>             ],
+>             "coverage": "new",
+>             "sites": [
+>               {
+>                 "file": "a.hlsl",
+>                 "line": 1,
+>                 "offset": 0,
+>                 "form": "hlsl-include",
+>                 "provenance": "FLAT"
+>               }
+>             ]
+>           }
+>         ],
+>         "stale_keys": []
+>       }
+>     ]
+>   }
+> }
+
+== invalid required source (\\xff)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "origin/main"
+| languages = "wgsl"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "gpu"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["private/**"]
+| reason = "Boundary."
+-- commit 2: candidate
++ bad.wgsl [hex]
+| ff
+-- HEAD candidate
+-- run report --json
+label todo: report
+exit 1
+> {
+>   "files_by_lang": {},
+>   "total_files": 0,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {
+>     "wgsl:workspace": {
+>       "lang": "wgsl",
+>       "modules": 0,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {},
+>   "largest_files": [],
+>   "layers": {
+>     "status": "invalid",
+>     "omitted_rules": [],
+>     "integrity": [
+>       {
+>         "severity": "HARD FAIL",
+>         "rule": "goodfence-layer-input-integrity",
+>         "file": "bad.wgsl",
+>         "line": 1,
+>         "symbol": "[\"gpu\",\"wgsl\",\"bad.wgsl\",\"invalid-utf8\"]",
+>         "expected": "valid layer input",
+>         "actual": "invalid-utf8",
+>         "detail": "file-level error (invalid-utf8). Boundary."
+>       }
+>     ],
+>     "rules": [
+>       {
+>         "id": "gpu",
+>         "source_count": 0,
+>         "reference_count": 0,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [],
+>         "unmatched_selectors": [
+>           "**",
+>           "private/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [],
+>         "stale_keys": []
+>       }
+>     ]
+>   }
+> }
+-- run report --layer-baseline
+label same
+decided: version 2 stores no rows for imports, so there are none to print
+# v0.18.0: exit 1
+exit 2 (no layer rows in version 2)
+
+== invalid required source (x\\x00)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "origin/main"
+| languages = "wgsl"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "gpu"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["private/**"]
+| reason = "Boundary."
+-- commit 2: candidate
++ bad.wgsl [escaped no-newline]
+| x\u0000
+-- HEAD candidate
+-- run report --json
+label todo: report
+exit 1
+> {
+>   "files_by_lang": {},
+>   "total_files": 0,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {
+>     "wgsl:workspace": {
+>       "lang": "wgsl",
+>       "modules": 0,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {},
+>   "largest_files": [],
+>   "layers": {
+>     "status": "invalid",
+>     "omitted_rules": [],
+>     "integrity": [
+>       {
+>         "severity": "HARD FAIL",
+>         "rule": "goodfence-layer-input-integrity",
+>         "file": "bad.wgsl",
+>         "line": 1,
+>         "symbol": "[\"gpu\",\"wgsl\",\"bad.wgsl\",\"nul-byte\"]",
+>         "expected": "valid layer input",
+>         "actual": "nul-byte",
+>         "detail": "file-level error (nul-byte). Boundary."
+>       }
+>     ],
+>     "rules": [
+>       {
+>         "id": "gpu",
+>         "source_count": 0,
+>         "reference_count": 0,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [],
+>         "unmatched_selectors": [
+>           "**",
+>           "private/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [],
+>         "stale_keys": []
+>       }
+>     ]
+>   }
+> }
+-- run report --layer-baseline
+label same
+decided: version 2 stores no rows for imports, so there are none to print
+# v0.18.0: exit 1
+exit 2 (no layer rows in version 2)
+
+== invalid required source (/* unclosed)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "origin/main"
+| languages = "wgsl"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "gpu"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["private/**"]
+| reason = "Boundary."
+-- commit 2: candidate
++ bad.wgsl [no-newline]
+| /* unclosed
+-- HEAD candidate
+-- run report --json
+label todo: report
+exit 1
+> {
+>   "files_by_lang": {
+>     "wgsl": 1
+>   },
+>   "total_files": 1,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {
+>     "wgsl:workspace": {
+>       "lang": "wgsl",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {},
+>   "largest_files": [
+>     {
+>       "file": "bad.wgsl",
+>       "lines": 1
+>     }
+>   ],
+>   "layers": {
+>     "status": "invalid",
+>     "omitted_rules": [],
+>     "integrity": [
+>       {
+>         "severity": "HARD FAIL",
+>         "rule": "goodfence-layer-input-integrity",
+>         "file": "bad.wgsl",
+>         "line": 1,
+>         "symbol": "[\"gpu\",\"wgsl\",\"bad.wgsl\",\"engine-syntax\"]",
+>         "expected": "valid layer input",
+>         "actual": "engine-syntax",
+>         "detail": "file-level error (engine-syntax): unterminated block comment. Boundary."
+>       },
+>       {
+>         "severity": "HARD FAIL",
+>         "rule": "goodfence-layer-input-integrity",
+>         "file": "bad.wgsl",
+>         "line": 1,
+>         "symbol": "[\"gpu\",\"wgsl\",\"bad.wgsl\",\"missing-wgsl-facts\"]",
+>         "expected": "valid layer input",
+>         "actual": "missing-wgsl-facts",
+>         "detail": "file-level error (missing-wgsl-facts). Boundary."
+>       }
+>     ],
+>     "rules": [
+>       {
+>         "id": "gpu",
+>         "source_count": 1,
+>         "reference_count": 0,
+>         "unresolved_reference_count": 0,
+>         "owners_seen": [],
+>         "unmatched_selectors": [
+>           "private/**"
+>         ],
+>         "excluded_owners": [],
+>         "uncovered_files": [],
+>         "edges": [],
+>         "stale_keys": []
+>       }
+>     ]
+>   }
+> }
+-- run report --layer-baseline
+label same
+decided: version 2 stores no rows for imports, so there are none to print
+# v0.18.0: exit 1
+exit 2 (no layer rows in version 2)
+
+== migration and export require complete coverage
+source: v0.18.0
+-- commit 1: candidate, main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["hlsl"]
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "gpu"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["private/**"]
+| reason = "Boundary."
++ main.compute
+-- HEAD candidate
+-- run report --layer-baseline --langs python
+label dropped: the program has no option --langs, the key languages of the settings names what is checked
+# ERROR: layer language coverage required for: gpu
+exit 2 (language of a layer rule left out)
+-- run report --json --langs python
+label dropped: the program has no option --langs, the key languages of the settings names what is checked
+exit 0
+> {
+>   "files_by_lang": {},
+>   "total_files": 0,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {},
+>   "suppressions": {},
+>   "largest_files": [],
+>   "layers": {
+>     "status": "partial",
+>     "omitted_rules": [
+>       "gpu"
+>     ],
+>     "integrity": [],
+>     "rules": []
+>   }
+> }
+
+== polyglot hardening type checking import type aliases globs and skips
+source: v0.18.0
+-- commit 1
++ cpp/a.cpp
+| #include "nonexistent.hpp"
+| int main() { return 0; }
++ pypkg/__init__.py
++ pypkg/a.py
+| from pypkg import b
+| def fa():
+|     return b.fb()
++ pypkg/b.py
+| from typing import TYPE_CHECKING
+| if TYPE_CHECKING:
+|     from pypkg import a
+| def fb():
+|     from pypkg import a
+|     return 1
++ pypkg/gen_pb2.py
+*3000 1
+| x = 1
++ web/a.ts
+| import { b } from './b';
+| import { x } from '@/utils/x';
+| export const a = () => b() + x;
++ web/b.ts
+| import type { A } from './a';
+| export const b = () => 1;
++ web/bundle.min.js
+*3000 1
+| function a(){}
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- run report --json
+label same
+exit 0
+> {
+>   "files_by_lang": {
+>     "cpp": 1,
+>     "jsts": 2,
+>     "python": 3
+>   },
+>   "total_files": 6,
+>   "unresolved_edges": {
+>     "cpp:cpp": 1,
+>     "jsts:web": 1
+>   },
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {
+>     "cpp:cpp": {
+>       "lang": "cpp",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 1,
+>       "sccs": []
+>     },
+>     "jsts:web": {
+>       "lang": "jsts",
+>       "modules": 2,
+>       "in_cycle": 0,
+>       "unresolved_edges": 1,
+>       "sccs": []
+>     },
+>     "python:pypkg": {
+>       "lang": "python",
+>       "modules": 3,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {},
+>   "largest_files": [
+>     {
+>       "file": "pypkg/b.py",
+>       "lines": 6
+>     },
+>     {
+>       "file": "pypkg/a.py",
+>       "lines": 3
+>     },
+>     {
+>       "file": "web/a.ts",
+>       "lines": 3
+>     },
+>     {
+>       "file": "cpp/a.cpp",
+>       "lines": 2
+>     },
+>     {
+>       "file": "web/b.ts",
+>       "lines": 2
+>     },
+>     {
+>       "file": "pypkg/__init__.py",
+>       "lines": 0
+>     }
+>   ]
+> }
+
+== systems default excludes generated globs and init overwrite guard
+source: v0.18.0
+-- commit 1
++ build/artifacts/gen.cpp
+| // auto-generated
+*3000 1
+| int x = 0;
++ dist/bundle.js
+*3000 1
+| function a(){}
++ node_modules/pkg/index.js
+*3000 1
+| function b(){}
++ src/net/codec.cpp
+| #include "codec.h"
+| int Codec::Decode(int n) { return n + 1; }
++ src/net/codec.h
+| #pragma once
+| class Codec { public: int Decode(int n); };
++ src/net/model.g.cs
+| // gen
+*3000 1
+| class G {}
++ src/net/msg.pb.cc
+| // auto-generated
+*3000 1
+| int x = 0;
++ src/net/msg.pb.h
+| // auto-generated
+*3000 1
+| int x = 0;
++ target/release/gen.rs
+*3000 1
+| fn x() {}
++ third_party/zlib/z.cpp
+| #pragma warning(disable: 4996)
+| // auto-generated
+*3000 1
+| int x = 0;
++ vendor/dep/d.cpp
+| // auto-generated
+*3000 1
+| int x = 0;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- run report --json
+label todo: report
+decided: a folder is left out if Git ignores it or the policy names it, not because it is called build or vendor
+# v0.18.0: >     "cpp": 2
+# v0.18.0: >   "total_files": 2,
+# v0.18.0: >   "suppressions": {},
+exit 0
+> {
+>   "files_by_lang": {
+>     "cpp": 5,
+>     "jsts": 1,
+>     "rust": 1
+>   },
+>   "total_files": 7,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {
+>     "cpp:build": {
+>       "lang": "cpp",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "cpp:src": {
+>       "lang": "cpp",
+>       "modules": 2,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "cpp:third_party": {
+>       "lang": "cpp",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "cpp:vendor": {
+>       "lang": "cpp",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     },
+>     "jsts:dist": {
+>       "lang": "jsts",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {
+>     "cpp:third_party": 1
+>   },
+>   "largest_files": [
+>     {
+>       "file": "third_party/zlib/z.cpp",
+>       "lines": 3002
+>     },
+>     {
+>       "file": "build/artifacts/gen.cpp",
+>       "lines": 3001
+>     },
+>     {
+>       "file": "vendor/dep/d.cpp",
+>       "lines": 3001
+>     },
+>     {
+>       "file": "dist/bundle.js",
+>       "lines": 3000
+>     },
+>     {
+>       "file": "target/release/gen.rs",
+>       "lines": 3000
+>     },
+>     {
+>       "file": "src/net/codec.cpp",
+>       "lines": 2
+>     },
+>     {
+>       "file": "src/net/codec.h",
+>       "lines": 2
+>     }
+>   ]
+> }
+
+== report and check render scc honestly without fabricating edges
+source: v0.18.0
+-- commit 1
++ pkg/__init__.py
++ pkg/a.py
+| from pkg import c
+| def fa(): return c.fc()
++ pkg/b.py
+| def fb(): return 1
++ pkg/c.py
+| from pkg import b
+| def fc(): return b.fb()
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ pkg/b.py
+| from pkg import a
+| def fb(): return a.fa()
+-- run report --json
+label same
+exit 0
+> {
+>   "files_by_lang": {
+>     "python": 4
+>   },
+>   "total_files": 4,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {
+>     "python:pkg": {
+>       "lang": "python",
+>       "modules": 4,
+>       "in_cycle": 3,
+>       "unresolved_edges": 0,
+>       "sccs": [
+>         [
+>           "pkg.a",
+>           "pkg.b",
+>           "pkg.c"
+>         ]
+>       ]
+>     }
+>   },
+>   "suppressions": {},
+>   "largest_files": [
+>     {
+>       "file": "pkg/a.py",
+>       "lines": 2
+>     },
+>     {
+>       "file": "pkg/b.py",
+>       "lines": 2
+>     },
+>     {
+>       "file": "pkg/c.py",
+>       "lines": 2
+>     },
+>     {
+>       "file": "pkg/__init__.py",
+>       "lines": 0
+>     }
+>   ]
+> }
+
+== file size limit and report command
+source: v0.18.0
+-- commit 1
++ pkg/huge.py
+*2600 1
+| x = 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- run report --json
+label same
+exit 0
+> {
+>   "files_by_lang": {
+>     "python": 1
+>   },
+>   "total_files": 1,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {
+>     "python:pkg": {
+>       "lang": "python",
+>       "modules": 1,
+>       "in_cycle": 0,
+>       "unresolved_edges": 0,
+>       "sccs": []
+>     }
+>   },
+>   "suppressions": {},
+>   "largest_files": [
+>     {
+>       "file": "pkg/huge.py",
+>       "lines": 2600
+>     }
+>   ]
+> }

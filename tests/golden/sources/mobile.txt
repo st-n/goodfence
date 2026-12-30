@@ -1,0 +1,1287 @@
+# What `goodfence facts` reads from small mobile sources. Recorded from v0.18.0.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["mobile"]
+
+== move rebuilds fallback and suppression owner (Sources/A/A.swift-Sources/B/A.swift-// swiftlint:disable all\ func m() {}-swift:)
++ Sources/A/A.swift [no-newline]
+| // swiftlint:disable all
+| func m() {}
+label same
+exit 0
+file Sources/A/A.swift swift production lines 2 tokens 6
+  function ::m lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 1 swiftlint:disable all swift:A
+
+== move rebuilds fallback and suppression owner (Sources/A/A.swift-Sources/B/A.swift-// swiftlint:disable all\ func m() {}-swift:), text 2
++ Sources/B/A.swift [no-newline]
+| // swiftlint:disable all
+| func m() {}
+label same
+exit 0
+file Sources/B/A.swift swift production lines 2 tokens 6
+  function ::m lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 1 swiftlint:disable all swift:B
+
+== move rebuilds fallback and suppression owner (src/A.kt-lib/B.kt-@Suppress(\"X\")\ fun m() {}-kotlin:workspace-lib.B-kotlin:lib)
++ src/A.kt [no-newline]
+| @Suppress("X")
+| fun m() {}
+label same
+exit 0
+file src/A.kt kotlin production lines 2 tokens 11
+  function ::m lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 1 @Suppress "\"X\"" kotlin:src
+
+== move rebuilds fallback and suppression owner (src/A.kt-lib/B.kt-@Suppress(\"X\")\ fun m() {}-kotlin:workspace-lib.B-kotlin:lib), text 2
++ lib/B.kt [no-newline]
+| @Suppress("X")
+| fun m() {}
+label same
+exit 0
+file lib/B.kt kotlin production lines 2 tokens 11
+  function ::m lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 1 @Suppress "\"X\"" kotlin:lib
+
+== sibling addition binds a previously absent module (Sources/App/A.swift-import Data-Sources/Data/B.swift-struct Model {}-swift:works)
++ Sources/App/A.swift [no-newline]
+| import Data
+label same
+exit 0
+file Sources/App/A.swift swift production lines 1 tokens 2
+
+== sibling addition binds a previously absent module (Sources/App/A.swift-import Data-Sources/Data/B.swift-struct Model {}-swift:works), text 2
++ Sources/App/A.swift [no-newline]
+| import Data
++ Sources/Data/B.swift [no-newline]
+| struct Model {}
+label same
+exit 0
+file Sources/App/A.swift swift production lines 1 tokens 2
+  import graph swift:workspace App Data 1
+file Sources/Data/B.swift swift production lines 1 tokens 4
+
+== sibling addition binds a previously absent module (app/A.kt-package ui\ import data.deep.Model-data/B.kt-package data.deep-kotlin:w)
++ app/A.kt [no-newline]
+| package ui
+| import data.deep.Model
+label same
+exit 0
+file app/A.kt kotlin production lines 2 tokens 8
+
+== sibling addition binds a previously absent module (app/A.kt-package ui\ import data.deep.Model-data/B.kt-package data.deep-kotlin:w), text 2
++ app/A.kt [no-newline]
+| package ui
+| import data.deep.Model
++ data/B.kt [no-newline]
+| package data.deep
+label same
+exit 0
+file app/A.kt kotlin production lines 2 tokens 8
+  import graph kotlin:workspace ui data.deep 2
+file data/B.kt kotlin production lines 1 tokens 4
+
+== text only and missing raw entries never reach backend
++ Sources/App/View.swift
+| // swiftlint:disable line_length
+| import Data
+| func draw() {
+*16 1
+|     target.write(value + delta * 17, source.read(key));
+| }
+| func draw() {
+*16 1
+|     target.write(value + delta * 17, source.read(key));
+| }
+label same
+exit 0
+file Sources/App/View.swift swift production lines 38 tokens 590
+  function ::draw lines 3-20 statements 16 tokens 288 weight 288 body adbffc66d990
+  function ::draw#2 lines 21-38 statements 16 tokens 288 weight 288 body adbffc66d990
+  suppression 1 swiftlint:disable line_length swift:App
+
+== text only and missing raw entries never reach backend, text 2
++ ui/App.kt
+| package ui
+| import store.db.Model as M
+| @Suppress("unused")
+| fun render() {
+*16 1
+|     target.write(value + delta * 17, source.read(key));
+| }
+| fun render() {
+*16 1
+|     target.write(value + delta * 17, source.read(key));
+| }
+label same
+exit 0
+file ui/App.kt kotlin production lines 39 tokens 603
+  function ::render lines 4-21 statements 16 tokens 288 weight 288 body adbffc66d990
+  function ::render#2 lines 22-39 statements 16 tokens 288 weight 288 body adbffc66d990
+  suppression 3 @Suppress "\"unused\"" kotlin:ui
+
+== kotlin rename preserves caps cycle and waiver
++ A.kts
+| package oldpkg.api
+| import peer.B
+| @Suppress("unused")
+| object A
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
++ B.kt
+| package peer
+| import oldpkg.api.A
+| object B
+label same
+exit 0
+file A.kts kotlin production lines 24 tokens 15
+  import graph kotlin:workspace oldpkg.api peer 2
+  suppression 3 @Suppress "\"unused\"" kotlin:oldpkg
+file B.kt kotlin production lines 3 tokens 10
+  import graph kotlin:workspace peer oldpkg.api 2
+
+== kotlin rename preserves caps cycle and waiver, text 2
++ B.kt
+| package peer
+| import newpkg.api.A
+| object B
++ Moved.kts
+| package newpkg.api
+| import peer.B
+| @Suppress("unused")
+| object A
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
+label same
+exit 0
+file B.kt kotlin production lines 3 tokens 10
+  import graph kotlin:workspace peer newpkg.api 2
+file Moved.kts kotlin production lines 24 tokens 15
+  import graph kotlin:workspace newpkg.api peer 2
+  suppression 3 @Suppress "\"unused\"" kotlin:newpkg
+
+== kotlin rename preserves caps cycle and waiver, text 3
++ B.kt
+| package peer
+| import newpkg.api.A
+| import extra.C
+| @Suppress("unused")
+| object B
++ C.kt
+| package extra
+| import peer.B
+| object C
++ Moved.kts
+| package newpkg.api
+| import peer.B
+| @Suppress("unused")
+| object A
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
+label same
+exit 0
+file B.kt kotlin production lines 5 tokens 19
+  import graph kotlin:workspace peer extra 3
+  import graph kotlin:workspace peer newpkg.api 2
+  suppression 4 @Suppress "\"unused\"" kotlin:peer
+file C.kt kotlin production lines 3 tokens 8
+  import graph kotlin:workspace extra peer 2
+file Moved.kts kotlin production lines 24 tokens 15
+  import graph kotlin:workspace newpkg.api peer 2
+  suppression 3 @Suppress "\"unused\"" kotlin:newpkg
+
+== kotlin shared or existing package cannot inherit cycle (newpkg)
++ A.kt
+| package oldpkg
+| import peer.B
+| object A
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
++ B.kt
+| package peer
+| import oldpkg.A
+| object B
++ Other.kt
+| package newpkg
+| object Other
+label same
+exit 0
+file A.kt kotlin production lines 23 tokens 8
+  import graph kotlin:workspace oldpkg peer 2
+file B.kt kotlin production lines 3 tokens 8
+  import graph kotlin:workspace peer oldpkg 2
+file Other.kt kotlin production lines 2 tokens 4
+
+== kotlin shared or existing package cannot inherit cycle (newpkg), text 2
++ B.kt
+| package peer
+| import newpkg.A
+| object B
++ Moved.kt
+| package newpkg
+| import peer.B
+| object A
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
++ Other.kt
+| package newpkg
+| object Other
+label same
+exit 0
+file B.kt kotlin production lines 3 tokens 8
+  import graph kotlin:workspace peer newpkg 2
+file Moved.kt kotlin production lines 23 tokens 8
+  import graph kotlin:workspace newpkg peer 2
+file Other.kt kotlin production lines 2 tokens 4
+
+== kotlin shared or existing package cannot inherit cycle (oldpkg)
++ A.kt
+| package oldpkg
+| import peer.B
+| object A
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
++ B.kt
+| package peer
+| import oldpkg.A
+| object B
++ Other.kt
+| package oldpkg
+| object Other
+label same
+exit 0
+file A.kt kotlin production lines 23 tokens 8
+  import graph kotlin:workspace oldpkg peer 2
+file B.kt kotlin production lines 3 tokens 8
+  import graph kotlin:workspace peer oldpkg 2
+file Other.kt kotlin production lines 2 tokens 4
+
+== kotlin shared or existing package cannot inherit cycle (oldpkg), text 2
++ B.kt
+| package peer
+| import newpkg.A
+| object B
++ Moved.kt
+| package newpkg
+| import peer.B
+| object A
+| // documentation for public member 0
+| // documentation for public member 1
+| // documentation for public member 2
+| // documentation for public member 3
+| // documentation for public member 4
+| // documentation for public member 5
+| // documentation for public member 6
+| // documentation for public member 7
+| // documentation for public member 8
+| // documentation for public member 9
+| // documentation for public member 10
+| // documentation for public member 11
+| // documentation for public member 12
+| // documentation for public member 13
+| // documentation for public member 14
+| // documentation for public member 15
+| // documentation for public member 16
+| // documentation for public member 17
+| // documentation for public member 18
+| // documentation for public member 19
++ Other.kt
+| package oldpkg
+| object Other
+label same
+exit 0
+file B.kt kotlin production lines 3 tokens 8
+  import graph kotlin:workspace peer newpkg 2
+file Moved.kt kotlin production lines 23 tokens 8
+  import graph kotlin:workspace newpkg peer 2
+file Other.kt kotlin production lines 2 tokens 4
+
+== swift workspace cycle module move
++ Sources/Legacy/A.swift
+| import Peer
+| struct A {}
++ Sources/Peer/B.swift
+| import Legacy
+| struct B {}
+label same
+exit 0
+file Sources/Legacy/A.swift swift production lines 2 tokens 6
+  import graph swift:workspace Legacy Peer 1
+file Sources/Peer/B.swift swift production lines 2 tokens 6
+  import graph swift:workspace Peer Legacy 1
+
+== swift workspace cycle module move, text 2
++ Sources/Peer/B.swift
+| import Renamed
+| struct B {}
++ Sources/Renamed/A.swift
+| import Peer
+| struct A {}
+label same
+exit 0
+file Sources/Peer/B.swift swift production lines 2 tokens 6
+  import graph swift:workspace Peer Renamed 1
+file Sources/Renamed/A.swift swift production lines 2 tokens 6
+  import graph swift:workspace Renamed Peer 1
+
+== raw legacy views and text only dispatch (mobile-kt)
++ clean.kt
+| abc
+label same
+exit 0
+file clean.kt kotlin production lines 1 tokens 1
+
+== raw legacy views and text only dispatch (mobile-kt), text 2
++ clean.kt
+| abc
++ sample.kt [escaped no-newline]
+| \ufeffabc
+| def
+| \ufffd
+label same
+decided: a byte order mark is no part of the source text, so it is no token and hides no directive
+# v0.18.0: file sample.kt kotlin production lines 3 tokens 4
+exit 0
+file clean.kt kotlin production lines 1 tokens 1
+file sample.kt kotlin production lines 3 tokens 3
+
+== raw legacy views and text only dispatch (mobile-kt), text 3
++ clean.kt
+| abc
++ sample.kt [escaped no-newline]
+| \ufeffabc\r
+| def\r\ufffd
+label same
+decided: a byte order mark is no part of the source text, so it is no token and hides no directive
+# v0.18.0: file sample.kt kotlin production lines 3 tokens 4
+exit 0
+file clean.kt kotlin production lines 1 tokens 1
+file sample.kt kotlin production lines 3 tokens 3
+  skip 1 goodfence-bare-cr sample.kt bare carriage return
+
+== clone detection resists local renaming (kotlin-app/Calc.kt-initial_src6-clone_suffix6)
++ app/Calc.kt
+| package app.core
+| fun computeAlpha(lhs: State, rhs: State): Long {
+|     var total = lhs.scaleFactor() + rhs.offsetBias()
+|     if (total + 1 > lhs.limit1()) { total = total * rhs.weight1() + lhs.bias1() }
+|     if (total + 2 > lhs.limit2()) { total = total * rhs.weight2() + lhs.bias2() }
+|     if (total + 3 > lhs.limit3()) { total = total * rhs.weight3() + lhs.bias3() }
+|     if (total + 4 > lhs.limit4()) { total = total * rhs.weight4() + lhs.bias4() }
+|     if (total + 5 > lhs.limit5()) { total = total * rhs.weight5() + lhs.bias5() }
+|     if (total + 6 > lhs.limit6()) { total = total * rhs.weight6() + lhs.bias6() }
+|     if (total + 7 > lhs.limit7()) { total = total * rhs.weight7() + lhs.bias7() }
+|     if (total + 8 > lhs.limit8()) { total = total * rhs.weight8() + lhs.bias8() }
+|     if (total + 9 > lhs.limit9()) { total = total * rhs.weight9() + lhs.bias9() }
+|     if (total + 10 > lhs.limit10()) { total = total * rhs.weight10() + lhs.bias10() }
+|     if (total + 11 > lhs.limit11()) { total = total * rhs.weight11() + lhs.bias11() }
+|     if (total + 12 > lhs.limit12()) { total = total * rhs.weight12() + lhs.bias12() }
+|     if (total + 13 > lhs.limit13()) { total = total * rhs.weight13() + lhs.bias13() }
+|     if (total + 14 > lhs.limit14()) { total = total * rhs.weight14() + lhs.bias14() }
+|     if (total + 15 > lhs.limit15()) { total = total * rhs.weight15() + lhs.bias15() }
+|     return total.clampRange(lhs.minVal(), rhs.maxVal())
+| }
+label same
+exit 0
+file app/Calc.kt kotlin production lines 20 tokens 485
+  function ::computeAlpha lines 2-20 statements 32 tokens 466 weight 451 body c498dc7447a2
+
+== clone detection resists local renaming (kotlin-app/Calc.kt-initial_src6-clone_suffix6), text 2
++ app/Calc.kt
+| package app.core
+| fun computeAlpha(lhs: State, rhs: State): Long {
+|     var total = lhs.scaleFactor() + rhs.offsetBias()
+|     if (total + 1 > lhs.limit1()) { total = total * rhs.weight1() + lhs.bias1() }
+|     if (total + 2 > lhs.limit2()) { total = total * rhs.weight2() + lhs.bias2() }
+|     if (total + 3 > lhs.limit3()) { total = total * rhs.weight3() + lhs.bias3() }
+|     if (total + 4 > lhs.limit4()) { total = total * rhs.weight4() + lhs.bias4() }
+|     if (total + 5 > lhs.limit5()) { total = total * rhs.weight5() + lhs.bias5() }
+|     if (total + 6 > lhs.limit6()) { total = total * rhs.weight6() + lhs.bias6() }
+|     if (total + 7 > lhs.limit7()) { total = total * rhs.weight7() + lhs.bias7() }
+|     if (total + 8 > lhs.limit8()) { total = total * rhs.weight8() + lhs.bias8() }
+|     if (total + 9 > lhs.limit9()) { total = total * rhs.weight9() + lhs.bias9() }
+|     if (total + 10 > lhs.limit10()) { total = total * rhs.weight10() + lhs.bias10() }
+|     if (total + 11 > lhs.limit11()) { total = total * rhs.weight11() + lhs.bias11() }
+|     if (total + 12 > lhs.limit12()) { total = total * rhs.weight12() + lhs.bias12() }
+|     if (total + 13 > lhs.limit13()) { total = total * rhs.weight13() + lhs.bias13() }
+|     if (total + 14 > lhs.limit14()) { total = total * rhs.weight14() + lhs.bias14() }
+|     if (total + 15 > lhs.limit15()) { total = total * rhs.weight15() + lhs.bias15() }
+|     return total.clampRange(lhs.minVal(), rhs.maxVal())
+| }
+|
+| fun computeBeta(first: State, second: State): Long {
+|     var outSum = first.scaleFactor() + second.offsetBias()
+|     if (outSum + 1 > first.limit1()) { outSum = outSum * second.weight1() + first.bias1() }
+|     if (outSum + 2 > first.limit2()) { outSum = outSum * second.weight2() + first.bias2() }
+|     if (outSum + 3 > first.limit3()) { outSum = outSum * second.weight3() + first.bias3() }
+|     if (outSum + 4 > first.limit4()) { outSum = outSum * second.weight4() + first.bias4() }
+|     if (outSum + 5 > first.limit5()) { outSum = outSum * second.weight5() + first.bias5() }
+|     if (outSum + 6 > first.limit6()) { outSum = outSum * second.weight6() + first.bias6() }
+|     if (outSum + 7 > first.limit7()) { outSum = outSum * second.weight7() + first.bias7() }
+|     if (outSum + 8 > first.limit8()) { outSum = outSum * second.weight8() + first.bias8() }
+|     if (outSum + 9 > first.limit9()) { outSum = outSum * second.weight9() + first.bias9() }
+|     if (outSum + 10 > first.limit10()) { outSum = outSum * second.weight10() + first.bias10() }
+|     if (outSum + 11 > first.limit11()) { outSum = outSum * second.weight11() + first.bias11() }
+|     if (outSum + 12 > first.limit12()) { outSum = outSum * second.weight12() + first.bias12() }
+|     if (outSum + 13 > first.limit13()) { outSum = outSum * second.weight13() + first.bias13() }
+|     if (outSum + 14 > first.limit14()) { outSum = outSum * second.weight14() + first.bias14() }
+|     if (outSum + 15 > first.limit15()) { outSum = outSum * second.weight15() + first.bias15() }
+|     return outSum.clampRange(first.minVal(), second.maxVal())
+| }
+label same
+exit 0
+file app/Calc.kt kotlin production lines 40 tokens 966
+  function ::computeAlpha lines 2-20 statements 32 tokens 466 weight 451 body c498dc7447a2
+  function ::computeBeta lines 22-40 statements 32 tokens 466 weight 451 body c498dc7447a2
+
+== clone detection resists local renaming (swift-Sources/Core/Calc.swift-initial_src5-clone_suffix5)
++ Sources/Core/Calc.swift
+| func computeAlpha(lhs: State, rhs: State) -> Int {
+|     var total = lhs.scaleFactor() + rhs.offsetBias()
+|     if total + 1 > lhs.limit1() { total = total * rhs.weight1() + lhs.bias1() }
+|     if total + 2 > lhs.limit2() { total = total * rhs.weight2() + lhs.bias2() }
+|     if total + 3 > lhs.limit3() { total = total * rhs.weight3() + lhs.bias3() }
+|     if total + 4 > lhs.limit4() { total = total * rhs.weight4() + lhs.bias4() }
+|     if total + 5 > lhs.limit5() { total = total * rhs.weight5() + lhs.bias5() }
+|     if total + 6 > lhs.limit6() { total = total * rhs.weight6() + lhs.bias6() }
+|     if total + 7 > lhs.limit7() { total = total * rhs.weight7() + lhs.bias7() }
+|     if total + 8 > lhs.limit8() { total = total * rhs.weight8() + lhs.bias8() }
+|     if total + 9 > lhs.limit9() { total = total * rhs.weight9() + lhs.bias9() }
+|     if total + 10 > lhs.limit10() { total = total * rhs.weight10() + lhs.bias10() }
+|     if total + 11 > lhs.limit11() { total = total * rhs.weight11() + lhs.bias11() }
+|     if total + 12 > lhs.limit12() { total = total * rhs.weight12() + lhs.bias12() }
+|     if total + 13 > lhs.limit13() { total = total * rhs.weight13() + lhs.bias13() }
+|     if total + 14 > lhs.limit14() { total = total * rhs.weight14() + lhs.bias14() }
+|     if total + 15 > lhs.limit15() { total = total * rhs.weight15() + lhs.bias15() }
+|     return total.clampRange(lhs.minVal(), rhs.maxVal())
+| }
+label same
+exit 0
+file Sources/Core/Calc.swift swift production lines 19 tokens 451
+  function ::computeAlpha lines 1-19 statements 32 tokens 436 weight 421 body 405bc159391b
+
+== clone detection resists local renaming (swift-Sources/Core/Calc.swift-initial_src5-clone_suffix5), text 2
++ Sources/Core/Calc.swift
+| func computeAlpha(lhs: State, rhs: State) -> Int {
+|     var total = lhs.scaleFactor() + rhs.offsetBias()
+|     if total + 1 > lhs.limit1() { total = total * rhs.weight1() + lhs.bias1() }
+|     if total + 2 > lhs.limit2() { total = total * rhs.weight2() + lhs.bias2() }
+|     if total + 3 > lhs.limit3() { total = total * rhs.weight3() + lhs.bias3() }
+|     if total + 4 > lhs.limit4() { total = total * rhs.weight4() + lhs.bias4() }
+|     if total + 5 > lhs.limit5() { total = total * rhs.weight5() + lhs.bias5() }
+|     if total + 6 > lhs.limit6() { total = total * rhs.weight6() + lhs.bias6() }
+|     if total + 7 > lhs.limit7() { total = total * rhs.weight7() + lhs.bias7() }
+|     if total + 8 > lhs.limit8() { total = total * rhs.weight8() + lhs.bias8() }
+|     if total + 9 > lhs.limit9() { total = total * rhs.weight9() + lhs.bias9() }
+|     if total + 10 > lhs.limit10() { total = total * rhs.weight10() + lhs.bias10() }
+|     if total + 11 > lhs.limit11() { total = total * rhs.weight11() + lhs.bias11() }
+|     if total + 12 > lhs.limit12() { total = total * rhs.weight12() + lhs.bias12() }
+|     if total + 13 > lhs.limit13() { total = total * rhs.weight13() + lhs.bias13() }
+|     if total + 14 > lhs.limit14() { total = total * rhs.weight14() + lhs.bias14() }
+|     if total + 15 > lhs.limit15() { total = total * rhs.weight15() + lhs.bias15() }
+|     return total.clampRange(lhs.minVal(), rhs.maxVal())
+| }
+|
+| func computeBeta(first: State, second: State) -> Int {
+|     var outSum = first.scaleFactor() + second.offsetBias()
+|     if outSum + 1 > first.limit1() { outSum = outSum * second.weight1() + first.bias1() }
+|     if outSum + 2 > first.limit2() { outSum = outSum * second.weight2() + first.bias2() }
+|     if outSum + 3 > first.limit3() { outSum = outSum * second.weight3() + first.bias3() }
+|     if outSum + 4 > first.limit4() { outSum = outSum * second.weight4() + first.bias4() }
+|     if outSum + 5 > first.limit5() { outSum = outSum * second.weight5() + first.bias5() }
+|     if outSum + 6 > first.limit6() { outSum = outSum * second.weight6() + first.bias6() }
+|     if outSum + 7 > first.limit7() { outSum = outSum * second.weight7() + first.bias7() }
+|     if outSum + 8 > first.limit8() { outSum = outSum * second.weight8() + first.bias8() }
+|     if outSum + 9 > first.limit9() { outSum = outSum * second.weight9() + first.bias9() }
+|     if outSum + 10 > first.limit10() { outSum = outSum * second.weight10() + first.bias10() }
+|     if outSum + 11 > first.limit11() { outSum = outSum * second.weight11() + first.bias11() }
+|     if outSum + 12 > first.limit12() { outSum = outSum * second.weight12() + first.bias12() }
+|     if outSum + 13 > first.limit13() { outSum = outSum * second.weight13() + first.bias13() }
+|     if outSum + 14 > first.limit14() { outSum = outSum * second.weight14() + first.bias14() }
+|     if outSum + 15 > first.limit15() { outSum = outSum * second.weight15() + first.bias15() }
+|     return outSum.clampRange(first.minVal(), second.maxVal())
+| }
+label same
+exit 0
+file Sources/Core/Calc.swift swift production lines 39 tokens 902
+  function ::computeAlpha lines 1-19 statements 32 tokens 436 weight 421 body 405bc159391b
+  function ::computeBeta lines 21-39 statements 32 tokens 436 weight 421 body 405bc159391b
+
+== kotlin bodiless declarations receivers and expression boundaries
++ App.kt
+|
+| data class PushPromise<T>(val value: T)
+| class MainActivity2 : MainActivity()
+| fun interface Callback {
+|     fun pending(): Result
+|     @Override fun run() { execute() }
+| }
+| enum class Status { OK; fun label() = name }
+| val mapping = Boolean::class to BOOLEAN
+| fun any() { visit() }
+| class MockResponse {
+|     fun <T> Receiver<T>.init(x: T): Result =
+|         build(x)
+|             .apply { publish(x) }
+|     fun ((Int) -> Result).cached() = cache!!
+|     private val next = 1
+|     fun done() = next
+| }
+| expect fun future(): Result
+| fun eof() { finish() }
+label same
+exit 0
+file App.kt kotlin production lines 20 tokens 147
+  function ::Callback::run lines 6-6 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::MockResponse::cached lines 15-20 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::MockResponse::done lines 17-20 statements 0 tokens 1 weight 0 body e3b0c44298fc
+  function ::MockResponse::init lines 12-14 statements 0 tokens 12 weight 0 body e3b0c44298fc
+  function ::Status::label lines 8-8 statements 0 tokens 1 weight 0 body e3b0c44298fc
+  function ::any lines 10-10 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::eof lines 20-20 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== kotlin multiline headers and expression boundaries (annotated-constructor)
++ App.kt [no-newline]
+| class Repo
+|  @app.Inject("db")
+|  private constructor(private val db: Db) { fun load() = db.load() }
+label same
+exit 0
+file App.kt kotlin production lines 3 tokens 30
+  function ::Repo::load lines 3-3 statements 1 tokens 5 weight 5 body 3f77be23c889
+
+== kotlin multiline headers and expression boundaries (annotated-function-types)
++ App.kt [no-newline]
+| fun content(): @Composable () -> Unit { work() }
+| fun wild(): () -> @A Unit { work() }
+|  fun next() = 1
+label same
+exit 0
+file App.kt kotlin production lines 3 tokens 38
+  function ::content lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::next lines 3-3 statements 0 tokens 1 weight 0 body e3b0c44298fc
+  function ::wild lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== kotlin multiline headers and expression boundaries (annotated-return)
++ App.kt [no-newline]
+| fun f(): @A String = value()
+| fun g()=1
+label same
+exit 0
+file App.kt kotlin production lines 2 tokens 18
+  function ::f lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::g lines 2-2 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== kotlin multiline headers and expression boundaries (annotated-sibling)
++ App.kt [no-newline]
+| class A { fun cast(x: Any) = x as List<String>
+|  @Override fun kept() { work() } }
+label same
+exit 0
+file App.kt kotlin production lines 2 tokens 29
+  function ::A::cast lines 1-2 statements 1 tokens 6 weight 6 body 19cca959fbb3
+  function ::A::kept lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== kotlin multiline headers and expression boundaries (anonymous-function)
++ App.kt [no-newline]
+| val f = fun(x: Int): Int = x+1
+| fun anon()=1
+label same
+exit 0
+file App.kt kotlin production lines 2 tokens 21
+  function ::anon lines 2-2 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== kotlin multiline headers and expression boundaries (contextual-names)
++ App.kt [no-newline]
+| fun data(): String =
+|  value
+| fun value() = 1
+label same
+exit 0
+file App.kt kotlin production lines 3 tokens 14
+  function ::data lines 1-1 statements 0 tokens 1 weight 0 body e3b0c44298fc
+  function ::value lines 3-3 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== kotlin multiline headers and expression boundaries (generic-cast)
++ App.kt [no-newline]
+| class A { fun cast(x: Any) = x as List<String>
+|  private fun kept() { work() }
+|  override fun also() = 2 }
+label same
+exit 0
+file App.kt kotlin production lines 3 tokens 35
+  function ::A::also lines 3-3 statements 0 tokens 1 weight 0 body e3b0c44298fc
+  function ::A::cast lines 1-3 statements 1 tokens 6 weight 6 body 19cca959fbb3
+  function ::A::kept lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== kotlin multiline headers and expression boundaries (if-else)
++ App.kt [no-newline]
+| fun f(x: Boolean) = if(x)
+|  one()
+| else
+|  two()
+| fun g()=1
+label same
+exit 0
+file App.kt kotlin production lines 5 tokens 25
+  function ::f lines 1-1 statements 0 tokens 11 weight 0 body e3b0c44298fc
+  function ::g lines 5-5 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== kotlin multiline headers and expression boundaries (infix)
++ App.kt [no-newline]
+| fun flags() = READ or
+|  WRITE
+label same
+exit 0
+file App.kt kotlin production lines 2 tokens 8
+  function ::flags lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== kotlin multiline headers and expression boundaries (leading-colon)
++ App.kt [no-newline]
+| fun late()
+|  : Result { work() }
+label same
+exit 0
+file App.kt kotlin production lines 2 tokens 11
+  function ::late lines 1-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== kotlin multiline headers and expression boundaries (missing-expression-modified-sibling)
++ App.kt [no-newline]
+| class A { fun bad() =
+|  private fun good() = 1 }
+label same
+exit 0
+file App.kt kotlin production lines 2 tokens 16
+  function ::A::good lines 2-2 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== kotlin multiline headers and expression boundaries (missing-expression)
++ App.kt [no-newline]
+| fun f()=
+| fun g()=1
+label same
+exit 0
+file App.kt kotlin production lines 2 tokens 11
+  function ::g lines 2-2 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== kotlin multiline headers and expression boundaries (modified-sibling)
++ App.kt [no-newline]
+| fun cast(x: Any) = x as List<String>
+| private fun good() = 1
+label same
+exit 0
+file App.kt kotlin production lines 2 tokens 21
+  function ::cast lines 1-1 statements 1 tokens 6 weight 6 body 19cca959fbb3
+  function ::good lines 2-2 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== kotlin multiline headers and expression boundaries (object-body)
++ App.kt [no-newline]
+| fun f()=object: Runnable
+| {override fun run(){}}
+| fun g()=3
+label same
+exit 0
+file App.kt kotlin production lines 3 tokens 23
+  function ::f lines 1-2 statements 0 tokens 12 weight 0 body e3b0c44298fc
+  function ::g lines 3-3 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== kotlin multiline headers and expression boundaries (try-finally)
++ App.kt [no-newline]
+| fun f() = try
+|  { one() }
+|  finally
+|  { two() }
+|  fun g()=1
+label same
+exit 0
+file App.kt kotlin production lines 5 tokens 23
+  function ::f lines 1-2 statements 0 tokens 12 weight 0 body e3b0c44298fc
+  function ::g lines 5-5 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== kotlin multiline headers and expression boundaries (when-body)
++ App.kt [no-newline]
+| fun f(x: Int) = when (x)
+|  { else -> one() }
+|  fun g()=1
+label same
+exit 0
+file App.kt kotlin production lines 3 tokens 25
+  function ::f lines 1-2 statements 2 tokens 11 weight 10 body a971ca8af986
+  function ::g lines 3-3 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== kotlin multiline headers and expression boundaries (when-without-subject)
++ App.kt [no-newline]
+| fun f() = when
+|  { else -> one() }
+|  fun g()=1
+label same
+exit 0
+file App.kt kotlin production lines 3 tokens 19
+  function ::f lines 1-2 statements 1 tokens 8 weight 5 body 0028a50b3664
+  function ::g lines 3-3 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== kotlin receiver and multiline expression boundaries
++ main.kt
+|
+| fun list() = buildList
+| {
+|     add(1)
+| }
+| fun pair() = 1
+|     to 2
+| fun range() = 1 until
+|     9 downTo 4
+|     step 2
+| fun flags() = 1
+|     and 2
+|     or 4
+| fun cast(x: Any) = x as?
+|     String
+| fun @Anno("x") String.receiver() = length
+| fun functionType(): suspend @Composable () -> Unit = { run() }
+| class H {
+|     fun anonymous() = object : M
+|     constructor(x: Int) { setup(x) }
+|     fun sibling() = 17
+| }
+label same
+exit 0
+file main.kt kotlin production lines 22 tokens 115
+  function ::H::anonymous lines 19-20 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::H::sibling lines 21-21 statements 0 tokens 1 weight 0 body e3b0c44298fc
+  function ::cast lines 14-17 statements 0 tokens 4 weight 0 body e3b0c44298fc
+  function ::flags lines 11-17 statements 0 tokens 5 weight 0 body e3b0c44298fc
+  function ::functionType lines 17-17 statements 0 tokens 5 weight 0 body e3b0c44298fc
+  function ::list lines 2-5 statements 0 tokens 7 weight 0 body e3b0c44298fc
+  function ::pair lines 6-17 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::range lines 8-17 statements 0 tokens 7 weight 0 body e3b0c44298fc
+  function ::receiver lines 16-17 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== multiline clone declaration lines (Sources/Core/M.swift-\ public\ func f(\ x: Int) -> Int { return x }\ -declaratio)
++ Sources/Core/M.swift
+|
+| public
+| func f(
+|     x: Int) -> Int { return x }
+label same
+exit 0
+file Sources/Core/M.swift swift production lines 4 tokens 14
+  function ::f lines 3-4 statements 0 tokens 2 weight 0 body e3b0c44298fc
+
+== multiline clone declaration lines (app/M.kt-package app\ \ private\ fun f(\ x: Int): Int = x\ -declarations6)
++ app/M.kt
+| package app
+|
+| private
+| fun f(
+|     x: Int): Int = x
+label same
+exit 0
+file app/M.kt kotlin production lines 5 tokens 14
+  function ::f lines 4-4 statements 0 tokens 1 weight 0 body e3b0c44298fc
+
+== swift bodiless headers resume at the next declaration
++ App.swift
+|
+| import func Platform.available
+| public class Service {
+|     func run() { work() }
+| }
+| protocol Shape {
+|     func area() -> Double
+|     static var name: String { get }
+|     func draw()
+|     mutating func move() { work() }
+|     func pending()
+|     @Sendable func ready() { work() }
+| }
+| func eof() { work() }
+label same
+exit 0
+file App.swift swift production lines 14 tokens 75
+  function ::Service::run lines 4-4 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::Shape::move lines 10-10 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::Shape::ready lines 12-12 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::eof lines 14-14 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== swift class method modifier
++ App.swift [no-newline]
+| class C { class func make() { work() } }
+label same
+exit 0
+file App.swift swift production lines 1 tokens 14
+  function ::C::make lines 1-1 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== canonical suppressions across csharp kotlin and rust (mobile-src/A.kt-@`Suppress`(\"UNUSED\")\ fun f() {}\ -expected3)
++ src/A.kt
+| @`Suppress`("UNUSED")
+| fun f() {}
+label same
+exit 0
+file src/A.kt kotlin production lines 2 tokens 11
+  function ::f lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 1 @Suppress "\"UNUSED\"" kotlin:src
+
+== cycle edge sites and findings (kotlin-initial_files6-app/B.kt-package app.beta\ import app.alpha.fa\ fun fb() {)
++ app/A.kt
+|
+|
+| package app.alpha
+| import app.beta.fb
+| fun fa() { fb() }
+|
+| import app.beta.fb
++ app/B.kt
+|
+|
+|
+| package app.beta
+| import app.alpha.fa
+| fun fb() { fa() }
+label same
+exit 0
+file app/A.kt kotlin production lines 7 tokens 25
+  function ::fa lines 5-5 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  import graph kotlin:workspace app.alpha app.beta 4
+file app/B.kt kotlin production lines 6 tokens 19
+  function ::fb lines 6-6 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  import graph kotlin:workspace app.beta app.alpha 5
+
+== cycle edge sites and findings (swift-initial_files5-Sources/ModB/B.swift-import ModA\ func fb() {}\ -modules5)
++ Sources/ModA/A.swift
+|
+|
+| import ModB
+| func fa() {}
+|
+| import ModB
++ Sources/ModB/B.swift
+|
+|
+|
+| import ModA
+| func fb() {}
+label same
+exit 0
+file Sources/ModA/A.swift swift production lines 6 tokens 10
+  function ::fa lines 4-4 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  import graph swift:workspace ModA ModB 3
+file Sources/ModB/B.swift swift production lines 5 tokens 8
+  function ::fb lines 5-5 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  import graph swift:workspace ModB ModA 4
+
+== cycle ratchet and monotonic accept (kotlin-initial_files6-app/B.kt-package app.beta\ import app.alpha.fa\ fun fb() {)
++ app/A.kt
+| package app.alpha
+| import app.beta.fb
+| fun fa() { fb() }
++ app/B.kt
+| package app.beta
+| fun fb() {}
+label same
+exit 0
+file app/A.kt kotlin production lines 3 tokens 19
+  function ::fa lines 3-3 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  import graph kotlin:workspace app.alpha app.beta 2
+file app/B.kt kotlin production lines 2 tokens 10
+  function ::fb lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== cycle ratchet and monotonic accept (kotlin-initial_files6-app/B.kt-package app.beta\ import app.alpha.fa\ fun fb() {), text 2
++ app/A.kt
+| package app.alpha
+| import app.beta.fb
+| fun fa() { fb() }
++ app/B.kt
+| package app.beta
+| import app.alpha.fa
+| fun fb() { fa() }
+label same
+exit 0
+file app/A.kt kotlin production lines 3 tokens 19
+  function ::fa lines 3-3 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  import graph kotlin:workspace app.alpha app.beta 2
+file app/B.kt kotlin production lines 3 tokens 19
+  function ::fb lines 3-3 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  import graph kotlin:workspace app.beta app.alpha 2
+
+== cycle ratchet and monotonic accept (swift-initial_files5-Sources/ModB/B.swift-import ModA\ func fb() {}\)
++ Sources/ModA/A.swift
+| import ModB
+| func fa() {}
++ Sources/ModB/B.swift
+| func fb() {}
+label same
+exit 0
+file Sources/ModA/A.swift swift production lines 2 tokens 8
+  function ::fa lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  import graph swift:workspace ModA ModB 1
+file Sources/ModB/B.swift swift production lines 1 tokens 6
+  function ::fb lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== cycle ratchet and monotonic accept (swift-initial_files5-Sources/ModB/B.swift-import ModA\ func fb() {}\), text 2
++ Sources/ModA/A.swift
+| import ModB
+| func fa() {}
++ Sources/ModB/B.swift
+| import ModA
+| func fb() {}
+label same
+exit 0
+file Sources/ModA/A.swift swift production lines 2 tokens 8
+  function ::fa lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  import graph swift:workspace ModA ModB 1
+file Sources/ModB/B.swift swift production lines 2 tokens 8
+  function ::fb lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  import graph swift:workspace ModB ModA 1
+
+== suppression hits use directive lines (Sources/App/M.swift-/*\ * swiftlint:disable force_cast\ */\ -lines3)
++ Sources/App/M.swift
+| /*
+|  * swiftlint:disable force_cast
+|  */
+label same
+exit 0
+file Sources/App/M.swift swift production lines 3 tokens 0
+  suppression 2 swiftlint:disable force_cast swift:App
+
+== suppression ratchet across all languages (kotlin-app/M.kt-package app.core\ fun f(): Int { return 1 }\ -package app.core\ )
++ app/M.kt
+| package app.core
+| fun f(): Int { return 1 }
+label same
+exit 0
+file app/M.kt kotlin production lines 2 tokens 14
+  function ::f lines 2-2 statements 0 tokens 2 weight 0 body e3b0c44298fc
+
+== suppression ratchet across all languages (kotlin-app/M.kt-package app.core\ fun f(): Int { return 1 }\ -package app.core\ ), text 2
++ app/M.kt
+| package app.core
+| @Suppress("UNUSED")
+| fun f(): Int { return 1 }
+label same
+exit 0
+file app/M.kt kotlin production lines 3 tokens 19
+  function ::f lines 3-3 statements 0 tokens 2 weight 0 body e3b0c44298fc
+  suppression 2 @Suppress "\"UNUSED\"" kotlin:app
+
+== suppression ratchet across all languages (swift-Sources/App/M.swift-func f() -> Int { return 1 }\ -// swiftlint:disable fo)
++ Sources/App/M.swift
+| func f() -> Int { return 1 }
+label same
+exit 0
+file Sources/App/M.swift swift production lines 1 tokens 10
+  function ::f lines 1-1 statements 0 tokens 2 weight 0 body e3b0c44298fc
+
+== suppression ratchet across all languages (swift-Sources/App/M.swift-func f() -> Int { return 1 }\ -// swiftlint:disable fo), text 2
++ Sources/App/M.swift
+| // swiftlint:disable force_cast
+| func f() -> Int { return 1 }
+label same
+exit 0
+file Sources/App/M.swift swift production lines 2 tokens 10
+  function ::f lines 2-2 statements 0 tokens 2 weight 0 body e3b0c44298fc
+  suppression 1 swiftlint:disable force_cast swift:App
+
+== kotlin literal preserves function body (\"\"\"host: \"$x\"\"\"\")
++ src/Parser.kt
+| fun parse() { val `class` = """host: "$x""""; use(`class`) }
+| fun `fun`() {}
+label same
+exit 0
+file src/Parser.kt kotlin production lines 2 tokens 21
+  function ::`fun` lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::parse lines 1-1 statements 1 tokens 9 weight 5 body 7bc56cd4be39
+
+== kotlin literal preserves function body (\"bad: \\\\\"${sub(\ a,\ b,\ )}\\\\\"\")
++ src/Parser.kt
+| fun parse() { val `class` = "bad: \"${sub(
+|   a,
+|   b,
+| )}\""; use(`class`) }
+| fun `fun`() {}
+label same
+exit 0
+file src/Parser.kt kotlin production lines 5 tokens 21
+  function ::`fun` lines 5-5 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::parse lines 1-4 statements 0 tokens 9 weight 0 body e3b0c44298fc
+
+== kotlin literal preserves function body (\"outer ${sub(\"${x}\", \"\"\"raw } quote\"\"\"\", '}', { `}` }) /* /* } */ } */)
++ src/Parser.kt
+| fun parse() { val `class` = "outer ${sub("${x}", """raw } quote"""", '}', { `}` }) /* /* } */ } */ // }
+|     }"; use(`class`) }
+| fun `fun`() {}
+label same
+exit 0
+file src/Parser.kt kotlin production lines 3 tokens 21
+  function ::`fun` lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::parse lines 1-2 statements 0 tokens 9 weight 0 body e3b0c44298fc
+
+== kotlin suppression needs a balanced argument list
++ src/A.kt [no-newline]
+| @Suppress("A", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+| @Suppress(call("unclosed")
+label same
+exit 0
+file src/A.kt kotlin production lines 2 tokens 14
+  suppression 1 @Suppress "\"A\", \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" kotlin:src
+
+== mobile declaration operands after multiline comments (kotlin-package /*\ */ a\ import b.C-expected4)
++ src/A.kt [no-newline]
+| package /*
+| */ a
+| import b.C
++ src/B.kt [no-newline]
+| package b
+label same
+exit 0
+file src/A.kt kotlin production lines 3 tokens 6
+  import graph kotlin:workspace a b 3
+file src/B.kt kotlin production lines 1 tokens 2
+
+== mobile declaration operands after multiline comments (kotlin-package a\ import /*\ */ b.C-expected5)
++ src/A.kt [no-newline]
+| package a
+| import /*
+| */ b.C
++ src/B.kt [no-newline]
+| package b
+label same
+exit 0
+file src/A.kt kotlin production lines 3 tokens 6
+  import graph kotlin:workspace a b 2
+file src/B.kt kotlin production lines 1 tokens 2
+
+== mobile declaration operands after multiline comments (kotlin-package a\ import /*\ */\ b.C-expected6)
++ src/A.kt [no-newline]
+| package a
+| import /*
+| */
+| b.C
++ src/B.kt [no-newline]
+| package b
+label same
+exit 0
+file src/A.kt kotlin production lines 4 tokens 6
+file src/B.kt kotlin production lines 1 tokens 2
+
+== mobile declaration operands after multiline comments (swift-@_exported @testable import B-expected2)
++ Sources/A/A.swift [no-newline]
+| @_exported @testable import B
++ Sources/B/B.swift
+label same
+exit 0
+file Sources/A/A.swift swift production lines 1 tokens 6
+  import graph swift:workspace A B 1
+file Sources/B/B.swift swift production lines 0 tokens 0
+
+== mobile declaration operands after multiline comments (swift-import /*\ */ B-expected0)
++ Sources/A/A.swift [no-newline]
+| import /*
+| */ B
++ Sources/B/B.swift
+label same
+exit 0
+file Sources/A/A.swift swift production lines 2 tokens 2
+  import graph swift:workspace A B 1
+file Sources/B/B.swift swift production lines 0 tokens 0
+
+== mobile declaration operands after multiline comments (swift-import // /*\ B /* gap */-expected3)
++ Sources/A/A.swift [no-newline]
+| import // /*
+| B /* gap */
++ Sources/B/B.swift
+label same
+exit 0
+file Sources/A/A.swift swift production lines 2 tokens 2
+file Sources/B/B.swift swift production lines 0 tokens 0
+
+== mobile declaration operands after multiline comments (swift-import struct /*\ */ B.C-expected1)
++ Sources/A/A.swift [no-newline]
+| import struct /*
+| */ B.C
++ Sources/B/B.swift
+label same
+exit 0
+file Sources/A/A.swift swift production lines 2 tokens 5
+  import graph swift:workspace A B 1
+file Sources/B/B.swift swift production lines 0 tokens 0
+
+== mobile declarations and directives use the single lexed stream
++ Sources/A/A.swift
+| /*
+|  swiftlint:disable line_length
+|  /* nested */
+|  import B
+| */
+| let doc = """
+| import B
+| """
+| @testable import C
+| import struct D.Name
+| let x = 1; import B
++ Sources/B/B.swift
++ Sources/C/C.swift
++ Sources/D/D.swift
++ src/A.kt
+| /*
+| package fake
+| /* nested */
+| import b.Hidden
+| @Suppress("comment")
+| */
+| package a
+| val doc = """
+| import b.Hidden
+| @Suppress("string")
+| """
+| import c.sub.Kind as Alias
+| import d.*
+| val x = 1; import b.Hidden
+| @Suppress("A", "B")
+| @file:Suppress( "C)", make("D") )
++ src/B.kt [no-newline]
+| package b
++ src/C.kt [no-newline]
+| package c
++ src/CSub.kt [no-newline]
+| package c.sub
++ src/D.kt [no-newline]
+| package d
+label same
+decided: Swift reads an import behind a semicolon, and Kotlin refuses one behind a declaration
+# v0.18.0:   import graph kotlin:workspace a c.sub 12
+# v0.18.0:   import graph kotlin:workspace a d 13
+exit 0
+file Sources/A/A.swift swift production lines 11 tokens 20
+  import graph swift:workspace A B 11
+  import graph swift:workspace A C 9
+  import graph swift:workspace A D 10
+  suppression 2 swiftlint:disable line_length swift:A
+file Sources/B/B.swift swift production lines 0 tokens 0
+file Sources/C/C.swift swift production lines 0 tokens 0
+file Sources/D/D.swift swift production lines 0 tokens 0
+file src/A.kt kotlin production lines 16 tokens 46
+  suppression 15 @Suppress "\"A\", \"B\"" kotlin:a
+  suppression 16 @Suppress "\"C)\", make(\"D\")" kotlin:a
+file src/B.kt kotlin production lines 1 tokens 2
+file src/C.kt kotlin production lines 1 tokens 2
+file src/CSub.kt kotlin production lines 1 tokens 4
+file src/D.kt kotlin production lines 1 tokens 2
+
+== non cpp method and primary constructor bodies
++ src/Box.kt [no-newline]
+| class Box(val x: Int) { fun get() { return x } }
+label same
+exit 0
+file src/Box.kt kotlin production lines 1 tokens 18
+  function ::Box::get lines 1-1 statements 0 tokens 2 weight 0 body e3b0c44298fc

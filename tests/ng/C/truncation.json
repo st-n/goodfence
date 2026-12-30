@@ -1,0 +1,11 @@
+{
+  "seed": 20261214,
+  "python": "3.14.4 (main, Aug 20 2026, 10:41:58) [GCC 15.2.0]",
+  "extractor_sha256": "3e330cf43b342d207045baa0bb0a5b9468d46cc9e106e9a936e44fd851778abb",
+  "files": {
+    "sample65.ts": "f(){"
+  },
+  "field": "exit",
+  "oracle": "{\"detector_version\":\"goodfence/2\",\"file_count\":1,\"python_version\":\"3.14.4\",\"record\":\"header\",\"repo_mode\":\"team\",\"schema\":\"facts/1\"}\n{\"content_sha256\":\"b0a7fa7450ee09366264486f8f73cd46b49bb5e8cbabbd8fc9a3c4a9d9e091d9\",\"edges\":[],\"errors\":[],\"functions\":[{\"body_digest\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"body_tokens\":0,\"clone_weight\":0,\"end_line\":1,\"start_line\":1,\"statement_count\":0,\"symbol\":\"::f\"}],\"imports\":[],\"language\":\"jsts\",\"line_count\":1,\"path\":\"sample65.ts\",\"record\":\"file\",\"role\":\"production\",\"skips\":[],\"suppressions\":[],\"token_count\":4}\n",
+  "native": "\nthread '<unnamed>' (2862698) panicked at cfamily/extract.rs:1290:42:\nslice index starts at 4 but ends at 3\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+}

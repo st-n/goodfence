@@ -1,0 +1,1031 @@
+== clone location keeps colons in path (new)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ p/dir::unit.py
+|
+| # Declaration site
+|
+| def compute_alpha(lhs, rhs):
+|     total = lhs.scale_factor() + rhs.offset_bias()
+|     if total + 1 > lhs.limit_1():
+|         total = (total * rhs.weight_1()) + lhs.bias_1()
+|     if total + 2 > lhs.limit_2():
+|         total = (total * rhs.weight_2()) + lhs.bias_2()
+|     if total + 3 > lhs.limit_3():
+|         total = (total * rhs.weight_3()) + lhs.bias_3()
+|     if total + 4 > lhs.limit_4():
+|         total = (total * rhs.weight_4()) + lhs.bias_4()
+|     if total + 5 > lhs.limit_5():
+|         total = (total * rhs.weight_5()) + lhs.bias_5()
+|     if total + 6 > lhs.limit_6():
+|         total = (total * rhs.weight_6()) + lhs.bias_6()
+|     if total + 7 > lhs.limit_7():
+|         total = (total * rhs.weight_7()) + lhs.bias_7()
+|     if total + 8 > lhs.limit_8():
+|         total = (total * rhs.weight_8()) + lhs.bias_8()
+|     if total + 9 > lhs.limit_9():
+|         total = (total * rhs.weight_9()) + lhs.bias_9()
+|     if total + 10 > lhs.limit_10():
+|         total = (total * rhs.weight_10()) + lhs.bias_10()
+|     if total + 11 > lhs.limit_11():
+|         total = (total * rhs.weight_11()) + lhs.bias_11()
+|     if total + 12 > lhs.limit_12():
+|         total = (total * rhs.weight_12()) + lhs.bias_12()
+|     if total + 13 > lhs.limit_13():
+|         total = (total * rhs.weight_13()) + lhs.bias_13()
+|     if total + 14 > lhs.limit_14():
+|         total = (total * rhs.weight_14()) + lhs.bias_14()
+|     if total + 15 > lhs.limit_15():
+|         total = (total * rhs.weight_15()) + lhs.bias_15()
+|     return total.clamp_range(lhs.min_val(), rhs.max_val())
+|
+| def compute_beta(renamed_x, renamed_y):
+|     accum_out = renamed_x.scale_factor() + renamed_y.offset_bias()
+|     if accum_out + 1 > renamed_x.limit_1():
+|         accum_out = (accum_out * renamed_y.weight_1()) + renamed_x.bias_1()
+|     if accum_out + 2 > renamed_x.limit_2():
+|         accum_out = (accum_out * renamed_y.weight_2()) + renamed_x.bias_2()
+|     if accum_out + 3 > renamed_x.limit_3():
+|         accum_out = (accum_out * renamed_y.weight_3()) + renamed_x.bias_3()
+|     if accum_out + 4 > renamed_x.limit_4():
+|         accum_out = (accum_out * renamed_y.weight_4()) + renamed_x.bias_4()
+|     if accum_out + 5 > renamed_x.limit_5():
+|         accum_out = (accum_out * renamed_y.weight_5()) + renamed_x.bias_5()
+|     if accum_out + 6 > renamed_x.limit_6():
+|         accum_out = (accum_out * renamed_y.weight_6()) + renamed_x.bias_6()
+|     if accum_out + 7 > renamed_x.limit_7():
+|         accum_out = (accum_out * renamed_y.weight_7()) + renamed_x.bias_7()
+|     if accum_out + 8 > renamed_x.limit_8():
+|         accum_out = (accum_out * renamed_y.weight_8()) + renamed_x.bias_8()
+|     if accum_out + 9 > renamed_x.limit_9():
+|         accum_out = (accum_out * renamed_y.weight_9()) + renamed_x.bias_9()
+|     if accum_out + 10 > renamed_x.limit_10():
+|         accum_out = (accum_out * renamed_y.weight_10()) + renamed_x.bias_10()
+|     if accum_out + 11 > renamed_x.limit_11():
+|         accum_out = (accum_out * renamed_y.weight_11()) + renamed_x.bias_11()
+|     if accum_out + 12 > renamed_x.limit_12():
+|         accum_out = (accum_out * renamed_y.weight_12()) + renamed_x.bias_12()
+|     if accum_out + 13 > renamed_x.limit_13():
+|         accum_out = (accum_out * renamed_y.weight_13()) + renamed_x.bias_13()
+|     if accum_out + 14 > renamed_x.limit_14():
+|         accum_out = (accum_out * renamed_y.weight_14()) + renamed_x.bias_14()
+|     if accum_out + 15 > renamed_x.limit_15():
+|         accum_out = (accum_out * renamed_y.weight_15()) + renamed_x.bias_15()
+|     return accum_out.clamp_range(renamed_x.min_val(), renamed_y.max_val())
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: exit 2 (nonportable name)
+exit 1
+HARD FAIL goodfence-clone-new p/dir::unit.py:4 copies python +2
+HARD FAIL goodfence-entry-unreadable p/dir::unit.py:1 some systems cannot store its name: rename it
+
+== clone location keeps colons in path (grown)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ p/dir::unit.py
+|
+| # Declaration site
+|
+| def compute_alpha(lhs, rhs):
+|     total = lhs.scale_factor() + rhs.offset_bias()
+|     if total + 1 > lhs.limit_1():
+|         total = (total * rhs.weight_1()) + lhs.bias_1()
+|     if total + 2 > lhs.limit_2():
+|         total = (total * rhs.weight_2()) + lhs.bias_2()
+|     if total + 3 > lhs.limit_3():
+|         total = (total * rhs.weight_3()) + lhs.bias_3()
+|     if total + 4 > lhs.limit_4():
+|         total = (total * rhs.weight_4()) + lhs.bias_4()
+|     if total + 5 > lhs.limit_5():
+|         total = (total * rhs.weight_5()) + lhs.bias_5()
+|     if total + 6 > lhs.limit_6():
+|         total = (total * rhs.weight_6()) + lhs.bias_6()
+|     if total + 7 > lhs.limit_7():
+|         total = (total * rhs.weight_7()) + lhs.bias_7()
+|     if total + 8 > lhs.limit_8():
+|         total = (total * rhs.weight_8()) + lhs.bias_8()
+|     if total + 9 > lhs.limit_9():
+|         total = (total * rhs.weight_9()) + lhs.bias_9()
+|     if total + 10 > lhs.limit_10():
+|         total = (total * rhs.weight_10()) + lhs.bias_10()
+|     if total + 11 > lhs.limit_11():
+|         total = (total * rhs.weight_11()) + lhs.bias_11()
+|     if total + 12 > lhs.limit_12():
+|         total = (total * rhs.weight_12()) + lhs.bias_12()
+|     if total + 13 > lhs.limit_13():
+|         total = (total * rhs.weight_13()) + lhs.bias_13()
+|     if total + 14 > lhs.limit_14():
+|         total = (total * rhs.weight_14()) + lhs.bias_14()
+|     if total + 15 > lhs.limit_15():
+|         total = (total * rhs.weight_15()) + lhs.bias_15()
+|     return total.clamp_range(lhs.min_val(), rhs.max_val())
+|
+| def compute_beta(renamed_x, renamed_y):
+|     accum_out = renamed_x.scale_factor() + renamed_y.offset_bias()
+|     if accum_out + 1 > renamed_x.limit_1():
+|         accum_out = (accum_out * renamed_y.weight_1()) + renamed_x.bias_1()
+|     if accum_out + 2 > renamed_x.limit_2():
+|         accum_out = (accum_out * renamed_y.weight_2()) + renamed_x.bias_2()
+|     if accum_out + 3 > renamed_x.limit_3():
+|         accum_out = (accum_out * renamed_y.weight_3()) + renamed_x.bias_3()
+|     if accum_out + 4 > renamed_x.limit_4():
+|         accum_out = (accum_out * renamed_y.weight_4()) + renamed_x.bias_4()
+|     if accum_out + 5 > renamed_x.limit_5():
+|         accum_out = (accum_out * renamed_y.weight_5()) + renamed_x.bias_5()
+|     if accum_out + 6 > renamed_x.limit_6():
+|         accum_out = (accum_out * renamed_y.weight_6()) + renamed_x.bias_6()
+|     if accum_out + 7 > renamed_x.limit_7():
+|         accum_out = (accum_out * renamed_y.weight_7()) + renamed_x.bias_7()
+|     if accum_out + 8 > renamed_x.limit_8():
+|         accum_out = (accum_out * renamed_y.weight_8()) + renamed_x.bias_8()
+|     if accum_out + 9 > renamed_x.limit_9():
+|         accum_out = (accum_out * renamed_y.weight_9()) + renamed_x.bias_9()
+|     if accum_out + 10 > renamed_x.limit_10():
+|         accum_out = (accum_out * renamed_y.weight_10()) + renamed_x.bias_10()
+|     if accum_out + 11 > renamed_x.limit_11():
+|         accum_out = (accum_out * renamed_y.weight_11()) + renamed_x.bias_11()
+|     if accum_out + 12 > renamed_x.limit_12():
+|         accum_out = (accum_out * renamed_y.weight_12()) + renamed_x.bias_12()
+|     if accum_out + 13 > renamed_x.limit_13():
+|         accum_out = (accum_out * renamed_y.weight_13()) + renamed_x.bias_13()
+|     if accum_out + 14 > renamed_x.limit_14():
+|         accum_out = (accum_out * renamed_y.weight_14()) + renamed_x.bias_14()
+|     if accum_out + 15 > renamed_x.limit_15():
+|         accum_out = (accum_out * renamed_y.weight_15()) + renamed_x.bias_15()
+|     return accum_out.clamp_range(renamed_x.min_val(), renamed_y.max_val())
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: exit 2 (nonportable name)
+exit 1
+HARD FAIL goodfence-clone-new p/dir::unit.py:4 copies python +2
+HARD FAIL goodfence-entry-unreadable p/dir::unit.py:1 some systems cannot store its name: rename it
+
+== clone detection resists local renaming (rust-crates/demo/src/lib.rs-initial_src0-clone_suffix0)
+source: v0.18.0
+-- commit 1
++ crates/demo/src/lib.rs
+| pub fn compute_alpha(lhs: &State, rhs: &State) -> i64 {
+|     let mut total: i64 = lhs.scale_factor() + rhs.offset_bias();
+|     if total.wrapping_add(1) > lhs.limit_1() { total = total.saturating_mul(rhs.weight_1()) + lhs.bias_1(); }
+|     if total.wrapping_add(2) > lhs.limit_2() { total = total.saturating_mul(rhs.weight_2()) + lhs.bias_2(); }
+|     if total.wrapping_add(3) > lhs.limit_3() { total = total.saturating_mul(rhs.weight_3()) + lhs.bias_3(); }
+|     if total.wrapping_add(4) > lhs.limit_4() { total = total.saturating_mul(rhs.weight_4()) + lhs.bias_4(); }
+|     if total.wrapping_add(5) > lhs.limit_5() { total = total.saturating_mul(rhs.weight_5()) + lhs.bias_5(); }
+|     if total.wrapping_add(6) > lhs.limit_6() { total = total.saturating_mul(rhs.weight_6()) + lhs.bias_6(); }
+|     if total.wrapping_add(7) > lhs.limit_7() { total = total.saturating_mul(rhs.weight_7()) + lhs.bias_7(); }
+|     if total.wrapping_add(8) > lhs.limit_8() { total = total.saturating_mul(rhs.weight_8()) + lhs.bias_8(); }
+|     if total.wrapping_add(9) > lhs.limit_9() { total = total.saturating_mul(rhs.weight_9()) + lhs.bias_9(); }
+|     if total.wrapping_add(10) > lhs.limit_10() { total = total.saturating_mul(rhs.weight_10()) + lhs.bias_10(); }
+|     if total.wrapping_add(11) > lhs.limit_11() { total = total.saturating_mul(rhs.weight_11()) + lhs.bias_11(); }
+|     if total.wrapping_add(12) > lhs.limit_12() { total = total.saturating_mul(rhs.weight_12()) + lhs.bias_12(); }
+|     if total.wrapping_add(13) > lhs.limit_13() { total = total.saturating_mul(rhs.weight_13()) + lhs.bias_13(); }
+|     if total.wrapping_add(14) > lhs.limit_14() { total = total.saturating_mul(rhs.weight_14()) + lhs.bias_14(); }
+|     if total.wrapping_add(15) > lhs.limit_15() { total = total.saturating_mul(rhs.weight_15()) + lhs.bias_15(); }
+|     total.clamp_range(lhs.min_val(), rhs.max_val())
+| }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+exit 0
+
+== clone detection resists local renaming (rust-crates/demo/src/lib.rs-initial_src0-clone_suffix0), state 2
+source: v0.18.0
+-- commit 1
++ crates/demo/src/lib.rs
+| pub fn compute_alpha(lhs: &State, rhs: &State) -> i64 {
+|     let mut total: i64 = lhs.scale_factor() + rhs.offset_bias();
+|     if total.wrapping_add(1) > lhs.limit_1() { total = total.saturating_mul(rhs.weight_1()) + lhs.bias_1(); }
+|     if total.wrapping_add(2) > lhs.limit_2() { total = total.saturating_mul(rhs.weight_2()) + lhs.bias_2(); }
+|     if total.wrapping_add(3) > lhs.limit_3() { total = total.saturating_mul(rhs.weight_3()) + lhs.bias_3(); }
+|     if total.wrapping_add(4) > lhs.limit_4() { total = total.saturating_mul(rhs.weight_4()) + lhs.bias_4(); }
+|     if total.wrapping_add(5) > lhs.limit_5() { total = total.saturating_mul(rhs.weight_5()) + lhs.bias_5(); }
+|     if total.wrapping_add(6) > lhs.limit_6() { total = total.saturating_mul(rhs.weight_6()) + lhs.bias_6(); }
+|     if total.wrapping_add(7) > lhs.limit_7() { total = total.saturating_mul(rhs.weight_7()) + lhs.bias_7(); }
+|     if total.wrapping_add(8) > lhs.limit_8() { total = total.saturating_mul(rhs.weight_8()) + lhs.bias_8(); }
+|     if total.wrapping_add(9) > lhs.limit_9() { total = total.saturating_mul(rhs.weight_9()) + lhs.bias_9(); }
+|     if total.wrapping_add(10) > lhs.limit_10() { total = total.saturating_mul(rhs.weight_10()) + lhs.bias_10(); }
+|     if total.wrapping_add(11) > lhs.limit_11() { total = total.saturating_mul(rhs.weight_11()) + lhs.bias_11(); }
+|     if total.wrapping_add(12) > lhs.limit_12() { total = total.saturating_mul(rhs.weight_12()) + lhs.bias_12(); }
+|     if total.wrapping_add(13) > lhs.limit_13() { total = total.saturating_mul(rhs.weight_13()) + lhs.bias_13(); }
+|     if total.wrapping_add(14) > lhs.limit_14() { total = total.saturating_mul(rhs.weight_14()) + lhs.bias_14(); }
+|     if total.wrapping_add(15) > lhs.limit_15() { total = total.saturating_mul(rhs.weight_15()) + lhs.bias_15(); }
+|     total.clamp_range(lhs.min_val(), rhs.max_val())
+| }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ crates/demo/src/lib.rs
+| pub fn compute_alpha(lhs: &State, rhs: &State) -> i64 {
+|     let mut total: i64 = lhs.scale_factor() + rhs.offset_bias();
+|     if total.wrapping_add(1) > lhs.limit_1() { total = total.saturating_mul(rhs.weight_1()) + lhs.bias_1(); }
+|     if total.wrapping_add(2) > lhs.limit_2() { total = total.saturating_mul(rhs.weight_2()) + lhs.bias_2(); }
+|     if total.wrapping_add(3) > lhs.limit_3() { total = total.saturating_mul(rhs.weight_3()) + lhs.bias_3(); }
+|     if total.wrapping_add(4) > lhs.limit_4() { total = total.saturating_mul(rhs.weight_4()) + lhs.bias_4(); }
+|     if total.wrapping_add(5) > lhs.limit_5() { total = total.saturating_mul(rhs.weight_5()) + lhs.bias_5(); }
+|     if total.wrapping_add(6) > lhs.limit_6() { total = total.saturating_mul(rhs.weight_6()) + lhs.bias_6(); }
+|     if total.wrapping_add(7) > lhs.limit_7() { total = total.saturating_mul(rhs.weight_7()) + lhs.bias_7(); }
+|     if total.wrapping_add(8) > lhs.limit_8() { total = total.saturating_mul(rhs.weight_8()) + lhs.bias_8(); }
+|     if total.wrapping_add(9) > lhs.limit_9() { total = total.saturating_mul(rhs.weight_9()) + lhs.bias_9(); }
+|     if total.wrapping_add(10) > lhs.limit_10() { total = total.saturating_mul(rhs.weight_10()) + lhs.bias_10(); }
+|     if total.wrapping_add(11) > lhs.limit_11() { total = total.saturating_mul(rhs.weight_11()) + lhs.bias_11(); }
+|     if total.wrapping_add(12) > lhs.limit_12() { total = total.saturating_mul(rhs.weight_12()) + lhs.bias_12(); }
+|     if total.wrapping_add(13) > lhs.limit_13() { total = total.saturating_mul(rhs.weight_13()) + lhs.bias_13(); }
+|     if total.wrapping_add(14) > lhs.limit_14() { total = total.saturating_mul(rhs.weight_14()) + lhs.bias_14(); }
+|     if total.wrapping_add(15) > lhs.limit_15() { total = total.saturating_mul(rhs.weight_15()) + lhs.bias_15(); }
+|     total.clamp_range(lhs.min_val(), rhs.max_val())
+| }
+|
+| pub fn compute_beta(p1: &State, p2: &State) -> i64 {
+|     let mut result_val: i64 = p1.scale_factor() + p2.offset_bias();
+|     if result_val.wrapping_add(1) > p1.limit_1() { result_val = result_val.saturating_mul(p2.weight_1()) + p1.bias_1(); }
+|     if result_val.wrapping_add(2) > p1.limit_2() { result_val = result_val.saturating_mul(p2.weight_2()) + p1.bias_2(); }
+|     if result_val.wrapping_add(3) > p1.limit_3() { result_val = result_val.saturating_mul(p2.weight_3()) + p1.bias_3(); }
+|     if result_val.wrapping_add(4) > p1.limit_4() { result_val = result_val.saturating_mul(p2.weight_4()) + p1.bias_4(); }
+|     if result_val.wrapping_add(5) > p1.limit_5() { result_val = result_val.saturating_mul(p2.weight_5()) + p1.bias_5(); }
+|     if result_val.wrapping_add(6) > p1.limit_6() { result_val = result_val.saturating_mul(p2.weight_6()) + p1.bias_6(); }
+|     if result_val.wrapping_add(7) > p1.limit_7() { result_val = result_val.saturating_mul(p2.weight_7()) + p1.bias_7(); }
+|     if result_val.wrapping_add(8) > p1.limit_8() { result_val = result_val.saturating_mul(p2.weight_8()) + p1.bias_8(); }
+|     if result_val.wrapping_add(9) > p1.limit_9() { result_val = result_val.saturating_mul(p2.weight_9()) + p1.bias_9(); }
+|     if result_val.wrapping_add(10) > p1.limit_10() { result_val = result_val.saturating_mul(p2.weight_10()) + p1.bias_10(); }
+|     if result_val.wrapping_add(11) > p1.limit_11() { result_val = result_val.saturating_mul(p2.weight_11()) + p1.bias_11(); }
+|     if result_val.wrapping_add(12) > p1.limit_12() { result_val = result_val.saturating_mul(p2.weight_12()) + p1.bias_12(); }
+|     if result_val.wrapping_add(13) > p1.limit_13() { result_val = result_val.saturating_mul(p2.weight_13()) + p1.bias_13(); }
+|     if result_val.wrapping_add(14) > p1.limit_14() { result_val = result_val.saturating_mul(p2.weight_14()) + p1.bias_14(); }
+|     if result_val.wrapping_add(15) > p1.limit_15() { result_val = result_val.saturating_mul(p2.weight_15()) + p1.bias_15(); }
+|     result_val.clamp_range(p1.min_val(), p2.max_val())
+| }
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-clone-new crates/demo/src/lib.rs:1 cf-a931e778
+exit 1
+HARD FAIL goodfence-clone-new crates/demo/src/lib.rs:21 copies rust +2
+
+== clone detection resists local renaming (python-pkg/calc.py-initial_src1-clone_suffix1)
+source: v0.18.0
+-- commit 1
++ pkg/calc.py
+| def compute_alpha(lhs, rhs):
+|     total = lhs.scale_factor() + rhs.offset_bias()
+|     if total + 1 > lhs.limit_1():
+|         total = (total * rhs.weight_1()) + lhs.bias_1()
+|     if total + 2 > lhs.limit_2():
+|         total = (total * rhs.weight_2()) + lhs.bias_2()
+|     if total + 3 > lhs.limit_3():
+|         total = (total * rhs.weight_3()) + lhs.bias_3()
+|     if total + 4 > lhs.limit_4():
+|         total = (total * rhs.weight_4()) + lhs.bias_4()
+|     if total + 5 > lhs.limit_5():
+|         total = (total * rhs.weight_5()) + lhs.bias_5()
+|     if total + 6 > lhs.limit_6():
+|         total = (total * rhs.weight_6()) + lhs.bias_6()
+|     if total + 7 > lhs.limit_7():
+|         total = (total * rhs.weight_7()) + lhs.bias_7()
+|     if total + 8 > lhs.limit_8():
+|         total = (total * rhs.weight_8()) + lhs.bias_8()
+|     if total + 9 > lhs.limit_9():
+|         total = (total * rhs.weight_9()) + lhs.bias_9()
+|     if total + 10 > lhs.limit_10():
+|         total = (total * rhs.weight_10()) + lhs.bias_10()
+|     if total + 11 > lhs.limit_11():
+|         total = (total * rhs.weight_11()) + lhs.bias_11()
+|     if total + 12 > lhs.limit_12():
+|         total = (total * rhs.weight_12()) + lhs.bias_12()
+|     if total + 13 > lhs.limit_13():
+|         total = (total * rhs.weight_13()) + lhs.bias_13()
+|     if total + 14 > lhs.limit_14():
+|         total = (total * rhs.weight_14()) + lhs.bias_14()
+|     if total + 15 > lhs.limit_15():
+|         total = (total * rhs.weight_15()) + lhs.bias_15()
+|     return total.clamp_range(lhs.min_val(), rhs.max_val())
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+exit 0
+
+== clone detection resists local renaming (python-pkg/calc.py-initial_src1-clone_suffix1), state 2
+source: v0.18.0
+-- commit 1
++ pkg/calc.py
+| def compute_alpha(lhs, rhs):
+|     total = lhs.scale_factor() + rhs.offset_bias()
+|     if total + 1 > lhs.limit_1():
+|         total = (total * rhs.weight_1()) + lhs.bias_1()
+|     if total + 2 > lhs.limit_2():
+|         total = (total * rhs.weight_2()) + lhs.bias_2()
+|     if total + 3 > lhs.limit_3():
+|         total = (total * rhs.weight_3()) + lhs.bias_3()
+|     if total + 4 > lhs.limit_4():
+|         total = (total * rhs.weight_4()) + lhs.bias_4()
+|     if total + 5 > lhs.limit_5():
+|         total = (total * rhs.weight_5()) + lhs.bias_5()
+|     if total + 6 > lhs.limit_6():
+|         total = (total * rhs.weight_6()) + lhs.bias_6()
+|     if total + 7 > lhs.limit_7():
+|         total = (total * rhs.weight_7()) + lhs.bias_7()
+|     if total + 8 > lhs.limit_8():
+|         total = (total * rhs.weight_8()) + lhs.bias_8()
+|     if total + 9 > lhs.limit_9():
+|         total = (total * rhs.weight_9()) + lhs.bias_9()
+|     if total + 10 > lhs.limit_10():
+|         total = (total * rhs.weight_10()) + lhs.bias_10()
+|     if total + 11 > lhs.limit_11():
+|         total = (total * rhs.weight_11()) + lhs.bias_11()
+|     if total + 12 > lhs.limit_12():
+|         total = (total * rhs.weight_12()) + lhs.bias_12()
+|     if total + 13 > lhs.limit_13():
+|         total = (total * rhs.weight_13()) + lhs.bias_13()
+|     if total + 14 > lhs.limit_14():
+|         total = (total * rhs.weight_14()) + lhs.bias_14()
+|     if total + 15 > lhs.limit_15():
+|         total = (total * rhs.weight_15()) + lhs.bias_15()
+|     return total.clamp_range(lhs.min_val(), rhs.max_val())
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ pkg/calc.py
+| def compute_alpha(lhs, rhs):
+|     total = lhs.scale_factor() + rhs.offset_bias()
+|     if total + 1 > lhs.limit_1():
+|         total = (total * rhs.weight_1()) + lhs.bias_1()
+|     if total + 2 > lhs.limit_2():
+|         total = (total * rhs.weight_2()) + lhs.bias_2()
+|     if total + 3 > lhs.limit_3():
+|         total = (total * rhs.weight_3()) + lhs.bias_3()
+|     if total + 4 > lhs.limit_4():
+|         total = (total * rhs.weight_4()) + lhs.bias_4()
+|     if total + 5 > lhs.limit_5():
+|         total = (total * rhs.weight_5()) + lhs.bias_5()
+|     if total + 6 > lhs.limit_6():
+|         total = (total * rhs.weight_6()) + lhs.bias_6()
+|     if total + 7 > lhs.limit_7():
+|         total = (total * rhs.weight_7()) + lhs.bias_7()
+|     if total + 8 > lhs.limit_8():
+|         total = (total * rhs.weight_8()) + lhs.bias_8()
+|     if total + 9 > lhs.limit_9():
+|         total = (total * rhs.weight_9()) + lhs.bias_9()
+|     if total + 10 > lhs.limit_10():
+|         total = (total * rhs.weight_10()) + lhs.bias_10()
+|     if total + 11 > lhs.limit_11():
+|         total = (total * rhs.weight_11()) + lhs.bias_11()
+|     if total + 12 > lhs.limit_12():
+|         total = (total * rhs.weight_12()) + lhs.bias_12()
+|     if total + 13 > lhs.limit_13():
+|         total = (total * rhs.weight_13()) + lhs.bias_13()
+|     if total + 14 > lhs.limit_14():
+|         total = (total * rhs.weight_14()) + lhs.bias_14()
+|     if total + 15 > lhs.limit_15():
+|         total = (total * rhs.weight_15()) + lhs.bias_15()
+|     return total.clamp_range(lhs.min_val(), rhs.max_val())
+|
+| def compute_beta(renamed_x, renamed_y):
+|     accum_out = renamed_x.scale_factor() + renamed_y.offset_bias()
+|     if accum_out + 1 > renamed_x.limit_1():
+|         accum_out = (accum_out * renamed_y.weight_1()) + renamed_x.bias_1()
+|     if accum_out + 2 > renamed_x.limit_2():
+|         accum_out = (accum_out * renamed_y.weight_2()) + renamed_x.bias_2()
+|     if accum_out + 3 > renamed_x.limit_3():
+|         accum_out = (accum_out * renamed_y.weight_3()) + renamed_x.bias_3()
+|     if accum_out + 4 > renamed_x.limit_4():
+|         accum_out = (accum_out * renamed_y.weight_4()) + renamed_x.bias_4()
+|     if accum_out + 5 > renamed_x.limit_5():
+|         accum_out = (accum_out * renamed_y.weight_5()) + renamed_x.bias_5()
+|     if accum_out + 6 > renamed_x.limit_6():
+|         accum_out = (accum_out * renamed_y.weight_6()) + renamed_x.bias_6()
+|     if accum_out + 7 > renamed_x.limit_7():
+|         accum_out = (accum_out * renamed_y.weight_7()) + renamed_x.bias_7()
+|     if accum_out + 8 > renamed_x.limit_8():
+|         accum_out = (accum_out * renamed_y.weight_8()) + renamed_x.bias_8()
+|     if accum_out + 9 > renamed_x.limit_9():
+|         accum_out = (accum_out * renamed_y.weight_9()) + renamed_x.bias_9()
+|     if accum_out + 10 > renamed_x.limit_10():
+|         accum_out = (accum_out * renamed_y.weight_10()) + renamed_x.bias_10()
+|     if accum_out + 11 > renamed_x.limit_11():
+|         accum_out = (accum_out * renamed_y.weight_11()) + renamed_x.bias_11()
+|     if accum_out + 12 > renamed_x.limit_12():
+|         accum_out = (accum_out * renamed_y.weight_12()) + renamed_x.bias_12()
+|     if accum_out + 13 > renamed_x.limit_13():
+|         accum_out = (accum_out * renamed_y.weight_13()) + renamed_x.bias_13()
+|     if accum_out + 14 > renamed_x.limit_14():
+|         accum_out = (accum_out * renamed_y.weight_14()) + renamed_x.bias_14()
+|     if accum_out + 15 > renamed_x.limit_15():
+|         accum_out = (accum_out * renamed_y.weight_15()) + renamed_x.bias_15()
+|     return accum_out.clamp_range(renamed_x.min_val(), renamed_y.max_val())
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-clone-new pkg/calc.py:1 cf-20f52b5e
+exit 1
+HARD FAIL goodfence-clone-new pkg/calc.py:35 copies python +2
+
+== clone detection resists local renaming (cpp-src/calc.cpp-initial_src2-clone_suffix2)
+source: v0.18.0
+-- commit 1
++ src/calc.cpp
+| long compute_alpha(State lhs, State rhs) {
+|     long total = lhs.scale_factor() + rhs.offset_bias();
+|     if (total + 1 > lhs.limit_1()) { total = total * rhs.weight_1() + lhs.bias_1(); }
+|     if (total + 2 > lhs.limit_2()) { total = total * rhs.weight_2() + lhs.bias_2(); }
+|     if (total + 3 > lhs.limit_3()) { total = total * rhs.weight_3() + lhs.bias_3(); }
+|     if (total + 4 > lhs.limit_4()) { total = total * rhs.weight_4() + lhs.bias_4(); }
+|     if (total + 5 > lhs.limit_5()) { total = total * rhs.weight_5() + lhs.bias_5(); }
+|     if (total + 6 > lhs.limit_6()) { total = total * rhs.weight_6() + lhs.bias_6(); }
+|     if (total + 7 > lhs.limit_7()) { total = total * rhs.weight_7() + lhs.bias_7(); }
+|     if (total + 8 > lhs.limit_8()) { total = total * rhs.weight_8() + lhs.bias_8(); }
+|     if (total + 9 > lhs.limit_9()) { total = total * rhs.weight_9() + lhs.bias_9(); }
+|     if (total + 10 > lhs.limit_10()) { total = total * rhs.weight_10() + lhs.bias_10(); }
+|     if (total + 11 > lhs.limit_11()) { total = total * rhs.weight_11() + lhs.bias_11(); }
+|     if (total + 12 > lhs.limit_12()) { total = total * rhs.weight_12() + lhs.bias_12(); }
+|     if (total + 13 > lhs.limit_13()) { total = total * rhs.weight_13() + lhs.bias_13(); }
+|     if (total + 14 > lhs.limit_14()) { total = total * rhs.weight_14() + lhs.bias_14(); }
+|     if (total + 15 > lhs.limit_15()) { total = total * rhs.weight_15() + lhs.bias_15(); }
+|     return total.clamp_range(lhs.min_val(), rhs.max_val());
+| }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+exit 0
+
+== clone detection resists local renaming (cpp-src/calc.cpp-initial_src2-clone_suffix2), state 2
+source: v0.18.0
+-- commit 1
++ src/calc.cpp
+| long compute_alpha(State lhs, State rhs) {
+|     long total = lhs.scale_factor() + rhs.offset_bias();
+|     if (total + 1 > lhs.limit_1()) { total = total * rhs.weight_1() + lhs.bias_1(); }
+|     if (total + 2 > lhs.limit_2()) { total = total * rhs.weight_2() + lhs.bias_2(); }
+|     if (total + 3 > lhs.limit_3()) { total = total * rhs.weight_3() + lhs.bias_3(); }
+|     if (total + 4 > lhs.limit_4()) { total = total * rhs.weight_4() + lhs.bias_4(); }
+|     if (total + 5 > lhs.limit_5()) { total = total * rhs.weight_5() + lhs.bias_5(); }
+|     if (total + 6 > lhs.limit_6()) { total = total * rhs.weight_6() + lhs.bias_6(); }
+|     if (total + 7 > lhs.limit_7()) { total = total * rhs.weight_7() + lhs.bias_7(); }
+|     if (total + 8 > lhs.limit_8()) { total = total * rhs.weight_8() + lhs.bias_8(); }
+|     if (total + 9 > lhs.limit_9()) { total = total * rhs.weight_9() + lhs.bias_9(); }
+|     if (total + 10 > lhs.limit_10()) { total = total * rhs.weight_10() + lhs.bias_10(); }
+|     if (total + 11 > lhs.limit_11()) { total = total * rhs.weight_11() + lhs.bias_11(); }
+|     if (total + 12 > lhs.limit_12()) { total = total * rhs.weight_12() + lhs.bias_12(); }
+|     if (total + 13 > lhs.limit_13()) { total = total * rhs.weight_13() + lhs.bias_13(); }
+|     if (total + 14 > lhs.limit_14()) { total = total * rhs.weight_14() + lhs.bias_14(); }
+|     if (total + 15 > lhs.limit_15()) { total = total * rhs.weight_15() + lhs.bias_15(); }
+|     return total.clamp_range(lhs.min_val(), rhs.max_val());
+| }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ src/calc.cpp
+| long compute_alpha(State lhs, State rhs) {
+|     long total = lhs.scale_factor() + rhs.offset_bias();
+|     if (total + 1 > lhs.limit_1()) { total = total * rhs.weight_1() + lhs.bias_1(); }
+|     if (total + 2 > lhs.limit_2()) { total = total * rhs.weight_2() + lhs.bias_2(); }
+|     if (total + 3 > lhs.limit_3()) { total = total * rhs.weight_3() + lhs.bias_3(); }
+|     if (total + 4 > lhs.limit_4()) { total = total * rhs.weight_4() + lhs.bias_4(); }
+|     if (total + 5 > lhs.limit_5()) { total = total * rhs.weight_5() + lhs.bias_5(); }
+|     if (total + 6 > lhs.limit_6()) { total = total * rhs.weight_6() + lhs.bias_6(); }
+|     if (total + 7 > lhs.limit_7()) { total = total * rhs.weight_7() + lhs.bias_7(); }
+|     if (total + 8 > lhs.limit_8()) { total = total * rhs.weight_8() + lhs.bias_8(); }
+|     if (total + 9 > lhs.limit_9()) { total = total * rhs.weight_9() + lhs.bias_9(); }
+|     if (total + 10 > lhs.limit_10()) { total = total * rhs.weight_10() + lhs.bias_10(); }
+|     if (total + 11 > lhs.limit_11()) { total = total * rhs.weight_11() + lhs.bias_11(); }
+|     if (total + 12 > lhs.limit_12()) { total = total * rhs.weight_12() + lhs.bias_12(); }
+|     if (total + 13 > lhs.limit_13()) { total = total * rhs.weight_13() + lhs.bias_13(); }
+|     if (total + 14 > lhs.limit_14()) { total = total * rhs.weight_14() + lhs.bias_14(); }
+|     if (total + 15 > lhs.limit_15()) { total = total * rhs.weight_15() + lhs.bias_15(); }
+|     return total.clamp_range(lhs.min_val(), rhs.max_val());
+| }
+|
+| long compute_beta(State p1, State p2) {
+|     long sum_val = p1.scale_factor() + p2.offset_bias();
+|     if (sum_val + 1 > p1.limit_1()) { sum_val = sum_val * p2.weight_1() + p1.bias_1(); }
+|     if (sum_val + 2 > p1.limit_2()) { sum_val = sum_val * p2.weight_2() + p1.bias_2(); }
+|     if (sum_val + 3 > p1.limit_3()) { sum_val = sum_val * p2.weight_3() + p1.bias_3(); }
+|     if (sum_val + 4 > p1.limit_4()) { sum_val = sum_val * p2.weight_4() + p1.bias_4(); }
+|     if (sum_val + 5 > p1.limit_5()) { sum_val = sum_val * p2.weight_5() + p1.bias_5(); }
+|     if (sum_val + 6 > p1.limit_6()) { sum_val = sum_val * p2.weight_6() + p1.bias_6(); }
+|     if (sum_val + 7 > p1.limit_7()) { sum_val = sum_val * p2.weight_7() + p1.bias_7(); }
+|     if (sum_val + 8 > p1.limit_8()) { sum_val = sum_val * p2.weight_8() + p1.bias_8(); }
+|     if (sum_val + 9 > p1.limit_9()) { sum_val = sum_val * p2.weight_9() + p1.bias_9(); }
+|     if (sum_val + 10 > p1.limit_10()) { sum_val = sum_val * p2.weight_10() + p1.bias_10(); }
+|     if (sum_val + 11 > p1.limit_11()) { sum_val = sum_val * p2.weight_11() + p1.bias_11(); }
+|     if (sum_val + 12 > p1.limit_12()) { sum_val = sum_val * p2.weight_12() + p1.bias_12(); }
+|     if (sum_val + 13 > p1.limit_13()) { sum_val = sum_val * p2.weight_13() + p1.bias_13(); }
+|     if (sum_val + 14 > p1.limit_14()) { sum_val = sum_val * p2.weight_14() + p1.bias_14(); }
+|     if (sum_val + 15 > p1.limit_15()) { sum_val = sum_val * p2.weight_15() + p1.bias_15(); }
+|     return sum_val.clamp_range(p1.min_val(), p2.max_val());
+| }
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-clone-new src/calc.cpp:1 cf-9aa006df
+exit 1
+HARD FAIL goodfence-clone-new src/calc.cpp:21 copies cpp +2
+
+== clone detection resists local renaming (csharp-App/Calc.cs-initial_src3-clone_suffix3)
+source: v0.18.0
+-- commit 1
++ App/Calc.cs
+| namespace App {
+| public class Calc {
+|     public long ComputeAlpha(State lhs, State rhs) {
+|         long total = lhs.ScaleFactor() + rhs.OffsetBias();
+|         if (total + 1 > lhs.Limit1()) { total = total * rhs.Weight1() + lhs.Bias1(); }
+|         if (total + 2 > lhs.Limit2()) { total = total * rhs.Weight2() + lhs.Bias2(); }
+|         if (total + 3 > lhs.Limit3()) { total = total * rhs.Weight3() + lhs.Bias3(); }
+|         if (total + 4 > lhs.Limit4()) { total = total * rhs.Weight4() + lhs.Bias4(); }
+|         if (total + 5 > lhs.Limit5()) { total = total * rhs.Weight5() + lhs.Bias5(); }
+|         if (total + 6 > lhs.Limit6()) { total = total * rhs.Weight6() + lhs.Bias6(); }
+|         if (total + 7 > lhs.Limit7()) { total = total * rhs.Weight7() + lhs.Bias7(); }
+|         if (total + 8 > lhs.Limit8()) { total = total * rhs.Weight8() + lhs.Bias8(); }
+|         if (total + 9 > lhs.Limit9()) { total = total * rhs.Weight9() + lhs.Bias9(); }
+|         if (total + 10 > lhs.Limit10()) { total = total * rhs.Weight10() + lhs.Bias10(); }
+|         if (total + 11 > lhs.Limit11()) { total = total * rhs.Weight11() + lhs.Bias11(); }
+|         if (total + 12 > lhs.Limit12()) { total = total * rhs.Weight12() + lhs.Bias12(); }
+|         if (total + 13 > lhs.Limit13()) { total = total * rhs.Weight13() + lhs.Bias13(); }
+|         if (total + 14 > lhs.Limit14()) { total = total * rhs.Weight14() + lhs.Bias14(); }
+|         if (total + 15 > lhs.Limit15()) { total = total * rhs.Weight15() + lhs.Bias15(); }
+|         return total.ClampRange(lhs.MinVal(), rhs.MaxVal());
+|     }
+| }
+| }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+exit 0
+
+== clone detection resists local renaming (csharp-App/Calc.cs-initial_src3-clone_suffix3), state 2
+source: v0.18.0
+-- commit 1
++ App/Calc.cs
+| namespace App {
+| public class Calc {
+|     public long ComputeAlpha(State lhs, State rhs) {
+|         long total = lhs.ScaleFactor() + rhs.OffsetBias();
+|         if (total + 1 > lhs.Limit1()) { total = total * rhs.Weight1() + lhs.Bias1(); }
+|         if (total + 2 > lhs.Limit2()) { total = total * rhs.Weight2() + lhs.Bias2(); }
+|         if (total + 3 > lhs.Limit3()) { total = total * rhs.Weight3() + lhs.Bias3(); }
+|         if (total + 4 > lhs.Limit4()) { total = total * rhs.Weight4() + lhs.Bias4(); }
+|         if (total + 5 > lhs.Limit5()) { total = total * rhs.Weight5() + lhs.Bias5(); }
+|         if (total + 6 > lhs.Limit6()) { total = total * rhs.Weight6() + lhs.Bias6(); }
+|         if (total + 7 > lhs.Limit7()) { total = total * rhs.Weight7() + lhs.Bias7(); }
+|         if (total + 8 > lhs.Limit8()) { total = total * rhs.Weight8() + lhs.Bias8(); }
+|         if (total + 9 > lhs.Limit9()) { total = total * rhs.Weight9() + lhs.Bias9(); }
+|         if (total + 10 > lhs.Limit10()) { total = total * rhs.Weight10() + lhs.Bias10(); }
+|         if (total + 11 > lhs.Limit11()) { total = total * rhs.Weight11() + lhs.Bias11(); }
+|         if (total + 12 > lhs.Limit12()) { total = total * rhs.Weight12() + lhs.Bias12(); }
+|         if (total + 13 > lhs.Limit13()) { total = total * rhs.Weight13() + lhs.Bias13(); }
+|         if (total + 14 > lhs.Limit14()) { total = total * rhs.Weight14() + lhs.Bias14(); }
+|         if (total + 15 > lhs.Limit15()) { total = total * rhs.Weight15() + lhs.Bias15(); }
+|         return total.ClampRange(lhs.MinVal(), rhs.MaxVal());
+|     }
+| }
+| }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ App/Calc.cs
+| namespace App {
+| public class Calc {
+|     public long ComputeAlpha(State lhs, State rhs) {
+|         long total = lhs.ScaleFactor() + rhs.OffsetBias();
+|         if (total + 1 > lhs.Limit1()) { total = total * rhs.Weight1() + lhs.Bias1(); }
+|         if (total + 2 > lhs.Limit2()) { total = total * rhs.Weight2() + lhs.Bias2(); }
+|         if (total + 3 > lhs.Limit3()) { total = total * rhs.Weight3() + lhs.Bias3(); }
+|         if (total + 4 > lhs.Limit4()) { total = total * rhs.Weight4() + lhs.Bias4(); }
+|         if (total + 5 > lhs.Limit5()) { total = total * rhs.Weight5() + lhs.Bias5(); }
+|         if (total + 6 > lhs.Limit6()) { total = total * rhs.Weight6() + lhs.Bias6(); }
+|         if (total + 7 > lhs.Limit7()) { total = total * rhs.Weight7() + lhs.Bias7(); }
+|         if (total + 8 > lhs.Limit8()) { total = total * rhs.Weight8() + lhs.Bias8(); }
+|         if (total + 9 > lhs.Limit9()) { total = total * rhs.Weight9() + lhs.Bias9(); }
+|         if (total + 10 > lhs.Limit10()) { total = total * rhs.Weight10() + lhs.Bias10(); }
+|         if (total + 11 > lhs.Limit11()) { total = total * rhs.Weight11() + lhs.Bias11(); }
+|         if (total + 12 > lhs.Limit12()) { total = total * rhs.Weight12() + lhs.Bias12(); }
+|         if (total + 13 > lhs.Limit13()) { total = total * rhs.Weight13() + lhs.Bias13(); }
+|         if (total + 14 > lhs.Limit14()) { total = total * rhs.Weight14() + lhs.Bias14(); }
+|         if (total + 15 > lhs.Limit15()) { total = total * rhs.Weight15() + lhs.Bias15(); }
+|         return total.ClampRange(lhs.MinVal(), rhs.MaxVal());
+|     }
+|     public long ComputeBeta(State xArg, State yArg) {
+|         long accumVal = xArg.ScaleFactor() + yArg.OffsetBias();
+|         if (accumVal + 1 > xArg.Limit1()) { accumVal = accumVal * yArg.Weight1() + xArg.Bias1(); }
+|         if (accumVal + 2 > xArg.Limit2()) { accumVal = accumVal * yArg.Weight2() + xArg.Bias2(); }
+|         if (accumVal + 3 > xArg.Limit3()) { accumVal = accumVal * yArg.Weight3() + xArg.Bias3(); }
+|         if (accumVal + 4 > xArg.Limit4()) { accumVal = accumVal * yArg.Weight4() + xArg.Bias4(); }
+|         if (accumVal + 5 > xArg.Limit5()) { accumVal = accumVal * yArg.Weight5() + xArg.Bias5(); }
+|         if (accumVal + 6 > xArg.Limit6()) { accumVal = accumVal * yArg.Weight6() + xArg.Bias6(); }
+|         if (accumVal + 7 > xArg.Limit7()) { accumVal = accumVal * yArg.Weight7() + xArg.Bias7(); }
+|         if (accumVal + 8 > xArg.Limit8()) { accumVal = accumVal * yArg.Weight8() + xArg.Bias8(); }
+|         if (accumVal + 9 > xArg.Limit9()) { accumVal = accumVal * yArg.Weight9() + xArg.Bias9(); }
+|         if (accumVal + 10 > xArg.Limit10()) { accumVal = accumVal * yArg.Weight10() + xArg.Bias10(); }
+|         if (accumVal + 11 > xArg.Limit11()) { accumVal = accumVal * yArg.Weight11() + xArg.Bias11(); }
+|         if (accumVal + 12 > xArg.Limit12()) { accumVal = accumVal * yArg.Weight12() + xArg.Bias12(); }
+|         if (accumVal + 13 > xArg.Limit13()) { accumVal = accumVal * yArg.Weight13() + xArg.Bias13(); }
+|         if (accumVal + 14 > xArg.Limit14()) { accumVal = accumVal * yArg.Weight14() + xArg.Bias14(); }
+|         if (accumVal + 15 > xArg.Limit15()) { accumVal = accumVal * yArg.Weight15() + xArg.Bias15(); }
+|         return accumVal.ClampRange(xArg.MinVal(), yArg.MaxVal());
+|     }
+| }
+| }
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-clone-new App/Calc.cs:3 cf-e7734afc
+exit 1
+HARD FAIL goodfence-clone-new App/Calc.cs:22 copies csharp +2
+
+== clone detection resists local renaming (jsts-web/calc.ts-initial_src4-clone_suffix4)
+source: v0.18.0
+-- commit 1
++ web/calc.ts
+| export function computeAlpha(lhs: State, rhs: State): number {
+|   let total = lhs.scaleFactor() + rhs.offsetBias();
+|   if (total + 1 > lhs.limit1()) { total = total * rhs.weight1() + lhs.bias1(); }
+|   if (total + 2 > lhs.limit2()) { total = total * rhs.weight2() + lhs.bias2(); }
+|   if (total + 3 > lhs.limit3()) { total = total * rhs.weight3() + lhs.bias3(); }
+|   if (total + 4 > lhs.limit4()) { total = total * rhs.weight4() + lhs.bias4(); }
+|   if (total + 5 > lhs.limit5()) { total = total * rhs.weight5() + lhs.bias5(); }
+|   if (total + 6 > lhs.limit6()) { total = total * rhs.weight6() + lhs.bias6(); }
+|   if (total + 7 > lhs.limit7()) { total = total * rhs.weight7() + lhs.bias7(); }
+|   if (total + 8 > lhs.limit8()) { total = total * rhs.weight8() + lhs.bias8(); }
+|   if (total + 9 > lhs.limit9()) { total = total * rhs.weight9() + lhs.bias9(); }
+|   if (total + 10 > lhs.limit10()) { total = total * rhs.weight10() + lhs.bias10(); }
+|   if (total + 11 > lhs.limit11()) { total = total * rhs.weight11() + lhs.bias11(); }
+|   if (total + 12 > lhs.limit12()) { total = total * rhs.weight12() + lhs.bias12(); }
+|   if (total + 13 > lhs.limit13()) { total = total * rhs.weight13() + lhs.bias13(); }
+|   if (total + 14 > lhs.limit14()) { total = total * rhs.weight14() + lhs.bias14(); }
+|   if (total + 15 > lhs.limit15()) { total = total * rhs.weight15() + lhs.bias15(); }
+|   return total.clampRange(lhs.minVal(), rhs.maxVal());
+| }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+exit 0
+
+== clone detection resists local renaming (jsts-web/calc.ts-initial_src4-clone_suffix4), state 2
+source: v0.18.0
+-- commit 1
++ web/calc.ts
+| export function computeAlpha(lhs: State, rhs: State): number {
+|   let total = lhs.scaleFactor() + rhs.offsetBias();
+|   if (total + 1 > lhs.limit1()) { total = total * rhs.weight1() + lhs.bias1(); }
+|   if (total + 2 > lhs.limit2()) { total = total * rhs.weight2() + lhs.bias2(); }
+|   if (total + 3 > lhs.limit3()) { total = total * rhs.weight3() + lhs.bias3(); }
+|   if (total + 4 > lhs.limit4()) { total = total * rhs.weight4() + lhs.bias4(); }
+|   if (total + 5 > lhs.limit5()) { total = total * rhs.weight5() + lhs.bias5(); }
+|   if (total + 6 > lhs.limit6()) { total = total * rhs.weight6() + lhs.bias6(); }
+|   if (total + 7 > lhs.limit7()) { total = total * rhs.weight7() + lhs.bias7(); }
+|   if (total + 8 > lhs.limit8()) { total = total * rhs.weight8() + lhs.bias8(); }
+|   if (total + 9 > lhs.limit9()) { total = total * rhs.weight9() + lhs.bias9(); }
+|   if (total + 10 > lhs.limit10()) { total = total * rhs.weight10() + lhs.bias10(); }
+|   if (total + 11 > lhs.limit11()) { total = total * rhs.weight11() + lhs.bias11(); }
+|   if (total + 12 > lhs.limit12()) { total = total * rhs.weight12() + lhs.bias12(); }
+|   if (total + 13 > lhs.limit13()) { total = total * rhs.weight13() + lhs.bias13(); }
+|   if (total + 14 > lhs.limit14()) { total = total * rhs.weight14() + lhs.bias14(); }
+|   if (total + 15 > lhs.limit15()) { total = total * rhs.weight15() + lhs.bias15(); }
+|   return total.clampRange(lhs.minVal(), rhs.maxVal());
+| }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ web/calc.ts
+| export function computeAlpha(lhs: State, rhs: State): number {
+|   let total = lhs.scaleFactor() + rhs.offsetBias();
+|   if (total + 1 > lhs.limit1()) { total = total * rhs.weight1() + lhs.bias1(); }
+|   if (total + 2 > lhs.limit2()) { total = total * rhs.weight2() + lhs.bias2(); }
+|   if (total + 3 > lhs.limit3()) { total = total * rhs.weight3() + lhs.bias3(); }
+|   if (total + 4 > lhs.limit4()) { total = total * rhs.weight4() + lhs.bias4(); }
+|   if (total + 5 > lhs.limit5()) { total = total * rhs.weight5() + lhs.bias5(); }
+|   if (total + 6 > lhs.limit6()) { total = total * rhs.weight6() + lhs.bias6(); }
+|   if (total + 7 > lhs.limit7()) { total = total * rhs.weight7() + lhs.bias7(); }
+|   if (total + 8 > lhs.limit8()) { total = total * rhs.weight8() + lhs.bias8(); }
+|   if (total + 9 > lhs.limit9()) { total = total * rhs.weight9() + lhs.bias9(); }
+|   if (total + 10 > lhs.limit10()) { total = total * rhs.weight10() + lhs.bias10(); }
+|   if (total + 11 > lhs.limit11()) { total = total * rhs.weight11() + lhs.bias11(); }
+|   if (total + 12 > lhs.limit12()) { total = total * rhs.weight12() + lhs.bias12(); }
+|   if (total + 13 > lhs.limit13()) { total = total * rhs.weight13() + lhs.bias13(); }
+|   if (total + 14 > lhs.limit14()) { total = total * rhs.weight14() + lhs.bias14(); }
+|   if (total + 15 > lhs.limit15()) { total = total * rhs.weight15() + lhs.bias15(); }
+|   return total.clampRange(lhs.minVal(), rhs.maxVal());
+| }
+|
+| export const computeBeta = (arg1: State, arg2: State): number => {
+|   let finalSum = arg1.scaleFactor() + arg2.offsetBias();
+|   if (finalSum + 1 > arg1.limit1()) { finalSum = finalSum * arg2.weight1() + arg1.bias1(); }
+|   if (finalSum + 2 > arg1.limit2()) { finalSum = finalSum * arg2.weight2() + arg1.bias2(); }
+|   if (finalSum + 3 > arg1.limit3()) { finalSum = finalSum * arg2.weight3() + arg1.bias3(); }
+|   if (finalSum + 4 > arg1.limit4()) { finalSum = finalSum * arg2.weight4() + arg1.bias4(); }
+|   if (finalSum + 5 > arg1.limit5()) { finalSum = finalSum * arg2.weight5() + arg1.bias5(); }
+|   if (finalSum + 6 > arg1.limit6()) { finalSum = finalSum * arg2.weight6() + arg1.bias6(); }
+|   if (finalSum + 7 > arg1.limit7()) { finalSum = finalSum * arg2.weight7() + arg1.bias7(); }
+|   if (finalSum + 8 > arg1.limit8()) { finalSum = finalSum * arg2.weight8() + arg1.bias8(); }
+|   if (finalSum + 9 > arg1.limit9()) { finalSum = finalSum * arg2.weight9() + arg1.bias9(); }
+|   if (finalSum + 10 > arg1.limit10()) { finalSum = finalSum * arg2.weight10() + arg1.bias10(); }
+|   if (finalSum + 11 > arg1.limit11()) { finalSum = finalSum * arg2.weight11() + arg1.bias11(); }
+|   if (finalSum + 12 > arg1.limit12()) { finalSum = finalSum * arg2.weight12() + arg1.bias12(); }
+|   if (finalSum + 13 > arg1.limit13()) { finalSum = finalSum * arg2.weight13() + arg1.bias13(); }
+|   if (finalSum + 14 > arg1.limit14()) { finalSum = finalSum * arg2.weight14() + arg1.bias14(); }
+|   if (finalSum + 15 > arg1.limit15()) { finalSum = finalSum * arg2.weight15() + arg1.bias15(); }
+|   return finalSum.clampRange(arg1.minVal(), arg2.maxVal());
+| };
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-clone-new web/calc.ts:1 cf-b618cfe7
+exit 1
+HARD FAIL goodfence-clone-new web/calc.ts:21 copies jsts +2
+
+== clone detection resists local renaming (swift-Sources/Core/Calc.swift-initial_src5-clone_suffix5)
+source: v0.18.0
+-- commit 1
++ Sources/Core/Calc.swift
+| func computeAlpha(lhs: State, rhs: State) -> Int {
+|     var total = lhs.scaleFactor() + rhs.offsetBias()
+|     if total + 1 > lhs.limit1() { total = total * rhs.weight1() + lhs.bias1() }
+|     if total + 2 > lhs.limit2() { total = total * rhs.weight2() + lhs.bias2() }
+|     if total + 3 > lhs.limit3() { total = total * rhs.weight3() + lhs.bias3() }
+|     if total + 4 > lhs.limit4() { total = total * rhs.weight4() + lhs.bias4() }
+|     if total + 5 > lhs.limit5() { total = total * rhs.weight5() + lhs.bias5() }
+|     if total + 6 > lhs.limit6() { total = total * rhs.weight6() + lhs.bias6() }
+|     if total + 7 > lhs.limit7() { total = total * rhs.weight7() + lhs.bias7() }
+|     if total + 8 > lhs.limit8() { total = total * rhs.weight8() + lhs.bias8() }
+|     if total + 9 > lhs.limit9() { total = total * rhs.weight9() + lhs.bias9() }
+|     if total + 10 > lhs.limit10() { total = total * rhs.weight10() + lhs.bias10() }
+|     if total + 11 > lhs.limit11() { total = total * rhs.weight11() + lhs.bias11() }
+|     if total + 12 > lhs.limit12() { total = total * rhs.weight12() + lhs.bias12() }
+|     if total + 13 > lhs.limit13() { total = total * rhs.weight13() + lhs.bias13() }
+|     if total + 14 > lhs.limit14() { total = total * rhs.weight14() + lhs.bias14() }
+|     if total + 15 > lhs.limit15() { total = total * rhs.weight15() + lhs.bias15() }
+|     return total.clampRange(lhs.minVal(), rhs.maxVal())
+| }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+exit 0
+
+== clone detection resists local renaming (swift-Sources/Core/Calc.swift-initial_src5-clone_suffix5), state 2
+source: v0.18.0
+-- commit 1
++ Sources/Core/Calc.swift
+| func computeAlpha(lhs: State, rhs: State) -> Int {
+|     var total = lhs.scaleFactor() + rhs.offsetBias()
+|     if total + 1 > lhs.limit1() { total = total * rhs.weight1() + lhs.bias1() }
+|     if total + 2 > lhs.limit2() { total = total * rhs.weight2() + lhs.bias2() }
+|     if total + 3 > lhs.limit3() { total = total * rhs.weight3() + lhs.bias3() }
+|     if total + 4 > lhs.limit4() { total = total * rhs.weight4() + lhs.bias4() }
+|     if total + 5 > lhs.limit5() { total = total * rhs.weight5() + lhs.bias5() }
+|     if total + 6 > lhs.limit6() { total = total * rhs.weight6() + lhs.bias6() }
+|     if total + 7 > lhs.limit7() { total = total * rhs.weight7() + lhs.bias7() }
+|     if total + 8 > lhs.limit8() { total = total * rhs.weight8() + lhs.bias8() }
+|     if total + 9 > lhs.limit9() { total = total * rhs.weight9() + lhs.bias9() }
+|     if total + 10 > lhs.limit10() { total = total * rhs.weight10() + lhs.bias10() }
+|     if total + 11 > lhs.limit11() { total = total * rhs.weight11() + lhs.bias11() }
+|     if total + 12 > lhs.limit12() { total = total * rhs.weight12() + lhs.bias12() }
+|     if total + 13 > lhs.limit13() { total = total * rhs.weight13() + lhs.bias13() }
+|     if total + 14 > lhs.limit14() { total = total * rhs.weight14() + lhs.bias14() }
+|     if total + 15 > lhs.limit15() { total = total * rhs.weight15() + lhs.bias15() }
+|     return total.clampRange(lhs.minVal(), rhs.maxVal())
+| }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ Sources/Core/Calc.swift
+| func computeAlpha(lhs: State, rhs: State) -> Int {
+|     var total = lhs.scaleFactor() + rhs.offsetBias()
+|     if total + 1 > lhs.limit1() { total = total * rhs.weight1() + lhs.bias1() }
+|     if total + 2 > lhs.limit2() { total = total * rhs.weight2() + lhs.bias2() }
+|     if total + 3 > lhs.limit3() { total = total * rhs.weight3() + lhs.bias3() }
+|     if total + 4 > lhs.limit4() { total = total * rhs.weight4() + lhs.bias4() }
+|     if total + 5 > lhs.limit5() { total = total * rhs.weight5() + lhs.bias5() }
+|     if total + 6 > lhs.limit6() { total = total * rhs.weight6() + lhs.bias6() }
+|     if total + 7 > lhs.limit7() { total = total * rhs.weight7() + lhs.bias7() }
+|     if total + 8 > lhs.limit8() { total = total * rhs.weight8() + lhs.bias8() }
+|     if total + 9 > lhs.limit9() { total = total * rhs.weight9() + lhs.bias9() }
+|     if total + 10 > lhs.limit10() { total = total * rhs.weight10() + lhs.bias10() }
+|     if total + 11 > lhs.limit11() { total = total * rhs.weight11() + lhs.bias11() }
+|     if total + 12 > lhs.limit12() { total = total * rhs.weight12() + lhs.bias12() }
+|     if total + 13 > lhs.limit13() { total = total * rhs.weight13() + lhs.bias13() }
+|     if total + 14 > lhs.limit14() { total = total * rhs.weight14() + lhs.bias14() }
+|     if total + 15 > lhs.limit15() { total = total * rhs.weight15() + lhs.bias15() }
+|     return total.clampRange(lhs.minVal(), rhs.maxVal())
+| }
+|
+| func computeBeta(first: State, second: State) -> Int {
+|     var outSum = first.scaleFactor() + second.offsetBias()
+|     if outSum + 1 > first.limit1() { outSum = outSum * second.weight1() + first.bias1() }
+|     if outSum + 2 > first.limit2() { outSum = outSum * second.weight2() + first.bias2() }
+|     if outSum + 3 > first.limit3() { outSum = outSum * second.weight3() + first.bias3() }
+|     if outSum + 4 > first.limit4() { outSum = outSum * second.weight4() + first.bias4() }
+|     if outSum + 5 > first.limit5() { outSum = outSum * second.weight5() + first.bias5() }
+|     if outSum + 6 > first.limit6() { outSum = outSum * second.weight6() + first.bias6() }
+|     if outSum + 7 > first.limit7() { outSum = outSum * second.weight7() + first.bias7() }
+|     if outSum + 8 > first.limit8() { outSum = outSum * second.weight8() + first.bias8() }
+|     if outSum + 9 > first.limit9() { outSum = outSum * second.weight9() + first.bias9() }
+|     if outSum + 10 > first.limit10() { outSum = outSum * second.weight10() + first.bias10() }
+|     if outSum + 11 > first.limit11() { outSum = outSum * second.weight11() + first.bias11() }
+|     if outSum + 12 > first.limit12() { outSum = outSum * second.weight12() + first.bias12() }
+|     if outSum + 13 > first.limit13() { outSum = outSum * second.weight13() + first.bias13() }
+|     if outSum + 14 > first.limit14() { outSum = outSum * second.weight14() + first.bias14() }
+|     if outSum + 15 > first.limit15() { outSum = outSum * second.weight15() + first.bias15() }
+|     return outSum.clampRange(first.minVal(), second.maxVal())
+| }
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-clone-new Sources/Core/Calc.swift:1 cf-775c9e50
+exit 1
+HARD FAIL goodfence-clone-new Sources/Core/Calc.swift:21 copies swift +2
+
+== clone detection resists local renaming (kotlin-app/Calc.kt-initial_src6-clone_suffix6)
+source: v0.18.0
+-- commit 1
++ app/Calc.kt
+| package app.core
+| fun computeAlpha(lhs: State, rhs: State): Long {
+|     var total = lhs.scaleFactor() + rhs.offsetBias()
+|     if (total + 1 > lhs.limit1()) { total = total * rhs.weight1() + lhs.bias1() }
+|     if (total + 2 > lhs.limit2()) { total = total * rhs.weight2() + lhs.bias2() }
+|     if (total + 3 > lhs.limit3()) { total = total * rhs.weight3() + lhs.bias3() }
+|     if (total + 4 > lhs.limit4()) { total = total * rhs.weight4() + lhs.bias4() }
+|     if (total + 5 > lhs.limit5()) { total = total * rhs.weight5() + lhs.bias5() }
+|     if (total + 6 > lhs.limit6()) { total = total * rhs.weight6() + lhs.bias6() }
+|     if (total + 7 > lhs.limit7()) { total = total * rhs.weight7() + lhs.bias7() }
+|     if (total + 8 > lhs.limit8()) { total = total * rhs.weight8() + lhs.bias8() }
+|     if (total + 9 > lhs.limit9()) { total = total * rhs.weight9() + lhs.bias9() }
+|     if (total + 10 > lhs.limit10()) { total = total * rhs.weight10() + lhs.bias10() }
+|     if (total + 11 > lhs.limit11()) { total = total * rhs.weight11() + lhs.bias11() }
+|     if (total + 12 > lhs.limit12()) { total = total * rhs.weight12() + lhs.bias12() }
+|     if (total + 13 > lhs.limit13()) { total = total * rhs.weight13() + lhs.bias13() }
+|     if (total + 14 > lhs.limit14()) { total = total * rhs.weight14() + lhs.bias14() }
+|     if (total + 15 > lhs.limit15()) { total = total * rhs.weight15() + lhs.bias15() }
+|     return total.clampRange(lhs.minVal(), rhs.maxVal())
+| }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+exit 0
+
+== clone detection resists local renaming (kotlin-app/Calc.kt-initial_src6-clone_suffix6), state 2
+source: v0.18.0
+-- commit 1
++ app/Calc.kt
+| package app.core
+| fun computeAlpha(lhs: State, rhs: State): Long {
+|     var total = lhs.scaleFactor() + rhs.offsetBias()
+|     if (total + 1 > lhs.limit1()) { total = total * rhs.weight1() + lhs.bias1() }
+|     if (total + 2 > lhs.limit2()) { total = total * rhs.weight2() + lhs.bias2() }
+|     if (total + 3 > lhs.limit3()) { total = total * rhs.weight3() + lhs.bias3() }
+|     if (total + 4 > lhs.limit4()) { total = total * rhs.weight4() + lhs.bias4() }
+|     if (total + 5 > lhs.limit5()) { total = total * rhs.weight5() + lhs.bias5() }
+|     if (total + 6 > lhs.limit6()) { total = total * rhs.weight6() + lhs.bias6() }
+|     if (total + 7 > lhs.limit7()) { total = total * rhs.weight7() + lhs.bias7() }
+|     if (total + 8 > lhs.limit8()) { total = total * rhs.weight8() + lhs.bias8() }
+|     if (total + 9 > lhs.limit9()) { total = total * rhs.weight9() + lhs.bias9() }
+|     if (total + 10 > lhs.limit10()) { total = total * rhs.weight10() + lhs.bias10() }
+|     if (total + 11 > lhs.limit11()) { total = total * rhs.weight11() + lhs.bias11() }
+|     if (total + 12 > lhs.limit12()) { total = total * rhs.weight12() + lhs.bias12() }
+|     if (total + 13 > lhs.limit13()) { total = total * rhs.weight13() + lhs.bias13() }
+|     if (total + 14 > lhs.limit14()) { total = total * rhs.weight14() + lhs.bias14() }
+|     if (total + 15 > lhs.limit15()) { total = total * rhs.weight15() + lhs.bias15() }
+|     return total.clampRange(lhs.minVal(), rhs.maxVal())
+| }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ app/Calc.kt
+| package app.core
+| fun computeAlpha(lhs: State, rhs: State): Long {
+|     var total = lhs.scaleFactor() + rhs.offsetBias()
+|     if (total + 1 > lhs.limit1()) { total = total * rhs.weight1() + lhs.bias1() }
+|     if (total + 2 > lhs.limit2()) { total = total * rhs.weight2() + lhs.bias2() }
+|     if (total + 3 > lhs.limit3()) { total = total * rhs.weight3() + lhs.bias3() }
+|     if (total + 4 > lhs.limit4()) { total = total * rhs.weight4() + lhs.bias4() }
+|     if (total + 5 > lhs.limit5()) { total = total * rhs.weight5() + lhs.bias5() }
+|     if (total + 6 > lhs.limit6()) { total = total * rhs.weight6() + lhs.bias6() }
+|     if (total + 7 > lhs.limit7()) { total = total * rhs.weight7() + lhs.bias7() }
+|     if (total + 8 > lhs.limit8()) { total = total * rhs.weight8() + lhs.bias8() }
+|     if (total + 9 > lhs.limit9()) { total = total * rhs.weight9() + lhs.bias9() }
+|     if (total + 10 > lhs.limit10()) { total = total * rhs.weight10() + lhs.bias10() }
+|     if (total + 11 > lhs.limit11()) { total = total * rhs.weight11() + lhs.bias11() }
+|     if (total + 12 > lhs.limit12()) { total = total * rhs.weight12() + lhs.bias12() }
+|     if (total + 13 > lhs.limit13()) { total = total * rhs.weight13() + lhs.bias13() }
+|     if (total + 14 > lhs.limit14()) { total = total * rhs.weight14() + lhs.bias14() }
+|     if (total + 15 > lhs.limit15()) { total = total * rhs.weight15() + lhs.bias15() }
+|     return total.clampRange(lhs.minVal(), rhs.maxVal())
+| }
+|
+| fun computeBeta(first: State, second: State): Long {
+|     var outSum = first.scaleFactor() + second.offsetBias()
+|     if (outSum + 1 > first.limit1()) { outSum = outSum * second.weight1() + first.bias1() }
+|     if (outSum + 2 > first.limit2()) { outSum = outSum * second.weight2() + first.bias2() }
+|     if (outSum + 3 > first.limit3()) { outSum = outSum * second.weight3() + first.bias3() }
+|     if (outSum + 4 > first.limit4()) { outSum = outSum * second.weight4() + first.bias4() }
+|     if (outSum + 5 > first.limit5()) { outSum = outSum * second.weight5() + first.bias5() }
+|     if (outSum + 6 > first.limit6()) { outSum = outSum * second.weight6() + first.bias6() }
+|     if (outSum + 7 > first.limit7()) { outSum = outSum * second.weight7() + first.bias7() }
+|     if (outSum + 8 > first.limit8()) { outSum = outSum * second.weight8() + first.bias8() }
+|     if (outSum + 9 > first.limit9()) { outSum = outSum * second.weight9() + first.bias9() }
+|     if (outSum + 10 > first.limit10()) { outSum = outSum * second.weight10() + first.bias10() }
+|     if (outSum + 11 > first.limit11()) { outSum = outSum * second.weight11() + first.bias11() }
+|     if (outSum + 12 > first.limit12()) { outSum = outSum * second.weight12() + first.bias12() }
+|     if (outSum + 13 > first.limit13()) { outSum = outSum * second.weight13() + first.bias13() }
+|     if (outSum + 14 > first.limit14()) { outSum = outSum * second.weight14() + first.bias14() }
+|     if (outSum + 15 > first.limit15()) { outSum = outSum * second.weight15() + first.bias15() }
+|     return outSum.clampRange(first.minVal(), second.maxVal())
+| }
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-clone-new app/Calc.kt:2 cf-6e3e5e68
+exit 1
+HARD FAIL goodfence-clone-new app/Calc.kt:22 copies kotlin +2

@@ -1,0 +1,18 @@
+# Protect structural ratchet policy, CI workflows, CODEOWNERS, and clean-room export verifier.
+# Also everything that builds, checks or describes the native programs.
+/.goodfence/ @st-n
+/.github/CODEOWNERS @st-n
+/.github/workflows/ @st-n
+/.github/release/ @st-n
+/scripts/verify_export.py @st-n
+/export/INVENTORY.txt @st-n
+/src/goodfence/ @st-n
+/pyproject.toml @st-n
+/uv.lock @st-n
+/packaging/native/ @st-n
+/scripts/gen_sbom.py @st-n
+/scripts/release.py @st-n
+/tests/test_release_supply_chain.py @st-n
+/tests/ng/B/ @st-n
+/tools/qual/tests/test_release_acceptance.py @st-n
+/rust/ @st-n

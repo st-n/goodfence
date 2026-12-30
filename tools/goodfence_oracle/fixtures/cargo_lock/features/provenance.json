@@ -1,0 +1,324 @@
+{
+  "cargo": "cargo 1.99.1 (5f94df478 2026-08-27)",
+  "edges": [
+    [
+      [
+        "another",
+        "1.0.0",
+        null
+      ],
+      [
+        "multi",
+        "1.0.0",
+        "registry+https://github.com/rust-lang/crates.io-index"
+      ]
+    ],
+    [
+      [
+        "app",
+        "1.2.3-beta.1+test.03",
+        null
+      ],
+      [
+        "alternate",
+        "1.0.0",
+        "registry+https://alternate.invalid/index"
+      ]
+    ],
+    [
+      [
+        "app",
+        "1.2.3-beta.1+test.03",
+        null
+      ],
+      [
+        "another",
+        "1.0.0",
+        null
+      ]
+    ],
+    [
+      [
+        "app",
+        "1.2.3-beta.1+test.03",
+        null
+      ],
+      [
+        "build_dep",
+        "1.0.0",
+        "registry+https://github.com/rust-lang/crates.io-index"
+      ]
+    ],
+    [
+      [
+        "app",
+        "1.2.3-beta.1+test.03",
+        null
+      ],
+      [
+        "dev_dep",
+        "1.0.0",
+        "registry+https://github.com/rust-lang/crates.io-index"
+      ]
+    ],
+    [
+      [
+        "app",
+        "1.2.3-beta.1+test.03",
+        null
+      ],
+      [
+        "multi",
+        "1.0.0",
+        "registry+https://github.com/rust-lang/crates.io-index"
+      ]
+    ],
+    [
+      [
+        "app",
+        "1.2.3-beta.1+test.03",
+        null
+      ],
+      [
+        "multi",
+        "2.0.0",
+        "registry+https://github.com/rust-lang/crates.io-index"
+      ]
+    ],
+    [
+      [
+        "app",
+        "1.2.3-beta.1+test.03",
+        null
+      ],
+      [
+        "optional_dep",
+        "1.0.0",
+        "registry+https://github.com/rust-lang/crates.io-index"
+      ]
+    ],
+    [
+      [
+        "app",
+        "1.2.3-beta.1+test.03",
+        null
+      ],
+      [
+        "parent",
+        "1.0.0",
+        null
+      ]
+    ],
+    [
+      [
+        "app",
+        "1.2.3-beta.1+test.03",
+        null
+      ],
+      [
+        "shared",
+        "1.0.0",
+        null
+      ]
+    ],
+    [
+      [
+        "app",
+        "1.2.3-beta.1+test.03",
+        null
+      ],
+      [
+        "shared",
+        "1.0.0",
+        "git+file:///goodfence-cargo-oracle/shared?rev=363044e9a510c8def7150a22fbcfba421ccfbe28#363044e9a510c8def7150a22fbcfba421ccfbe28"
+      ]
+    ],
+    [
+      [
+        "app",
+        "1.2.3-beta.1+test.03",
+        null
+      ],
+      [
+        "shared",
+        "1.0.0",
+        "registry+https://github.com/rust-lang/crates.io-index"
+      ]
+    ],
+    [
+      [
+        "app",
+        "1.2.3-beta.1+test.03",
+        null
+      ],
+      [
+        "sparse_dep",
+        "1.0.0",
+        "sparse+https://sparse.invalid/index/"
+      ]
+    ],
+    [
+      [
+        "app",
+        "1.2.3-beta.1+test.03",
+        null
+      ],
+      [
+        "target_dep",
+        "1.0.0",
+        "registry+https://github.com/rust-lang/crates.io-index"
+      ]
+    ],
+    [
+      [
+        "parent",
+        "1.0.0",
+        null
+      ],
+      [
+        "multi",
+        "1.0.0",
+        "registry+https://github.com/rust-lang/crates.io-index"
+      ]
+    ]
+  ],
+  "git_revision": "363044e9a510c8def7150a22fbcfba421ccfbe28",
+  "inputs_sha256": {
+    ".cargo/config.toml": "d7aabedadb0a90b65d45dc6f975852b60018439fe3a0980f461db0fa0e0b5fb1",
+    "Cargo.toml": "27774e40e991367c3e8046dd81ed57cd240dd5cb949e5b25015e1cfc6fb06a19",
+    "another/Cargo.toml": "2b75ce3824740d2ac7379674492f5eeaf7b22e03539373cdf1ad9bd913b50251",
+    "another/src/lib.rs": "5abe51f387b47570bbadd8bf9e866db0b5c775217ab0192ca9a311252fc9f902",
+    "local/Cargo.toml": "e2172defb0c7ce66a8a783dca19a588a917e97fef1915b3a3083b5f4ef1fe5c9",
+    "local/src/lib.rs": "5abe51f387b47570bbadd8bf9e866db0b5c775217ab0192ca9a311252fc9f902",
+    "parent/Cargo.toml": "791ce3cc27cfc37537f4a813c0b2b2610db4a4a94281f4ca59e42a4b9d98a824",
+    "parent/src/lib.rs": "5abe51f387b47570bbadd8bf9e866db0b5c775217ab0192ca9a311252fc9f902",
+    "src/lib.rs": "5abe51f387b47570bbadd8bf9e866db0b5c775217ab0192ca9a311252fc9f902",
+    "unused/Cargo.toml": "9d6e4c9454e5436d61eca57bbce1efeda44d4d0980fce503bfb25643de4b9f10",
+    "unused/src/lib.rs": "5abe51f387b47570bbadd8bf9e866db0b5c775217ab0192ca9a311252fc9f902",
+    "vendor/alternate-1.0.0/.cargo-checksum.json": "f57b7eb8f9c344cd4954c85da957030fdd86f3822c8bc60de5955d7d9d83629a",
+    "vendor/alternate-1.0.0/Cargo.toml": "b3a7e167009b886b9f2129d4f27fd5e610b6b010b5e1f73a119480c47ad89a3f",
+    "vendor/alternate-1.0.0/src/lib.rs": "5abe51f387b47570bbadd8bf9e866db0b5c775217ab0192ca9a311252fc9f902",
+    "vendor/build_dep-1.0.0/.cargo-checksum.json": "6fc862f076d67ba6aee70cbe0c95ec2d165aa141747003739bd0c75708443e83",
+    "vendor/build_dep-1.0.0/Cargo.toml": "95746a47bb095e09309e1183a3cc565f991dcc1680f46beb60903359aff4db66",
+    "vendor/build_dep-1.0.0/src/lib.rs": "5abe51f387b47570bbadd8bf9e866db0b5c775217ab0192ca9a311252fc9f902",
+    "vendor/dev_dep-1.0.0/.cargo-checksum.json": "1a04f32cecde9c6af725956657d6714a40f8f842bc9004893c4f9a3ef03f3d5a",
+    "vendor/dev_dep-1.0.0/Cargo.toml": "5efd3f75bf629f2dde9dcf46641939ddfb6ffbe0f9bace556eafc5f7d18c3e49",
+    "vendor/dev_dep-1.0.0/src/lib.rs": "5abe51f387b47570bbadd8bf9e866db0b5c775217ab0192ca9a311252fc9f902",
+    "vendor/multi-1.0.0/.cargo-checksum.json": "01f1aa4645607f3ec08362fbd6bbe8d569f54f25c042d4bfa66f32ce942c5d52",
+    "vendor/multi-1.0.0/Cargo.toml": "1e2894a9990fd4ef3018d9face2d8f2393579303cb52de609c098b157a19e28c",
+    "vendor/multi-1.0.0/src/lib.rs": "5abe51f387b47570bbadd8bf9e866db0b5c775217ab0192ca9a311252fc9f902",
+    "vendor/multi-2.0.0/.cargo-checksum.json": "28bf67e7d007e28bfd5e20d7b07d3c665c5d1b8ba70ce1e5ccc99924feb4b4c8",
+    "vendor/multi-2.0.0/Cargo.toml": "a9100c63cc5a365f7e9572e35d487290f7d13cb9868ba62ee57ddaa76274a433",
+    "vendor/multi-2.0.0/src/lib.rs": "5abe51f387b47570bbadd8bf9e866db0b5c775217ab0192ca9a311252fc9f902",
+    "vendor/optional_dep-1.0.0/.cargo-checksum.json": "59c95af25529116400941855e770e4325a3569f3e0050a803f940ce63403eac5",
+    "vendor/optional_dep-1.0.0/Cargo.toml": "465948d0d6fecc69a566f0c0c0a8f6fb99ccb2c89ac21d99f05d843b29cd855c",
+    "vendor/optional_dep-1.0.0/src/lib.rs": "5abe51f387b47570bbadd8bf9e866db0b5c775217ab0192ca9a311252fc9f902",
+    "vendor/shared-1.0.0/.cargo-checksum.json": "87151f5d67ec50df72008d867822af10d767ec1d134fab4095a5ff5357e7e47c",
+    "vendor/shared-1.0.0/Cargo.toml": "e2172defb0c7ce66a8a783dca19a588a917e97fef1915b3a3083b5f4ef1fe5c9",
+    "vendor/shared-1.0.0/src/lib.rs": "5abe51f387b47570bbadd8bf9e866db0b5c775217ab0192ca9a311252fc9f902",
+    "vendor/sparse_dep-1.0.0/.cargo-checksum.json": "df8d435724c749c60fd008eddd8e9bfa2375f7d888fead4d95bea5d8ad5e4432",
+    "vendor/sparse_dep-1.0.0/Cargo.toml": "5d63deef998de4bd4feeba57de02457f66d1544449212e65b8808bc8c965fbe0",
+    "vendor/sparse_dep-1.0.0/src/lib.rs": "5abe51f387b47570bbadd8bf9e866db0b5c775217ab0192ca9a311252fc9f902",
+    "vendor/target_dep-1.0.0/.cargo-checksum.json": "77c7be24783a5e0ef614791728cbd7f0a076ca7deae83dadf1f7d7f77c0f23c3",
+    "vendor/target_dep-1.0.0/Cargo.toml": "c06eac36176fcfcbfbe8adbceebcc3581b1488c4cea451eab2edfc130c3b450a",
+    "vendor/target_dep-1.0.0/src/lib.rs": "5abe51f387b47570bbadd8bf9e866db0b5c775217ab0192ca9a311252fc9f902"
+  },
+  "lock_sha256": "7a03c8991a779f66a856dcc524febc7efad7747cd1e6dc11654df2d050e40b6d",
+  "metadata": [
+    [
+      "metadata",
+      "--format-version",
+      "1",
+      "--locked",
+      "--offline"
+    ],
+    [
+      "metadata",
+      "--format-version",
+      "1",
+      "--locked",
+      "--offline",
+      "--all-features"
+    ]
+  ],
+  "packages": [
+    [
+      "alternate",
+      "1.0.0",
+      "registry+https://alternate.invalid/index"
+    ],
+    [
+      "another",
+      "1.0.0",
+      null
+    ],
+    [
+      "app",
+      "1.2.3-beta.1+test.03",
+      null
+    ],
+    [
+      "build_dep",
+      "1.0.0",
+      "registry+https://github.com/rust-lang/crates.io-index"
+    ],
+    [
+      "dev_dep",
+      "1.0.0",
+      "registry+https://github.com/rust-lang/crates.io-index"
+    ],
+    [
+      "multi",
+      "1.0.0",
+      "registry+https://github.com/rust-lang/crates.io-index"
+    ],
+    [
+      "multi",
+      "2.0.0",
+      "registry+https://github.com/rust-lang/crates.io-index"
+    ],
+    [
+      "optional_dep",
+      "1.0.0",
+      "registry+https://github.com/rust-lang/crates.io-index"
+    ],
+    [
+      "parent",
+      "1.0.0",
+      null
+    ],
+    [
+      "shared",
+      "1.0.0",
+      null
+    ],
+    [
+      "shared",
+      "1.0.0",
+      "git+file:///goodfence-cargo-oracle/shared?rev=363044e9a510c8def7150a22fbcfba421ccfbe28#363044e9a510c8def7150a22fbcfba421ccfbe28"
+    ],
+    [
+      "shared",
+      "1.0.0",
+      "registry+https://github.com/rust-lang/crates.io-index"
+    ],
+    [
+      "sparse_dep",
+      "1.0.0",
+      "sparse+https://sparse.invalid/index/"
+    ],
+    [
+      "target_dep",
+      "1.0.0",
+      "registry+https://github.com/rust-lang/crates.io-index"
+    ]
+  ],
+  "review": "Default metadata excludes optional_dep and its edge. Unfiltered metadata includes the Windows target, development and build edges. All features matches the lockfile.",
+  "unused": [
+    [
+      "unused_patch",
+      "1.0.0",
+      null
+    ]
+  ]
+}

@@ -1,0 +1,1241 @@
+# Imports of csharp that lead to a file, and the language itself opens the same one. Recorded from v0.18.0.
+# No case looks up the same thing as another one.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+
+== qualified, Core from App
++ src/core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/Main.cs
+| namespace App {
+| class Main { int F() { return Core.Part.Run(); } }
+| }
+label same
+exit 0
+file src/app/Main.cs csharp production lines 3 tokens 23
+  function ::App::Main::F lines 2-2 statements 1 tokens 9 weight 9 body b3a61e87ca30
+  edge all path src/core/Part.cs at 2 46 cs-qualified -
+file src/core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== using, Core from App
++ src/core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/Main.cs
+| using Core;
+| namespace App {
+| class Main { int F() { return Part.Run(); } }
+| }
+label same
+exit 0
+file src/app/Main.cs csharp production lines 4 tokens 24
+  function ::App::Main::F lines 3-3 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  import graph csharp:src App Core 1
+  edge all path src/core/Part.cs at 1 0 cs-import -
+  edge all path src/core/Part.cs at 3 58 cs-qualified -
+file src/core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== qualified, Core from App.Ui
++ src/core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| namespace App.Ui {
+| class Main { int F() { return Core.Part.Run(); } }
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 3 tokens 25
+  function ::App::Main::F lines 2-2 statements 1 tokens 9 weight 9 body b3a61e87ca30
+  edge all path src/core/Part.cs at 2 49 cs-qualified -
+file src/core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== global qualified, Core from App.Ui
++ src/core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| namespace App.Ui {
+| class Main { int F() { return global::Core.Part.Run(); } }
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 3 tokens 27
+  function ::App::Main::F lines 2-2 statements 1 tokens 11 weight 11 body 160a69ea15b4
+  edge all path src/core/Part.cs at 2 49 cs-qualified -
+file src/core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== using, Core from App.Ui
++ src/core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| using Core;
+| namespace App.Ui {
+| class Main { int F() { return Part.Run(); } }
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 4 tokens 26
+  function ::App::Main::F lines 3-3 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  import graph csharp:src App.Ui Core 1
+  edge all path src/core/Part.cs at 1 0 cs-import -
+  edge all path src/core/Part.cs at 3 61 cs-qualified -
+file src/core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== alias, Core from App.Ui
++ src/core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| using X = Core.Part;
+| namespace App.Ui {
+| class Main { int F() { return X.Run(); } }
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 4 tokens 30
+  function ::App::Main::F lines 3-3 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  import graph csharp:src App.Ui Core 1
+  edge all path src/core/Part.cs at 1 0 cs-alias -
+  edge all path src/core/Part.cs at 3 70 cs-qualified -
+file src/core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== static import, Core from App.Ui
++ src/core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| using static Core.Part;
+| namespace App.Ui {
+| class Main { int F() { return Run(); } }
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 4 tokens 27
+  function ::App::Main::F lines 3-3 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph csharp:src App.Ui Core 1
+  edge all path src/core/Part.cs at 1 0 cs-static -
+file src/core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== global import, Core from App.Ui
++ src/core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Usings.cs
+| global using Core;
++ src/app/ui/Main.cs
+| namespace App.Ui {
+| class Main { int F() { return Part.Run(); } }
+| }
+label same
+exit 0
+file src/Usings.cs csharp production lines 1 tokens 4
+  import graph csharp:src src.Usings Core 1
+  edge all path src/core/Part.cs at 1 0 cs-import -
+file src/app/ui/Main.cs csharp production lines 3 tokens 23
+  function ::App::Main::F lines 2-2 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  edge all path src/core/Part.cs at 2 49 cs-qualified -
+file src/core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== assembly, Core from App.Ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.csharp]
+| unity = true
++ Assets/Core/Core.asmdef
+| {"name": "Game.Core"}
++ Assets/App/App.asmdef
+| {"name": "Game.App", "references": ["Game.Core"]}
++ Assets/Core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ Assets/App/Main.cs
+| namespace App.Ui {
+| class Main { int F() { return Core.Part.Run(); } }
+| }
+label same
+exit 0
+file Assets/App/Main.cs csharp production lines 3 tokens 25
+  function ::App::Main::F lines 2-2 statements 1 tokens 9 weight 9 body b3a61e87ca30
+  edge all path Assets/Core/Part.cs at 2 49 cs-qualified Game.App
+file Assets/Core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== qualified, Core from None
++ src/core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| class Main { int F() { return Core.Part.Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 1 tokens 19
+  function ::Main::F lines 1-1 statements 1 tokens 9 weight 9 body b3a61e87ca30
+  edge all path src/core/Part.cs at 1 30 cs-qualified -
+file src/core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== global qualified, Core from None
++ src/core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| class Main { int F() { return global::Core.Part.Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 1 tokens 21
+  function ::Main::F lines 1-1 statements 1 tokens 11 weight 11 body 160a69ea15b4
+  edge all path src/core/Part.cs at 1 30 cs-qualified -
+file src/core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== using, Core from None
++ src/core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| using Core;
+| class Main { int F() { return Part.Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 2 tokens 20
+  function ::Main::F lines 2-2 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  import graph csharp:src src.Main Core 1
+  edge all path src/core/Part.cs at 1 0 cs-import -
+  edge all path src/core/Part.cs at 2 42 cs-qualified -
+file src/core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== alias, Core from None
++ src/core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| using X = Core.Part;
+| class Main { int F() { return X.Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 2 tokens 24
+  function ::Main::F lines 2-2 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  import graph csharp:src src.Main Core 1
+  edge all path src/core/Part.cs at 1 0 cs-alias -
+  edge all path src/core/Part.cs at 2 51 cs-qualified -
+file src/core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== static import, Core from None
++ src/core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| using static Core.Part;
+| class Main { int F() { return Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 2 tokens 21
+  function ::Main::F lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph csharp:src src.Main Core 1
+  edge all path src/core/Part.cs at 1 0 cs-static -
+file src/core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== global import, Core from None
++ src/core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Usings.cs
+| global using Core;
++ src/Main.cs
+| class Main { int F() { return Part.Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 1 tokens 17
+  function ::Main::F lines 1-1 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  edge all path src/core/Part.cs at 1 30 cs-qualified -
+file src/Usings.cs csharp production lines 1 tokens 4
+  import graph csharp:src src.Usings Core 1
+  edge all path src/core/Part.cs at 1 0 cs-import -
+file src/core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== assembly, Core from None
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.csharp]
+| unity = true
++ Assets/Core/Core.asmdef
+| {"name": "Game.Core"}
++ Assets/App/App.asmdef
+| {"name": "Game.App", "references": ["Game.Core"]}
++ Assets/Core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ Assets/App/Main.cs
+| class Main { int F() { return Core.Part.Run(); } }
+label same
+exit 0
+file Assets/App/Main.cs csharp production lines 1 tokens 19
+  function ::Main::F lines 1-1 statements 1 tokens 9 weight 9 body b3a61e87ca30
+  edge all path Assets/Core/Part.cs at 1 30 cs-qualified Game.App
+file Assets/Core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== qualified, Core.Io from App
++ src/core/io/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/Main.cs
+| namespace App {
+| class Main { int F() { return Core.Io.Part.Run(); } }
+| }
+label same
+exit 0
+file src/app/Main.cs csharp production lines 3 tokens 25
+  function ::App::Main::F lines 2-2 statements 1 tokens 11 weight 11 body ae196447d3a3
+  edge all path src/core/io/Part.cs at 2 46 cs-qualified -
+file src/core/io/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== using, Core.Io from App
++ src/core/io/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/Main.cs
+| using Core.Io;
+| namespace App {
+| class Main { int F() { return Part.Run(); } }
+| }
+label same
+exit 0
+file src/app/Main.cs csharp production lines 4 tokens 26
+  function ::App::Main::F lines 3-3 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  import graph csharp:src App Core.Io 1
+  edge all path src/core/io/Part.cs at 1 0 cs-import -
+  edge all path src/core/io/Part.cs at 3 61 cs-qualified -
+file src/core/io/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== qualified, Core.Io from App.Ui
++ src/core/io/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| namespace App.Ui {
+| class Main { int F() { return Core.Io.Part.Run(); } }
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 3 tokens 27
+  function ::App::Main::F lines 2-2 statements 1 tokens 11 weight 11 body ae196447d3a3
+  edge all path src/core/io/Part.cs at 2 49 cs-qualified -
+file src/core/io/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== global qualified, Core.Io from App.Ui
++ src/core/io/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| namespace App.Ui {
+| class Main { int F() { return global::Core.Io.Part.Run(); } }
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 3 tokens 29
+  function ::App::Main::F lines 2-2 statements 1 tokens 13 weight 13 body de45831e60d8
+  edge all path src/core/io/Part.cs at 2 49 cs-qualified -
+file src/core/io/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== using, Core.Io from App.Ui
++ src/core/io/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| using Core.Io;
+| namespace App.Ui {
+| class Main { int F() { return Part.Run(); } }
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 4 tokens 28
+  function ::App::Main::F lines 3-3 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  import graph csharp:src App.Ui Core.Io 1
+  edge all path src/core/io/Part.cs at 1 0 cs-import -
+  edge all path src/core/io/Part.cs at 3 64 cs-qualified -
+file src/core/io/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== alias, Core.Io from App.Ui
++ src/core/io/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| using X = Core.Io.Part;
+| namespace App.Ui {
+| class Main { int F() { return X.Run(); } }
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 4 tokens 32
+  function ::App::Main::F lines 3-3 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  import graph csharp:src App.Ui Core.Io 1
+  edge all path src/core/io/Part.cs at 1 0 cs-alias -
+  edge all path src/core/io/Part.cs at 3 73 cs-qualified -
+file src/core/io/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== static import, Core.Io from App.Ui
++ src/core/io/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| using static Core.Io.Part;
+| namespace App.Ui {
+| class Main { int F() { return Run(); } }
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 4 tokens 29
+  function ::App::Main::F lines 3-3 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph csharp:src App.Ui Core.Io 1
+  edge all path src/core/io/Part.cs at 1 0 cs-static -
+file src/core/io/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== global import, Core.Io from App.Ui
++ src/core/io/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Usings.cs
+| global using Core.Io;
++ src/app/ui/Main.cs
+| namespace App.Ui {
+| class Main { int F() { return Part.Run(); } }
+| }
+label same
+exit 0
+file src/Usings.cs csharp production lines 1 tokens 6
+  import graph csharp:src src.Usings Core.Io 1
+  edge all path src/core/io/Part.cs at 1 0 cs-import -
+file src/app/ui/Main.cs csharp production lines 3 tokens 23
+  function ::App::Main::F lines 2-2 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  edge all path src/core/io/Part.cs at 2 49 cs-qualified -
+file src/core/io/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== assembly, Core.Io from App.Ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.csharp]
+| unity = true
++ Assets/Core/Core.asmdef
+| {"name": "Game.Core"}
++ Assets/App/App.asmdef
+| {"name": "Game.App", "references": ["Game.Core"]}
++ Assets/Core/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ Assets/App/Main.cs
+| namespace App.Ui {
+| class Main { int F() { return Core.Io.Part.Run(); } }
+| }
+label same
+exit 0
+file Assets/App/Main.cs csharp production lines 3 tokens 27
+  function ::App::Main::F lines 2-2 statements 1 tokens 11 weight 11 body ae196447d3a3
+  edge all path Assets/Core/Part.cs at 2 49 cs-qualified Game.App
+file Assets/Core/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== qualified, Core.Io from None
++ src/core/io/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| class Main { int F() { return Core.Io.Part.Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 1 tokens 21
+  function ::Main::F lines 1-1 statements 1 tokens 11 weight 11 body ae196447d3a3
+  edge all path src/core/io/Part.cs at 1 30 cs-qualified -
+file src/core/io/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== global qualified, Core.Io from None
++ src/core/io/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| class Main { int F() { return global::Core.Io.Part.Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 1 tokens 23
+  function ::Main::F lines 1-1 statements 1 tokens 13 weight 13 body de45831e60d8
+  edge all path src/core/io/Part.cs at 1 30 cs-qualified -
+file src/core/io/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== using, Core.Io from None
++ src/core/io/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| using Core.Io;
+| class Main { int F() { return Part.Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 2 tokens 22
+  function ::Main::F lines 2-2 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  import graph csharp:src src.Main Core.Io 1
+  edge all path src/core/io/Part.cs at 1 0 cs-import -
+  edge all path src/core/io/Part.cs at 2 45 cs-qualified -
+file src/core/io/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== alias, Core.Io from None
++ src/core/io/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| using X = Core.Io.Part;
+| class Main { int F() { return X.Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 2 tokens 26
+  function ::Main::F lines 2-2 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  import graph csharp:src src.Main Core.Io 1
+  edge all path src/core/io/Part.cs at 1 0 cs-alias -
+  edge all path src/core/io/Part.cs at 2 54 cs-qualified -
+file src/core/io/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== static import, Core.Io from None
++ src/core/io/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| using static Core.Io.Part;
+| class Main { int F() { return Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 2 tokens 23
+  function ::Main::F lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph csharp:src src.Main Core.Io 1
+  edge all path src/core/io/Part.cs at 1 0 cs-static -
+file src/core/io/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== global import, Core.Io from None
++ src/core/io/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Usings.cs
+| global using Core.Io;
++ src/Main.cs
+| class Main { int F() { return Part.Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 1 tokens 17
+  function ::Main::F lines 1-1 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  edge all path src/core/io/Part.cs at 1 30 cs-qualified -
+file src/Usings.cs csharp production lines 1 tokens 6
+  import graph csharp:src src.Usings Core.Io 1
+  edge all path src/core/io/Part.cs at 1 0 cs-import -
+file src/core/io/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== assembly, Core.Io from None
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.csharp]
+| unity = true
++ Assets/Core/Core.asmdef
+| {"name": "Game.Core"}
++ Assets/App/App.asmdef
+| {"name": "Game.App", "references": ["Game.Core"]}
++ Assets/Core/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ Assets/App/Main.cs
+| class Main { int F() { return Core.Io.Part.Run(); } }
+label same
+exit 0
+file Assets/App/Main.cs csharp production lines 1 tokens 21
+  function ::Main::F lines 1-1 statements 1 tokens 11 weight 11 body ae196447d3a3
+  edge all path Assets/Core/Part.cs at 1 30 cs-qualified Game.App
+file Assets/Core/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== qualified, Lib.Deep.Er from App
++ src/lib/deep/er/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/Main.cs
+| namespace App {
+| class Main { int F() { return Lib.Deep.Er.Part.Run(); } }
+| }
+label same
+exit 0
+file src/app/Main.cs csharp production lines 3 tokens 27
+  function ::App::Main::F lines 2-2 statements 1 tokens 13 weight 13 body d07da5ff2ae2
+  edge all path src/lib/deep/er/Part.cs at 2 46 cs-qualified -
+file src/lib/deep/er/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== using, Lib.Deep.Er from App
++ src/lib/deep/er/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/Main.cs
+| using Lib.Deep.Er;
+| namespace App {
+| class Main { int F() { return Part.Run(); } }
+| }
+label same
+exit 0
+file src/app/Main.cs csharp production lines 4 tokens 28
+  function ::App::Main::F lines 3-3 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  import graph csharp:src App Lib.Deep.Er 1
+  edge all path src/lib/deep/er/Part.cs at 1 0 cs-import -
+  edge all path src/lib/deep/er/Part.cs at 3 65 cs-qualified -
+file src/lib/deep/er/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== qualified, Lib.Deep.Er from App.Ui
++ src/lib/deep/er/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| namespace App.Ui {
+| class Main { int F() { return Lib.Deep.Er.Part.Run(); } }
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 3 tokens 29
+  function ::App::Main::F lines 2-2 statements 1 tokens 13 weight 13 body d07da5ff2ae2
+  edge all path src/lib/deep/er/Part.cs at 2 49 cs-qualified -
+file src/lib/deep/er/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== global qualified, Lib.Deep.Er from App.Ui
++ src/lib/deep/er/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| namespace App.Ui {
+| class Main { int F() { return global::Lib.Deep.Er.Part.Run(); } }
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 3 tokens 31
+  function ::App::Main::F lines 2-2 statements 1 tokens 15 weight 15 body a1c564c841fa
+  edge all path src/lib/deep/er/Part.cs at 2 49 cs-qualified -
+file src/lib/deep/er/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== using, Lib.Deep.Er from App.Ui
++ src/lib/deep/er/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| using Lib.Deep.Er;
+| namespace App.Ui {
+| class Main { int F() { return Part.Run(); } }
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 4 tokens 30
+  function ::App::Main::F lines 3-3 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  import graph csharp:src App.Ui Lib.Deep.Er 1
+  edge all path src/lib/deep/er/Part.cs at 1 0 cs-import -
+  edge all path src/lib/deep/er/Part.cs at 3 68 cs-qualified -
+file src/lib/deep/er/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== alias, Lib.Deep.Er from App.Ui
++ src/lib/deep/er/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| using X = Lib.Deep.Er.Part;
+| namespace App.Ui {
+| class Main { int F() { return X.Run(); } }
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 4 tokens 34
+  function ::App::Main::F lines 3-3 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  import graph csharp:src App.Ui Lib.Deep.Er 1
+  edge all path src/lib/deep/er/Part.cs at 1 0 cs-alias -
+  edge all path src/lib/deep/er/Part.cs at 3 77 cs-qualified -
+file src/lib/deep/er/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== static import, Lib.Deep.Er from App.Ui
++ src/lib/deep/er/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| using static Lib.Deep.Er.Part;
+| namespace App.Ui {
+| class Main { int F() { return Run(); } }
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 4 tokens 31
+  function ::App::Main::F lines 3-3 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph csharp:src App.Ui Lib.Deep.Er 1
+  edge all path src/lib/deep/er/Part.cs at 1 0 cs-static -
+file src/lib/deep/er/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== global import, Lib.Deep.Er from App.Ui
++ src/lib/deep/er/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Usings.cs
+| global using Lib.Deep.Er;
++ src/app/ui/Main.cs
+| namespace App.Ui {
+| class Main { int F() { return Part.Run(); } }
+| }
+label same
+exit 0
+file src/Usings.cs csharp production lines 1 tokens 8
+  import graph csharp:src src.Usings Lib.Deep.Er 1
+  edge all path src/lib/deep/er/Part.cs at 1 0 cs-import -
+file src/app/ui/Main.cs csharp production lines 3 tokens 23
+  function ::App::Main::F lines 2-2 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  edge all path src/lib/deep/er/Part.cs at 2 49 cs-qualified -
+file src/lib/deep/er/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== assembly, Lib.Deep.Er from App.Ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.csharp]
+| unity = true
++ Assets/Core/Core.asmdef
+| {"name": "Game.Core"}
++ Assets/App/App.asmdef
+| {"name": "Game.App", "references": ["Game.Core"]}
++ Assets/Core/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ Assets/App/Main.cs
+| namespace App.Ui {
+| class Main { int F() { return Lib.Deep.Er.Part.Run(); } }
+| }
+label same
+exit 0
+file Assets/App/Main.cs csharp production lines 3 tokens 29
+  function ::App::Main::F lines 2-2 statements 1 tokens 13 weight 13 body d07da5ff2ae2
+  edge all path Assets/Core/Part.cs at 2 49 cs-qualified Game.App
+file Assets/Core/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== qualified, Lib.Deep.Er from None
++ src/lib/deep/er/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| class Main { int F() { return Lib.Deep.Er.Part.Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 1 tokens 23
+  function ::Main::F lines 1-1 statements 1 tokens 13 weight 13 body d07da5ff2ae2
+  edge all path src/lib/deep/er/Part.cs at 1 30 cs-qualified -
+file src/lib/deep/er/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== global qualified, Lib.Deep.Er from None
++ src/lib/deep/er/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| class Main { int F() { return global::Lib.Deep.Er.Part.Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 1 tokens 25
+  function ::Main::F lines 1-1 statements 1 tokens 15 weight 15 body a1c564c841fa
+  edge all path src/lib/deep/er/Part.cs at 1 30 cs-qualified -
+file src/lib/deep/er/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== using, Lib.Deep.Er from None
++ src/lib/deep/er/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| using Lib.Deep.Er;
+| class Main { int F() { return Part.Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 2 tokens 24
+  function ::Main::F lines 2-2 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  import graph csharp:src src.Main Lib.Deep.Er 1
+  edge all path src/lib/deep/er/Part.cs at 1 0 cs-import -
+  edge all path src/lib/deep/er/Part.cs at 2 49 cs-qualified -
+file src/lib/deep/er/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== alias, Lib.Deep.Er from None
++ src/lib/deep/er/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| using X = Lib.Deep.Er.Part;
+| class Main { int F() { return X.Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 2 tokens 28
+  function ::Main::F lines 2-2 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  import graph csharp:src src.Main Lib.Deep.Er 1
+  edge all path src/lib/deep/er/Part.cs at 1 0 cs-alias -
+  edge all path src/lib/deep/er/Part.cs at 2 58 cs-qualified -
+file src/lib/deep/er/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== static import, Lib.Deep.Er from None
++ src/lib/deep/er/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| using static Lib.Deep.Er.Part;
+| class Main { int F() { return Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 2 tokens 25
+  function ::Main::F lines 2-2 statements 1 tokens 5 weight 5 body 248808065fa8
+  import graph csharp:src src.Main Lib.Deep.Er 1
+  edge all path src/lib/deep/er/Part.cs at 1 0 cs-static -
+file src/lib/deep/er/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== global import, Lib.Deep.Er from None
++ src/lib/deep/er/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Usings.cs
+| global using Lib.Deep.Er;
++ src/Main.cs
+| class Main { int F() { return Part.Run(); } }
+label same
+exit 0
+file src/Main.cs csharp production lines 1 tokens 17
+  function ::Main::F lines 1-1 statements 1 tokens 7 weight 7 body 10b63f2778c3
+  edge all path src/lib/deep/er/Part.cs at 1 30 cs-qualified -
+file src/Usings.cs csharp production lines 1 tokens 8
+  import graph csharp:src src.Usings Lib.Deep.Er 1
+  edge all path src/lib/deep/er/Part.cs at 1 0 cs-import -
+file src/lib/deep/er/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== assembly, Lib.Deep.Er from None
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.csharp]
+| unity = true
++ Assets/Core/Core.asmdef
+| {"name": "Game.Core"}
++ Assets/App/App.asmdef
+| {"name": "Game.App", "references": ["Game.Core"]}
++ Assets/Core/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ Assets/App/Main.cs
+| class Main { int F() { return Lib.Deep.Er.Part.Run(); } }
+label same
+exit 0
+file Assets/App/Main.cs csharp production lines 1 tokens 23
+  function ::Main::F lines 1-1 statements 1 tokens 13 weight 13 body d07da5ff2ae2
+  edge all path Assets/Core/Part.cs at 1 30 cs-qualified Game.App
+file Assets/Core/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== editor guard that holds, Core from App.Ui
++ src/core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| #define UNITY_EDITOR
+| namespace App.Ui {
+| #if UNITY_EDITOR
+| class Ed { int F() { return Core.Part.Run(); } }
+| #endif
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 6 tokens 25
+  function ::App::Ed::F lines 4-4 statements 1 tokens 9 weight 9 body b3a61e87ca30
+  edge all path src/core/Part.cs at 4 85 cs-qualified -
+file src/core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== editor guard that holds, Core from None
++ src/core/Part.cs
+| namespace Core {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| #define UNITY_EDITOR
+| #if UNITY_EDITOR
+| class Ed { int F() { return Core.Part.Run(); } }
+| #endif
+label same
+exit 0
+file src/Main.cs csharp production lines 4 tokens 19
+  function ::Ed::F lines 3-3 statements 1 tokens 9 weight 9 body b3a61e87ca30
+  edge all path src/core/Part.cs at 3 66 cs-qualified -
+file src/core/Part.cs csharp production lines 3 tokens 20
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== editor guard that holds, Core.Io from App.Ui
++ src/core/io/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| #define UNITY_EDITOR
+| namespace App.Ui {
+| #if UNITY_EDITOR
+| class Ed { int F() { return Core.Io.Part.Run(); } }
+| #endif
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 6 tokens 27
+  function ::App::Ed::F lines 4-4 statements 1 tokens 11 weight 11 body ae196447d3a3
+  edge all path src/core/io/Part.cs at 4 85 cs-qualified -
+file src/core/io/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== editor guard that holds, Core.Io from None
++ src/core/io/Part.cs
+| namespace Core.Io {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| #define UNITY_EDITOR
+| #if UNITY_EDITOR
+| class Ed { int F() { return Core.Io.Part.Run(); } }
+| #endif
+label same
+exit 0
+file src/Main.cs csharp production lines 4 tokens 21
+  function ::Ed::F lines 3-3 statements 1 tokens 11 weight 11 body ae196447d3a3
+  edge all path src/core/io/Part.cs at 3 66 cs-qualified -
+file src/core/io/Part.cs csharp production lines 3 tokens 22
+  function ::Core::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== editor guard that holds, Lib.Deep.Er from App.Ui
++ src/lib/deep/er/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/app/ui/Main.cs
+| #define UNITY_EDITOR
+| namespace App.Ui {
+| #if UNITY_EDITOR
+| class Ed { int F() { return Lib.Deep.Er.Part.Run(); } }
+| #endif
+| }
+label same
+exit 0
+file src/app/ui/Main.cs csharp production lines 6 tokens 29
+  function ::App::Ed::F lines 4-4 statements 1 tokens 13 weight 13 body d07da5ff2ae2
+  edge all path src/lib/deep/er/Part.cs at 4 85 cs-qualified -
+file src/lib/deep/er/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== editor guard that holds, Lib.Deep.Er from None
++ src/lib/deep/er/Part.cs
+| namespace Lib.Deep.Er {
+| public class Part { public static int Run() { return 1; } }
+| }
++ src/Main.cs
+| #define UNITY_EDITOR
+| #if UNITY_EDITOR
+| class Ed { int F() { return Lib.Deep.Er.Part.Run(); } }
+| #endif
+label same
+exit 0
+file src/Main.cs csharp production lines 4 tokens 23
+  function ::Ed::F lines 3-3 statements 1 tokens 13 weight 13 body d07da5ff2ae2
+  edge all path src/lib/deep/er/Part.cs at 3 66 cs-qualified -
+file src/lib/deep/er/Part.cs csharp production lines 3 tokens 24
+  function ::Lib::Part::Run lines 2-2 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== external namespace of the platform, System.Net.Http from App.Ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["**"]
+| to_external = ["ns:System.Net.Http"]
+| reason = "Shows every import."
+| [layers.csharp]
+| external_namespaces = ["System.Net.Http"]
++ src/Main.cs
+| using System.Net.Http;
+| namespace App.Ui {
+| class Main { HttpClient x; }
+| }
+label same
+exit 0
+file src/Main.cs csharp production lines 4 tokens 20
+  edge all external ns:System.Net.Http at 1 0 cs-import -
+
+== external namespace of the platform, System.Net.Http from None
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["**"]
+| to_external = ["ns:System.Net.Http"]
+| reason = "Shows every import."
+| [layers.csharp]
+| external_namespaces = ["System.Net.Http"]
++ src/Main.cs
+| using System.Net.Http;
+| class Main { HttpClient x; }
+label same
+exit 0
+file src/Main.cs csharp production lines 2 tokens 14
+  edge all external ns:System.Net.Http at 1 0 cs-import -
+
+== external namespace of the platform, System.Text.Json from App.Ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["**"]
+| to_external = ["ns:System.Text.Json"]
+| reason = "Shows every import."
+| [layers.csharp]
+| external_namespaces = ["System.Text.Json"]
++ src/Main.cs
+| using System.Text.Json;
+| namespace App.Ui {
+| class Main { JsonDocument x; }
+| }
+label same
+exit 0
+file src/Main.cs csharp production lines 4 tokens 20
+  edge all external ns:System.Text.Json at 1 0 cs-import -
+
+== external namespace of the platform, System.Text.Json from None
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["**"]
+| to_external = ["ns:System.Text.Json"]
+| reason = "Shows every import."
+| [layers.csharp]
+| external_namespaces = ["System.Text.Json"]
++ src/Main.cs
+| using System.Text.Json;
+| class Main { JsonDocument x; }
+label same
+exit 0
+file src/Main.cs csharp production lines 2 tokens 14
+  edge all external ns:System.Text.Json at 1 0 cs-import -
+
+== external namespace of the platform, System.Xml.Linq from App.Ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["**"]
+| to_external = ["ns:System.Xml.Linq"]
+| reason = "Shows every import."
+| [layers.csharp]
+| external_namespaces = ["System.Xml.Linq"]
++ src/Main.cs
+| using System.Xml.Linq;
+| namespace App.Ui {
+| class Main { XElement x; }
+| }
+label same
+exit 0
+file src/Main.cs csharp production lines 4 tokens 20
+  edge all external ns:System.Xml.Linq at 1 0 cs-import -
+
+== external namespace of the platform, System.Xml.Linq from None
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["csharp"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["csharp"]
+| from = ["**"]
+| to_external = ["ns:System.Xml.Linq"]
+| reason = "Shows every import."
+| [layers.csharp]
+| external_namespaces = ["System.Xml.Linq"]
++ src/Main.cs
+| using System.Xml.Linq;
+| class Main { XElement x; }
+label same
+exit 0
+file src/Main.cs csharp production lines 2 tokens 14
+  edge all external ns:System.Xml.Linq at 1 0 cs-import -

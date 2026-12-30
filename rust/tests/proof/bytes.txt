@@ -1,0 +1,4120 @@
+== baseline-invalid
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "63b5dd330a10306639bad19b1088bb60914927ba772fa66e51400fbdecf70d35",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-baseline-invalid",
+|       "file": ".goodfence/baseline.toml",
+|       "line": 1,
+|       "symbol": ".goodfence/baseline.toml",
+|       "expected": "valid TOML",
+|       "actual": ".goodfence/baseline.toml: [suppressions] values must be non-negative integers",
+|       "detail": ""
+|     }
+|   ]
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-baseline-invalid"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-baseline-invalid",
+|           "level": "error",
+|           "message": {
+|             "text": ".goodfence/baseline.toml: expected valid TOML, actual .goodfence/baseline.toml: [suppressions] values must be non-negative integers"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".goodfence/baseline.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "5c52c7842984e1d8a3226096aa6988362717f966b7d5ddd2e4fa440a53fb50eb"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== bare-cr
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "21299d01df4cafd5e94927d2d44752145b67143f75bb16dc51d15c5efb1c9f39",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-bare-cr",
+|       "file": "tests/test_a.py",
+|       "line": 1,
+|       "symbol": "tests/test_a.py",
+|       "expected": "LF or CRLF line endings",
+|       "actual": "bare carriage return",
+|       "detail": "replace carriage returns that are not followed by a line feed"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-bare-cr"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-bare-cr",
+|           "level": "error",
+|           "message": {
+|             "text": "tests/test_a.py: expected LF or CRLF line endings, actual bare carriage return (replace carriage returns that are not followed by a line feed)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "tests/test_a.py",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "a034c5ba2064bc1c966da8a2f804dbc8a0fd742987942edda9e1b8bdf4640cfc"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+-- json-refused exit 2
+| {
+|   "ok": false,
+|   "error": "repository root does not exist or is not a directory",
+|   "hard_fail": 0,
+|   "warn": 0,
+|   "findings": []
+| }
+-- sarif-refused exit 2
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": []
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": false,
+|           "toolExecutionNotifications": [
+|             {
+|               "level": "error",
+|               "message": {
+|                 "text": "repository root does not exist or is not a directory"
+|               }
+|             }
+|           ]
+|         }
+|       ],
+|       "results": []
+|     }
+|   ]
+| }
+== bootstrap-inconsistent
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "174e18e3d6ed080d1c7e88c6bb894f75894571a3531e8a6c5b88f7d51b6c6f39",
+|   "hard_fail": 2,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-bootstrap-inconsistent",
+|       "file": ".goodfence/baseline.toml",
+|       "line": 1,
+|       "symbol": "cycles",
+|       "expected": "cycles matching fresh init",
+|       "actual": "mismatch",
+|       "detail": "bootstrap baseline [cycles] does not match fresh `goodfence init`"
+|     },
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-bootstrap-inconsistent",
+|       "file": ".goodfence/baseline.toml",
+|       "line": 1,
+|       "symbol": "suppressions",
+|       "expected": "{'python:app': 0}",
+|       "actual": "{'python:app': 5}",
+|       "detail": "bootstrap baseline [suppressions] does not match fresh `goodfence init`"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-bootstrap-inconsistent"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-bootstrap-inconsistent",
+|           "level": "error",
+|           "message": {
+|             "text": "cycles: expected cycles matching fresh init, actual mismatch (bootstrap baseline [cycles] does not match fresh `goodfence init`)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".goodfence/baseline.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "5066ebcfc1895d8cc9dbb88fec30a4aa5dd023687b9dc9ff1b5f21a603863284"
+|           }
+|         },
+|         {
+|           "ruleId": "goodfence-bootstrap-inconsistent",
+|           "level": "error",
+|           "message": {
+|             "text": "suppressions: expected {'python:app': 0}, actual {'python:app': 5} (bootstrap baseline [suppressions] does not match fresh `goodfence init`)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".goodfence/baseline.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "6a4a0df2dce6aa9c86cb1bb2f89c1f62b45e4ceb63265e15b9a7fdb2f98e416c"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== ci-gate-removed
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "21299d01df4cafd5e94927d2d44752145b67143f75bb16dc51d15c5efb1c9f39",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-ci-gate-removed",
+|       "file": ".github/workflows/ci.yml",
+|       "line": 7,
+|       "symbol": "workflow-gate:pytest",
+|       "expected": ">= 1 active gate(s)",
+|       "actual": "0",
+|       "detail": "CI workflow removed a gate step"
+|     }
+|   ],
+|   "files_by_lang": {},
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-ci-gate-removed",
+|               "shortDescription": {
+|                 "text": "CI workflow, Makefile, or package.json removed a gate"
+|               },
+|               "defaultConfiguration": {
+|                 "level": "error"
+|               }
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-ci-gate-removed",
+|           "level": "error",
+|           "message": {
+|             "text": "workflow-gate:pytest: expected >= 1 active gate(s), actual 0 (CI workflow removed a gate step)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".github/workflows/ci.yml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 7
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "dd48a323e69342d6f705c54528175cb9543c4e4c1deb42f49d09d7a736f09536"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== ci-required-missing
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "3e39d3c95c5f9def292f15395ed729bc33695537e65fa0cb2038690b2c1e5741",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-ci-required-missing",
+|       "file": ".github/workflows",
+|       "line": 1,
+|       "symbol": "ci-required:pytest",
+|       "expected": "active workflow step invoking `pytest`",
+|       "actual": "missing",
+|       "detail": "no active non-bypassed workflow step invokes required CI command"
+|     }
+|   ],
+|   "files_by_lang": {},
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-ci-required-missing",
+|               "shortDescription": {
+|                 "text": "Required CI command is not invoked by any active workflow step"
+|               },
+|               "defaultConfiguration": {
+|                 "level": "error"
+|               }
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-ci-required-missing",
+|           "level": "error",
+|           "message": {
+|             "text": "ci-required:pytest: expected active workflow step invoking `pytest`, actual missing (no active non-bypassed workflow step invokes required CI command)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".github/workflows",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "f785ea71cb7deb107015bff06a5f78faaaf1b53a289545caf9cda2ea4ad1c827"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== clone-grown
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "36a45d51d734c32f799cf8c54e6cb7c6bad631488807400a97d14ac4e40c47be",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-clone-grown",
+|       "file": "app/a.py",
+|       "line": 1,
+|       "symbol": "cf-27890ce7",
+|       "expected": "<= 218",
+|       "actual": "544",
+|       "detail": "clone family grew beyond baseline cap"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 3
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-clone-grown"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-clone-grown",
+|           "level": "error",
+|           "message": {
+|             "text": "cf-27890ce7: expected <= 218, actual 544 (clone family grew beyond baseline cap)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "app/a.py",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "91fa72559eda5bbc2eafa47473d4644f4594b11ae13346810d774bdaf5907f82"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== clone-new
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "21299d01df4cafd5e94927d2d44752145b67143f75bb16dc51d15c5efb1c9f39",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-clone-new",
+|       "file": "app/a.py",
+|       "line": 1,
+|       "symbol": "cf-8de4ab8d",
+|       "expected": "0",
+|       "actual": "272 tokens (2 fns)",
+|       "detail": "extract shared helper instead of duplicating logic"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 2
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-clone-new"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-clone-new",
+|           "level": "error",
+|           "message": {
+|             "text": "cf-8de4ab8d: expected 0, actual 272 tokens (2 fns) (extract shared helper instead of duplicating logic)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "app/a.py",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "87c6a6bf53a9e580c9f834635cbfc3ad107519a2417dc202f2212260cf0dd5f2"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== compression-unavailable
+-- json exit 0
+| {
+|   "ok": true,
+|   "mode": "team",
+|   "policy_digest": "1822a5e60a0df08a56ba0da73b243f8e2ca941e9c590fc5cf434887323421ff7",
+|   "hard_fail": 0,
+|   "warn": 2,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "WARN",
+|       "rule": "goodfence-compression-unavailable",
+|       "file": "app/a.py",
+|       "line": 1,
+|       "symbol": "app/a.py",
+|       "expected": "compression measurement",
+|       "actual": "lexical failure (SyntaxError)",
+|       "detail": ""
+|     },
+|     {
+|       "severity": "WARN",
+|       "rule": "goodfence-parse-skipped",
+|       "file": "app/a.py",
+|       "line": 1,
+|       "symbol": "python:app",
+|       "expected": "parseable source",
+|       "actual": "parsing skipped",
+|       "detail": "clone and cycle analysis may be incomplete for this package"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 0
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-compression-unavailable",
+|               "shortDescription": {
+|                 "text": "Compression comparison unavailable or incomplete"
+|               },
+|               "defaultConfiguration": {
+|                 "level": "warning"
+|               }
+|             },
+|             {
+|               "id": "goodfence-parse-skipped"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-compression-unavailable",
+|           "level": "warning",
+|           "message": {
+|             "text": "app/a.py: expected compression measurement, actual lexical failure (SyntaxError)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "app/a.py",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "a0b4f7b2a16f1d97b7aae4821b317f59a0ddf6a543787a5b0d357e565cbb34e7"
+|           }
+|         },
+|         {
+|           "ruleId": "goodfence-parse-skipped",
+|           "level": "warning",
+|           "message": {
+|             "text": "python:app: expected parseable source, actual parsing skipped (clone and cycle analysis may be incomplete for this package)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "app/a.py",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "dcc97e83c91a6c917d50db1155ec87848bf886cc51361594f6c210894770ec2b"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== cycle-cross-shard
+-- json exit 0
+| {
+|   "ok": true,
+|   "mode": "team",
+|   "policy_digest": "21299d01df4cafd5e94927d2d44752145b67143f75bb16dc51d15c5efb1c9f39",
+|   "hard_fail": 0,
+|   "warn": 1,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "WARN",
+|       "rule": "goodfence-cycle-cross-shard",
+|       "file": "app/a.py",
+|       "line": 1,
+|       "symbol": "python::python:app",
+|       "expected": "acyclic across shards",
+|       "actual": "{python:app, python:shared} (2 modules)",
+|       "detail": "circular dependency across scan shards"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 4
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 0
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-cycle-cross-shard"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-cycle-cross-shard",
+|           "level": "warning",
+|           "message": {
+|             "text": "python::python:app: expected acyclic across shards, actual {python:app, python:shared} (2 modules) (circular dependency across scan shards)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "app/a.py",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "309010ff6bcc2401444b0ca09ebdeed1c00302de6a3bb8096074bac0909fd7d6"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== cycle-new
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "21299d01df4cafd5e94927d2d44752145b67143f75bb16dc51d15c5efb1c9f39",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-cycle-new",
+|       "file": "app/a.py",
+|       "line": 1,
+|       "symbol": "python:app::app.a",
+|       "expected": "acyclic",
+|       "actual": "in cycle ({app.a, app.b} (2 modules))",
+|       "detail": "new package introduces circular import/dependency: {app.a, app.b} (2 modules)"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 2
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-cycle-new"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-cycle-new",
+|           "level": "error",
+|           "message": {
+|             "text": "python:app::app.a: expected acyclic, actual in cycle ({app.a, app.b} (2 modules)) (new package introduces circular import/dependency: {app.a, app.b} (2 modules))"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "app/a.py",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "2ac94ef84cd2428421ac04e59dff945a2aa5610a78ac74d588d0afb768b9d8cd"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== cycle-report
+-- json exit 0
+| {
+|   "ok": true,
+|   "mode": "team",
+|   "policy_digest": "44ecf6f761de2636f9bf8664f0d83fe7465d7898ba2eebad1e2d3b26c14ddd93",
+|   "hard_fail": 0,
+|   "warn": 1,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "WARN",
+|       "rule": "goodfence-cycle-report",
+|       "file": "app/a.py",
+|       "line": 1,
+|       "symbol": "python:app::app.a",
+|       "expected": "acyclic",
+|       "actual": "in cycle ({app.a, app.b} (2 modules))",
+|       "detail": "new package introduces circular import/dependency: {app.a, app.b} (2 modules)"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 2
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 0
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-cycle-report"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-cycle-report",
+|           "level": "warning",
+|           "message": {
+|             "text": "python:app::app.a: expected acyclic, actual in cycle ({app.a, app.b} (2 modules)) (new package introduces circular import/dependency: {app.a, app.b} (2 modules))"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "app/a.py",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "a76a5ee452abab59ecb7ad1574f180391194868de2efc91c991d737e751632f7"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== detector-migration
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "b2631ca7d95fdab4e28f85deff382ac4bdcf8d33b0d14c633becd4c4388e1dc2",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [
+|     "[OWNER REVIEW REQUIRED] policy-only loosening: baseline detector changed (goodfence/1 -> goodfence/2)"
+|   ],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-detector-migration",
+|       "file": ".goodfence/baseline.toml",
+|       "line": 1,
+|       "symbol": "cf-8de4ab8d",
+|       "expected": "272 goodfence/2 tokens",
+|       "actual": "9999 tokens",
+|       "detail": "re-run `goodfence migrate --detector goodfence/2` and change nothing else in the same PR"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 2
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-detector-migration"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true,
+|           "toolExecutionNotifications": [
+|             {
+|               "level": "note",
+|               "message": {
+|                 "text": "[OWNER REVIEW REQUIRED] policy-only loosening: baseline detector changed (goodfence/1 -> goodfence/2)"
+|               }
+|             }
+|           ]
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-detector-migration",
+|           "level": "error",
+|           "message": {
+|             "text": "cf-8de4ab8d: expected 272 goodfence/2 tokens, actual 9999 tokens (re-run `goodfence migrate --detector goodfence/2` and change nothing else in the same PR)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".goodfence/baseline.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "5820fb3eef59e357b15e6ed5208e48402175a75e583b8ee23efc637917c7175b"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== file-compression
+-- json exit 0
+| {
+|   "ok": true,
+|   "mode": "team",
+|   "policy_digest": "72ee88fd6f7df2214e1518c1b0df16d2fb49e73fe0ec8fe1c98a5e3adf92b237",
+|   "hard_fail": 0,
+|   "warn": 2,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "WARN",
+|       "rule": "goodfence-file-compression",
+|       "file": "app/a.py",
+|       "line": 1,
+|       "symbol": "app/a.py",
+|       "expected": "fail_lines=20 warn_lines=10",
+|       "actual": "fail_lines reasons=proj,semi",
+|       "detail": "old L=18 T=54 Q=18 E=0 P=0 C=0, new L=18 T=126 Q=18 E=0 P=18 C=0, L_hat=42, top lines 1 (excess=0 tokens=7), 2 (excess=0 tokens=7), 3 (excess=0 tokens=7)"
+|     },
+|     {
+|       "severity": "WARN",
+|       "rule": "goodfence-file-size-warn",
+|       "file": "app/a.py",
+|       "line": 1,
+|       "symbol": "app/a.py",
+|       "expected": "<= 10 lines",
+|       "actual": "18 lines",
+|       "detail": "approaching hard-fail file-size limit"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 0
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-file-compression",
+|               "shortDescription": {
+|                 "text": "Changed file shows possible line compression"
+|               },
+|               "defaultConfiguration": {
+|                 "level": "warning"
+|               }
+|             },
+|             {
+|               "id": "goodfence-file-size-warn"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-file-compression",
+|           "level": "warning",
+|           "message": {
+|             "text": "app/a.py: expected fail_lines=20 warn_lines=10, actual fail_lines reasons=proj,semi (old L=18 T=54 Q=18 E=0 P=0 C=0, new L=18 T=126 Q=18 E=0 P=18 C=0, L_hat=42, top lines 1 (excess=0 tokens=7), 2 (excess=0 tokens=7), 3 (excess=0 tokens=7))"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "app/a.py",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "0eb59cecff67a7dd22f412cefbcaa0f47625eacb4bab0f0d0cf9b1f976ffe636"
+|           }
+|         },
+|         {
+|           "ruleId": "goodfence-file-size-warn",
+|           "level": "warning",
+|           "message": {
+|             "text": "app/a.py: expected <= 10 lines, actual 18 lines (approaching hard-fail file-size limit)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "app/a.py",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "b07f617b3677c924b51452b8d7e389005f27d43c047c0f8b940f0b03e81cacef"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== file-size-limit
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "f181883d5593d6c826aa523fa5b62872f66b096276ee2f7903c2d6f90c6ce81f",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-file-size-limit",
+|       "file": "app/a.py",
+|       "line": 1,
+|       "symbol": "app/a.py",
+|       "expected": "<= 20 lines",
+|       "actual": "21 lines",
+|       "detail": "split along real stage seams instead of growing monoliths"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-file-size-limit"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-file-size-limit",
+|           "level": "error",
+|           "message": {
+|             "text": "app/a.py: expected <= 20 lines, actual 21 lines (split along real stage seams instead of growing monoliths)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "app/a.py",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "af46618afaae7b1b066b6f02772319be240b05353a773c467280e21cb7fb8f55"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== file-size-warn
+-- json exit 0
+| {
+|   "ok": true,
+|   "mode": "team",
+|   "policy_digest": "f181883d5593d6c826aa523fa5b62872f66b096276ee2f7903c2d6f90c6ce81f",
+|   "hard_fail": 0,
+|   "warn": 1,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "WARN",
+|       "rule": "goodfence-file-size-warn",
+|       "file": "app/a.py",
+|       "line": 1,
+|       "symbol": "app/a.py",
+|       "expected": "<= 10 lines",
+|       "actual": "11 lines",
+|       "detail": "approaching hard-fail file-size limit"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 0
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-file-size-warn"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-file-size-warn",
+|           "level": "warning",
+|           "message": {
+|             "text": "app/a.py: expected <= 10 lines, actual 11 lines (approaching hard-fail file-size limit)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "app/a.py",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "b07f617b3677c924b51452b8d7e389005f27d43c047c0f8b940f0b03e81cacef"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== function-size-limit
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "8c6aebd94a229fd697d5a83811b39c0d541566ad3ca45f52d7b29b6995cff57e",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-function-size-limit",
+|       "file": "build.sh",
+|       "line": 1,
+|       "symbol": "build.sh::build",
+|       "expected": "<= 10 lines",
+|       "actual": "12 lines",
+|       "detail": "split the script function"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "shell": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-function-size-limit",
+|               "shortDescription": {
+|                 "text": "Script function exceeds its line limit"
+|               },
+|               "defaultConfiguration": {
+|                 "level": "error"
+|               }
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-function-size-limit",
+|           "level": "error",
+|           "message": {
+|             "text": "build.sh::build: expected <= 10 lines, actual 12 lines (split the script function)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "build.sh",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "adffbfba52126b4b8b9e1e9fa1e59e86bc5050600d68deee8c8bcc683f9e6d72"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== function-size-warn
+-- json exit 0
+| {
+|   "ok": true,
+|   "mode": "team",
+|   "policy_digest": "8c6aebd94a229fd697d5a83811b39c0d541566ad3ca45f52d7b29b6995cff57e",
+|   "hard_fail": 0,
+|   "warn": 1,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "WARN",
+|       "rule": "goodfence-function-size-warn",
+|       "file": "build.sh",
+|       "line": 1,
+|       "symbol": "build.sh::build",
+|       "expected": "<= 5 lines",
+|       "actual": "7 lines",
+|       "detail": "split the script function"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "shell": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 0
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-function-size-warn",
+|               "shortDescription": {
+|                 "text": "Script function approaches its line limit"
+|               },
+|               "defaultConfiguration": {
+|                 "level": "warning"
+|               }
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-function-size-warn",
+|           "level": "warning",
+|           "message": {
+|             "text": "build.sh::build: expected <= 5 lines, actual 7 lines (split the script function)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "build.sh",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "2685e22e15d17bf7ecfe87d4e87fa35c3df81d180136ef3596908bd75b40fa0c"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== gate-bypass-added
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "ef47580f59bc534dff79009fb1e5e225fc0a3929f2b4da91d9be76d935b830f5",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-gate-bypass-added",
+|       "file": "ci.sh",
+|       "line": 2,
+|       "symbol": "or-noop:pytest",
+|       "expected": "preserve gate failure",
+|       "actual": "pytest || true",
+|       "detail": "script masks a gate failure"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "shell": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-gate-bypass-added",
+|               "shortDescription": {
+|                 "text": "Script masks a gate failure"
+|               },
+|               "defaultConfiguration": {
+|                 "level": "error"
+|               }
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-gate-bypass-added",
+|           "level": "error",
+|           "message": {
+|             "text": "or-noop:pytest: expected preserve gate failure, actual pytest || true (script masks a gate failure)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "ci.sh",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 2
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "94f8b76e5b304b298d1b7d46e0b4c824fce71753ca5a76fbfd758497a508c36d"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== gate-trap-warn
+-- json exit 0
+| {
+|   "ok": true,
+|   "mode": "team",
+|   "policy_digest": "ef47580f59bc534dff79009fb1e5e225fc0a3929f2b4da91d9be76d935b830f5",
+|   "hard_fail": 0,
+|   "warn": 1,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "WARN",
+|       "rule": "goodfence-gate-trap-warn",
+|       "file": "ci.sh",
+|       "line": 2,
+|       "symbol": "trap:pytest",
+|       "expected": "preserve error handling",
+|       "actual": "trap true ERR",
+|       "detail": "check the error trap"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "shell": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 0
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-gate-trap-warn",
+|               "shortDescription": {
+|                 "text": "Error trap may mask a gate failure"
+|               },
+|               "defaultConfiguration": {
+|                 "level": "warning"
+|               }
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-gate-trap-warn",
+|           "level": "warning",
+|           "message": {
+|             "text": "trap:pytest: expected preserve error handling, actual trap true ERR (check the error trap)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "ci.sh",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 2
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "e3f7a1d84ff79277b99458cf755a579ce714b9fb191d06a195e712d803fcba1d"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== layer-debt-stale
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "7c47ceea0f49eb52f856a45bc939fbbccd7be88532b6ce14c1940327a66df0a3",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-layer-debt-stale",
+|       "file": ".goodfence/baseline.toml",
+|       "line": 4,
+|       "symbol": "[\"ui-db\",\"python\",\"ui/page.py\",\"path\",\"db/table.py\"]",
+|       "expected": "present",
+|       "actual": "absent",
+|       "detail": "The interface does not open the database. This layer edge is absent. Run goodfence accept."
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 2
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-layer-debt-stale"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-layer-debt-stale",
+|           "level": "error",
+|           "message": {
+|             "text": "[\"ui-db\",\"python\",\"ui/page.py\",\"path\",\"db/table.py\"]: expected present, actual absent (The interface does not open the database. This layer edge is absent. Run goodfence accept.)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".goodfence/baseline.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 4
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "cda8fa141267648180a023a3f86220207df2043c3fb1ca44f069a967fdb2dfe3"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== layer-forbidden
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "ac30fcd0170390741013a769901e707c85b4d773de87356335a08437bea317ca",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-layer-forbidden",
+|       "file": "ui/page.py",
+|       "line": 1,
+|       "symbol": "[\"ui-db\",\"python\",\"ui/page.py\",\"path\",\"db/table.py\"]",
+|       "expected": "absent",
+|       "actual": "present",
+|       "detail": "The interface does not open the database. py-import operand 'db.table', owner: path 'db/table.py' (python-import-name). Use a permitted dependency."
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 2
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-layer-forbidden"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-layer-forbidden",
+|           "level": "error",
+|           "message": {
+|             "text": "[\"ui-db\",\"python\",\"ui/page.py\",\"path\",\"db/table.py\"]: expected absent, actual present (The interface does not open the database. py-import operand 'db.table', owner: path 'db/table.py' (python-import-name). Use a permitted dependency.)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "ui/page.py",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "f315617acf4a01d2ce826a583c75b92f00b6d5c7b8651890dabf1d5e93592c15"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== layer-input-integrity
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "23a13f05601b9b88542318b4554ac2c32817be2a5b9ccace4fdc588c87a7287c",
+|   "hard_fail": 2,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-layer-input-integrity",
+|       "file": "Cargo.toml",
+|       "line": 1,
+|       "symbol": "[\"no-net\",\"rust\",\"Cargo.toml\",\"manifest-syntax\"]",
+|       "expected": "valid layer input",
+|       "actual": "manifest-syntax",
+|       "detail": "manifest-syntax. No network access."
+|     },
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-parse-limit",
+|       "file": "Cargo.toml",
+|       "line": 1,
+|       "symbol": "config-slice-malformed-toml",
+|       "expected": "valid linter configuration",
+|       "actual": "config-slice-malformed-toml",
+|       "detail": "linter configuration could not be parsed"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "rust": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-layer-input-integrity"
+|             },
+|             {
+|               "id": "goodfence-parse-limit",
+|               "shortDescription": {
+|                 "text": "Script could not be scanned completely"
+|               },
+|               "defaultConfiguration": {
+|                 "level": "error"
+|               }
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-layer-input-integrity",
+|           "level": "error",
+|           "message": {
+|             "text": "[\"no-net\",\"rust\",\"Cargo.toml\",\"manifest-syntax\"]: expected valid layer input, actual manifest-syntax (manifest-syntax. No network access.)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "Cargo.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "a6c007f1296de31d5e8770f60fa23da5a7bdda7a2129d64223195eef6eabfef3"
+|           }
+|         },
+|         {
+|           "ruleId": "goodfence-parse-limit",
+|           "level": "error",
+|           "message": {
+|             "text": "config-slice-malformed-toml: expected valid linter configuration, actual config-slice-malformed-toml (linter configuration could not be parsed)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "Cargo.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "06f0abc6a6232d1a7cf2d43f5f502db708915995a407bea6c9f81da216b36715"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== layer-unresolved
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "36f166b98fb6932948ffe9f1119509ca04917898479519df968741a987c4c97d",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-layer-unresolved",
+|       "file": "ui/page.ts",
+|       "line": 1,
+|       "symbol": "[\"ui-db\",\"jsts\",\"ui/page.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"../db/missing\\\"]\"]",
+|       "expected": "resolved",
+|       "actual": "unresolved",
+|       "detail": "The interface does not open the database. js-import operand '../db/missing' (value). Resolve the dependency to a permitted owner."
+|     }
+|   ],
+|   "files_by_lang": {
+|     "jsts": 2
+|   },
+|   "unresolved_edges": {
+|     "jsts:ui": 1
+|   }
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-layer-unresolved"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-layer-unresolved",
+|           "level": "error",
+|           "message": {
+|             "text": "[\"ui-db\",\"jsts\",\"ui/page.ts\",\"unresolved\",\"[\\\"js-import\\\",\\\"../db/missing\\\"]\"]: expected resolved, actual unresolved (The interface does not open the database. js-import operand '../db/missing' (value). Resolve the dependency to a permitted owner.)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "ui/page.ts",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "edfc05abae4383763691214d1eea4174d5d2e566c6ad25aaa0ecce885ee0eb5a"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== lockfile-checksum-changed
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "f7b7b788b10c269becd332688b3c53a06f38c5e85e4993651598870eef926a39",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-lockfile-checksum-changed",
+|       "file": "Cargo.lock",
+|       "line": 1,
+|       "symbol": "dep@1.0.0 (registry:c19b7c6f923b)",
+|       "expected": "allow_checksum_change = true",
+|       "actual": "allow_checksum_change = false",
+|       "detail": "Cargo checksum changed."
+|     }
+|   ],
+|   "files_by_lang": {},
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-lockfile-checksum-changed"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-lockfile-checksum-changed",
+|           "level": "error",
+|           "message": {
+|             "text": "dep@1.0.0 (registry:c19b7c6f923b): expected allow_checksum_change = true, actual allow_checksum_change = false (Cargo checksum changed.)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "Cargo.lock",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "752a610395d2241735e1172d7b04ebc897298fb4e4578ed2600e5f38f0ad771c"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== lockfile-dep-added
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "f7b7b788b10c269becd332688b3c53a06f38c5e85e4993651598870eef926a39",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-lockfile-dep-added",
+|       "file": "Cargo.lock",
+|       "line": 1,
+|       "symbol": "app@0.1.0 (path)",
+|       "expected": "allow_dep_edge_add = true",
+|       "actual": "allow_dep_edge_add = false",
+|       "detail": "New dependency on tool@0.1.0 (path)."
+|     }
+|   ],
+|   "files_by_lang": {},
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-lockfile-dep-added"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-lockfile-dep-added",
+|           "level": "error",
+|           "message": {
+|             "text": "app@0.1.0 (path): expected allow_dep_edge_add = true, actual allow_dep_edge_add = false (New dependency on tool@0.1.0 (path).)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "Cargo.lock",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "209ddf43192619014b15b7123aaf10bb561485b9c4cf66f0001fdd511915aafc"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== lockfile-limit
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "f7b7b788b10c269becd332688b3c53a06f38c5e85e4993651598870eef926a39",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-lockfile-limit",
+|       "file": "Cargo.lock",
+|       "line": 1,
+|       "symbol": "Cargo.lock",
+|       "expected": "bounded Cargo.lock v4",
+|       "actual": "candidate limit",
+|       "detail": "Cannot validate candidate Cargo.lock (field-bytes)."
+|     }
+|   ]
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-lockfile-limit"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-lockfile-limit",
+|           "level": "error",
+|           "message": {
+|             "text": "Cargo.lock: expected bounded Cargo.lock v4, actual candidate limit (Cannot validate candidate Cargo.lock (field-bytes).)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "Cargo.lock",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "b623f1304ff02e8f9de8d89a9bc04cfc2f6c64200be8d6412000048254349fe0"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== lockfile-malformed
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "f7b7b788b10c269becd332688b3c53a06f38c5e85e4993651598870eef926a39",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-lockfile-malformed",
+|       "file": "Cargo.lock",
+|       "line": 1,
+|       "symbol": "Cargo.lock",
+|       "expected": "bounded Cargo.lock v4",
+|       "actual": "candidate malformed",
+|       "detail": "Cannot validate candidate Cargo.lock (profile)."
+|     }
+|   ]
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-lockfile-malformed"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-lockfile-malformed",
+|           "level": "error",
+|           "message": {
+|             "text": "Cargo.lock: expected bounded Cargo.lock v4, actual candidate malformed (Cannot validate candidate Cargo.lock (profile).)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "Cargo.lock",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "6213d8afd30c8db38d7c18fcf64381bf19c6919ea222be0a6fee56408f4334a8"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== lockfile-missing
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "f7b7b788b10c269becd332688b3c53a06f38c5e85e4993651598870eef926a39",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-lockfile-missing",
+|       "file": "Cargo.lock",
+|       "line": 1,
+|       "symbol": "Cargo.lock",
+|       "expected": "bounded Cargo.lock v4",
+|       "actual": "candidate missing",
+|       "detail": "Cannot validate candidate Cargo.lock (missing)."
+|     }
+|   ]
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-lockfile-missing"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-lockfile-missing",
+|           "level": "error",
+|           "message": {
+|             "text": "Cargo.lock: expected bounded Cargo.lock v4, actual candidate missing (Cannot validate candidate Cargo.lock (missing).)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "Cargo.lock",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "887bb0dee4d7ddd1db4f1d8a9a9e368184c560cc69bf44fbd93dac2ee53e23ab"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== lockfile-package-added
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "f7b7b788b10c269becd332688b3c53a06f38c5e85e4993651598870eef926a39",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-lockfile-package-added",
+|       "file": "Cargo.lock",
+|       "line": 1,
+|       "symbol": "extra@2.0.0 (registry:c19b7c6f923b)",
+|       "expected": "allow_new_packages = true",
+|       "actual": "allow_new_packages = false",
+|       "detail": "Cargo package added."
+|     }
+|   ],
+|   "files_by_lang": {},
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-lockfile-package-added"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-lockfile-package-added",
+|           "level": "error",
+|           "message": {
+|             "text": "extra@2.0.0 (registry:c19b7c6f923b): expected allow_new_packages = true, actual allow_new_packages = false (Cargo package added.)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "Cargo.lock",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "a2d0418da39c07e59ed339b19510597e82f08da84f53665f4c1b1c5189e48254"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== lockfile-source-changed
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "f7b7b788b10c269becd332688b3c53a06f38c5e85e4993651598870eef926a39",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-lockfile-source-changed",
+|       "file": "Cargo.lock",
+|       "line": 1,
+|       "symbol": "dep@1.0.0 (registry:737271d565a0)",
+|       "expected": "allow_source_change = true",
+|       "actual": "allow_source_change = false",
+|       "detail": "Replaces dep@1.0.0 (registry:c19b7c6f923b)."
+|     }
+|   ],
+|   "files_by_lang": {},
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-lockfile-source-changed"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-lockfile-source-changed",
+|           "level": "error",
+|           "message": {
+|             "text": "dep@1.0.0 (registry:737271d565a0): expected allow_source_change = true, actual allow_source_change = false (Replaces dep@1.0.0 (registry:c19b7c6f923b).)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "Cargo.lock",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "92761b7591c3e3fbc24972b89dce1852992e4a5e62e92e2216b000cedc894c3d"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== lockfile-unsupported-version
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "f7b7b788b10c269becd332688b3c53a06f38c5e85e4993651598870eef926a39",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-lockfile-unsupported-version",
+|       "file": "Cargo.lock",
+|       "line": 1,
+|       "symbol": "Cargo.lock",
+|       "expected": "bounded Cargo.lock v4",
+|       "actual": "candidate unsupported-version",
+|       "detail": "Cannot validate candidate Cargo.lock (version)."
+|     }
+|   ]
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-lockfile-unsupported-version"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-lockfile-unsupported-version",
+|           "level": "error",
+|           "message": {
+|             "text": "Cargo.lock: expected bounded Cargo.lock v4, actual candidate unsupported-version (Cannot validate candidate Cargo.lock (version).)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "Cargo.lock",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "ad9d839e4936dd313452451631ab899d68c9fae342f941af647ed9886f6d8469"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== lockfile-version-changed
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "f7b7b788b10c269becd332688b3c53a06f38c5e85e4993651598870eef926a39",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-lockfile-version-changed",
+|       "file": "Cargo.lock",
+|       "line": 1,
+|       "symbol": "dep@1.0.1 (registry:c19b7c6f923b)",
+|       "expected": "allow_version_change = true",
+|       "actual": "allow_version_change = false",
+|       "detail": "Replaces dep@1.0.0 (registry:c19b7c6f923b)."
+|     }
+|   ],
+|   "files_by_lang": {},
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-lockfile-version-changed"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-lockfile-version-changed",
+|           "level": "error",
+|           "message": {
+|             "text": "dep@1.0.1 (registry:c19b7c6f923b): expected allow_version_change = true, actual allow_version_change = false (Replaces dep@1.0.0 (registry:c19b7c6f923b).)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "Cargo.lock",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "da82de1c227f2b5af6323f88269ff482fe50decbb03dddc829a4af73abe072fb"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== parse-limit
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "ef47580f59bc534dff79009fb1e5e225fc0a3929f2b4da91d9be76d935b830f5",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-parse-limit",
+|       "file": "ci.sh",
+|       "line": 1,
+|       "symbol": "shell-unterminated-quote",
+|       "expected": "complete script scan",
+|       "actual": "shell-unterminated-quote",
+|       "detail": "script parse limit reached"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "shell": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-parse-limit",
+|               "shortDescription": {
+|                 "text": "Script could not be scanned completely"
+|               },
+|               "defaultConfiguration": {
+|                 "level": "error"
+|               }
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-parse-limit",
+|           "level": "error",
+|           "message": {
+|             "text": "shell-unterminated-quote: expected complete script scan, actual shell-unterminated-quote (script parse limit reached)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "ci.sh",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "a03a86b23f68b95325f5653c9dc17ece7c14c34c4712fcd39e49b1d3455fa56c"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== parse-skipped
+-- json exit 0
+| {
+|   "ok": true,
+|   "mode": "team",
+|   "policy_digest": "21299d01df4cafd5e94927d2d44752145b67143f75bb16dc51d15c5efb1c9f39",
+|   "hard_fail": 0,
+|   "warn": 1,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "WARN",
+|       "rule": "goodfence-parse-skipped",
+|       "file": "app/a.py",
+|       "line": 1,
+|       "symbol": "python:app",
+|       "expected": "parseable source",
+|       "actual": "parsing skipped",
+|       "detail": "clone and cycle analysis may be incomplete for this package"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 0
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-parse-skipped"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-parse-skipped",
+|           "level": "warning",
+|           "message": {
+|             "text": "python:app: expected parseable source, actual parsing skipped (clone and cycle analysis may be incomplete for this package)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "app/a.py",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "dcc97e83c91a6c917d50db1155ec87848bf886cc51361594f6c210894770ec2b"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== policy-alias
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-policy-alias",
+|       "file": ".GoodFence/config.toml",
+|       "line": 1,
+|       "symbol": ".GoodFence",
+|       "expected": "exact policy spelling",
+|       "actual": "case-folding alias `.GoodFence`",
+|       "detail": "Git path collision '.GoodFence' with '.goodfence' in '.goodfence/baseline.toml'"
+|     }
+|   ]
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-policy-alias"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-policy-alias",
+|           "level": "error",
+|           "message": {
+|             "text": ".GoodFence: expected exact policy spelling, actual case-folding alias `.GoodFence` (Git path collision '.GoodFence' with '.goodfence' in '.goodfence/baseline.toml')"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".GoodFence/config.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "92ee7c0adfa378a3be323953d758c38a17404b39e3466a8f28f9a94a7c66babc"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== policy-drift
+-- json exit 0
+| {
+|   "ok": true,
+|   "mode": "local",
+|   "policy_digest": "ec58daaeefcd1863659ec68ba08c4f7df365feec3b058c3d17cc10036d4f2251",
+|   "hard_fail": 0,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [],
+|   "files_by_lang": {},
+|   "unresolved_edges": {}
+| }
+-- sarif exit 0
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": []
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": []
+|     }
+|   ]
+| }
+== policy-mixed
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "f181883d5593d6c826aa523fa5b62872f66b096276ee2f7903c2d6f90c6ce81f",
+|   "hard_fail": 3,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-policy-mixed",
+|       "file": ".goodfence/config.toml",
+|       "line": 1,
+|       "symbol": "policy-diff",
+|       "expected": "separate policy-only PR for loosening",
+|       "actual": "baseline.limits.hard_fail_lines raised (20 -> 200)",
+|       "detail": "policy loosening cannot be combined with non-.goodfence/ changes"
+|     },
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-policy-mixed",
+|       "file": ".goodfence/config.toml",
+|       "line": 1,
+|       "symbol": "policy-diff",
+|       "expected": "separate policy-only PR for loosening",
+|       "actual": "config.size.fail_lines raised (20 -> 200)",
+|       "detail": "policy loosening cannot be combined with non-.goodfence/ changes"
+|     },
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-policy-mixed",
+|       "file": ".goodfence/config.toml",
+|       "line": 1,
+|       "symbol": "policy-diff",
+|       "expected": "separate policy-only PR for loosening",
+|       "actual": "effective fail_lines raised (20 -> 200)",
+|       "detail": "policy loosening cannot be combined with non-.goodfence/ changes"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-policy-mixed"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-policy-mixed",
+|           "level": "error",
+|           "message": {
+|             "text": "policy-diff: expected separate policy-only PR for loosening, actual effective fail_lines raised (20 -> 200) (policy loosening cannot be combined with non-.goodfence/ changes)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".goodfence/config.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "1f6a3e7e0b8ea904788dcc44f7317198d977c17194fe7286c82ffeda0eba6176"
+|           }
+|         },
+|         {
+|           "ruleId": "goodfence-policy-mixed",
+|           "level": "error",
+|           "message": {
+|             "text": "policy-diff: expected separate policy-only PR for loosening, actual config.size.fail_lines raised (20 -> 200) (policy loosening cannot be combined with non-.goodfence/ changes)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".goodfence/config.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "786f7309fe198a16f5be835d9ca271ee239c423e163a4a0c987c8afc1dd461b6"
+|           }
+|         },
+|         {
+|           "ruleId": "goodfence-policy-mixed",
+|           "level": "error",
+|           "message": {
+|             "text": "policy-diff: expected separate policy-only PR for loosening, actual baseline.limits.hard_fail_lines raised (20 -> 200) (policy loosening cannot be combined with non-.goodfence/ changes)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".goodfence/config.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "97c526923e896299333727b882b2158986f3ea36d500b106f25e3879d570cb57"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== script-suppression-widened
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "ef47580f59bc534dff79009fb1e5e225fc0a3929f2b4da91d9be76d935b830f5",
+|   "hard_fail": 2,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-script-suppression-widened",
+|       "file": "ci.sh",
+|       "line": 1,
+|       "symbol": "shellcheck-file:all",
+|       "expected": "no wider suppression",
+|       "actual": "all",
+|       "detail": "script suppression coverage increased"
+|     },
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-suppression-grown",
+|       "file": "ci.sh",
+|       "line": 1,
+|       "symbol": "suppressions.shell:root",
+|       "expected": "<= 0",
+|       "actual": "1",
+|       "detail": "lint suppression count increased above baseline ceiling"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "shell": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-script-suppression-widened",
+|               "shortDescription": {
+|                 "text": "Script lint suppression coverage increased"
+|               },
+|               "defaultConfiguration": {
+|                 "level": "error"
+|               }
+|             },
+|             {
+|               "id": "goodfence-suppression-grown"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-script-suppression-widened",
+|           "level": "error",
+|           "message": {
+|             "text": "shellcheck-file:all: expected no wider suppression, actual all (script suppression coverage increased)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "ci.sh",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "49bf6ee326b1e7702395b71d8e231ebb47e30a0315edacf7ac0184c200bd42ed"
+|           }
+|         },
+|         {
+|           "ruleId": "goodfence-suppression-grown",
+|           "level": "error",
+|           "message": {
+|             "text": "suppressions.shell:root: expected <= 0, actual 1 (lint suppression count increased above baseline ceiling)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "ci.sh",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "202eb48dcee4f0da274aa41843d30fda55e07148b5355730601de20404a0de6d"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== suppression-grown
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "21299d01df4cafd5e94927d2d44752145b67143f75bb16dc51d15c5efb1c9f39",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-suppression-grown",
+|       "file": "app/a.py",
+|       "line": 2,
+|       "symbol": "suppressions.python:app",
+|       "expected": "<= 0",
+|       "actual": "1",
+|       "detail": "lint suppression count increased above baseline ceiling"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-suppression-grown"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-suppression-grown",
+|           "level": "error",
+|           "message": {
+|             "text": "suppressions.python:app: expected <= 0, actual 1 (lint suppression count increased above baseline ceiling)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "app/a.py",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 2
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "52ece687ac1455a5837086be5e67f08e65fb0fbf10e370eac3014fa0ed831a5c"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== test-gutted
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "21299d01df4cafd5e94927d2d44752145b67143f75bb16dc51d15c5efb1c9f39",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-test-gutted",
+|       "file": "tests/test_a.py",
+|       "line": 1,
+|       "symbol": "tests/test_a.py::test_a",
+|       "expected": "non-trivial active test assertion",
+|       "actual": "empty",
+|       "detail": "test body is empty or no-op"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-test-gutted",
+|               "shortDescription": {
+|                 "text": "Test body is empty, tautological, or guarded by a constant-false branch"
+|               },
+|               "defaultConfiguration": {
+|                 "level": "error"
+|               }
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-test-gutted",
+|           "level": "error",
+|           "message": {
+|             "text": "tests/test_a.py::test_a: expected non-trivial active test assertion, actual empty (test body is empty or no-op)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "tests/test_a.py",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "fc65393a4c18acd33df28e539936cf19d3c3081b6b130f16136e8ca5fe314346"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== test-oracle-touched
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "f190f542d44ee87edfc6478930cc17d53020adad60c7a06bc103d5ecebfe943a",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-test-oracle-touched",
+|       "file": "tests/expected/a.txt",
+|       "line": 1,
+|       "symbol": "oracle-glob",
+|       "expected": "separate change containing only oracle/golden files",
+|       "actual": "changed with 1 non-oracle path(s)",
+|       "detail": "paths matching `[tests.integrity] oracle_globs` cannot be combined with source edits"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-test-oracle-touched",
+|               "shortDescription": {
+|                 "text": "Oracle or golden files changed alongside non-oracle edits"
+|               },
+|               "defaultConfiguration": {
+|                 "level": "error"
+|               }
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-test-oracle-touched",
+|           "level": "error",
+|           "message": {
+|             "text": "oracle-glob: expected separate change containing only oracle/golden files, actual changed with 1 non-oracle path(s) (paths matching `[tests.integrity] oracle_globs` cannot be combined with source edits)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "tests/expected/a.txt",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "1ab9cd0cf1a6d877c97f4cb8d7e84c7d014d4b579f54efba305e749994c85edc"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== test-skip-added
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "21299d01df4cafd5e94927d2d44752145b67143f75bb16dc51d15c5efb1c9f39",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-test-skip-added",
+|       "file": "tests/test_a.py",
+|       "line": 3,
+|       "symbol": "Python pytest/unittest skip",
+|       "expected": "active test (or explicit `reproducer:` reason in the skip directive)",
+|       "actual": "@ pytest . mark . skip",
+|       "detail": "diff adds test skip/weakening directive"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-test-skip-added"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-test-skip-added",
+|           "level": "error",
+|           "message": {
+|             "text": "Python pytest/unittest skip: expected active test (or explicit `reproducer:` reason in the skip directive), actual @ pytest . mark . skip (diff adds test skip/weakening directive)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": "tests/test_a.py",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 3
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "e658055492e1c2d817038e14c6f0809bf3dd387a518d27bd1864302b5195024d"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== test-surface-dropped
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "401f5d05223dff43b65463fa38c5fe10a61eb8ed03f94e36b69c342a805d3b8f",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-test-surface-dropped",
+|       "file": ".goodfence/baseline.toml",
+|       "line": 1,
+|       "symbol": "tests.python:tests.assert_calls",
+|       "expected": ">= 2",
+|       "actual": "1",
+|       "detail": "assertion call count dropped below baseline floor"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-test-surface-dropped",
+|               "shortDescription": {
+|                 "text": "Package active test or assertion count dropped below baseline floor"
+|               },
+|               "defaultConfiguration": {
+|                 "level": "error"
+|               }
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-test-surface-dropped",
+|           "level": "error",
+|           "message": {
+|             "text": "tests.python:tests.assert_calls: expected >= 2, actual 1 (assertion call count dropped below baseline floor)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".goodfence/baseline.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "c53ae55ec1e2a24b94bd72a5eb68f494e79e81b75f5109a2225d16ea8f985392"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== test-unexecuted
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "e6ded013a6a55b4d5064d342b0c5b2e89e4b224a3225a6016bf26b2f900a90b9",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-test-unexecuted",
+|       "file": ".goodfence/config.toml",
+|       "line": 1,
+|       "symbol": "junit",
+|       "expected": "--junit PATH report",
+|       "actual": "missing",
+|       "detail": "[tests.integrity] junit_enabled = true requires --junit PATH"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-test-unexecuted",
+|               "shortDescription": {
+|                 "text": "Declared active test was missing from JUnit execution report"
+|               },
+|               "defaultConfiguration": {
+|                 "level": "error"
+|               }
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-test-unexecuted",
+|           "level": "error",
+|           "message": {
+|             "text": "junit: expected --junit PATH report, actual missing ([tests.integrity] junit_enabled = true requires --junit PATH)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".goodfence/config.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "668d10845fcb091b3df6fefde23073bcdb8595646f0b029eda6ad9e388fd336c"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== variant-stale
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "3eee79b8d444e28d37c41c5722fce62524bc001b6810454feb3a0b85910d6c0d",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-variant-stale",
+|       "file": ".goodfence/variants.toml",
+|       "line": 1,
+|       "symbol": "variant[0] (total)",
+|       "expected": "detected clone family",
+|       "actual": "0 matches",
+|       "detail": "remove retired variant row"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-variant-stale"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-variant-stale",
+|           "level": "error",
+|           "message": {
+|             "text": "variant[0] (total): expected detected clone family, actual 0 matches (remove retired variant row)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".goodfence/variants.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "36a12e3fc1e040c38bc83060af0e1615d32e294e53cb8d99f7b697f7fd1a8dcc"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== variant-unsigned-new
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "21299d01df4cafd5e94927d2d44752145b67143f75bb16dc51d15c5efb1c9f39",
+|   "hard_fail": 3,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-clone-grown",
+|       "file": ".goodfence/variants.toml",
+|       "line": 1,
+|       "symbol": "variant[0] (total)",
+|       "expected": "<= 250",
+|       "actual": "272",
+|       "detail": "signed variant exceeded baseline token ceiling"
+|     },
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-policy-mixed",
+|       "file": ".goodfence/config.toml",
+|       "line": 1,
+|       "symbol": "policy-diff",
+|       "expected": "separate policy-only PR for loosening",
+|       "actual": "variants.toml added, duplicated, or modified variant",
+|       "detail": "policy loosening cannot be combined with non-.goodfence/ changes"
+|     },
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-variant-unsigned-new",
+|       "file": ".goodfence/variants.toml",
+|       "line": 1,
+|       "symbol": "variant[0] (total)",
+|       "expected": "matching signed variant in protected policy",
+|       "actual": "new, modified, or duplicated signed variant in diff",
+|       "detail": "diff-added, modified, or duplicated signed [[variant]] is non-waivable"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 2
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-clone-grown"
+|             },
+|             {
+|               "id": "goodfence-policy-mixed"
+|             },
+|             {
+|               "id": "goodfence-variant-unsigned-new"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-clone-grown",
+|           "level": "error",
+|           "message": {
+|             "text": "variant[0] (total): expected <= 250, actual 272 (signed variant exceeded baseline token ceiling)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".goodfence/variants.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "c8140d57c62d5f04626ecd907146e14a01faf5f9065c7df88b622c3b448f03ca"
+|           }
+|         },
+|         {
+|           "ruleId": "goodfence-policy-mixed",
+|           "level": "error",
+|           "message": {
+|             "text": "policy-diff: expected separate policy-only PR for loosening, actual variants.toml added, duplicated, or modified variant (policy loosening cannot be combined with non-.goodfence/ changes)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".goodfence/config.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "9942e65b6ffb14ced50e41f47c56611519f0ffd48c55573f71d52de87e5397e8"
+|           }
+|         },
+|         {
+|           "ruleId": "goodfence-variant-unsigned-new",
+|           "level": "error",
+|           "message": {
+|             "text": "variant[0] (total): expected matching signed variant in protected policy, actual new, modified, or duplicated signed variant in diff (diff-added, modified, or duplicated signed [[variant]] is non-waivable)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".goodfence/variants.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "ad9c1a8c5d4b224d55d1f3b4018d5d9686db76629b1564758016d517a65859fe"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== waiver-expired
+-- json exit 1
+| {
+|   "ok": false,
+|   "mode": "team",
+|   "policy_digest": "7c881e44e10385e1f1081f057a744d9a946b530f952718ddd539d9da30daa598",
+|   "hard_fail": 1,
+|   "warn": 0,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "HARD FAIL",
+|       "rule": "goodfence-waiver-expired",
+|       "file": ".goodfence/waivers.toml",
+|       "line": 1,
+|       "symbol": "W-1",
+|       "expected": ">= 2026-12-23",
+|       "actual": "2026-01-01",
+|       "detail": "expired waiver for rule `goodfence-clone-new`: re-tighten or renew"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 1
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-waiver-expired"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-waiver-expired",
+|           "level": "error",
+|           "message": {
+|             "text": "W-1: expected >= 2026-12-23, actual 2026-01-01 (expired waiver for rule `goodfence-clone-new`: re-tighten or renew)"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".goodfence/waivers.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "0d4b6878c68cb881f73f849774e6401164afb530dc14213a4542ba81f7ad5753"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }
+== waiver-unused
+-- json exit 0
+| {
+|   "ok": true,
+|   "mode": "team",
+|   "policy_digest": "3deb22be0a797b8b54652ed0273411d82e158daa21688a4d659db308e9c86832",
+|   "hard_fail": 0,
+|   "warn": 1,
+|   "waived": [],
+|   "notices": [],
+|   "advisory": [],
+|   "findings": [
+|     {
+|       "severity": "WARN",
+|       "rule": "goodfence-waiver-unused",
+|       "file": ".goodfence/waivers.toml",
+|       "line": 1,
+|       "symbol": "W-1",
+|       "expected": "matching finding",
+|       "actual": "0 matches",
+|       "detail": "unused waiver `W-1` for rule `goodfence-clone-new` (expires 2027-06-01)"
+|     }
+|   ],
+|   "files_by_lang": {
+|     "python": 1
+|   },
+|   "unresolved_edges": {}
+| }
+-- sarif exit 0
+| {
+|   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+|   "version": "2.1.0",
+|   "runs": [
+|     {
+|       "tool": {
+|         "driver": {
+|           "name": "goodfence",
+|           "version": "<own>",
+|           "rules": [
+|             {
+|               "id": "goodfence-waiver-unused"
+|             }
+|           ]
+|         }
+|       },
+|       "invocations": [
+|         {
+|           "executionSuccessful": true
+|         }
+|       ],
+|       "results": [
+|         {
+|           "ruleId": "goodfence-waiver-unused",
+|           "level": "warning",
+|           "message": {
+|             "text": "W-1: expected matching finding, actual 0 matches (unused waiver `W-1` for rule `goodfence-clone-new` (expires 2027-06-01))"
+|           },
+|           "locations": [
+|             {
+|               "physicalLocation": {
+|                 "artifactLocation": {
+|                   "uri": ".goodfence/waivers.toml",
+|                   "uriBaseId": "%SRCROOT%"
+|                 },
+|                 "region": {
+|                   "startLine": 1
+|                 }
+|               }
+|             }
+|           ],
+|           "partialFingerprints": {
+|             "goodfence/v1": "f4e5c602bd6188ef29bee18d3659008bea84817e9431397a985cfbcc75961def"
+|           }
+|         }
+|       ]
+|     }
+|   ]
+| }

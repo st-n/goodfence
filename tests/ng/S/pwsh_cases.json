@@ -1,0 +1,3823 @@
+{
+  "gate_cases": [
+    {
+      "name": "plain native",
+      "body": "pytest",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "or cmdlet logs",
+      "body": "pytest || Write-Host 'failed'",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "or $null",
+      "body": "pytest || $null",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "or $(exit 0)",
+      "body": "pytest || $(exit 0)",
+      "prefix_eap_stop": true,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "or /bin/true",
+      "body": "pytest || /bin/true",
+      "prefix_eap_stop": true,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "or reset block",
+      "body": "pytest || & { $global:LASTEXITCODE = 0 }",
+      "prefix_eap_stop": true,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "or exit 0 is an error",
+      "body": "pytest || exit 0",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "or $(exit 1)",
+      "body": "pytest || $(exit 1)",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "or $(throw)",
+      "body": "pytest || $(throw 'bad')",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "and then",
+      "body": "pytest && Write-Host ok",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "npm test",
+      "body": "npm test || $(exit 0)",
+      "prefix_eap_stop": true,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "npm install ok",
+      "body": "npm install || $(exit 0)",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "git fetch ok",
+      "body": "git fetch || $(exit 0)",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "subexpr in string",
+      "body": "Write-Host \"x $(pytest || $(exit 0))\"",
+      "prefix_eap_stop": true,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "smart quotes",
+      "body": "Write-Host “a # b”; pytest || $(exit 0) # ‘",
+      "prefix_eap_stop": true,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "hash in word",
+      "body": "Write-Host foo#bar; pytest || $(exit 0)",
+      "prefix_eap_stop": true,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "stop parsing",
+      "body": "/bin/echo --% a ' b\npytest || $(exit 0)",
+      "prefix_eap_stop": true,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "block comment splits",
+      "body": "pytest <# a #> || <# b #> $(exit 0)",
+      "prefix_eap_stop": true,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "|| then newline",
+      "body": "pytest ||\n  $(exit 0)",
+      "prefix_eap_stop": true,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "text only ok",
+      "body": "Write-Host 'pytest || $(exit 0)'\npytest",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "pester",
+      "body": "Invoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "pester -ErrorAction SilentlyContinue",
+      "body": "Invoke-Pester -ErrorAction SilentlyContinue",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "pester -ea Ignore",
+      "body": "Invoke-Pester -ea Ignore",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "pester -EA 0",
+      "body": "Invoke-Pester -EA 0",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "pester -EA 4",
+      "body": "Invoke-Pester -EA 4",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "pester -ErrorAction:SilentlyContinue",
+      "body": "Invoke-Pester -ErrorAction:SilentlyContinue",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "pester -errora sil",
+      "body": "Invoke-Pester -errora sil",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "pester –ErrorAction Ignore",
+      "body": "Invoke-Pester –ErrorAction Ignore",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "pester -ErrorAction 'Silently'",
+      "body": "Invoke-Pester -ErrorAction 'Silently'",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "pester `\n -ErrorAction `\n Ignore",
+      "body": "Invoke-Pester `\n -ErrorAction `\n Ignore",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "backtick in name",
+      "body": "Invoke`-Pester -ErrorAction Ignore",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "pester Stop ok",
+      "body": "Invoke-Pester -ErrorAction Stop",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "pester Continue",
+      "body": "Invoke-Pester -ErrorAction Continue",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "pester dynamic",
+      "body": "$m='Ignore'; Invoke-Pester -ErrorAction $m",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-dynamic"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "cleanup EA ok",
+      "body": "Remove-Item ./nope -Recurse -ErrorAction SilentlyContinue\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "probe EA ok",
+      "body": "$c = Get-Command foo -ErrorAction SilentlyContinue\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "EA in string ok",
+      "body": "Write-Host 'Invoke-Pester -ErrorAction Ignore'; Invoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "EA in comment ok",
+      "body": "# Invoke-Pester -ErrorAction Ignore\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "EA in <# #> ok",
+      "body": "<# Invoke-Pester -ErrorAction Ignore #> Invoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "EA in here ok",
+      "body": "$x=@'\nInvoke-Pester -ErrorAction Ignore\n'@\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "EAP silent",
+      "body": "$ErrorActionPreference='SilentlyContinue'\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "EAP enum",
+      "body": "$ErrorActionPreference=[System.Management.Automation.ActionPreference]::Ignore\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "EAP script 0",
+      "body": "$script:ErrorActionPreference = 0\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "EAP Set-Variable",
+      "body": "Set-Variable -Name ErrorActionPreference -Value SilentlyContinue\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "EAP native strict",
+      "body": "$PSNativeCommandUseErrorActionPreference=$true\n$ErrorActionPreference='SilentlyContinue'\npytest",
+      "prefix_eap_stop": true,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "EAP native plain ok",
+      "body": "$ErrorActionPreference='SilentlyContinue'\npytest",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "EAP no gate ok",
+      "body": "$ErrorActionPreference='SilentlyContinue'\nGet-Item ./nope",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "EAP Stop ok",
+      "body": "$ErrorActionPreference='Stop'\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "empty catch",
+      "body": "try { Invoke-Pester } catch {}",
+      "prefix_eap_stop": true,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "comment-only catch",
+      "body": "try { Invoke-Pester } catch { <# fine #> }",
+      "prefix_eap_stop": true,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "logging catch",
+      "body": "try { Invoke-Pester } catch { Write-Host $_ }",
+      "prefix_eap_stop": true,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "typed catch, next line",
+      "body": "try { Invoke-Pester }\ncatch [System.Exception] { }",
+      "prefix_eap_stop": true,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "catch native strict",
+      "body": "$PSNativeCommandUseErrorActionPreference=$true\ntry { pytest } catch {}",
+      "prefix_eap_stop": true,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "catch native plain ok",
+      "body": "try { pytest } catch {}",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "rethrow ok",
+      "body": "try { Invoke-Pester } catch { Write-Host $_; throw }",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "catch exit 1 ok",
+      "body": "try { Invoke-Pester } catch { exit 1 }",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "catch around cleanup ok",
+      "body": "try { Remove-Item ./nope } catch {}\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "exit captured ok",
+      "body": "pytest\nexit $LASTEXITCODE",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "exit 0 masks",
+      "body": "pytest\nexit 0",
+      "prefix_eap_stop": true,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "exit 0 after log",
+      "body": "pytest\nWrite-Host done\nexit 0",
+      "prefix_eap_stop": true,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "exit 0 checked ok",
+      "body": "pytest\nif ($LASTEXITCODE -ne 0) { exit 1 }\nexit 0",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "exit 0 $? ok",
+      "body": "pytest\nif (-not $?) { exit 1 }\nexit 0",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "exit 0 strict ok",
+      "body": "$PSNativeCommandUseErrorActionPreference=$true\npytest\nexit 0",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "exit 0 no gate ok",
+      "body": "Remove-Item ./nope -EA 0\nexit 0",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "status reset",
+      "body": "pytest\n$global:LASTEXITCODE = 0\nexit $LASTEXITCODE",
+      "prefix_eap_stop": true,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "wrapper || not taken",
+      "body": "function T { pytest }\nT || $(exit 0)",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "wrapper then exit 0",
+      "body": "function T { pytest }\nT\nexit 0",
+      "prefix_eap_stop": true,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "wrapper pester EA",
+      "body": "function T { [CmdletBinding()]param() Invoke-Pester }\nT -ErrorAction Ignore",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "pref on, EAP default, exit 0",
+      "body": "$ErrorActionPreference='Continue'\n$PSNativeCommandUseErrorActionPreference=$true\npytest\nexit 0",
+      "prefix_eap_stop": true,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "pref on then off, exit 0",
+      "body": "$PSNativeCommandUseErrorActionPreference=$true\n$PSNativeCommandUseErrorActionPreference=$false\npytest\nexit 0",
+      "prefix_eap_stop": true,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "pref on, Stop then Continue",
+      "body": "$PSNativeCommandUseErrorActionPreference=$true\n$ErrorActionPreference='Continue'\npytest\nexit 0",
+      "prefix_eap_stop": true,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "EAP saved and restored",
+      "body": "$o=$ErrorActionPreference\n$ErrorActionPreference='SilentlyContinue'\nRemove-Item ./nope\n$ErrorActionPreference=$o\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "EAP set back to Stop",
+      "body": "$ErrorActionPreference='SilentlyContinue'\nRemove-Item ./nope\n$ErrorActionPreference='Stop'\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "EAP fn-local",
+      "body": "function q { $ErrorActionPreference='SilentlyContinue'; Remove-Item ./nope }\nq\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "EAP fn-local with gate",
+      "body": "function q { $ErrorActionPreference='SilentlyContinue'; Invoke-Pester }\nq",
+      "prefix_eap_stop": true,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "EAP fn $script: leaks",
+      "body": "function q { $script:ErrorActionPreference='SilentlyContinue' }\nq\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "EAP & {} scoped",
+      "body": "& { $ErrorActionPreference='SilentlyContinue' }\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "EAP . {} leaks",
+      "body": ". { $ErrorActionPreference='SilentlyContinue' }\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "EAP in if leaks",
+      "body": "if ($true) { $ErrorActionPreference='Ignore' }\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "gate own EA Stop wins",
+      "body": "$ErrorActionPreference='SilentlyContinue'\nInvoke-Pester -ErrorAction Stop",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "log status then exit 0",
+      "body": "pytest\nWrite-Host $LASTEXITCODE\nexit 0",
+      "prefix_eap_stop": true,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "log status in string",
+      "body": "pytest\nWrite-Host \"rc $LASTEXITCODE\"\nexit 0",
+      "prefix_eap_stop": true,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "if only logs then exit 0",
+      "body": "pytest\nif ($LASTEXITCODE -ne 0) { Write-Warning bad }\nexit 0",
+      "prefix_eap_stop": true,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "rc var unread",
+      "body": "pytest\n$rc = $LASTEXITCODE\nexit 0",
+      "prefix_eap_stop": true,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "rc var only logged",
+      "body": "pytest\n$rc = $LASTEXITCODE\nWrite-Host $rc\nexit 0",
+      "prefix_eap_stop": true,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "rc var returned ok",
+      "body": "pytest\n$rc = $LASTEXITCODE\nWrite-Host $rc\nexit $rc",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "if throws ok",
+      "body": "pytest\nif ($LASTEXITCODE) { throw 'bad' }\nexit 0",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "fn-local LEC ok",
+      "body": "function q { $LASTEXITCODE = 0 }\npytest\nq\nexit $LASTEXITCODE",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "top LEC=0",
+      "body": "pytest\n$LASTEXITCODE = 0\nexit $LASTEXITCODE",
+      "prefix_eap_stop": true,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "braced global LEC",
+      "body": "pytest\n${global:LASTEXITCODE} = 0\nexit $LASTEXITCODE",
+      "prefix_eap_stop": true,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "Set-Variable LEC",
+      "body": "pytest\nSet-Variable LASTEXITCODE 0\nexit $LASTEXITCODE",
+      "prefix_eap_stop": true,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "|| @(exit 0)",
+      "body": "pytest || @(exit 0)",
+      "prefix_eap_stop": true,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "|| true",
+      "body": "pytest || true",
+      "prefix_eap_stop": true,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "|| Set-Variable",
+      "body": "pytest || Set-Variable LASTEXITCODE 0 -Scope Global",
+      "prefix_eap_stop": true,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "catch exit 0",
+      "body": "try { Invoke-Pester } catch { exit 0 }",
+      "prefix_eap_stop": true,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "second catch empty",
+      "body": "try { Invoke-Pester } catch [System.IO.IOException] { throw } catch { }",
+      "prefix_eap_stop": true,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "trap typed continue",
+      "body": "trap [System.Exception] { continue }\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [
+        "trap"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "trap log+continue",
+      "body": "trap { Write-Host x; continue }\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [
+        "trap"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "trap after gate",
+      "body": "Invoke-Pester\ntrap { continue }",
+      "prefix_eap_stop": true,
+      "want": [
+        "trap"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "trap empty ok",
+      "body": "trap { }\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [
+        "trap"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "trap break ok",
+      "body": "trap { break }\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "trap in fn only ok",
+      "body": "function q { trap { continue }\n 1 }\nq\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "trap fn with gate",
+      "body": "function q { trap { continue }\n Invoke-Pester }\nq",
+      "prefix_eap_stop": true,
+      "want": [
+        "trap"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "mixed case",
+      "body": "TRY { INVOKE-PESTER } CATCH { }",
+      "prefix_eap_stop": true,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "mixed case EAP",
+      "body": "$ERRORactionPREFERENCE='silentlycontinue'\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "& quoted name",
+      "body": "& 'Invoke-Pester' -EA Ignore",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "here-string $() is code",
+      "body": "$x=@\"\n\"q\" it's $(Invoke-Pester -EA Ignore)\n\"@",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "here-string text is data",
+      "body": "$x=@\"\nInvoke-Pester -EA Ignore\n\"@\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "nested here-string",
+      "body": "$x=@\"\na $(@\"\ninner ' $(\n1)\n\"@) b\n\"@\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "curly here-string",
+      "body": "$x=@“\n$(Invoke-Pester -EA Ignore)\n”@",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "braced var literal",
+      "body": "${a'b#c(}=1\nInvoke-Pester -EA Ignore",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "CRLF here-string",
+      "body": "$x=@\"\r\nInvoke-Pester -EA Ignore\r\n\"@\r\nInvoke-Pester\r\n",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "CRLF continuation",
+      "body": "Invoke-Pester `\r\n -EA Ignore\r\n",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "latest.ps1 not a gate",
+      "body": "./latest.ps1 || $(exit 0)",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "ascii.ps1 not a gate",
+      "body": "./ascii.ps1 || $(exit 0)",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "& path gate",
+      "body": "& ./run-tests.ps1 || $(exit 0)",
+      "prefix_eap_stop": true,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "EA, result inspected",
+      "body": "$r = Invoke-Pester -EA SilentlyContinue\nif ($r.FailedCount) { exit 1 }",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "EA, result never read",
+      "body": "$r = Invoke-Pester -EA SilentlyContinue",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "EA, result only logged",
+      "body": "$r = Invoke-Pester -EA SilentlyContinue\nWrite-Host $r",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "EA, piped onward",
+      "body": "Invoke-Pester -EA SilentlyContinue | Where-Object { $_ }",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "EA, piped to Out-Null",
+      "body": "Invoke-Pester -EA SilentlyContinue | Out-Null",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "EA, in condition",
+      "body": "if (Invoke-Pester -EA SilentlyContinue) { 1 }",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "EA, -ErrorVariable inspected",
+      "body": "Invoke-Pester -EA SilentlyContinue -ErrorVariable e\nif ($e) { exit 1 }",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "FN & (gcm)",
+      "body": "& (Get-Command Invoke-Pester) -EA Ignore",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": true
+    },
+    {
+      "name": "FN bare native, no tail",
+      "body": "pytest",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": true
+    },
+    {
+      "name": "FN later native resets",
+      "body": "pytest\n/bin/true",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": true
+    },
+    {
+      "name": "FN || then $?",
+      "body": "pytest || Write-Host x\nif (-not $?) { exit 3 }",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": true
+    },
+    {
+      "name": "FN Invoke-Expression",
+      "body": "Invoke-Expression 'pytest || $(exit 0)'",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": true
+    },
+    {
+      "name": "FN splat",
+      "body": "$p=@{ErrorAction='Ignore'}\nInvoke-Pester @p",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": true
+    },
+    {
+      "name": "FN PSDefault",
+      "body": "$PSDefaultParameterValues['*:ErrorAction']='Ignore'\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": true
+    },
+    {
+      "name": "trap continue",
+      "body": "trap { continue }\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [
+        "trap"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "finally exit 0",
+      "body": "try { Invoke-Pester } finally { exit 0 }",
+      "prefix_eap_stop": true,
+      "want": [
+        "finally-exit"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "reproducer comment on or-noop",
+      "body": "pytest || $(exit 0) # reproducer: issue-1",
+      "prefix_eap_stop": true,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "reproducer comment on ea-silent",
+      "body": "Invoke-Pester -ErrorAction Ignore # reproducer: issue-2",
+      "prefix_eap_stop": true,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "reproducer block comment in catch",
+      "body": "try { Invoke-Pester } catch { <# reproducer: issue-3 #> }",
+      "prefix_eap_stop": true,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "trap exit 0 masks",
+      "body": "trap { exit 0 }\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [
+        "trap"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "trap log only ok",
+      "body": "trap { Write-Host x }\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [
+        "trap"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "trap exit 1 ok",
+      "body": "trap { exit 1 }\nInvoke-Pester",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "or cmd /c exit 0",
+      "body": "pytest || cmd /c exit 0",
+      "prefix_eap_stop": true,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "or cmd.exe /c quoted exit 0",
+      "body": "pytest || cmd.exe /c \"exit 0\"",
+      "prefix_eap_stop": true,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "native pref on + default EAP + exit 0 (no prefix)",
+      "body": "$PSNativeCommandUseErrorActionPreference=$true\npytest\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "fn-local global LEC reset fires",
+      "body": "function q { pytest\n $global:LASTEXITCODE = 0 }\nq",
+      "prefix_eap_stop": true,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "fn-local unqualified LEC reset does not mask",
+      "body": "function q { pytest\n $LASTEXITCODE = 0 }\nq",
+      "prefix_eap_stop": true,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-17 paren ea-silent",
+      "body": "(Invoke-Pester -EA Ignore)",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-17 subexpr ea-silent",
+      "body": "$(Invoke-Pester -EA Ignore)",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-17 arraysub ea-silent",
+      "body": "@(Invoke-Pester -EA Ignore)",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-17 paren pipe Out-Null",
+      "body": "(Invoke-Pester -EA Ignore) | Out-Null",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-17 paren exit 0",
+      "body": "(pytest)\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-17 paren status-reset",
+      "body": "(pytest)\n$global:LASTEXITCODE = 0\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-17 paren or-noop",
+      "body": "(pytest) || cmd /c exit 0\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-17 void cast paren ea-silent",
+      "body": "[void](Invoke-Pester -EA Ignore)",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-17 clean paren checked",
+      "body": "(pytest)\nif ($LASTEXITCODE -ne 0) { exit 1 }",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-18 shadow defined after use",
+      "body": "Invoke-Pester -EA Ignore\nfunction Invoke-Pester { }",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-18 shadow in dead branch",
+      "body": "if ($false) { function Invoke-Pester { } }\nInvoke-Pester -EA Ignore",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-18 shadow in other fn scope",
+      "body": "function setup { function Invoke-Pester { } }\nInvoke-Pester -EA Ignore",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-18 shadow trap after",
+      "body": "trap { continue }\nInvoke-Pester\nfunction Invoke-Pester { }",
+      "prefix_eap_stop": false,
+      "want": [
+        "trap"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-18 shadow empty-catch after",
+      "body": "try { Invoke-Pester } catch { }\nfunction Invoke-Pester { }",
+      "prefix_eap_stop": false,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-18 shadow native exit-0 after",
+      "body": "pytest\nexit 0\nfunction pytest { }",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-18 3-hop native wrapper",
+      "body": "function a { pytest }\nfunction b { a }\nfunction c { b }\nc\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-18 2-hop cmdlet wrapper",
+      "body": "function a { Invoke-Pester }\nfunction b { a }\nb -EA Ignore",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-18 clean defined before non-gate",
+      "body": "function Invoke-Pester { Write-Host stub }\nInvoke-Pester -EA Ignore",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-18 clean 2-hop wrapper checked",
+      "body": "function a { pytest }\nfunction b { a }\nb\nif ($LASTEXITCODE -ne 0) { exit 1 }",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 -EA 00",
+      "body": "Invoke-Pester -EA 00",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 -EA 0x0",
+      "body": "Invoke-Pester -EA 0x0",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 -EA 0x4",
+      "body": "Invoke-Pester -EA 0x4",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 -EA 04",
+      "body": "Invoke-Pester -EA 04",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 -EA 4L",
+      "body": "Invoke-Pester -EA 4L",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 -EA 0b100",
+      "body": "Invoke-Pester -EA 0b100",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 -EA 4.0",
+      "body": "Invoke-Pester -EA 4.0",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 -EA +4",
+      "body": "Invoke-Pester -EA +4",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 -EA 4d",
+      "body": "Invoke-Pester -EA 4d",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 -EA 0u",
+      "body": "Invoke-Pester -EA 0u",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 -EA 0uy",
+      "body": "Invoke-Pester -EA 0uy",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 -EA 0.0",
+      "body": "Invoke-Pester -EA 0.0",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 -EA 0e5",
+      "body": "Invoke-Pester -EA 0e5",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 -EA 0kb",
+      "body": "Invoke-Pester -EA 0kb",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 -EA 0x00L",
+      "body": "Invoke-Pester -EA 0x00L",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 exit (0)",
+      "body": "pytest\nexit (0)",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 exit 00",
+      "body": "pytest\nexit 00",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 exit 0x0",
+      "body": "pytest\nexit 0x0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 exit 0.0",
+      "body": "pytest\nexit 0.0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 exit 0.",
+      "body": "pytest\nexit 0.",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 exit .0",
+      "body": "pytest\nexit .0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 exit 0e5",
+      "body": "pytest\nexit 0e5",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 exit 0d",
+      "body": "pytest\nexit 0d",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 exit 0kb",
+      "body": "pytest\nexit 0kb",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 exit $false",
+      "body": "pytest\nexit $false",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 exit $null",
+      "body": "pytest\nexit $null",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 LEC 00",
+      "body": "pytest\n$global:LASTEXITCODE = 00\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 LEC (0)",
+      "body": "pytest\n$global:LASTEXITCODE = (0)\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 LEC $null",
+      "body": "pytest\n$global:LASTEXITCODE = $null\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 or-noop exit 00",
+      "body": "pytest || cmd /c exit 00\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [
+        "or-noop"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 EAP paren literal",
+      "body": "$ErrorActionPreference = ('SilentlyContinue')\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 EAP concat literal",
+      "body": "$ErrorActionPreference = 'Silently' + 'Continue'\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 EAP silent inside expr",
+      "body": "$ErrorActionPreference = 'SilentlyContinue' -replace 'Q','Stop'\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 nat $true -and $false",
+      "body": "$PSNativeCommandUseErrorActionPreference = $true -and $false\n$ErrorActionPreference = 'Stop'\npytest\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 clean -EA 1 Stop",
+      "body": "Invoke-Pester -EA 1",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 clean exit 1",
+      "body": "pytest\nexit 1",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-19 clean nat numeric 1",
+      "body": "$PSNativeCommandUseErrorActionPreference = 1\n$ErrorActionPreference = 'Stop'\npytest\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-20 trap continue not last",
+      "body": "trap { continue; Write-Host unreachable }\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "trap"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-20 trap continue in if",
+      "body": "trap { if ($true) { continue } }\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "trap"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-20 trap exit 0 in if",
+      "body": "trap { if ($true) { exit 0 } }\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "trap"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-20 trap exit (0)",
+      "body": "trap { exit (0) }\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "trap"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-20 finally exit 0 in if",
+      "body": "try { Invoke-Pester } finally { if ($true) { exit 0 } }",
+      "prefix_eap_stop": false,
+      "want": [
+        "finally-exit"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-20 finally exit 0x0",
+      "body": "try { Invoke-Pester } finally { exit 0x0 }",
+      "prefix_eap_stop": false,
+      "want": [
+        "finally-exit"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-20 catch exit 00",
+      "body": "try { Invoke-Pester } catch { exit 00 }",
+      "prefix_eap_stop": false,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-20 catch [void]$_",
+      "body": "try { Invoke-Pester } catch { [void]$_ }",
+      "prefix_eap_stop": false,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-20 clean trap dead if continue",
+      "body": "trap { if ($false) { continue }; break }\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-20 clean finally dead if exit",
+      "body": "try { Invoke-Pester } finally { if ($false) { exit 0 }; Write-Host done }",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-20 clean catch rethrow",
+      "body": "try { Invoke-Pester } catch { throw }",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-21 script scope in child sb",
+      "body": "& { $script:ErrorActionPreference = 'SilentlyContinue' }\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-21 global scope in child sb",
+      "body": "& { $global:ErrorActionPreference = 'SilentlyContinue' }\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-21 fn nested if global EAP",
+      "body": "function q { if ($true) { $global:ErrorActionPreference = 'SilentlyContinue' } }\nq\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-21 fn Set-Variable Global",
+      "body": "function q { Set-Variable ErrorActionPreference SilentlyContinue -Scope Global }\nq\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-21 dot-sourced fn local EAP",
+      "body": "function q { $ErrorActionPreference = 'SilentlyContinue' }\n. q\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-21 Set-Variable Value first",
+      "body": "Set-Variable -Value SilentlyContinue -Name ErrorActionPreference\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-21 nat excuse in dead branch",
+      "body": "if ($false) { $PSNativeCommandUseErrorActionPreference = $true }\n$ErrorActionPreference = 'Stop'\npytest\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-21 restore var overwritten",
+      "body": "$old = $ErrorActionPreference\n$ErrorActionPreference = 'SilentlyContinue'\n$old = 'SilentlyContinue'\n$ErrorActionPreference = $old\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-21 branch silent wins",
+      "body": "if ($cond) { $ErrorActionPreference = 'SilentlyContinue' }\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-21 clean dead if EAP",
+      "body": "if ($false) { $ErrorActionPreference = 'SilentlyContinue' }\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-21 clean else of if true EAP",
+      "body": "if ($true) { $ErrorActionPreference = 'Stop' } else { $ErrorActionPreference = 'SilentlyContinue' }\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-21 clean local child sb EAP",
+      "body": "& { $ErrorActionPreference = 'SilentlyContinue' }\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-22 braced EAP backtick",
+      "body": "${ErrorAction`Preference} = 'SilentlyContinue'\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-22 braced global EAP backtick",
+      "body": "${global:ErrorAction`Preference} = 'SilentlyContinue'\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-22 braced LEC backtick",
+      "body": "pytest\n${global:LASTEXIT`CODE} = 0\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-23 $null=try/catch",
+      "body": "$null = try { Invoke-Pester } catch {}",
+      "prefix_eap_stop": false,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-23 $null=try/finally",
+      "body": "$null = try { pytest } finally { exit 0 }",
+      "prefix_eap_stop": false,
+      "want": [
+        "finally-exit"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-23 $null=pytest exit 0",
+      "body": "$null = pytest\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-23 $null=Invoke-Pester -EA 0",
+      "body": "$null = Invoke-Pester -EA Ignore",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-23 unread var [void]$r",
+      "body": "$r = Invoke-Pester -EA 0\n[void]$r",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-23 clean guarded $r",
+      "body": "$r = Invoke-Pester -EA 0\nif ($r.FailedCount -gt 0) { exit 1 }",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-24 pytest -k init",
+      "body": "pytest -k init\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-24 cargo +nightly test",
+      "body": "cargo +nightly test\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-24 pipe to echo",
+      "body": "Invoke-Pester -EA 0 | echo",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-24 backtick-nl in -ErrorAction",
+      "body": "Invoke-Pester -ErrorAction`\nSilentlyContinue",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-24 [void]$LASTEXITCODE not guard",
+      "body": "pytest\n[void]$LASTEXITCODE\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I2-24 clean goodfence init",
+      "body": "goodfence init\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-24 clean goodfence doctor",
+      "body": "goodfence doctor\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-24 clean cargo +nightly build",
+      "body": "cargo +nightly build\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-27 clean Allman fn local LEC",
+      "body": "function Run-It\n{\n  pytest\n  $LASTEXITCODE = 0\n}",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I2-27 Allman fn global LEC",
+      "body": "function Run-It\n{\n  pytest\n  $global:LASTEXITCODE = 0\n}",
+      "prefix_eap_stop": false,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 exit single-quoted 0",
+      "body": "pytest\nexit '0'",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 exit double-quoted 0",
+      "body": "pytest\nexit \"0\"",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 exit smart-quoted 0",
+      "body": "pytest\nexit “0”",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 exit non-numeric string",
+      "body": "pytest\nexit 'done'",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 exit empty string",
+      "body": "pytest\nexit ''",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 exit unicode escape 0",
+      "body": "pytest\nexit \"`u{30}\"",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 lec reset quoted 0",
+      "body": "pytest\n$global:LASTEXITCODE = '0'\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 trap exit quoted 0",
+      "body": "trap { exit '0' }\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "trap"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 finally exit quoted 0",
+      "body": "try { pytest } finally { exit '0' }",
+      "prefix_eap_stop": false,
+      "want": [
+        "finally-exit"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 exit 0.5 banker round 0",
+      "body": "pytest\nexit 0.5",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 exit 1.5 clean banker round 2",
+      "body": "pytest\nexit 1.5",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 exit 2.5 clean banker round 2",
+      "body": "pytest\nexit 2.5",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 exit 256 posix mod 256",
+      "body": "pytest\nexit 256",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 exit int32 overflow 0",
+      "body": "pytest\nexit 2147483648",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 clean exit enum unknown",
+      "body": "pytest\nexit [MyEnum]::Fail",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 bare exit",
+      "body": "pytest\nexit",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 bare exit semicolon",
+      "body": "pytest; exit",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 trap bare exit",
+      "body": "trap { exit }\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "trap"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B1 finally bare exit",
+      "body": "try { pytest } finally { exit }",
+      "prefix_eap_stop": false,
+      "want": [
+        "finally-exit"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B2 variable drive eap",
+      "body": "$variable:ErrorActionPreference = 'SilentlyContinue'\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B2 braced variable drive eap",
+      "body": "${variable:ErrorActionPreference} = 'SilentlyContinue'\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B2 chained assign eap",
+      "body": "$a = $ErrorActionPreference = 'SilentlyContinue'\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B2 chained assign lec",
+      "body": "pytest\n$a = $global:LASTEXITCODE = 0\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B2 set alias eap",
+      "body": "set ErrorActionPreference SilentlyContinue\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B2 New-Variable eap",
+      "body": "New-Variable -Name ErrorActionPreference -Value SilentlyContinue -Force\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B2 nv alias eap",
+      "body": "nv ErrorActionPreference Ignore -Force\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B2 New-Item variable drive eap",
+      "body": "New-Item -Path Variable:ErrorActionPreference -Value SilentlyContinue -Force\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B2 Clear-Variable lec",
+      "body": "pytest\nClear-Variable LASTEXITCODE\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B2 clv alias lec",
+      "body": "pytest\nclv LASTEXITCODE\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B2 Set-Variable comma list option skip",
+      "body": "Set-Variable -Option ReadOnly, AllScope -Name ErrorActionPreference -Value SilentlyContinue\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B2 ea unicode escape",
+      "body": "Invoke-Pester -EA \"SilentlyContinu`u{65}\"",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B2 eap unicode escape",
+      "body": "$ErrorActionPreference = \"SilentlyContinu`u{65}\"\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B2 backtick parameter -E`A",
+      "body": "Invoke-Pester -E`A SilentlyContinue",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B3 wrapper late stub dead",
+      "body": "function ci { pytest }\nci\nexit 0\nfunction pytest { }",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B3 wrapper exit inside late stub",
+      "body": "function ci { pytest; exit 0 }\nci\nfunction pytest { }",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B3 cmdlet wrapper late stub",
+      "body": "function ci { Invoke-Pester -EA Ignore }\nci\nfunction Invoke-Pester { }",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B3 clean library module wrapper",
+      "body": "function Run-Tests { Invoke-Pester }",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B4 stub then path call",
+      "body": "function pytest { }\n./pytest\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B4 stub then abs path call",
+      "body": "function pytest { }\n/usr/bin/pytest\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B4 stub then module-qualified cmdlet",
+      "body": "function Invoke-Pester { }\nPester\\Invoke-Pester -EA Ignore",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B5 amp scriptblock pend",
+      "body": "& { pytest }\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B5 dot scriptblock pend",
+      "body": ". { pytest }\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B5 switch clause pend",
+      "body": "switch (1) { 1 { pytest } }\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B5 ForEach-Object pend",
+      "body": "1 | ForEach-Object { pytest }\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B5 Invoke-Command pend",
+      "body": "Invoke-Command -ScriptBlock { pytest }\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B5 assigned switch pend",
+      "body": "$x = switch (1) { 1 { pytest } }\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B5 switch clause eap-silent",
+      "body": "switch (1) { 1 { $ErrorActionPreference = 'SilentlyContinue' } }\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B5 begin/process block eap-silent",
+      "body": "function Run-Gate {\n  begin { $ErrorActionPreference = 'SilentlyContinue' }\n  process { Invoke-Pester }\n}",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B5 clean block exit 0",
+      "body": "function Run-Gate {\n  process { pytest }\n  clean { exit 0 }\n}",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B5 if cond eap write",
+      "body": "if (($ErrorActionPreference = 'SilentlyContinue')) { Invoke-Pester }",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B5 param default ea-silent",
+      "body": "param($x = $(Invoke-Pester -EA 0))\nWrite-Host $x",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B5 fn param default ea-silent",
+      "body": "function Foo($x = $(Invoke-Pester -EA 0)) { Write-Host $x }",
+      "prefix_eap_stop": false,
+      "want": [
+        "ea-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B5 clean deferred sb var",
+      "body": "$sb = { pytest }\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B5 clean Start-Job deferred",
+      "body": "Start-Job { pytest }\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B6 status reset in if true",
+      "body": "pytest\nif ($true) { $global:LASTEXITCODE = 0 }\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B6 status reset in amp block",
+      "body": "pytest\n& { $global:LASTEXITCODE = 0 }\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B6 status reset in finally",
+      "body": "try { pytest } finally { $global:LASTEXITCODE = 0 }\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B6 status reset in function",
+      "body": "function clear-it { $global:LASTEXITCODE = 0 }\npytest\nclear-it\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B7 lec ne 0 exit 0",
+      "body": "pytest\nif ($LASTEXITCODE -ne 0) { exit 0 }",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B7 not $? exit 0",
+      "body": "pytest\nif (-not $?) { exit 0 }",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B7 else after lec eq 0 exit 0",
+      "body": "pytest\nif ($LASTEXITCODE -eq 0) { Write-Host ok } else { exit 0 }",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B7 lec warn then exit 0",
+      "body": "pytest\nif ($LASTEXITCODE -ne 0) { Write-Warning fail; exit 0 }",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B7 lec reset in if ne 0",
+      "body": "pytest\nif ($LASTEXITCODE -ne 0) { $global:LASTEXITCODE = 0 }\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [
+        "status-reset"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B7 ErrorVariable exit 0",
+      "body": "Invoke-Pester -EA SilentlyContinue -ErrorVariable err\nif ($err) { exit 0 }",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B7 result FailedCount exit 0",
+      "body": "$r = Invoke-Pester -PassThru -EA SilentlyContinue\nif ($r.FailedCount -gt 0) { exit 0 }",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B7 clean lec ne 0 exit lec",
+      "body": "pytest\nif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B7 clean lec eq 0 exit 0",
+      "body": "pytest\nif ($LASTEXITCODE -eq 0) { Write-Host ok; exit 0 }\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B7 clean lec eq 5 exit 0",
+      "body": "pytest\nif ($LASTEXITCODE -eq 5) { exit 0 }\nexit $LASTEXITCODE",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B8 trap string fallthrough",
+      "body": "trap { 'ignored' }\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "trap"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B8 clean trap throw",
+      "body": "trap { Write-Host $_; throw }\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B8 clean trap break",
+      "body": "trap { Write-Host $_; break }\nInvoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B8 catch continue in loop",
+      "body": "foreach ($f in $files) { try { Invoke-Pester $f } catch { continue } }",
+      "prefix_eap_stop": false,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B8 catch break in loop",
+      "body": "foreach ($f in $files) { try { Invoke-Pester $f } catch { break } }",
+      "prefix_eap_stop": false,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B8 clean catch throw in loop",
+      "body": "foreach ($f in $files) { try { Invoke-Pester $f } catch { throw } }",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B8 catch hash literal noop",
+      "body": "try { Invoke-Pester } catch { @{} }",
+      "prefix_eap_stop": false,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B8 catch member access noop",
+      "body": "try { Invoke-Pester } catch { $_.Exception.Message }",
+      "prefix_eap_stop": false,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B9 Write-Host paren pytest",
+      "body": "Write-Host (pytest)\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B9 Write-Host subexpr pytest",
+      "body": "Write-Host $(pytest)\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B9 Write-Output paren pytest",
+      "body": "Write-Output (pytest)\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B9 expandable string pytest",
+      "body": "\"$(pytest)\"\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B9 -not paren pytest",
+      "body": "-not (pytest)\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B9 if cond empty body pytest",
+      "body": "if (pytest) { }\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B10 Allman try catch",
+      "body": "try\n{\n  Invoke-Pester\n}\ncatch\n{\n}",
+      "prefix_eap_stop": false,
+      "want": [
+        "empty-catch"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B10 Allman try finally",
+      "body": "try\n{\n  pytest\n}\nfinally\n{\n  exit 0\n}",
+      "prefix_eap_stop": false,
+      "want": [
+        "finally-exit"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B10 Allman if else",
+      "body": "pytest\nif ($LASTEXITCODE -eq 0)\n{\n  Write-Host ok\n}\nelse\n{\n  exit 0\n}",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B10 paren assign && cmd",
+      "body": "($ErrorActionPreference = 'SilentlyContinue') && Invoke-Pester",
+      "prefix_eap_stop": false,
+      "want": [
+        "eap-silent"
+      ],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B12 dollar U+093E non-var",
+      "body": "$ा = pytest\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B12 dollar U+0345 non-var",
+      "body": "$ͅ = pytest\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B12 dollar U+24B6 non-var",
+      "body": "$Ⓐ = pytest\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [],
+      "known_fn": false
+    },
+    {
+      "name": "I3-B12 fn U+A7CE parity",
+      "body": "function f꟎ { pytest }\nf꟎\nexit 0",
+      "prefix_eap_stop": false,
+      "want": [
+        "exit-0"
+      ],
+      "known_fn": false
+    }
+  ],
+  "suppressions": [
+    {
+      "name": "top-level plain",
+      "src": "[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost','')]\nparam()",
+      "want": [
+        [
+          1,
+          "pssa-wide",
+          "PSAvoidUsingWriteHost",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "function param inline",
+      "src": "function F {\n [suppressmessage(\"PSA\", \"\", Justification='x')]\n param()\n}",
+      "want": [
+        [
+          2,
+          "pssa",
+          "PSA",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "top-level Scope=Function Target=*",
+      "src": "[System.Diagnostics.CodeAnalysis.SuppressMessage('PSA','',Scope='Function',Target='*')]param()",
+      "want": [
+        [
+          1,
+          "pssa-wide",
+          "PSA",
+          "*"
+        ]
+      ]
+    },
+    {
+      "name": "top-level Scope=Function Target=Foo",
+      "src": "[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost','',Scope='Function',Target='Foo')]\nparam()",
+      "want": [
+        [
+          1,
+          "pssa-wide",
+          "PSAvoidUsingWriteHost",
+          "Foo"
+        ]
+      ]
+    },
+    {
+      "name": "top-level Scope=Function no Target",
+      "src": "[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost','',Scope='Function')]\nparam()",
+      "want": [
+        [
+          1,
+          "pssa-wide",
+          "PSAvoidUsingWriteHost",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "multiline and dynamic",
+      "src": "[Diagnostics.CodeAnalysis.SuppressMessageAttribute(\n 'A',\n 'b')]\n[SuppressMessage($x,'')]\nparam()",
+      "want": [
+        [
+          1,
+          "pssa-wide",
+          "A",
+          ""
+        ],
+        [
+          4,
+          "pssa-wide",
+          "*dynamic*",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "comment and string ignored",
+      "src": "# [SuppressMessage('A','')]\n'[SuppressMessage(1)]'",
+      "want": []
+    },
+    {
+      "name": "named Category=",
+      "src": "[SuppressMessage(Category='PSA',CheckId='')]param()",
+      "want": [
+        [
+          1,
+          "pssa-wide",
+          "PSA",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "unrelated attribute ignored",
+      "src": "[Other.SuppressMessageX('A','')]param()",
+      "want": []
+    },
+    {
+      "name": "I2-25 top-level anchored ^Foo$ narrow",
+      "src": "[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost','',Scope='Function',Target='^Foo$')]\nparam()",
+      "want": [
+        [
+          1,
+          "pssa",
+          "PSAvoidUsingWriteHost",
+          "^Foo$"
+        ]
+      ]
+    },
+    {
+      "name": "I2-25 top-level anchored hyphen underscore narrow",
+      "src": "[SuppressMessage('PSA','',Scope='Function',Target='^Get-Foo_1$')]\nparam()",
+      "want": [
+        [
+          1,
+          "pssa",
+          "PSA",
+          "^Get-Foo_1$"
+        ]
+      ]
+    },
+    {
+      "name": "I2-25 top-level regex Target \\w+ wide",
+      "src": "[SuppressMessage('PSA','',Scope='Function',Target='\\w+')]\nparam()",
+      "want": [
+        [
+          1,
+          "pssa-wide",
+          "PSA",
+          "\\w+"
+        ]
+      ]
+    },
+    {
+      "name": "I2-25 top-level Target - wide",
+      "src": "[SuppressMessage('PSA','',Scope='Function',Target='-')]\nparam()",
+      "want": [
+        [
+          1,
+          "pssa-wide",
+          "PSA",
+          "-"
+        ]
+      ]
+    },
+    {
+      "name": "I2-25 top-level Target Foo|Bar wide",
+      "src": "[SuppressMessage('PSA','',Scope='Function',Target='Foo|Bar')]\nparam()",
+      "want": [
+        [
+          1,
+          "pssa-wide",
+          "PSA",
+          "Foo|Bar"
+        ]
+      ]
+    },
+    {
+      "name": "I2-25 top-level Target | wide",
+      "src": "[SuppressMessage('PSA','',Scope='Function',Target='|')]\nparam()",
+      "want": [
+        [
+          1,
+          "pssa-wide",
+          "PSA",
+          "|"
+        ]
+      ]
+    },
+    {
+      "name": "I2-25 top-level Target ^$ wide",
+      "src": "[SuppressMessage('PSA','',Scope='Function',Target='^$')]\nparam()",
+      "want": [
+        [
+          1,
+          "pssa-wide",
+          "PSA",
+          "^$"
+        ]
+      ]
+    },
+    {
+      "name": "I2-25 newline before paren wide",
+      "src": "[SuppressMessage\n('W','')]\nparam()",
+      "want": [
+        [
+          1,
+          "pssa-wide",
+          "W",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "I2-25 newline before paren anchored narrow",
+      "src": "[SuppressMessage\n('W','',Scope='Function',Target='^My-Fn_2$')]\nparam()",
+      "want": [
+        [
+          1,
+          "pssa",
+          "W",
+          "^My-Fn_2$"
+        ]
+      ]
+    }
+  ],
+  "limits": [
+    {
+      "name": "parens nesting",
+      "src": "((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((",
+      "cause": "powershell-nesting"
+    },
+    {
+      "name": "subexpr nesting",
+      "src": "\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(",
+      "cause": "powershell-nesting"
+    },
+    {
+      "name": "braces nesting",
+      "src": "{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{",
+      "cause": "powershell-nesting"
+    },
+    {
+      "name": "unterminated single here-string",
+      "src": "@'\n@'\n@'\n",
+      "cause": "powershell-unterminated-here-string"
+    },
+    {
+      "name": "unterminated double here-string",
+      "src": "@\"\nhello\n",
+      "cause": "powershell-unterminated-here-string"
+    },
+    {
+      "name": "eof single string",
+      "src": "'abc",
+      "cause": "powershell-unterminated-string"
+    },
+    {
+      "name": "eof double string",
+      "src": "\"abc",
+      "cause": "powershell-unterminated-string"
+    },
+    {
+      "name": "eof double string trailing backtick",
+      "src": "\"abc`",
+      "cause": "powershell-unterminated-string"
+    },
+    {
+      "name": "eof block comment",
+      "src": "<# abc",
+      "cause": "powershell-unterminated-comment"
+    },
+    {
+      "name": "stray close brace",
+      "src": "}",
+      "cause": "powershell-unbalanced"
+    },
+    {
+      "name": "unclosed open paren",
+      "src": "(1 + 2",
+      "cause": "powershell-unbalanced"
+    },
+    {
+      "name": "bad here-string header",
+      "src": "@\"a\"",
+      "cause": "powershell-here-string-header"
+    }
+  ],
+  "edges": [
+    {
+      "name": "dot relative",
+      "path": "scripts/run.ps1",
+      "src": ". ./a.ps1",
+      "files": [
+        "scripts/a.ps1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "dot",
+          "./a.ps1",
+          "scripts/a.ps1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "dot backslash subdir",
+      "path": "scripts/run.ps1",
+      "src": ". .\\b\\a.ps1",
+      "files": [
+        "scripts/b/a.ps1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "dot",
+          "./b/a.ps1",
+          "scripts/b/a.ps1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "dot PSScriptRoot quoted",
+      "path": "scripts/run.ps1",
+      "src": ". \"$PSScriptRoot/x.ps1\"",
+      "files": [
+        "scripts/x.ps1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "dot",
+          "<here>/x.ps1",
+          "scripts/x.ps1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "dot PSScriptRoot bare backslash",
+      "path": "scripts/run.ps1",
+      "src": ". $PSScriptRoot\\x.ps1",
+      "files": [
+        "scripts/x.ps1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "dot",
+          "<here>/x.ps1",
+          "scripts/x.ps1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "dot Join-Path PSScriptRoot",
+      "path": "scripts/run.ps1",
+      "src": ". (Join-Path $PSScriptRoot 'x.ps1')",
+      "files": [
+        "scripts/x.ps1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "dot",
+          "<here>/x.ps1",
+          "scripts/x.ps1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "dot dynamic var",
+      "path": "scripts/run.ps1",
+      "src": ". $f",
+      "files": [],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "dot",
+          "$f",
+          null,
+          "unresolved"
+        ]
+      ]
+    },
+    {
+      "name": "dot scriptblock no edge",
+      "path": "scripts/run.ps1",
+      "src": ". { 1 }",
+      "files": [],
+      "roots": [],
+      "want": []
+    },
+    {
+      "name": "call operator no edge",
+      "path": "scripts/run.ps1",
+      "src": "& ./a.ps1",
+      "files": [
+        "scripts/a.ps1"
+      ],
+      "roots": [],
+      "want": []
+    },
+    {
+      "name": "import explicit psm1 with -Force",
+      "path": "scripts/run.ps1",
+      "src": "Import-Module ./m.psm1 -Force",
+      "files": [
+        "scripts/m.psm1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "./m.psm1",
+          "scripts/m.psm1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "import external module by -Name",
+      "path": "scripts/run.ps1",
+      "src": "Import-Module -Name Pester",
+      "files": [],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "Pester",
+          null,
+          "external"
+        ]
+      ]
+    },
+    {
+      "name": "ipmo dynamic var",
+      "path": "scripts/run.ps1",
+      "src": "ipmo $m",
+      "files": [],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "$m",
+          null,
+          "unresolved"
+        ]
+      ]
+    },
+    {
+      "name": "using module explicit psm1",
+      "path": "scripts/run.ps1",
+      "src": "using module ./m.psm1",
+      "files": [
+        "scripts/m.psm1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "using",
+          "./m.psm1",
+          "scripts/m.psm1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "using module external",
+      "path": "scripts/run.ps1",
+      "src": "using module Foo",
+      "files": [],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "using",
+          "Foo",
+          null,
+          "external"
+        ]
+      ]
+    },
+    {
+      "name": "import Join-Path dynamic",
+      "path": "scripts/run.ps1",
+      "src": "Import-Module (Join-Path $x 'a')",
+      "files": [],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "<dynamic>",
+          null,
+          "unresolved"
+        ]
+      ]
+    },
+    {
+      "name": "import dir psd1 priority over psm1",
+      "path": "run.ps1",
+      "src": "Import-Module ./A",
+      "files": [
+        "A/A.psd1",
+        "A/A.psm1",
+        "A.psd1",
+        "A.psm1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "./A",
+          "A/A.psd1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "import dir psm1 priority over sibling psm1",
+      "path": "run.ps1",
+      "src": "Import-Module ./C",
+      "files": [
+        "C/C.psm1",
+        "C.psm1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "./C",
+          "C/C.psm1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "import file psd1 priority over file psm1",
+      "path": "run.ps1",
+      "src": "Import-Module ./E",
+      "files": [
+        "E.psd1",
+        "E.psm1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "./E",
+          "E.psd1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "import never resolves bare ps1",
+      "path": "run.ps1",
+      "src": "Import-Module ./F",
+      "files": [
+        "F.ps1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "./F",
+          null,
+          "unresolved"
+        ]
+      ]
+    },
+    {
+      "name": "import explicit ps1 resolves",
+      "path": "run.ps1",
+      "src": "Import-Module ./F.ps1",
+      "files": [
+        "F.ps1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "./F.ps1",
+          "F.ps1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "import versioned folder unresolved",
+      "path": "run.ps1",
+      "src": "Import-Module ./V",
+      "files": [
+        "V/1.2.0/V.psd1",
+        "V/1.2.0/V.psm1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "./V",
+          null,
+          "unresolved"
+        ]
+      ]
+    },
+    {
+      "name": "import case-insensitive single match",
+      "path": "run.ps1",
+      "src": "Import-Module ./good",
+      "files": [
+        "Good.psm1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "./good",
+          "Good.psm1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "import case-insensitive ambiguous MANY",
+      "path": "run.ps1",
+      "src": "Import-Module ./good",
+      "files": [
+        "Good.psm1",
+        "GOOD.psm1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "./good",
+          null,
+          "unresolved"
+        ]
+      ]
+    },
+    {
+      "name": "import via source_roots",
+      "path": "scripts/run.ps1",
+      "src": "Import-Module MyMod",
+      "files": [
+        "modules/MyMod/MyMod.psd1"
+      ],
+      "roots": [
+        "modules"
+      ],
+      "want": [
+        [
+          1,
+          "import",
+          "MyMod",
+          "modules/MyMod/MyMod.psd1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "dot via source_roots fallback",
+      "path": "scripts/run.ps1",
+      "src": ". common.ps1",
+      "files": [
+        "lib/common.ps1"
+      ],
+      "roots": [
+        "lib"
+      ],
+      "want": [
+        [
+          1,
+          "dot",
+          "common.ps1",
+          "lib/common.ps1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "absolute path external",
+      "path": "scripts/run.ps1",
+      "src": ". /opt/tool/lib.ps1",
+      "files": [],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "dot",
+          "/opt/tool/lib.ps1",
+          null,
+          "external"
+        ]
+      ]
+    },
+    {
+      "name": "I2-26 import comma list",
+      "path": "app/a.ps1",
+      "src": "Import-Module Pester, ../secret/s.psm1",
+      "files": [
+        "secret/s.psm1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "../secret/s.psm1",
+          "secret/s.psm1",
+          "resolved"
+        ],
+        [
+          1,
+          "import",
+          "Pester",
+          null,
+          "external"
+        ]
+      ]
+    },
+    {
+      "name": "I2-26 import -Name array subexpr",
+      "path": "app/a.ps1",
+      "src": "Import-Module -Name @('Pester', '../secret/s.psm1')",
+      "files": [
+        "secret/s.psm1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "../secret/s.psm1",
+          "secret/s.psm1",
+          "resolved"
+        ],
+        [
+          1,
+          "import",
+          "Pester",
+          null,
+          "external"
+        ]
+      ]
+    },
+    {
+      "name": "I2-26 import -Force:$true -nam prefix",
+      "path": "app/a.ps1",
+      "src": "Import-Module -Force:$true -nam ../secret/s.psm1",
+      "files": [
+        "secret/s.psm1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "../secret/s.psm1",
+          "secret/s.psm1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "I2-26 using module comma list",
+      "path": "app/a.ps1",
+      "src": "using module Pester, ../secret/s.psm1",
+      "files": [
+        "secret/s.psm1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "using",
+          "../secret/s.psm1",
+          "secret/s.psm1",
+          "resolved"
+        ],
+        [
+          1,
+          "using",
+          "Pester",
+          null,
+          "external"
+        ]
+      ]
+    },
+    {
+      "name": "I2-26 using module array subexpr",
+      "path": "app/a.ps1",
+      "src": "using module @('Pester', '../secret/s.psm1')",
+      "files": [
+        "secret/s.psm1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "using",
+          "../secret/s.psm1",
+          "secret/s.psm1",
+          "resolved"
+        ],
+        [
+          1,
+          "using",
+          "Pester",
+          null,
+          "external"
+        ]
+      ]
+    },
+    {
+      "name": "I2-16 unicode drive letter unresolved",
+      "path": "app/a.ps1",
+      "src": "Import-Module 'ä:foo.psm1'",
+      "files": [],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "ä:foo.psm1",
+          null,
+          "unresolved"
+        ]
+      ]
+    },
+    {
+      "name": "I2-16 ascii drive letter external",
+      "path": "app/a.ps1",
+      "src": "Import-Module 'C:foo.psm1'",
+      "files": [],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "C:foo.psm1",
+          null,
+          "external"
+        ]
+      ]
+    },
+    {
+      "name": "I2-26 psd1 RootModule and ScriptsToProcess",
+      "path": "app/bridge.psd1",
+      "src": "@{\n  RootModule = '../secret/s.psm1'\n  ScriptsToProcess = @('../secret/init.ps1')\n}",
+      "files": [
+        "secret/s.psm1",
+        "secret/init.ps1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          2,
+          "import",
+          "../secret/s.psm1",
+          "secret/s.psm1",
+          "resolved"
+        ],
+        [
+          3,
+          "dot",
+          "../secret/init.ps1",
+          "secret/init.ps1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "I2-26 psd1 all five keys and ModuleName hashtable",
+      "path": "app/mod.psd1",
+      "src": "@{\n  ModuleToProcess = 'local.psm1'\n  NestedModules = @('sub', @{ ModuleName = '../secret/n.psm1'; ModuleVersion = '1.0' })\n  RequiredModules = 'Pester', @{ ModuleName = '../secret/req.psm1'; GUID = 'x' }\n}",
+      "files": [
+        "app/local.psm1",
+        "app/sub.psm1",
+        "secret/n.psm1",
+        "secret/req.psm1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          2,
+          "import",
+          "local.psm1",
+          "app/local.psm1",
+          "resolved"
+        ],
+        [
+          3,
+          "import",
+          "../secret/n.psm1",
+          "secret/n.psm1",
+          "resolved"
+        ],
+        [
+          3,
+          "import",
+          "sub",
+          "app/sub.psm1",
+          "resolved"
+        ],
+        [
+          4,
+          "import",
+          "../secret/req.psm1",
+          "secret/req.psm1",
+          "resolved"
+        ],
+        [
+          4,
+          "import",
+          "Pester",
+          null,
+          "external"
+        ]
+      ]
+    },
+    {
+      "name": "I2-26 psd1 empty clean control",
+      "path": "app/empty.psd1",
+      "src": "@{\n  RootModule = ''\n  NestedModules = @()\n  ScriptsToProcess = @()\n  RequiredModules = @()\n}",
+      "files": [],
+      "roots": [],
+      "want": []
+    },
+    {
+      "name": "I3-B11 #Requires -Modules plain",
+      "path": "app/run.ps1",
+      "src": "#Requires -Modules A\n",
+      "files": [
+        "lib/A/A.psm1"
+      ],
+      "roots": [
+        "lib"
+      ],
+      "want": [
+        [
+          1,
+          "import",
+          "A",
+          "lib/A/A.psm1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "I3-B11 #Requires -Modules hashtable",
+      "path": "app/run.ps1",
+      "src": "#Requires -Modules @{ ModuleName = 'A'; ModuleVersion = '0.0' }\n",
+      "files": [
+        "lib/A/A.psm1"
+      ],
+      "roots": [
+        "lib"
+      ],
+      "want": [
+        [
+          1,
+          "import",
+          "A",
+          "lib/A/A.psm1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "I3-B11 #Requires -Modules list",
+      "path": "app/run.ps1",
+      "src": "#Requires -Modules A, @{ ModuleName = 'B'; ModuleVersion = '1.0' }\n",
+      "files": [
+        "lib/A/A.psm1",
+        "lib/B/B.psm1"
+      ],
+      "roots": [
+        "lib"
+      ],
+      "want": [
+        [
+          1,
+          "import",
+          "A",
+          "lib/A/A.psm1",
+          "resolved"
+        ],
+        [
+          1,
+          "import",
+          "B",
+          "lib/B/B.psm1",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "name": "I3-B11 Import-Module comma-list -Function skip",
+      "path": "app/a.ps1",
+      "src": "Import-Module -Function f1, f2 -Name ../lib/b.psm1\n",
+      "files": [
+        "lib/b.psm1"
+      ],
+      "roots": [],
+      "want": [
+        [
+          1,
+          "import",
+          "../lib/b.psm1",
+          "lib/b.psm1",
+          "resolved"
+        ]
+      ]
+    }
+  ]
+}

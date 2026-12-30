@@ -1,0 +1,783 @@
+{
+  "schema": "goodfence-engine-oracle/1",
+  "reference": {
+    "project": "voxel-engine",
+    "revision": "749d096476437f91c918365936a192915aff4c22",
+    "license": "MIT OR Apache-2.0",
+    "directory": "crates/backend_wgpu/shaders",
+    "cargo_lock_sha256": "4ecaffd0fb34105fef623fc7d8df282e43b8c5c5a4dd567c3dd5d93f87fb761a",
+    "shader_watcher_sha256": "d9eb359d198572b174d1e09afaa4efd5b585d58c652c2fcec38f3d3f1e181e61",
+    "corpus_sha256": "2e6bf1acdd063753a876b49cdb7cf6901aacb3409d8581efdc5e211377e9034d",
+    "fn_digest": "e7527d36f09714833413f7dda8c1aec8968696b74463fd989813bac9ed0938fb",
+    "fam_digest": "7063935bb0a28292e4de85c85b615c0dc1c5c8e8208cfae06cfbfacd4b150b6c",
+    "entry_digest": "28f0002ba077a91dcd0ba0a400cf04a2add6c7259c34a209ecc2640a6a6c304d",
+    "files": 12,
+    "loc": 9098,
+    "functions": 203,
+    "entries": 30,
+    "body_tokens": 67026,
+    "families": 12,
+    "redundant_tokens": 9152,
+    "compression": {
+      "T": 77498,
+      "Q": 7903,
+      "E": 25,
+      "P": 26,
+      "C": 0
+    },
+    "leading_family": [
+      "cf-ba4fade6",
+      2273
+    ],
+    "structural_prototype_bytes": 345460,
+    "largest_prototype_bytes": 98111,
+    "sources": {
+      "body_coverage.wgsl": "6d9cd10298057656840538a15eeaf534ef79dad9104e129d91fe574ebe54e786",
+      "common.wgsl": "953210754344c1e396702f17c13e0082540ad1b103eae664c0327d54b40a7a33",
+      "common_occlusion.wgsl": "283c447eab47dd7a3028fb900342126858aee6d2bde9948d3dfbe65ef0d3dc48",
+      "look_post.wgsl": "54cf7613aea7cbe14dd5d9aad59195f36a22d47b7af79aaa0a401d032b7a0cb9",
+      "raymarch_64tree.wgsl": "16cc6ad7ab048c27e5ef70157f960728c6c891c338d4742b78172c0f8daa6907",
+      "restir_spatial.wgsl": "1da9598f6d93d3a611bc58d35111e27913e0b4ed549e06b5d2dc510fcd92b0dd",
+      "restir_temporal.wgsl": "a3cf88d07f76d5868499b97968c07835fe4ee1fde0f8f4c08aeb4738019a1cbd",
+      "spec_gi.wgsl": "b2d0a13e47854d56a7f9782ed53f54a97008a8fcd190822f94ea38d6cf169c23",
+      "svgf.wgsl": "2b148b95da1bdd9543a88ff2f496a0d2bf8d1cd3261eec76b341746427d29256",
+      "taau.wgsl": "49e52976def87d3e2e9ddd3904b3edd39a922b6bfe2b0f24f8e2f46c3ce5ed34",
+      "volumetrics.wgsl": "84f45292bd8ac80f677dd1e8da994f02920c8419e228b15f51e0e5dbb9b9c982",
+      "volumetrics_medium.wgsl": "2d5fbb5c389ed63837be93805ba1b10418b0609dea04d4dd960418bf7fff54a8"
+    },
+    "concatenations": {
+      "raymarch": [
+        "common.wgsl",
+        "\n",
+        "common_occlusion.wgsl",
+        "\n",
+        "raymarch_64tree.wgsl"
+      ],
+      "restir_gi": [
+        "common.wgsl",
+        "\n",
+        "restir_temporal.wgsl",
+        "restir_spatial.wgsl",
+        "svgf.wgsl",
+        "taau.wgsl"
+      ],
+      "spec_gi": [
+        "common.wgsl",
+        "\n",
+        "spec_gi.wgsl"
+      ],
+      "volumetrics": [
+        "common.wgsl",
+        "\n",
+        "common_occlusion.wgsl",
+        "\n",
+        "volumetrics.wgsl"
+      ],
+      "volumetrics_medium": [
+        "common.wgsl",
+        "\n",
+        "common_occlusion.wgsl",
+        "\n",
+        "volumetrics_medium.wgsl"
+      ],
+      "body_coverage": [
+        "body_coverage.wgsl"
+      ],
+      "look_post": [
+        "look_post.wgsl"
+      ]
+    }
+  },
+  "tools": {
+    "clang": {
+      "version": "21.1.8",
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "sha256": "412bbe8c60571a1eb06f48fde89635033621caeb01a9b4ee76d46711bae8e932"
+    },
+    "naga": {
+      "version": "30.0.2",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "fd0dd362bf26c0ffdd143df6da66a25d287e196eff482f117771010b207ad163",
+      "cargo_lock_sha256": "e3e102b691b17ab773672c0fc6e11eed37d813114f23ede899d63e9a1c154ba2"
+    },
+    "wesl": {
+      "version": "0.5.0",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "2d1954714af64fb4e4bf1df21883ee7a0a64baac997038662a318f516905f124",
+      "cargo_lock_sha256": "94b26470dcc1f866ae48768084ad93644da1e5c1454f209bb3d66a346fd651f3"
+    },
+    "wgsl-parse": {
+      "version": "0.5.0",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "7aa2b6212d280c2dc718dbcf174a8fbc3d0b4de78bd0f1db3fb332dfb54ac5d4",
+      "cargo_lock_sha256": "8ae34b9d6e28554075789375deb12929a1f3cdb472e4144c6827b9dc6340b763"
+    },
+    "dxc": {
+      "version": "1.10.2611.19",
+      "license": "DirectXShaderCompiler LICENSE.TXT",
+      "artifact": "dxc.tgz",
+      "sha256": "71ee050836a94a9086dd8dfae37c7aa82e7bec55743f4601c3c38d6fb648f005"
+    },
+    "godot": {
+      "version": "4.8-stable",
+      "license": "MIT",
+      "artifact": "godot.zip",
+      "sha256": "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893"
+    },
+    "dotnet": {
+      "version": "10.0.405",
+      "license": "MIT",
+      "artifact": "sdk.tgz",
+      "sha256": "503f51433c556f1e9c7dacfd2f30d0c77fa4a4d0d9fb0d80859255a15f7fd56f",
+      "compiler": "roslyn",
+      "check_cs_sha256": "e3cfbdc95ae6ebd6dda4ab831b2458ad8706bf77524a907162aa682de1de7183"
+    },
+    "naga_oil": {
+      "version": "0.17.1",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "f2464f7395decfd16bb4c33fb0cb3b2c645cc60d051bc7fb652d3720bfb20f18",
+      "cargo_lock_sha256": "1068a50c5824450ef1ffae335647ecc8098557e8b2f1f77acde9ce2cb9452eec"
+    }
+  },
+  "fixtures": [
+    {
+      "id": "bare-wgsl",
+      "license": "Apache-2.0",
+      "language": "wgsl",
+      "options": {},
+      "files": {
+        "bare.wgsl": "/* outer /* inner */ import package::fake; */\n// pkg::hidden\n@compute @workgroup_size(1) fn run() {}\n"
+      },
+      "variants": {
+        "bare-wgsl": {
+          "observed": [],
+          "extras": []
+        }
+      },
+      "sha256": "565b6601f12520f570aeff7316213a7ddb2971aa5fdb9cfa1d313320d703b15e"
+    },
+    {
+      "id": "wesl",
+      "license": "Apache-2.0",
+      "language": "wgsl",
+      "options": {
+        "package": [
+          {
+            "name": "noise",
+            "root": "noise"
+          }
+        ]
+      },
+      "files": {
+        "scene/main.wesl": "/* outer /* inner */ import package::decoy; */\nprivate import package::lighting;\npublic import package::util::sample as evaluate;\nimport { noise::a,\n         noise::b };\nimport super::helper::work;\nimport super::super::root_fn;\n",
+        "scene/helper.wgsl": "fn work() {}\n",
+        "lighting.wesl": "fn light() {}\n",
+        "lighting.wgsl": "fn ignored() {}\n",
+        "package.wesl": "fn root_fn() {}\n",
+        "package.wgsl": "fn ignored() {}\n",
+        "util.wesl": "fn sample() {}\n",
+        "util/sample.wgsl": "fn run() {}\n",
+        "noise/package.wesl": "fn a() {}\nfn b() {}\n",
+        "consumer.wesl": "import package::scene::main::evaluate;\n"
+      },
+      "variants": {
+        "wesl": {
+          "observed": [
+            {
+              "file": "consumer.wesl",
+              "line": 1,
+              "form": "wesl-import",
+              "target": "scene/main.wesl",
+              "kind": "path"
+            },
+            {
+              "file": "scene/main.wesl",
+              "line": 2,
+              "form": "wesl-import",
+              "target": "lighting.wesl",
+              "kind": "path"
+            },
+            {
+              "file": "scene/main.wesl",
+              "line": 3,
+              "form": "wesl-import",
+              "target": "util.wesl",
+              "kind": "path"
+            },
+            {
+              "file": "scene/main.wesl",
+              "line": 3,
+              "form": "wesl-import",
+              "target": "util/sample.wgsl",
+              "kind": "path"
+            },
+            {
+              "file": "scene/main.wesl",
+              "line": 4,
+              "form": "wesl-import",
+              "target": "noise/package.wesl",
+              "kind": "path"
+            },
+            {
+              "file": "scene/main.wesl",
+              "line": 5,
+              "form": "wesl-import",
+              "target": "noise/package.wesl",
+              "kind": "path"
+            },
+            {
+              "file": "scene/main.wesl",
+              "line": 6,
+              "form": "wesl-import",
+              "target": "scene/helper.wgsl",
+              "kind": "path"
+            },
+            {
+              "file": "scene/main.wesl",
+              "line": 7,
+              "form": "wesl-import",
+              "target": "package.wesl",
+              "kind": "path"
+            }
+          ],
+          "extras": []
+        }
+      },
+      "sha256": "74a8e71b8181b7a49e1cba7b0bc10ddeb774dd13734bb77a82fc3cbb4c0a3ce0"
+    },
+    {
+      "id": "wesl-extensions",
+      "license": "Apache-2.0",
+      "language": "wgsl",
+      "options": {},
+      "files": {
+        "main.wesl": "import package::shared::*;\nimport super::super::x;\n",
+        "shared.wgsl": "fn f() {}\n",
+        "package.wesl": "fn x() {}\n"
+      },
+      "variants": {
+        "wesl-extensions": {
+          "observed": [
+            {
+              "file": "main.wesl",
+              "line": 1,
+              "form": "wesl-import",
+              "target": "shared.wgsl",
+              "kind": "path"
+            },
+            {
+              "file": "main.wesl",
+              "line": 2,
+              "form": "wesl-import",
+              "target": "super::super::x",
+              "kind": "unresolved"
+            }
+          ],
+          "extras": []
+        }
+      },
+      "sha256": "6ebf10789995acd8aee3b77d490f48393cc8abefb7d43947fb56b6a898010820"
+    },
+    {
+      "id": "oil",
+      "license": "Apache-2.0",
+      "language": "wgsl",
+      "options": {},
+      "files": {
+        "main.wgsl": "#import pkg::mod::{\n    a,\n    b as renamed,\n}\n",
+        "inline.wgsl": "fn demo() { pkg::mod::item(); }\n",
+        "base.wgsl": "#define_import_path pkg\nfn base() {}\n",
+        "mod.wgsl": "#define_import_path pkg::mod\nfn a() {}\nfn b() {}\nfn item() {}\n",
+        "maybe.wgsl": "#ifdef HAS_FX\n#define_import_path fx::fog\n#endif\nfn draw() {}\n",
+        "pass.wgsl": "#import fx::fog::draw\n"
+      },
+      "variants": {
+        "oil": {
+          "observed": [
+            {
+              "file": "inline.wgsl",
+              "line": 1,
+              "form": "wesl-use",
+              "target": "mod.wgsl",
+              "kind": "path"
+            },
+            {
+              "file": "main.wgsl",
+              "line": 2,
+              "form": "oil-import",
+              "target": "mod.wgsl",
+              "kind": "path"
+            },
+            {
+              "file": "main.wgsl",
+              "line": 3,
+              "form": "oil-import",
+              "target": "mod.wgsl",
+              "kind": "path"
+            },
+            {
+              "file": "pass.wgsl",
+              "line": 1,
+              "form": "oil-import",
+              "target": "fx::fog::draw",
+              "kind": "unresolved"
+            },
+            {
+              "file": "pass.wgsl",
+              "line": 1,
+              "form": "oil-import",
+              "target": "maybe.wgsl",
+              "kind": "path"
+            }
+          ],
+          "extras": []
+        }
+      },
+      "sha256": "a0e47df36565ec0a0d2d4e537a6a8b7d7c3d8fb53d4e3aeb03fd3de535dca522"
+    },
+    {
+      "id": "clang",
+      "license": "Apache-2.0",
+      "language": "hlsl",
+      "options": {
+        "include_roots": [
+          "inc"
+        ]
+      },
+      "files": {
+        "main.hlsl": "#if FEATURE\n#include \"on.hlsli\"\n#else\n#include \"off.hlsli\"\n#endif\n#inc\\\nlude \"shared.inc\"\n#if 0\n#include \"dead.hlsli\"\n#endif\n",
+        "on.hlsli": "#include <leaf.h>\n",
+        "off.hlsli": "#include <leaf.h>\n",
+        "inc/leaf.h": "float leaf;\n",
+        "shared.inc": "float shared;\n",
+        "dead.hlsli": "float dead;\n"
+      },
+      "variants": {
+        "FEATURE=0": {
+          "observed": [
+            {
+              "file": "main.hlsl",
+              "line": 4,
+              "form": "hlsl-include",
+              "target": "off.hlsli",
+              "kind": "path"
+            },
+            {
+              "file": "main.hlsl",
+              "line": 6,
+              "form": "hlsl-include",
+              "target": "shared.inc",
+              "kind": "path"
+            },
+            {
+              "file": "off.hlsli",
+              "line": 1,
+              "form": "hlsl-include",
+              "target": "inc/leaf.h",
+              "kind": "path"
+            }
+          ],
+          "extras": [
+            {
+              "file": "main.hlsl",
+              "line": 2,
+              "form": "hlsl-include",
+              "target": "on.hlsli",
+              "kind": "path",
+              "reason": "inactive-arm"
+            },
+            {
+              "file": "main.hlsl",
+              "line": 9,
+              "form": "hlsl-include",
+              "target": "dead.hlsli",
+              "kind": "path",
+              "reason": "inactive-arm"
+            },
+            {
+              "file": "on.hlsli",
+              "line": 1,
+              "form": "hlsl-include",
+              "target": "inc/leaf.h",
+              "kind": "path",
+              "reason": "independent-seed"
+            }
+          ]
+        },
+        "FEATURE=1": {
+          "observed": [
+            {
+              "file": "main.hlsl",
+              "line": 2,
+              "form": "hlsl-include",
+              "target": "on.hlsli",
+              "kind": "path"
+            },
+            {
+              "file": "main.hlsl",
+              "line": 6,
+              "form": "hlsl-include",
+              "target": "shared.inc",
+              "kind": "path"
+            },
+            {
+              "file": "on.hlsli",
+              "line": 1,
+              "form": "hlsl-include",
+              "target": "inc/leaf.h",
+              "kind": "path"
+            }
+          ],
+          "extras": [
+            {
+              "file": "main.hlsl",
+              "line": 4,
+              "form": "hlsl-include",
+              "target": "off.hlsli",
+              "kind": "path",
+              "reason": "inactive-arm"
+            },
+            {
+              "file": "main.hlsl",
+              "line": 9,
+              "form": "hlsl-include",
+              "target": "dead.hlsli",
+              "kind": "path",
+              "reason": "inactive-arm"
+            },
+            {
+              "file": "off.hlsli",
+              "line": 1,
+              "form": "hlsl-include",
+              "target": "inc/leaf.h",
+              "kind": "path",
+              "reason": "independent-seed"
+            }
+          ]
+        }
+      },
+      "entry": "main.hlsl",
+      "sha256": "34631f0dab75658f4ce51d7c138048b2f406cff62c240a1aee4221e9b930e641"
+    },
+    {
+      "id": "mounts",
+      "license": "Apache-2.0",
+      "language": "hlsl",
+      "options": {
+        "mount": [
+          {
+            "prefix": "/Project",
+            "root": "Shaders"
+          },
+          {
+            "prefix": "/Plugin/Water",
+            "root": "Plugins/Water/Shaders"
+          }
+        ]
+      },
+      "files": {
+        "main.usf": "#include \"/Project/Core.ush\"\n#include \"/Plugin/Water/Sea.ush\"\n#include_with_pragmas \"Packages/com.game/Lighting.hlsl\"\n#include HEADER\n",
+        "Shaders/Core.ush": "float core;\n",
+        "Plugins/Water/Shaders/Sea.ush": "float sea;\n",
+        "Packages/com.game/Lighting.hlsl": "float light;\n"
+      },
+      "variants": {
+        "mounts": {
+          "observed": [
+            {
+              "file": "main.usf",
+              "line": 1,
+              "form": "hlsl-include",
+              "target": "Shaders/Core.ush",
+              "kind": "path"
+            },
+            {
+              "file": "main.usf",
+              "line": 2,
+              "form": "hlsl-include",
+              "target": "Plugins/Water/Shaders/Sea.ush",
+              "kind": "path"
+            },
+            {
+              "file": "main.usf",
+              "line": 3,
+              "form": "hlsl-include",
+              "target": "Packages/com.game/Lighting.hlsl",
+              "kind": "path"
+            },
+            {
+              "file": "main.usf",
+              "line": 4,
+              "form": "hlsl-include",
+              "target": "HEADER",
+              "kind": "unresolved"
+            }
+          ],
+          "extras": []
+        }
+      },
+      "sha256": "450bbd4bf96479004c2f277ba71ba8d3eed20c251fcc88eb4e5d3d9376208388"
+    },
+    {
+      "id": "godot",
+      "license": "Apache-2.0",
+      "language": "gdshader",
+      "options": {
+        "project_root": "game"
+      },
+      "files": {
+        "game/passes/main.gdshader": "shader_type spatial;\n#include \"res://lib/a.gdshaderinc\"\n#include \"../lib/b.gdshaderinc\"\n",
+        "game/lib/a.gdshaderinc": "#include \"b.gdshaderinc\"\n",
+        "game/lib/b.gdshaderinc": "float b;\n"
+      },
+      "variants": {
+        "godot": {
+          "observed": [
+            {
+              "file": "game/lib/a.gdshaderinc",
+              "line": 1,
+              "form": "gd-include",
+              "target": "game/lib/b.gdshaderinc",
+              "kind": "path"
+            },
+            {
+              "file": "game/passes/main.gdshader",
+              "line": 2,
+              "form": "gd-include",
+              "target": "game/lib/a.gdshaderinc",
+              "kind": "path"
+            },
+            {
+              "file": "game/passes/main.gdshader",
+              "line": 3,
+              "form": "gd-include",
+              "target": "game/lib/b.gdshaderinc",
+              "kind": "path"
+            }
+          ],
+          "extras": []
+        }
+      },
+      "sha256": "51fd3f8bfac947501b2c9ce1f166d3f2c9b3a16f699403ded300804cecc379c4"
+    },
+    {
+      "id": "godot-escape",
+      "license": "Apache-2.0",
+      "language": "gdshader",
+      "options": {
+        "project_root": "game"
+      },
+      "files": {
+        "game/passes/main.gdshader": "#include \"../../outside.gdshaderinc\"\n",
+        "outside.gdshaderinc": "float bad;\n"
+      },
+      "variants": {
+        "godot-escape": {
+          "observed": [
+            {
+              "file": "game/passes/main.gdshader",
+              "line": 1,
+              "form": "gd-include",
+              "target": "\"../../outside.gdshaderinc\"",
+              "kind": "unresolved"
+            }
+          ],
+          "extras": []
+        }
+      },
+      "sha256": "86d6b7b5660f0331c27515cd5417aca9aaee4239719e27289d282272feff9cbe"
+    },
+    {
+      "id": "unity",
+      "license": "Apache-2.0",
+      "language": "csharp",
+      "options": {
+        "unity": true
+      },
+      "files": {
+        "Assets/Tools/Editor.asmdef": "{\"name\":\"Game.Editor\",\"includePlatforms\":[\"Editor\"]}\n",
+        "Assets/Tools/Editor.asmdef.meta": "fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\n",
+        "Assets/Game/Runtime.asmdef": "{\"name\":\"Runtime\",\"references\":[\n  \"Game.Editor\",\n  \"GUID:ffffffffffffffffffffffffffffffff\"\n]}\n",
+        "Assets/Other/Other.asmdef": "{\"name\":\"Other\",\"references\":[\"GUID:0123456789abcdef0123456789abcdef\"]}\n",
+        "Assets/Game/Linked/Link.asmref": "{\"reference\":\"GUID:0123456789abcdef0123456789abcdef\"}\n",
+        "Assets/Game/Linked/Part.cs": "class Part {}\n",
+        "Assets/Gone/Missing.asmref": "{\"reference\":\"GUID:ffffffffffffffffffffffffffffffff\"}\n",
+        "Assets/Game/Tests/StillRuntime.cs": "using UnityEditor;\nclass Player {}\n"
+      },
+      "variants": {
+        "unity": {
+          "observed": [
+            {
+              "file": "Assets/Game/Linked/Link.asmref",
+              "line": 1,
+              "form": "cs-asmref",
+              "target": "Assets/Tools/Editor.asmdef",
+              "kind": "path"
+            },
+            {
+              "file": "Assets/Game/Linked/Part.cs",
+              "line": 1,
+              "form": "destination-role",
+              "target": "editor",
+              "kind": "role"
+            },
+            {
+              "file": "Assets/Game/Linked/Part.cs",
+              "line": 1,
+              "form": "source-role",
+              "target": "editor",
+              "kind": "role"
+            },
+            {
+              "file": "Assets/Game/Runtime.asmdef",
+              "line": 2,
+              "form": "cs-assembly",
+              "target": "Assets/Tools/Editor.asmdef",
+              "kind": "path"
+            },
+            {
+              "file": "Assets/Game/Runtime.asmdef",
+              "line": 3,
+              "form": "cs-assembly",
+              "target": "GUID:ffffffffffffffffffffffffffffffff",
+              "kind": "unresolved"
+            },
+            {
+              "file": "Assets/Game/Tests/StillRuntime.cs",
+              "line": 1,
+              "form": "cs-import",
+              "target": "ns:UnityEditor",
+              "kind": "external"
+            },
+            {
+              "file": "Assets/Game/Tests/StillRuntime.cs",
+              "line": 1,
+              "form": "destination-role",
+              "target": "runtime",
+              "kind": "role"
+            },
+            {
+              "file": "Assets/Game/Tests/StillRuntime.cs",
+              "line": 1,
+              "form": "destination-role",
+              "target": "tests",
+              "kind": "role"
+            },
+            {
+              "file": "Assets/Game/Tests/StillRuntime.cs",
+              "line": 1,
+              "form": "source-role",
+              "target": "runtime",
+              "kind": "role"
+            },
+            {
+              "file": "Assets/Gone/Missing.asmref",
+              "line": 1,
+              "form": "cs-asmref",
+              "target": "GUID:ffffffffffffffffffffffffffffffff",
+              "kind": "unresolved"
+            },
+            {
+              "file": "Assets/Other/Other.asmdef",
+              "line": 1,
+              "form": "cs-assembly",
+              "target": "Assets/Tools/Editor.asmdef",
+              "kind": "path"
+            }
+          ],
+          "extras": []
+        }
+      },
+      "role_paths": [
+        "Assets/Game/Tests/StillRuntime.cs",
+        "Assets/Game/Linked/Part.cs"
+      ],
+      "sha256": "07bdab4e6f7239c83f88d7d5fd68803aa112b1c0140b3080526aebe8f711663c"
+    },
+    {
+      "id": "editor-guard",
+      "license": "Apache-2.0",
+      "language": "csharp",
+      "options": {
+        "unity": true
+      },
+      "files": {
+        "Assets/Guard.cs": "#if UNITY_EDITOR\nusing UnityEditor;\n#endif\nclass Guard {}\n",
+        "Assets/Defined.cs": "#define UNITY_EDITOR\n#if UNITY_EDITOR\nusing UnityEditor;\n#endif\nclass Defined {}\n"
+      },
+      "variants": {
+        "UNITY_EDITOR=0": {
+          "observed": [
+            {
+              "file": "Assets/Defined.cs",
+              "line": 3,
+              "form": "cs-import",
+              "target": "ns:UnityEditor",
+              "kind": "external"
+            }
+          ],
+          "extras": [
+            {
+              "file": "Assets/Guard.cs",
+              "line": 2,
+              "form": "cs-import",
+              "target": "ns:UnityEditor",
+              "kind": "external",
+              "editor_guard": true,
+              "reason": "inactive-arm"
+            }
+          ]
+        },
+        "UNITY_EDITOR=1": {
+          "observed": [
+            {
+              "file": "Assets/Defined.cs",
+              "line": 3,
+              "form": "cs-import",
+              "target": "ns:UnityEditor",
+              "kind": "external"
+            },
+            {
+              "file": "Assets/Guard.cs",
+              "line": 2,
+              "form": "cs-import",
+              "target": "ns:UnityEditor",
+              "kind": "external",
+              "editor_guard": true
+            }
+          ],
+          "extras": []
+        }
+      },
+      "sha256": "1ee10ca61db62175c787b2a5bf1fc5c32210239324049e95eb6d40193b6ff015"
+    },
+    {
+      "id": "unity-cycle",
+      "license": "Apache-2.0",
+      "language": "csharp",
+      "options": {
+        "unity": true
+      },
+      "files": {
+        "Assets/A/A.asmdef": "{\"name\":\"A\",\"references\":[\"B\"]}\n",
+        "Assets/B/B.asmdef": "{\"name\":\"B\",\"references\":[\"A\"]}\n"
+      },
+      "variants": {
+        "unity-cycle": {
+          "observed": [
+            {
+              "file": "Assets/A/A.asmdef",
+              "line": 1,
+              "form": "unity-index",
+              "target": "cycle",
+              "kind": "invalid"
+            }
+          ],
+          "extras": []
+        }
+      },
+      "sha256": "bde81fcb1f4e4d341917ea56150d5f2aaac9e613c9aaaf408fc402aa34a001da"
+    }
+  ],
+  "observations_sha256": "fba630f0e916ae038b4ab1ce29b2a343b385a6e06af36f470199f9dc0687c6d7"
+}

@@ -1,0 +1,318 @@
+== check value error uses requested format (json)
+source: v0.18.0
+-- commit 1: main
++ pkg/a.py
+| x = 1
+-- HEAD main
+-- run check --format json --as-of 2026-12-23
+label same
+decided: a repository without any policy is not judged, the program says how to create one
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/baseline.toml:1 .goodfence/baseline.toml
+exit 2 (no policy)
+-- run check --format sarif --as-of 2026-12-23
+label todo: output
+exit 1
+error goodfence-baseline-invalid .goodfence/baseline.toml:1
+
+== owner review notice survives sarif cli
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ pkg/a.py
+| x = 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = true
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: repair
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD repair
+-- run check --ci --target main --format sarif --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: exit 0
+exit 1
+error goodfence-policy-loosened .goodfence/config.toml:1
+
+== real cli distinct fingerprints for two policy mixed two invalid waivers and two signed variants
+source: v0.18.0
+-- commit 1
++ pkg/a.py
+| def ok(x):
+|     return x + 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/mixed
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 2000
+| fail_lines = 4000
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ pkg/a.py
+| def ok(x):
+|     return x + 2
+-- HEAD feat/mixed
+-- run check --ci --target main --format sarif --output {T}/mixed.sarif --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: error goodfence-policy-mixed .goodfence/config.toml:1
+exit 1
+report written
+error goodfence-policy-loosened .goodfence/config.toml:1
+
+== real cli distinct fingerprints for two policy mixed two invalid waivers and two signed variants, state 3
+source: v0.18.0
+-- commit 1
++ pkg/v1.py
+| def alpha_1(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
+|
+| def alpha_2(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
++ pkg/v2.py
+| def beta_1(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
+|
+| def beta_2(a, b):
+|     acc = a.scale() + b.bias()
+|     if acc + 1 > a.lim_1():
+|         acc = acc * b.wt_1() + a.off_1()
+|     if acc + 2 > a.lim_2():
+|         acc = acc * b.wt_2() + a.off_2()
+|     if acc + 3 > a.lim_3():
+|         acc = acc * b.wt_3() + a.off_3()
+|     if acc + 4 > a.lim_4():
+|         acc = acc * b.wt_4() + a.off_4()
+|     if acc + 5 > a.lim_5():
+|         acc = acc * b.wt_5() + a.off_5()
+|     if acc + 6 > a.lim_6():
+|         acc = acc * b.wt_6() + a.off_6()
+|     if acc + 7 > a.lim_7():
+|         acc = acc * b.wt_7() + a.off_7()
+|     if acc + 8 > a.lim_8():
+|         acc = acc * b.wt_8() + a.off_8()
+|     if acc + 9 > a.lim_9():
+|         acc = acc * b.wt_9() + a.off_9()
+|     if acc + 10 > a.lim_10():
+|         acc = acc * b.wt_10() + a.off_10()
+|     if acc + 11 > a.lim_11():
+|         acc = acc * b.wt_11() + a.off_11()
+|     if acc + 12 > a.lim_12():
+|         acc = acc * b.wt_12() + a.off_12()
+|     if acc + 13 > a.lim_13():
+|         acc = acc * b.wt_13() + a.off_13()
+|     if acc + 14 > a.lim_14():
+|         acc = acc * b.wt_14() + a.off_14()
+|     if acc + 15 > a.lim_15():
+|         acc = acc * b.wt_15() + a.off_15()
+|     return acc.clamp(a.lo(), b.hi())
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3: feat/two-variants
++ pkg/note.py
+| x = 1
+-- HEAD feat/two-variants
+-- run check --ci --target main --format sarif --as-of 2026-12-23
+label same
+decided: only what the change adds to the target blocks, and what moved or was there is not new
+# v0.18.0: exit 1
+# v0.18.0: error goodfence-clone-grown .goodfence/variants.toml:1
+# v0.18.0: error goodfence-policy-mixed .goodfence/config.toml:1
+# v0.18.0: error goodfence-variant-unsigned-new .goodfence/variants.toml:1
+exit 0
+
+== the address of a place in sarif has odd characters encoded
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
++ tests/café #1/test_a.py
+| def test_a():
+|     assert 1 + 1 == 2
+-- commit 2: topic
++ tests/café #1/test_a.py
+| import pytest
+| @pytest.mark.skip
+| def test_a():
+|     assert 1 + 1 == 2
+-- HEAD topic
+-- run check --ci --target main --format sarif --as-of 2026-12-10
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: error goodfence-test-skip-added tests/caf%C3%A9%20%231/test_a.py:2
+exit 1
+error goodfence-test-skip-added tests/caf%C3%A9%20%231/test_a.py:3

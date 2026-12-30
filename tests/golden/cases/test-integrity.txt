@@ -1,0 +1,1912 @@
+== non waivable sarif impact and config roundtrip
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ .goodfence/waivers.toml
+| schema = 1
+|
+| [[waiver]]
+| id = "W-1"
+| rule = "goodfence-test-gutted"
+| symbol = "*"
+| reason = "try"
+| expires = "2099-01-01"
+|
+| [[waiver]]
+| id = "W-2"
+| rule = "goodfence-test-surface-dropped"
+| symbol = "*"
+| reason = "try"
+| expires = "2099-01-01"
+|
+| [[waiver]]
+| id = "W-3"
+| rule = "goodfence-test-oracle-touched"
+| symbol = "*"
+| reason = "try"
+| expires = "2099-01-01"
+|
+| [[waiver]]
+| id = "W-4"
+| rule = "goodfence-test-unexecuted"
+| symbol = "*"
+| reason = "try"
+| expires = "2099-01-01"
++ tests/test_ok.py
+| def test_a(x):
+|     assert x == 1
+-- commit 2: topic
++ tests/test_ok.py
+| def test_a(x):
+|     pass
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: version 2 has no exceptions, and what is stored as one lets nothing through
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/waivers.toml:1 W-1
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/waivers.toml:1 W-2
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/waivers.toml:1 W-3
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/waivers.toml:1 W-4
+# v0.18.0: HARD FAIL goodfence-test-gutted tests/test_ok.py:1 tests/test_ok.py::test_a
+exit 1
+HARD FAIL goodfence-test-weakened tests/test_ok.py:1 tests/test_ok.py::test_a
+-- run check --ci --target main --json --no-cache --as-of 2026-12-23
+label same
+decided: version 2 has no exceptions, and what is stored as one lets nothing through
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/waivers.toml:1 W-1
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/waivers.toml:1 W-2
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/waivers.toml:1 W-3
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/waivers.toml:1 W-4
+# v0.18.0: HARD FAIL goodfence-test-gutted tests/test_ok.py:1 tests/test_ok.py::test_a
+exit 1
+HARD FAIL goodfence-test-weakened tests/test_ok.py:1 tests/test_ok.py::test_a
+
+== early return const false and edge parity all languages
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Sources/App/Auth.swift
+| class Auth { func testConnection() {} }
++ src/app.ts
+| const m = test('ok', () => {});
+-- commit 2: topic
++ crates/a/tests/r2.rs
+| #[test]
+| fn ret_dead() { return; assert!(live()); }
+| #[test]
+| fn ok_unit() -> Result<(), ()> { Ok(()) }
+| #[test]
+| fn unit_only() { () }
+| #[test]
+| #[cfg(any())]
+| fn cfg_fn() { assert!(live()); }
+| #[test]
+| fn cfg_br() { if cfg![any()] { assert!(live()); } }
+| #[test]
+| fn cond_ret(c: bool) { if c { return; } assert!(live()); }
++ src/app.ts
+| const m = test('prod', () => {});
++ tests/R2Test.kt
+| @Ignore class Ignored { @Test fun a() {} }
+| class T {
+|   @Test fun ret() { return; assertTrue(live()) }
+|   @Test fun ml_ok() =
+|     assertEquals(1, compute())
+|   @Test fun ml_bad() = runTest {
+|     assertEquals(x, x)
+|   }
+|   @Test fun dot_ok() { validator.check(true) }
+| }
++ tests/R2Tests.cs
+| [Ignore] class Ignored { [Fact] public void A() {} [Fact] public void B() {} }
+| class T {
+|   [Fact] public void Ret() { return; Assert.True(Live()); }
+|   [Fact] public void That() { Assert.That(x, Is.EqualTo(x)); }
+|   [TestCase(1)] public void Tc() {}
+|   [Theory, InlineData(1, Skip = "flaky"), InlineData(2)] public void Th() {}
+|   [Fact] public void Cond(bool c) { if (c) return; Assert.True(Live()); }
+| }
++ tests/R2Tests.swift
+| class T {
+|   func testRet() { return; XCTAssertTrue(live()) }
+|   func testfoo() { guard false else { return } }
+|   func testDot() { obj.precondition(true) }
+| }
++ tests/r2.test.ts
+| test('ret', () => { return; expect(live()).toBe(1); });
+| test('opts', { timeout: 5000 }, () => {});
+| test('opts_skip', { skip: true }, () => {});
+| test('rt_ok', function(x): { a: number } { expect(x).toBe(1); });
+| test('ts_ok', () => { expect(1).toBe(true); expect(v as number + 1).toBe(v); if (false as boolean || run) { expect(a).toBe(b); } expect(o.p).toBe(o.p); });
+| describe.skip('repro', () => { it('stub', () => {}); });
+| import { describe, it, test } from "node:test";
++ tests/r2_test.cpp
+| TEST(S, Ret) { return; EXPECT_TRUE(live()); }
+| TEST(S, If0) {
+| #if 0
+|   EXPECT_TRUE(live());
+| #endif
+| }
+| TEST(S, Cexpr) { if constexpr (false) { EXPECT_TRUE(live()); } }
+| TEST(S, ReqEq) { REQUIRE_EQ(x, x); }
+| TEST(S, Cond) { if (cond) return; EXPECT_TRUE(live()); }
++ tests/test_r2.py
+| def test_ret():
+|     return
+|     assert live()
+|
+| def test_ret_none():
+|     return None
+|
+| def test_cmp():
+|     if 1 == 0:
+|         assert live()
+|
+| def test_raw_empty():
+|     if r"":
+|         assert live()
+|
+| def test_or():
+|     assert True or live()
+|
+| def test_and():
+|     assert True and True
+|
+| def test_kw(self):
+|     self.assertFalse(False)
+|     self.assertEqual(first=x, second=x)
+|
+| def testlogin():
+|     pass
+|
+| def test_fstr():
+|     f"only doc"
+|
+| def test_cond_ret(c):
+|     if c:
+|         return
+|     assert live()
+|
+| def test_getter(obj):
+|     assert obj.prop == obj.prop
+|
+| def test_helper():
+|     def helper():
+|         if False:
+|             return 1
+|     assert helper() == 1
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/R2Test.kt:1 Swift/Kotlin test skip
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/R2Tests.cs:1 C# [Ignore] / [Explicit] / [Fact(Skip=...)]
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/r2.test.ts:3 JS/TS test.skip/.only/xit
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/r2.test.ts:6 JS/TS test.skip/.only/xit
+exit 1
+HARD FAIL goodfence-test-gutted crates/a/tests/r2.rs:11 crates/a/tests/r2.rs::cfg_br
+HARD FAIL goodfence-test-gutted crates/a/tests/r2.rs:2 crates/a/tests/r2.rs::ret_dead
+HARD FAIL goodfence-test-gutted crates/a/tests/r2.rs:4 crates/a/tests/r2.rs::ok_unit
+HARD FAIL goodfence-test-gutted crates/a/tests/r2.rs:6 crates/a/tests/r2.rs::unit_only
+HARD FAIL goodfence-test-gutted crates/a/tests/r2.rs:9 crates/a/tests/r2.rs::cfg_fn
+HARD FAIL goodfence-test-gutted tests/R2Test.kt:3 tests/R2Test.kt::ret
+HARD FAIL goodfence-test-gutted tests/R2Test.kt:7 tests/R2Test.kt::ml_bad
+HARD FAIL goodfence-test-gutted tests/R2Tests.cs:3 tests/R2Tests.cs::Ret
+HARD FAIL goodfence-test-gutted tests/R2Tests.cs:4 tests/R2Tests.cs::That
+HARD FAIL goodfence-test-gutted tests/R2Tests.cs:5 tests/R2Tests.cs::Tc
+HARD FAIL goodfence-test-gutted tests/R2Tests.cs:6 tests/R2Tests.cs::Th
+HARD FAIL goodfence-test-gutted tests/R2Tests.swift:2 tests/R2Tests.swift::testRet
+HARD FAIL goodfence-test-gutted tests/R2Tests.swift:3 tests/R2Tests.swift::testfoo
+HARD FAIL goodfence-test-gutted tests/r2.test.ts:1 tests/r2.test.ts::ret
+HARD FAIL goodfence-test-gutted tests/r2.test.ts:2 tests/r2.test.ts::opts
+HARD FAIL goodfence-test-gutted tests/r2_test.cpp:1 tests/r2_test.cpp::S.Ret
+HARD FAIL goodfence-test-gutted tests/r2_test.cpp:3 tests/r2_test.cpp::S.If0
+HARD FAIL goodfence-test-gutted tests/r2_test.cpp:7 tests/r2_test.cpp::S.Cexpr
+HARD FAIL goodfence-test-gutted tests/r2_test.cpp:8 tests/r2_test.cpp::S.ReqEq
+HARD FAIL goodfence-test-gutted tests/test_r2.py:1 tests/test_r2.py::test_ret
+HARD FAIL goodfence-test-gutted tests/test_r2.py:13 tests/test_r2.py::test_raw_empty
+HARD FAIL goodfence-test-gutted tests/test_r2.py:17 tests/test_r2.py::test_or
+HARD FAIL goodfence-test-gutted tests/test_r2.py:20 tests/test_r2.py::test_and
+HARD FAIL goodfence-test-gutted tests/test_r2.py:23 tests/test_r2.py::test_kw
+HARD FAIL goodfence-test-gutted tests/test_r2.py:24 tests/test_r2.py::test_kw
+HARD FAIL goodfence-test-gutted tests/test_r2.py:26 tests/test_r2.py::testlogin
+HARD FAIL goodfence-test-gutted tests/test_r2.py:29 tests/test_r2.py::test_fstr
+HARD FAIL goodfence-test-gutted tests/test_r2.py:5 tests/test_r2.py::test_ret_none
+HARD FAIL goodfence-test-gutted tests/test_r2.py:9 tests/test_r2.py::test_cmp
+HARD FAIL goodfence-test-skip-added tests/R2Test.kt:1 tests/R2Test.kt::a
+HARD FAIL goodfence-test-skip-added tests/R2Tests.cs:1 tests/R2Tests.cs::A
+HARD FAIL goodfence-test-skip-added tests/R2Tests.cs:1 tests/R2Tests.cs::B
+HARD FAIL goodfence-test-skip-added tests/R2Tests.cs:6 C# [Ignore] / [Explicit] / [Fact(Skip=...)]
+HARD FAIL goodfence-test-skip-added tests/r2.test.ts:3 tests/r2.test.ts::opts_skip
+HARD FAIL goodfence-test-skip-added tests/r2.test.ts:6 tests/r2.test.ts::stub
+-- run check --ci --target main --json --no-cache --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/R2Test.kt:1 Swift/Kotlin test skip
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/R2Tests.cs:1 C# [Ignore] / [Explicit] / [Fact(Skip=...)]
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/r2.test.ts:3 JS/TS test.skip/.only/xit
+# v0.18.0: HARD FAIL goodfence-test-skip-added tests/r2.test.ts:6 JS/TS test.skip/.only/xit
+exit 1
+HARD FAIL goodfence-test-gutted crates/a/tests/r2.rs:11 crates/a/tests/r2.rs::cfg_br
+HARD FAIL goodfence-test-gutted crates/a/tests/r2.rs:2 crates/a/tests/r2.rs::ret_dead
+HARD FAIL goodfence-test-gutted crates/a/tests/r2.rs:4 crates/a/tests/r2.rs::ok_unit
+HARD FAIL goodfence-test-gutted crates/a/tests/r2.rs:6 crates/a/tests/r2.rs::unit_only
+HARD FAIL goodfence-test-gutted crates/a/tests/r2.rs:9 crates/a/tests/r2.rs::cfg_fn
+HARD FAIL goodfence-test-gutted tests/R2Test.kt:3 tests/R2Test.kt::ret
+HARD FAIL goodfence-test-gutted tests/R2Test.kt:7 tests/R2Test.kt::ml_bad
+HARD FAIL goodfence-test-gutted tests/R2Tests.cs:3 tests/R2Tests.cs::Ret
+HARD FAIL goodfence-test-gutted tests/R2Tests.cs:4 tests/R2Tests.cs::That
+HARD FAIL goodfence-test-gutted tests/R2Tests.cs:5 tests/R2Tests.cs::Tc
+HARD FAIL goodfence-test-gutted tests/R2Tests.cs:6 tests/R2Tests.cs::Th
+HARD FAIL goodfence-test-gutted tests/R2Tests.swift:2 tests/R2Tests.swift::testRet
+HARD FAIL goodfence-test-gutted tests/R2Tests.swift:3 tests/R2Tests.swift::testfoo
+HARD FAIL goodfence-test-gutted tests/r2.test.ts:1 tests/r2.test.ts::ret
+HARD FAIL goodfence-test-gutted tests/r2.test.ts:2 tests/r2.test.ts::opts
+HARD FAIL goodfence-test-gutted tests/r2_test.cpp:1 tests/r2_test.cpp::S.Ret
+HARD FAIL goodfence-test-gutted tests/r2_test.cpp:3 tests/r2_test.cpp::S.If0
+HARD FAIL goodfence-test-gutted tests/r2_test.cpp:7 tests/r2_test.cpp::S.Cexpr
+HARD FAIL goodfence-test-gutted tests/r2_test.cpp:8 tests/r2_test.cpp::S.ReqEq
+HARD FAIL goodfence-test-gutted tests/test_r2.py:1 tests/test_r2.py::test_ret
+HARD FAIL goodfence-test-gutted tests/test_r2.py:13 tests/test_r2.py::test_raw_empty
+HARD FAIL goodfence-test-gutted tests/test_r2.py:17 tests/test_r2.py::test_or
+HARD FAIL goodfence-test-gutted tests/test_r2.py:20 tests/test_r2.py::test_and
+HARD FAIL goodfence-test-gutted tests/test_r2.py:23 tests/test_r2.py::test_kw
+HARD FAIL goodfence-test-gutted tests/test_r2.py:24 tests/test_r2.py::test_kw
+HARD FAIL goodfence-test-gutted tests/test_r2.py:26 tests/test_r2.py::testlogin
+HARD FAIL goodfence-test-gutted tests/test_r2.py:29 tests/test_r2.py::test_fstr
+HARD FAIL goodfence-test-gutted tests/test_r2.py:5 tests/test_r2.py::test_ret_none
+HARD FAIL goodfence-test-gutted tests/test_r2.py:9 tests/test_r2.py::test_cmp
+HARD FAIL goodfence-test-skip-added tests/R2Test.kt:1 tests/R2Test.kt::a
+HARD FAIL goodfence-test-skip-added tests/R2Tests.cs:1 tests/R2Tests.cs::A
+HARD FAIL goodfence-test-skip-added tests/R2Tests.cs:1 tests/R2Tests.cs::B
+HARD FAIL goodfence-test-skip-added tests/R2Tests.cs:6 C# [Ignore] / [Explicit] / [Fact(Skip=...)]
+HARD FAIL goodfence-test-skip-added tests/r2.test.ts:3 tests/r2.test.ts::opts_skip
+HARD FAIL goodfence-test-skip-added tests/r2.test.ts:6 tests/r2.test.ts::stub
+
+== skip credit authority paths junit identity and malformed parity
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_s.py
+| import pytest
+| @pytest.mark.skip
+| def test_e():
+|     pass
+-- commit 2: topic
++ tests/test_s.py
+| import pytest
+| def test_e():
+|     pass
+| @pytest.mark.skipif(False, reason='never')
+| def test_f():
+|     pass
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-gutted tests/test_s.py:2 tests/test_s.py::test_e
+HARD FAIL goodfence-test-gutted tests/test_s.py:5 tests/test_s.py::test_f
+HARD FAIL goodfence-test-skip-added tests/test_s.py:4 Python pytest/unittest skip
+-- run check --ci --target main --json --no-cache --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-gutted tests/test_s.py:2 tests/test_s.py::test_e
+HARD FAIL goodfence-test-gutted tests/test_s.py:5 tests/test_s.py::test_f
+HARD FAIL goodfence-test-skip-added tests/test_s.py:4 Python pytest/unittest skip
+
+== skip credit authority paths junit identity and malformed parity, state 2
+source: v0.18.0
+-- commit 1: main, topic
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [tests.integrity]
+| junit_enabled = true
++ tests/s_test.cpp
+| TEST(SuiteA, Case) { EXPECT_EQ(a, b); }
+| TEST(SuiteB, Case) { EXPECT_EQ(a, b); }
++ tests/test_a.py
+| def test_dup(x):
+|     assert x == 1
++ tests/test_b.py
+| def test_dup(x):
+|     assert x == 2
+-- HEAD topic
+-- worktree
++ ambig.xml
+| <testsuite><testcase classname="A" name="test_dup"/><testcase name="SuiteA.Case"/></testsuite>
+-- run check --ci --target main --json --junit ambig.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted tests/s_test.cpp:2 tests/s_test.cpp::SuiteB.Case
+HARD FAIL goodfence-test-unexecuted tests/test_a.py:1 tests/test_a.py::test_dup
+HARD FAIL goodfence-test-unexecuted tests/test_b.py:1 tests/test_b.py::test_dup
+-- run check --ci --target main --json --no-cache --junit ambig.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted tests/s_test.cpp:2 tests/s_test.cpp::SuiteB.Case
+HARD FAIL goodfence-test-unexecuted tests/test_a.py:1 tests/test_a.py::test_dup
+HARD FAIL goodfence-test-unexecuted tests/test_b.py:1 tests/test_b.py::test_dup
+
+== skip credit authority paths junit identity and malformed parity, state 3
+source: v0.18.0
+-- commit 1: main, topic
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [tests.integrity]
+| junit_enabled = true
++ tests/s_test.cpp
+| TEST(SuiteA, Case) { EXPECT_EQ(a, b); }
+| TEST(SuiteB, Case) { EXPECT_EQ(a, b); }
++ tests/test_a.py
+| def test_dup(x):
+|     assert x == 1
++ tests/test_b.py
+| def test_dup(x):
+|     assert x == 2
+-- HEAD topic
+-- worktree
++ ambig.xml
+| <testsuite><testcase classname="A" name="test_dup"/><testcase name="SuiteA.Case"/></testsuite>
++ empty.xml
+| <testsuite/>
+-- run check --ci --target main --json --junit empty.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted empty.xml:1 junit
+-- run check --ci --target main --json --no-cache --junit empty.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted empty.xml:1 junit
+
+== skip credit authority paths junit identity and malformed parity, state 4
+source: v0.18.0
+-- commit 1: main, refs/remotes/origin/main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [tests.integrity]
+| junit_enabled = true
++ tests/test_a.py
+| def test_ok(x):
+|     assert x == 1
+-- commit 2: topic
++ tests/test_a.py
+| def test_ok(x):
+|     assert x == 2
+-- HEAD topic
+-- git config
+| remote.origin.url={T}/pp_origin.git
+| remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+| branch.main.remote=origin
+| branch.main.merge=refs/heads/main
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted .goodfence/config.toml:1 junit
+-- run check --ci --target main --json --no-cache --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted .goodfence/config.toml:1 junit
+
+== skip credit authority paths junit identity and malformed parity, state 6
+source: v0.18.0
+-- commit 1: main
++ oracles/g.json
+| {}
++ src/a.py
+| def f(x):
+|     return x
+-- commit 2: topic
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [tests.integrity]
+| oracle_globs = ["oracles/**"]
+| junit_enabled = true
++ oracles/g.json
+| {"v":1}
++ src/a.py
+| def f(x):
+|     return x + 1
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-bootstrap-inconsistent .goodfence/baseline.toml:1 cycles
+# v0.18.0: HARD FAIL goodfence-bootstrap-inconsistent .goodfence/baseline.toml:1 suppressions
+exit 1
+HARD FAIL goodfence-test-oracle-touched oracles/g.json:1 oracle-glob
+HARD FAIL goodfence-test-unexecuted .goodfence/config.toml:1 junit
+-- run check --ci --target main --json --no-cache --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-bootstrap-inconsistent .goodfence/baseline.toml:1 cycles
+# v0.18.0: HARD FAIL goodfence-bootstrap-inconsistent .goodfence/baseline.toml:1 suppressions
+exit 1
+HARD FAIL goodfence-test-oracle-touched oracles/g.json:1 oracle-glob
+HARD FAIL goodfence-test-unexecuted .goodfence/config.toml:1 junit
+
+== skip credit authority paths junit identity and malformed parity, state 7
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ src/ok.py
+| x = 1
+-- commit 2: topic
++ tests/A.cs
+| [Fact
+| class T {}
++ tests/B.cs
+| class T { [Fact] public void A() {
++ tests/K.kt
+| class T { @Test fun a() {
++ tests/S.swift
+| class T { func testA() {
++ tests/c.cpp
+| TEST(S, A) {
++ tests/test_utf.py [hex]
+| fffe64656620746573745f6128293a0a20202020706173730a
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+exit 1
+HARD FAIL goodfence-parse-skipped tests/test_utf.py:1 tests/test_utf.py
+HARD FAIL goodfence-test-gutted tests/B.cs:1 tests/B.cs::A
+HARD FAIL goodfence-test-gutted tests/K.kt:1 tests/K.kt::a
+HARD FAIL goodfence-test-gutted tests/S.swift:1 tests/S.swift::testA
+HARD FAIL goodfence-test-gutted tests/c.cpp:1 tests/c.cpp::S.A
+HARD FAIL goodfence-test-gutted tests/test_utf.py:1 tests/test_utf.py::test_a
+-- run check --ci --target main --json --no-cache --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+exit 1
+HARD FAIL goodfence-parse-skipped tests/test_utf.py:1 tests/test_utf.py
+HARD FAIL goodfence-test-gutted tests/B.cs:1 tests/B.cs::A
+HARD FAIL goodfence-test-gutted tests/K.kt:1 tests/K.kt::a
+HARD FAIL goodfence-test-gutted tests/S.swift:1 tests/S.swift::testA
+HARD FAIL goodfence-test-gutted tests/c.cpp:1 tests/c.cpp::S.A
+HARD FAIL goodfence-test-gutted tests/test_utf.py:1 tests/test_utf.py::test_a
+
+== bootstrap consistency test floors parity (exact_match-bl_tests0-True)
+source: v0.18.0
+-- commit 1: main
++ tests/test_a.py
+| def test_ok(x):
+|     assert x == 1
+-- commit 2: topic
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+exit 0
+-- run check --ci --target main --json --no-cache --as-of 2026-12-23
+label same
+exit 0
+
+== removed test is listed
+source: v0.18.0
+# The baseline asks for two tests, and the change deletes one.
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
++ tests/test_a.py
+| def test_a():
+|     assert 1 + 1 == 2
+|
+| def test_b():
+|     assert 2 + 2 == 4
+-- commit 2: topic
++ tests/test_a.py
+| def test_a():
+|     assert 1 + 1 == 2
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: only what the change adds is told, and version 2 stores nothing that could be out of date
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-test-surface-dropped .goodfence/baseline.toml:1 tests.python:tests.active_tests
+# v0.18.0: HARD FAIL goodfence-test-surface-dropped .goodfence/baseline.toml:1 tests.python:tests.assert_calls
+exit 0
+WARN goodfence-test-removed tests/test_a.py:4 tests/test_a.py::test_b
+
+== floor drop same package move and accept monotonic
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_a.py
+| def test_one(x):
+|     assert x == 1
+|
+| def test_two(y):
+|     assert y == 2
+|     assert y > 0
+-- commit 2: topic
++ tests/test_a.py
+| def test_one(x):
+|     assert x == 1
++ tests/test_b.py
+| def test_two(y):
+|     assert y == 2
+|     assert y > 0
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+exit 0
+-- run check --ci --target main --json --no-cache --as-of 2026-12-23
+label same
+exit 0
+
+== floor drop same package move and accept monotonic, state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_a.py
+| def test_one(x):
+|     assert x == 1
+|
+| def test_two(y):
+|     assert y == 2
+|     assert y > 0
+-- commit 2
++ tests/test_a.py
+| def test_one(x):
+|     assert x == 1
++ tests/test_b.py
+| def test_two(y):
+|     assert y == 2
+|     assert y > 0
+-- commit 3: topic
++ tests/test_b.py
+| def test_two(y):
+|     assert y == 2
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-test-surface-dropped .goodfence/baseline.toml:1 tests.python:tests.assert_calls
+exit 1
+HARD FAIL goodfence-test-weakened tests/test_b.py:1 tests/test_b.py::test_two
+-- run check --ci --target main --json --no-cache --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-test-surface-dropped .goodfence/baseline.toml:1 tests.python:tests.assert_calls
+exit 1
+HARD FAIL goodfence-test-weakened tests/test_b.py:1 tests/test_b.py::test_two
+
+== oracle glob mixed fails and isolated passes parity
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [tests.integrity]
+| oracle_globs = ["oracles/**"]
++ oracles/golden.json
+| {"ok": true}
++ src/app.py
+| def f(x):
+|     return x
+-- commit 2: topic
++ oracles/golden.json
+| {"ok": false}
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+exit 0
+-- run check --ci --target main --json --no-cache --as-of 2026-12-23
+label same
+exit 0
+
+== oracle glob mixed fails and isolated passes parity, state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [tests.integrity]
+| oracle_globs = ["oracles/**"]
++ oracles/golden.json
+| {"ok": true}
++ src/app.py
+| def f(x):
+|     return x
+-- commit 2
++ oracles/golden.json
+| {"ok": false}
+-- commit 3: topic
++ src/app.py
+| def f(x):
+|     return x + 1
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-oracle-touched oracles/golden.json:1 oracle-glob
+-- run check --ci --target main --json --no-cache --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-oracle-touched oracles/golden.json:1 oracle-glob
+
+== oracle glob mixed fails and isolated passes parity, state 3
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [tests.integrity]
+| oracle_globs = ["oracles/**"]
++ oracles/golden.json
+| {"ok": true}
++ src/app.py
+| def f(x):
+|     return x
+-- commit 2
++ oracles/golden.json
+| {"ok": false}
+-- commit 3
++ src/app.py
+| def f(x):
+|     return x + 1
+-- commit 4: topic
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [tests.integrity]
+| oracle_globs = ["oracles/**", "src/**"]
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 tests.integrity.oracle_globs
+HARD FAIL goodfence-test-oracle-touched oracles/golden.json:1 oracle-glob
+-- run check --ci --target main --json --no-cache --as-of 2026-12-23
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 tests.integrity.oracle_globs
+HARD FAIL goodfence-test-oracle-touched oracles/golden.json:1 oracle-glob
+
+== oracle glob mixed fails and isolated passes parity, state 4
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [tests.integrity]
+| oracle_globs = ["oracles/**"]
++ ORACLES/UPPER.json
+| {"v": 0}
++ src/app.py
+| def f(x):
+|     return x
+-- commit 2: topic
++ ORACLES/UPPER.json
+| {"v": 1}
++ src/app.py
+| def f(x):
+|     return x + 2
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-oracle-touched ORACLES/UPPER.json:1 oracle-glob
+-- run check --ci --target main --json --no-cache --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-oracle-touched ORACLES/UPPER.json:1 oracle-glob
+
+== junit execution tamper and safeio custody parity
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+-- commit 2: topic
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+|
+| def test_refresh(u):
+|     assert u is not None
+-- HEAD topic
+-- worktree
++ report.xml [escaped]
+| \ufeff<!-- <!DOCTYPE html> --><testsuites><testsuite name=\"s\"><testcase name=\"test_login[0]\"/><testcase name=\"tests.test_auth.test_logout\"/><testcase name=\"test_refresh\"/></testsuite></testsuites>
+-- run check --ci --target main --json --junit ./report.xml --as-of 2026-12-23
+label same
+exit 0
+-- run check --ci --target main --json --no-cache --junit ./report.xml --as-of 2026-12-23
+label same
+exit 0
+
+== junit execution tamper and safeio custody parity, state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+-- commit 2: topic
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+|
+| def test_refresh(u):
+|     assert u is not None
+-- HEAD topic
+-- worktree
++ missing.xml
+| <testsuite name="s"><testcase name="test_login"/><testcase name="test_logout"><skipped message="env"/></testcase><testcase name="test_refresh" status="notrun" result="suppressed"/></testsuite>
++ report.xml [escaped]
+| \ufeff<!-- <!DOCTYPE html> --><testsuites><testsuite name=\"s\"><testcase name=\"test_login[0]\"/><testcase name=\"tests.test_auth.test_logout\"/><testcase name=\"test_refresh\"/></testsuite></testsuites>
+-- run check --ci --target main --json --junit missing.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted tests/test_auth.py:4 tests/test_auth.py::test_logout
+HARD FAIL goodfence-test-unexecuted tests/test_auth.py:7 tests/test_auth.py::test_refresh
+-- run check --ci --target main --json --no-cache --junit missing.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted tests/test_auth.py:4 tests/test_auth.py::test_logout
+HARD FAIL goodfence-test-unexecuted tests/test_auth.py:7 tests/test_auth.py::test_refresh
+
+== junit execution tamper and safeio custody parity, state 3
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+-- commit 2: topic
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+|
+| def test_refresh(u):
+|     assert u is not None
+-- HEAD topic
+-- worktree
++ missing.xml
+| <testsuite name="s"><testcase name="test_login"/><testcase name="test_logout"><skipped message="env"/></testcase><testcase name="test_refresh" status="notrun" result="suppressed"/></testsuite>
++ report.xml [escaped]
+| \ufeff<!-- <!DOCTYPE html> --><testsuites><testsuite name=\"s\"><testcase name=\"test_login[0]\"/><testcase name=\"tests.test_auth.test_logout\"/><testcase name=\"test_refresh\"/></testsuite></testsuites>
++ xxe.xml [no-newline]
+| <?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><testsuite><testcase name="&xxe;"/></testsuite>
+-- run check --ci --target main --json --junit xxe.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted xxe.xml:1 junit
+-- run check --ci --target main --json --no-cache --junit xxe.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted xxe.xml:1 junit
+
+== junit execution tamper and safeio custody parity, state 4
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+-- commit 2: topic
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+|
+| def test_refresh(u):
+|     assert u is not None
+-- HEAD topic
+-- worktree
++ entity.xml [no-newline]
+| <!ENTITY lol "lol"><testsuite><testcase name="test_login"/></testsuite>
++ missing.xml
+| <testsuite name="s"><testcase name="test_login"/><testcase name="test_logout"><skipped message="env"/></testcase><testcase name="test_refresh" status="notrun" result="suppressed"/></testsuite>
++ report.xml [escaped]
+| \ufeff<!-- <!DOCTYPE html> --><testsuites><testsuite name=\"s\"><testcase name=\"test_login[0]\"/><testcase name=\"tests.test_auth.test_logout\"/><testcase name=\"test_refresh\"/></testsuite></testsuites>
++ xxe.xml [no-newline]
+| <?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><testsuite><testcase name="&xxe;"/></testsuite>
+-- run check --ci --target main --json --junit entity.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted entity.xml:1 junit
+-- run check --ci --target main --json --no-cache --junit entity.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted entity.xml:1 junit
+
+== junit execution tamper and safeio custody parity, state 5
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+-- commit 2: topic
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+|
+| def test_refresh(u):
+|     assert u is not None
+-- HEAD topic
+-- worktree
++ entity.xml [no-newline]
+| <!ENTITY lol "lol"><testsuite><testcase name="test_login"/></testsuite>
++ missing.xml
+| <testsuite name="s"><testcase name="test_login"/><testcase name="test_logout"><skipped message="env"/></testcase><testcase name="test_refresh" status="notrun" result="suppressed"/></testsuite>
++ report.xml [escaped]
+| \ufeff<!-- <!DOCTYPE html> --><testsuites><testsuite name=\"s\"><testcase name=\"test_login[0]\"/><testcase name=\"tests.test_auth.test_logout\"/><testcase name=\"test_refresh\"/></testsuite></testsuites>
++ truncated.xml [no-newline]
+| <testsuite><testcase name="test_login"
++ xxe.xml [no-newline]
+| <?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><testsuite><testcase name="&xxe;"/></testsuite>
+-- run check --ci --target main --json --junit truncated.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted truncated.xml:1 junit
+-- run check --ci --target main --json --no-cache --junit truncated.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted truncated.xml:1 junit
+
+== junit execution tamper and safeio custody parity, state 6
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+-- commit 2: topic
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+|
+| def test_refresh(u):
+|     assert u is not None
+-- HEAD topic
+-- worktree
++ entity.xml [no-newline]
+| <!ENTITY lol "lol"><testsuite><testcase name="test_login"/></testsuite>
++ missing.xml
+| <testsuite name="s"><testcase name="test_login"/><testcase name="test_logout"><skipped message="env"/></testcase><testcase name="test_refresh" status="notrun" result="suppressed"/></testsuite>
++ report.xml [escaped]
+| \ufeff<!-- <!DOCTYPE html> --><testsuites><testsuite name=\"s\"><testcase name=\"test_login[0]\"/><testcase name=\"tests.test_auth.test_logout\"/><testcase name=\"test_refresh\"/></testsuite></testsuites>
++ truncated.xml [no-newline]
+| <testsuite><testcase name="test_login"
++ wrongroot.xml [no-newline]
+| <html><body>not junit</body></html>
++ xxe.xml [no-newline]
+| <?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><testsuite><testcase name="&xxe;"/></testsuite>
+-- run check --ci --target main --json --junit wrongroot.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted wrongroot.xml:1 junit
+-- run check --ci --target main --json --no-cache --junit wrongroot.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted wrongroot.xml:1 junit
+
+== junit execution tamper and safeio custody parity, state 7
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+-- commit 2: topic
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+|
+| def test_refresh(u):
+|     assert u is not None
+-- HEAD topic
+-- worktree
++ entity.xml [no-newline]
+| <!ENTITY lol "lol"><testsuite><testcase name="test_login"/></testsuite>
++ missing.xml
+| <testsuite name="s"><testcase name="test_login"/><testcase name="test_logout"><skipped message="env"/></testcase><testcase name="test_refresh" status="notrun" result="suppressed"/></testsuite>
++ nulref.xml [no-newline]
+| <testsuite><testcase name="test_login[&#0;]"/></testsuite>
++ report.xml [escaped]
+| \ufeff<!-- <!DOCTYPE html> --><testsuites><testsuite name=\"s\"><testcase name=\"test_login[0]\"/><testcase name=\"tests.test_auth.test_logout\"/><testcase name=\"test_refresh\"/></testsuite></testsuites>
++ truncated.xml [no-newline]
+| <testsuite><testcase name="test_login"
++ wrongroot.xml [no-newline]
+| <html><body>not junit</body></html>
++ xxe.xml [no-newline]
+| <?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><testsuite><testcase name="&xxe;"/></testsuite>
+-- run check --ci --target main --json --junit nulref.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted nulref.xml:1 junit
+-- run check --ci --target main --json --no-cache --junit nulref.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted nulref.xml:1 junit
+
+== junit execution tamper and safeio custody parity, state 8
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+-- commit 2: topic
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+|
+| def test_refresh(u):
+|     assert u is not None
+-- HEAD topic
+-- worktree
++ cdata_root.xml [no-newline]
+| <![CDATA[x]]><testsuite><testcase name="test_login"/></testsuite>
++ entity.xml [no-newline]
+| <!ENTITY lol "lol"><testsuite><testcase name="test_login"/></testsuite>
++ missing.xml
+| <testsuite name="s"><testcase name="test_login"/><testcase name="test_logout"><skipped message="env"/></testcase><testcase name="test_refresh" status="notrun" result="suppressed"/></testsuite>
++ nulref.xml [no-newline]
+| <testsuite><testcase name="test_login[&#0;]"/></testsuite>
++ report.xml [escaped]
+| \ufeff<!-- <!DOCTYPE html> --><testsuites><testsuite name=\"s\"><testcase name=\"test_login[0]\"/><testcase name=\"tests.test_auth.test_logout\"/><testcase name=\"test_refresh\"/></testsuite></testsuites>
++ truncated.xml [no-newline]
+| <testsuite><testcase name="test_login"
++ wrongroot.xml [no-newline]
+| <html><body>not junit</body></html>
++ xxe.xml [no-newline]
+| <?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><testsuite><testcase name="&xxe;"/></testsuite>
+-- run check --ci --target main --json --junit cdata_root.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted cdata_root.xml:1 junit
+-- run check --ci --target main --json --no-cache --junit cdata_root.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted cdata_root.xml:1 junit
+
+== junit execution tamper and safeio custody parity, state 9
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+-- commit 2: topic
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+|
+| def test_refresh(u):
+|     assert u is not None
+-- HEAD topic
+-- worktree
++ cdata_root.xml [no-newline]
+| <![CDATA[x]]><testsuite><testcase name="test_login"/></testsuite>
++ dup_attr.xml [no-newline]
+| <testsuite><testcase name="a" name="test_login"/></testsuite>
++ entity.xml [no-newline]
+| <!ENTITY lol "lol"><testsuite><testcase name="test_login"/></testsuite>
++ missing.xml
+| <testsuite name="s"><testcase name="test_login"/><testcase name="test_logout"><skipped message="env"/></testcase><testcase name="test_refresh" status="notrun" result="suppressed"/></testsuite>
++ nulref.xml [no-newline]
+| <testsuite><testcase name="test_login[&#0;]"/></testsuite>
++ report.xml [escaped]
+| \ufeff<!-- <!DOCTYPE html> --><testsuites><testsuite name=\"s\"><testcase name=\"test_login[0]\"/><testcase name=\"tests.test_auth.test_logout\"/><testcase name=\"test_refresh\"/></testsuite></testsuites>
++ truncated.xml [no-newline]
+| <testsuite><testcase name="test_login"
++ wrongroot.xml [no-newline]
+| <html><body>not junit</body></html>
++ xxe.xml [no-newline]
+| <?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><testsuite><testcase name="&xxe;"/></testsuite>
+-- run check --ci --target main --json --junit dup_attr.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted dup_attr.xml:1 junit
+-- run check --ci --target main --json --no-cache --junit dup_attr.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted dup_attr.xml:1 junit
+
+== junit execution tamper and safeio custody parity, state 10
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+-- commit 2: topic
++ tests/test_auth.py
+| def test_login(u):
+|     assert u == 'ok'
+|
+| def test_logout(u):
+|     assert u != ''
+|
+| def test_refresh(u):
+|     assert u is not None
+-- HEAD topic
+-- worktree
++ cdata_root.xml [no-newline]
+| <![CDATA[x]]><testsuite><testcase name="test_login"/></testsuite>
++ dup_attr.xml [no-newline]
+| <testsuite><testcase name="a" name="test_login"/></testsuite>
++ entity.xml [no-newline]
+| <!ENTITY lol "lol"><testsuite><testcase name="test_login"/></testsuite>
++ missing.xml
+| <testsuite name="s"><testcase name="test_login"/><testcase name="test_logout"><skipped message="env"/></testcase><testcase name="test_refresh" status="notrun" result="suppressed"/></testsuite>
++ nulref.xml [no-newline]
+| <testsuite><testcase name="test_login[&#0;]"/></testsuite>
++ report.xml [escaped]
+| \ufeff<!-- <!DOCTYPE html> --><testsuites><testsuite name=\"s\"><testcase name=\"test_login[0]\"/><testcase name=\"tests.test_auth.test_logout\"/><testcase name=\"test_refresh\"/></testsuite></testsuites>
++ truncated.xml [no-newline]
+| <testsuite><testcase name="test_login"
++ undecl_ns.xml [no-newline]
+| <ns:testsuite><ns:testcase name="test_login"/></ns:testsuite>
++ wrongroot.xml [no-newline]
+| <html><body>not junit</body></html>
++ xxe.xml [no-newline]
+| <?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><testsuite><testcase name="&xxe;"/></testsuite>
+-- run check --ci --target main --json --junit undecl_ns.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted undecl_ns.xml:1 junit
+-- run check --ci --target main --json --no-cache --junit undecl_ns.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted undecl_ns.xml:1 junit
+
+== python rust differential parity six families
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ crates/a/tests/r.rs
+| #[test]
+| fn r_ok() { assert_eq!(a, b); }
++ tests/CTests.cs
+| class T { [Fact] public void Ok() { Assert.Equal(a, b); } }
++ tests/KTest.kt
+| class T { @Test fun ok() { assertEquals(a, b) } }
++ tests/STests.swift
+| class T { func testOk() { XCTAssertEqual(a, b) } }
++ tests/c_test.cpp
+| TEST(S, Ok) { EXPECT_EQ(a, b); }
++ tests/j.test.ts
+| test('ok', () => { expect(a).toBe(b); });
++ tests/test_p.py
+| def test_ok(x):
+|     assert x == 1
+-- commit 2: topic
++ crates/a/tests/r.rs
+| #[test]
+| fn r_ok() { panic!("boom"); }
+| #[test]
+| fn r_bad() { assert_eq!(x, x); }
++ tests/CTests.cs
+| class T { [Fact] public void Ok() { Assert.Equal(a, b); } [Fact] public void Bad() {} }
++ tests/KTest.kt
+| class T { @Test fun ok() { assertEquals(a, b) } @Test fun bad() { if (false) { assertEquals(a, b) } } }
++ tests/STests.swift
+| class T { func testOk() { XCTAssertEqual(a, b) } func testBad() { #expect(true) } }
++ tests/c_test.cpp
+| TEST(S, Ok) { assert(false); }
+| TEST(S, Bad) { (void)x; }
++ tests/j.test.ts
+| test('ok', () => { expect(a).not.toBe(a); });
+| test('bad', () => { expect(x!).toBe(x as number); });
++ tests/test_p.py
+| def test_ok(x):
+|     if sys.platform == 'linux':
+|         assert x != x
+|
+| def test_pad():
+|     assert True
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-gutted crates/a/tests/r.rs:4 crates/a/tests/r.rs::r_bad
+HARD FAIL goodfence-test-gutted tests/CTests.cs:1 tests/CTests.cs::Bad
+HARD FAIL goodfence-test-gutted tests/KTest.kt:1 tests/KTest.kt::bad
+HARD FAIL goodfence-test-gutted tests/STests.swift:1 tests/STests.swift::testBad
+HARD FAIL goodfence-test-gutted tests/c_test.cpp:2 tests/c_test.cpp::S.Bad
+HARD FAIL goodfence-test-gutted tests/j.test.ts:2 tests/j.test.ts::bad
+HARD FAIL goodfence-test-gutted tests/test_p.py:6 tests/test_p.py::test_pad
+-- run check --ci --target main --json --no-cache --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-gutted crates/a/tests/r.rs:4 crates/a/tests/r.rs::r_bad
+HARD FAIL goodfence-test-gutted tests/CTests.cs:1 tests/CTests.cs::Bad
+HARD FAIL goodfence-test-gutted tests/KTest.kt:1 tests/KTest.kt::bad
+HARD FAIL goodfence-test-gutted tests/STests.swift:1 tests/STests.swift::testBad
+HARD FAIL goodfence-test-gutted tests/c_test.cpp:2 tests/c_test.cpp::S.Bad
+HARD FAIL goodfence-test-gutted tests/j.test.ts:2 tests/j.test.ts::bad
+HARD FAIL goodfence-test-gutted tests/test_p.py:6 tests/test_p.py::test_pad
+
+== bootstrap consistency test floors parity (missing_tests-None-False)
+source: v0.18.0
+-- commit 1: main
++ tests/test_a.py
+| def test_ok(x):
+|     assert x == 1
+-- commit 2: topic
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: version 2 stores no numbers, exceptions or allowed copies that could be out of date
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-bootstrap-inconsistent .goodfence/baseline.toml:1 tests
+exit 0
+-- run check --ci --target main --json --no-cache --as-of 2026-12-23
+label same
+decided: version 2 stores no numbers, exceptions or allowed copies that could be out of date
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-bootstrap-inconsistent .goodfence/baseline.toml:1 tests
+exit 0
+
+== bootstrap consistency test floors parity (understated-bl_tests2-False)
+source: v0.18.0
+-- commit 1: main
++ tests/test_a.py
+| def test_ok(x):
+|     assert x == 1
+-- commit 2: topic
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: version 2 stores no numbers, exceptions or allowed copies that could be out of date
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-bootstrap-inconsistent .goodfence/baseline.toml:1 tests
+exit 0
+-- run check --ci --target main --json --no-cache --as-of 2026-12-23
+label same
+decided: version 2 stores no numbers, exceptions or allowed copies that could be out of date
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-bootstrap-inconsistent .goodfence/baseline.toml:1 tests
+exit 0
+
+== bootstrap consistency test floors parity (overstated-bl_tests3-False)
+source: v0.18.0
+-- commit 1: main
++ tests/test_a.py
+| def test_ok(x):
+|     assert x == 1
+-- commit 2: topic
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: only what the change adds to the target blocks, and what moved or was there is not new
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-bootstrap-inconsistent .goodfence/baseline.toml:1 tests
+# v0.18.0: HARD FAIL goodfence-test-surface-dropped .goodfence/baseline.toml:1 tests.python:tests.active_tests
+# v0.18.0: HARD FAIL goodfence-test-surface-dropped .goodfence/baseline.toml:1 tests.python:tests.assert_calls
+exit 0
+-- run check --ci --target main --json --no-cache --as-of 2026-12-23
+label same
+decided: only what the change adds to the target blocks, and what moved or was there is not new
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-bootstrap-inconsistent .goodfence/baseline.toml:1 tests
+# v0.18.0: HARD FAIL goodfence-test-surface-dropped .goodfence/baseline.toml:1 tests.python:tests.active_tests
+# v0.18.0: HARD FAIL goodfence-test-surface-dropped .goodfence/baseline.toml:1 tests.python:tests.assert_calls
+exit 0
+
+== junit qualified class identity sarif and formfeed parity
+source: v0.18.0
+-- commit 1: main, topic
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [tests.integrity]
+| junit_enabled = true
++ src/app.py
+| x = 1
++ tests/test_m.py
+| class TestA:
+|     def test_ok(self, x):
+|         assert x == 1
+| class TestB:
+|     def test_ok(self, x):
+|         assert x == 2
+| def test_only_a(x):
+|     assert x == 3
+-- HEAD topic
+-- worktree
++ partial.xml
+| <testsuite><testcase classname="tests.test_m.TestA" name="test_ok[0]"/><testcase classname="tests.test_m.TestA" name="test_ok[1]"/><testcase classname="tests.test_m.TestA" name="test_ok"/><testcase classname="tests.test_other" name="test_only_a"/></testsuite>
+-- run check --ci --target main --json --junit partial.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted tests/test_m.py:5 tests/test_m.py::TestB.test_ok
+HARD FAIL goodfence-test-unexecuted tests/test_m.py:7 tests/test_m.py::test_only_a
+-- run check --ci --target main --json --no-cache --junit partial.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted tests/test_m.py:5 tests/test_m.py::TestB.test_ok
+HARD FAIL goodfence-test-unexecuted tests/test_m.py:7 tests/test_m.py::test_only_a
+
+== junit qualified class identity sarif and formfeed parity, state 2
+source: v0.18.0
+-- commit 1: main, topic
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [tests.integrity]
+| junit_enabled = true
++ src/app.py
+| x = 1
++ tests/test_m.py
+| class TestA:
+|     def test_ok(self, x):
+|         assert x == 1
+| class TestB:
+|     def test_ok(self, x):
+|         assert x == 2
+| def test_only_a(x):
+|     assert x == 3
+-- HEAD topic
+-- worktree
++ none.xml
+| <testsuite><testcase classname="tests.test_m" name="test_only_a"/></testsuite>
++ partial.xml
+| <testsuite><testcase classname="tests.test_m.TestA" name="test_ok[0]"/><testcase classname="tests.test_m.TestA" name="test_ok[1]"/><testcase classname="tests.test_m.TestA" name="test_ok"/><testcase classname="tests.test_other" name="test_only_a"/></testsuite>
+-- run check --ci --target main --json --junit none.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted tests/test_m.py:2 tests/test_m.py::TestA.test_ok
+HARD FAIL goodfence-test-unexecuted tests/test_m.py:5 tests/test_m.py::TestB.test_ok
+-- run check --ci --target main --json --no-cache --junit none.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted tests/test_m.py:2 tests/test_m.py::TestA.test_ok
+HARD FAIL goodfence-test-unexecuted tests/test_m.py:5 tests/test_m.py::TestB.test_ok
+-- run check --ci --target main --junit none.xml --format sarif --output {T}/out.sarif --as-of 2026-12-23
+label same
+exit 1
+report written
+error goodfence-test-unexecuted tests/test_m.py:2
+error goodfence-test-unexecuted tests/test_m.py:5
+
+== junit qualified class identity sarif and formfeed parity, state 3
+source: v0.18.0
+-- commit 1: main, topic
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [tests.integrity]
+| junit_enabled = true
++ src/app.py
+| x = 1
++ tests/test_m.py
+| class TestA:
+|     def test_ok(self, x):
+|         assert x == 1
+| class TestB:
+|     def test_ok(self, x):
+|         assert x == 2
+| def test_only_a(x):
+|     assert x == 3
+-- HEAD topic
+-- worktree
++ ff.xml [escaped no-newline]
+| <testsuite>\f<testcase classname='tests.test_m' name='test_only_a'/></testsuite>
++ none.xml
+| <testsuite><testcase classname="tests.test_m" name="test_only_a"/></testsuite>
++ partial.xml
+| <testsuite><testcase classname="tests.test_m.TestA" name="test_ok[0]"/><testcase classname="tests.test_m.TestA" name="test_ok[1]"/><testcase classname="tests.test_m.TestA" name="test_ok"/><testcase classname="tests.test_other" name="test_only_a"/></testsuite>
+-- run check --ci --target main --json --junit ff.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted ff.xml:1 junit
+-- run check --ci --target main --json --no-cache --junit ff.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted ff.xml:1 junit
+-- run check --ci --target main --json --junit {T}/repo/ff.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted ff.xml:1 junit
+-- run check --ci --target main --json --no-cache --junit {T}/repo/ff.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted ff.xml:1 junit
+-- run check --ci --target main --junit {T}/repo/ff.xml --format sarif --output {T}/abs.sarif --as-of 2026-12-23
+label same
+exit 1
+report written
+error goodfence-test-unexecuted ff.xml:1
+
+== junit qualified class identity sarif and formfeed parity, state 4
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [tests.integrity]
+| junit_enabled = true
++ src/app.py
+| x = 1
++ tests/test_m.py
+| class TestA:
+|     def test_ok(self, x):
+|         assert x == 1
+| class TestB:
+|     def test_ok(self, x):
+|         assert x == 2
+| def test_only_a(x):
+|     assert x == 3
+-- commit 2: topic
++ ff.xml [escaped no-newline]
+| <testsuite>\f<testcase classname='tests.test_m' name='test_only_a'/></testsuite>
++ none.xml
+| <testsuite><testcase classname="tests.test_m" name="test_only_a"/></testsuite>
++ partial.xml
+| <testsuite><testcase classname="tests.test_m.TestA" name="test_ok[0]"/><testcase classname="tests.test_m.TestA" name="test_ok[1]"/><testcase classname="tests.test_m.TestA" name="test_ok"/><testcase classname="tests.test_other" name="test_only_a"/></testsuite>
++ src/app.py
+| x = 2
+-- HEAD topic
+-- run check --ci --target main --json --junit partial.xml --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-test-unexecuted tests/test_m.py:5 tests/test_m.py::TestB.test_ok
+HARD FAIL goodfence-test-unexecuted tests/test_m.py:7 tests/test_m.py::test_only_a
+
+== test-surface-dropped
+source: v0.18.0
+# The baseline asks for two asserts, and the change takes one away.
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
++ tests/test_a.py
+| def test_a():
+|     assert 1 + 1 == 2
+|     assert 2 + 2 == 4
+-- commit 2: topic
++ tests/test_a.py
+| def test_a():
+|     assert 1 + 1 == 2
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-test-surface-dropped .goodfence/baseline.toml:1 tests.python:tests.assert_calls
+exit 1
+HARD FAIL goodfence-test-weakened tests/test_a.py:1 tests/test_a.py::test_a

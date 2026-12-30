@@ -1,0 +1,1115 @@
+== cycle waiver matches after location changes
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
++ app/first.py
++ app/second.py
+-- HEAD main
+-- worktree
++ app/first.py
+|
+| from app import second
++ app/second.py
+|
+|
+| from app import first
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-cycle-new app/first.py:2 python:app::app.first
+
+== partial move transfers only existing file suppressions
+source: v0.18.0
+-- commit 1
++ apps/keep.ts
+| export const app = 1;
++ apps/move.ts
+| // @ts-ignore
+| export const value0 = 0;
+| export const value1 = 1;
+| export const value2 = 2;
+| export const value3 = 3;
+| export const value4 = 4;
+| export const value5 = 5;
+| export const value6 = 6;
+| export const value7 = 7;
+| export const value8 = 8;
+| export const value9 = 9;
+| export const value10 = 10;
+| export const value11 = 11;
+| export const value12 = 12;
+| export const value13 = 13;
+| export const value14 = 14;
+| export const value15 = 15;
+| export const value16 = 16;
+| export const value17 = 17;
+| export const value18 = 18;
+| export const value19 = 19;
++ sdk/keep.ts
+| export const sdk = 2;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- commit 3: move
+- apps/move.ts
++ sdk/move.ts [copy of apps/move.ts]
+-- HEAD move
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: only what the change adds to the target blocks, and what moved or was there is not new
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-suppression-grown sdk/move.ts:1 suppressions.jsts:sdk
+exit 0
+
+== partial move transfers only existing file suppressions, state 3
+source: v0.18.0
+-- commit 1
++ apps/keep.ts
+| export const app = 1;
++ apps/move.ts
+| // @ts-ignore
+| export const value0 = 0;
+| export const value1 = 1;
+| export const value2 = 2;
+| export const value3 = 3;
+| export const value4 = 4;
+| export const value5 = 5;
+| export const value6 = 6;
+| export const value7 = 7;
+| export const value8 = 8;
+| export const value9 = 9;
+| export const value10 = 10;
+| export const value11 = 11;
+| export const value12 = 12;
+| export const value13 = 13;
+| export const value14 = 14;
+| export const value15 = 15;
+| export const value16 = 16;
+| export const value17 = 17;
+| export const value18 = 18;
+| export const value19 = 19;
++ sdk/keep.ts
+| export const sdk = 2;
+-- commit 2: main
++ .goodfence/config.toml
+|
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+-- commit 3
+- apps/move.ts
++ sdk/move.ts [copy of apps/move.ts]
+-- commit 4
+-- commit 5: move
++ sdk/move.ts
+| // @ts-ignore
+| export const value0 = 0;
+| export const value1 = 1;
+| export const value2 = 2;
+| export const value3 = 3;
+| export const value4 = 4;
+| export const value5 = 5;
+| export const value6 = 6;
+| export const value7 = 7;
+| export const value8 = 8;
+| export const value9 = 9;
+| export const value10 = 10;
+| export const value11 = 11;
+| export const value12 = 12;
+| export const value13 = 13;
+| export const value14 = 14;
+| export const value15 = 15;
+| export const value16 = 16;
+| export const value17 = 17;
+| export const value18 = 18;
+| export const value19 = 19;
+| // @ts-ignore
+| value20();
+-- HEAD move
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown sdk/move.ts:22 suppressions.jsts:sdk
+exit 1
+HARD FAIL goodfence-suppression-grown sdk/move.ts:22 ignored codes jsts
+HARD FAIL goodfence-suppression-grown sdk/move.ts:22 wide ignores jsts
+
+== cycle ratchet and monotonic accept (rust-initial_files0-crates/demo/src/b.rs-use crate::a;\ pub fn fb() { a::fa(); })
+source: v0.18.0
+-- commit 1
++ crates/demo/src/a.rs
+| use crate::b;
+| pub fn fa() { b::fb(); }
++ crates/demo/src/b.rs
+| pub fn fb() {}
++ crates/demo/src/lib.rs
+| pub mod a;
+| pub mod b;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ crates/demo/src/b.rs
+| use crate::a;
+| pub fn fb() { a::fa(); }
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-cycle-new crates/demo/src/a.rs:1 rust:crates/demo::a
+# v0.18.0: HARD FAIL goodfence-cycle-new crates/demo/src/b.rs:1 rust:crates/demo::b
+exit 1
+HARD FAIL goodfence-cycle-new crates/demo/src/b.rs:1 rust:crates/demo::a
+
+== cycle ratchet and monotonic accept (rust-initial_files0-crates/demo/src/b.rs-use crate::a;\ pub fn fb() { a::fa(); }), state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| [cycles]
+| gate = "all"
++ crates/demo/src/a.rs
+| use crate::b;
+| pub fn fa() { b::fb(); }
++ crates/demo/src/b.rs
+| use crate::a;
+| pub fn fb() { a::fa(); }
++ crates/demo/src/lib.rs
+| pub mod a;
+| pub mod b;
+-- commit 2
+-- commit 3: main
++ crates/demo/src/b.rs
+| pub fn fb() {}
+-- HEAD main
+-- worktree
++ crates/demo/src/b.rs
+| use crate::a;
+| pub fn fb() { a::fa(); }
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-cycle-new crates/demo/src/a.rs:1 rust:crates/demo::a
+# v0.18.0: HARD FAIL goodfence-cycle-new crates/demo/src/b.rs:1 rust:crates/demo::b
+exit 1
+HARD FAIL goodfence-cycle-new crates/demo/src/b.rs:1 rust:crates/demo::a
+
+== cycle ratchet and monotonic accept (python-initial_files1-mypkg/beta.py-from mypkg import alpha\ def g(): return alp)
+source: v0.18.0
+-- commit 1
++ mypkg/__init__.py
++ mypkg/alpha.py
+| from mypkg import beta
+| def f(): return beta.g()
++ mypkg/beta.py
+| def g(): return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ mypkg/beta.py
+| from mypkg import alpha
+| def g(): return alpha.f()
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-cycle-new mypkg/alpha.py:1 python:mypkg::mypkg.alpha
+# v0.18.0: HARD FAIL goodfence-cycle-new mypkg/beta.py:1 python:mypkg::mypkg.beta
+exit 1
+HARD FAIL goodfence-cycle-new mypkg/beta.py:1 python:mypkg::mypkg.alpha
+
+== cycle ratchet and monotonic accept (python-initial_files1-mypkg/beta.py-from mypkg import alpha\ def g(): return alp), state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| [cycles]
+| gate = "all"
++ mypkg/__init__.py
++ mypkg/alpha.py
+| from mypkg import beta
+| def f(): return beta.g()
++ mypkg/beta.py
+| from mypkg import alpha
+| def g(): return alpha.f()
+-- commit 2
+-- commit 3: main
++ mypkg/beta.py
+| def g(): return 1
+-- HEAD main
+-- worktree
++ mypkg/beta.py
+| from mypkg import alpha
+| def g(): return alpha.f()
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-cycle-new mypkg/alpha.py:1 python:mypkg::mypkg.alpha
+# v0.18.0: HARD FAIL goodfence-cycle-new mypkg/beta.py:1 python:mypkg::mypkg.beta
+exit 1
+HARD FAIL goodfence-cycle-new mypkg/beta.py:1 python:mypkg::mypkg.alpha
+
+== cycle ratchet and monotonic accept (cpp-initial_files2-src/b.hpp-#pragma once\ #include \"a.hpp\"\ int fb();\)
+source: v0.18.0
+-- commit 1
++ src/a.hpp
+| #pragma once
+| #include "b.hpp"
+| int fa();
++ src/b.hpp
+| #pragma once
+| int fb();
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ src/b.hpp
+| #pragma once
+| #include "a.hpp"
+| int fb();
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: WARN goodfence-cycle-report src/a.hpp:2 cpp:src::src/a.hpp
+# v0.18.0: WARN goodfence-cycle-report src/b.hpp:2 cpp:src::src/b.hpp
+exit 0
+WARN goodfence-cycle-report src/b.hpp:2 cpp:src::src/a.hpp
+
+== cycle ratchet and monotonic accept (cpp-initial_files2-src/b.hpp-#pragma once\ #include \"a.hpp\"\ int fb();\), state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| [cycles]
+| gate = "all"
++ src/a.hpp
+| #pragma once
+| #include "b.hpp"
+| int fa();
++ src/b.hpp
+| #pragma once
+| #include "a.hpp"
+| int fb();
+-- commit 2
+-- commit 3: main
++ src/b.hpp
+| #pragma once
+| int fb();
+-- HEAD main
+-- worktree
++ src/b.hpp
+| #pragma once
+| #include "a.hpp"
+| int fb();
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-cycle-new src/a.hpp:2 cpp:src::src/a.hpp
+# v0.18.0: HARD FAIL goodfence-cycle-new src/b.hpp:2 cpp:src::src/b.hpp
+exit 1
+HARD FAIL goodfence-cycle-new src/b.hpp:2 cpp:src::src/a.hpp
+
+== cycle ratchet and monotonic accept (csharp-initial_files3-Svc/Beta.cs-using Svc.Alpha;\ namespace Svc.Beta { public )
+source: v0.18.0
+-- commit 1
++ Svc/Alpha.cs
+| using Svc.Beta;
+| namespace Svc.Alpha { public class A {} }
++ Svc/Beta.cs
+| namespace Svc.Beta { public class B {} }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ Svc/Beta.cs
+| using Svc.Alpha;
+| namespace Svc.Beta { public class B {} }
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: WARN goodfence-cycle-report Svc/Alpha.cs:1 csharp:Svc::Svc.Alpha
+# v0.18.0: WARN goodfence-cycle-report Svc/Beta.cs:1 csharp:Svc::Svc.Beta
+exit 0
+WARN goodfence-cycle-report Svc/Beta.cs:1 csharp:Svc::Svc.Alpha
+
+== cycle ratchet and monotonic accept (csharp-initial_files3-Svc/Beta.cs-using Svc.Alpha;\ namespace Svc.Beta { public ), state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| [cycles]
+| gate = "all"
++ Svc/Alpha.cs
+| using Svc.Beta;
+| namespace Svc.Alpha { public class A {} }
++ Svc/Beta.cs
+| using Svc.Alpha;
+| namespace Svc.Beta { public class B {} }
+-- commit 2
+-- commit 3: main
++ Svc/Beta.cs
+| namespace Svc.Beta { public class B {} }
+-- HEAD main
+-- worktree
++ Svc/Beta.cs
+| using Svc.Alpha;
+| namespace Svc.Beta { public class B {} }
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-cycle-new Svc/Alpha.cs:1 csharp:Svc::Svc.Alpha
+# v0.18.0: HARD FAIL goodfence-cycle-new Svc/Beta.cs:1 csharp:Svc::Svc.Beta
+exit 1
+HARD FAIL goodfence-cycle-new Svc/Beta.cs:1 csharp:Svc::Svc.Alpha
+
+== cycle ratchet and monotonic accept (jsts-initial_files4-src/b.ts-import { a } from './a';\ export const b = () => a()
+source: v0.18.0
+-- commit 1
++ src/a.ts
+| import { b } from './b';
+| export const a = () => b();
++ src/b.ts
+| export const b = () => 1;
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ src/b.ts
+| import { a } from './a';
+| export const b = () => a();
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-cycle-new src/a.ts:1 jsts:src::src/a.ts
+# v0.18.0: HARD FAIL goodfence-cycle-new src/b.ts:1 jsts:src::src/b.ts
+exit 1
+HARD FAIL goodfence-cycle-new src/b.ts:1 jsts:src::src/a.ts
+
+== cycle ratchet and monotonic accept (jsts-initial_files4-src/b.ts-import { a } from './a';\ export const b = () => a(), state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| [cycles]
+| gate = "all"
++ src/a.ts
+| import { b } from './b';
+| export const a = () => b();
++ src/b.ts
+| import { a } from './a';
+| export const b = () => a();
+-- commit 2
+-- commit 3: main
++ src/b.ts
+| export const b = () => 1;
+-- HEAD main
+-- worktree
++ src/b.ts
+| import { a } from './a';
+| export const b = () => a();
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-cycle-new src/a.ts:1 jsts:src::src/a.ts
+# v0.18.0: HARD FAIL goodfence-cycle-new src/b.ts:1 jsts:src::src/b.ts
+exit 1
+HARD FAIL goodfence-cycle-new src/b.ts:1 jsts:src::src/a.ts
+
+== cycle ratchet and monotonic accept (swift-initial_files5-Sources/ModB/B.swift-import ModA\ func fb() {}\)
+source: v0.18.0
+-- commit 1
++ Sources/ModA/A.swift
+| import ModB
+| func fa() {}
++ Sources/ModB/B.swift
+| func fb() {}
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ Sources/ModB/B.swift
+| import ModA
+| func fb() {}
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: WARN goodfence-cycle-report Sources/ModA/A.swift:1 swift:workspace::ModA
+# v0.18.0: WARN goodfence-cycle-report Sources/ModB/B.swift:1 swift:workspace::ModB
+exit 0
+WARN goodfence-cycle-report Sources/ModB/B.swift:1 swift:workspace::ModA
+
+== cycle ratchet and monotonic accept (swift-initial_files5-Sources/ModB/B.swift-import ModA\ func fb() {}\), state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| [cycles]
+| gate = "all"
++ Sources/ModA/A.swift
+| import ModB
+| func fa() {}
++ Sources/ModB/B.swift
+| import ModA
+| func fb() {}
+-- commit 2
+-- commit 3: main
++ Sources/ModB/B.swift
+| func fb() {}
+-- HEAD main
+-- worktree
++ Sources/ModB/B.swift
+| import ModA
+| func fb() {}
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-cycle-new Sources/ModA/A.swift:1 swift:workspace::ModA
+# v0.18.0: HARD FAIL goodfence-cycle-new Sources/ModB/B.swift:1 swift:workspace::ModB
+exit 1
+HARD FAIL goodfence-cycle-new Sources/ModB/B.swift:1 swift:workspace::ModA
+
+== cycle ratchet and monotonic accept (kotlin-initial_files6-app/B.kt-package app.beta\ import app.alpha.fa\ fun fb() {)
+source: v0.18.0
+-- commit 1
++ app/A.kt
+| package app.alpha
+| import app.beta.fb
+| fun fa() { fb() }
++ app/B.kt
+| package app.beta
+| fun fb() {}
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ app/B.kt
+| package app.beta
+| import app.alpha.fa
+| fun fb() { fa() }
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: WARN goodfence-cycle-report app/A.kt:2 kotlin:workspace::app.alpha
+# v0.18.0: WARN goodfence-cycle-report app/B.kt:2 kotlin:workspace::app.beta
+exit 0
+WARN goodfence-cycle-report app/B.kt:2 kotlin:workspace::app.alpha
+
+== cycle ratchet and monotonic accept (kotlin-initial_files6-app/B.kt-package app.beta\ import app.alpha.fa\ fun fb() {), state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| [cycles]
+| gate = "all"
++ app/A.kt
+| package app.alpha
+| import app.beta.fb
+| fun fa() { fb() }
++ app/B.kt
+| package app.beta
+| import app.alpha.fa
+| fun fb() { fa() }
+-- commit 2
+-- commit 3: main
++ app/B.kt
+| package app.beta
+| fun fb() {}
+-- HEAD main
+-- worktree
++ app/B.kt
+| package app.beta
+| import app.alpha.fa
+| fun fb() { fa() }
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-cycle-new app/A.kt:2 kotlin:workspace::app.alpha
+# v0.18.0: HARD FAIL goodfence-cycle-new app/B.kt:2 kotlin:workspace::app.beta
+exit 1
+HARD FAIL goodfence-cycle-new app/B.kt:2 kotlin:workspace::app.alpha
+
+== suppression ratchet across all languages (rust-crates/demo/src/lib.rs-pub fn f() -> i32 { 1 }\ -#[allow(dead_code)]\ pub f)
+source: v0.18.0
+-- commit 1
++ crates/demo/src/lib.rs
+| pub fn f() -> i32 { 1 }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ crates/demo/src/lib.rs
+| #[allow(dead_code)]
+| pub fn f() -> i32 { 1 }
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown crates/demo/src/lib.rs:1 suppressions.rust:crates/demo
+exit 1
+HARD FAIL goodfence-suppression-grown crates/demo/src/lib.rs:1 ignored codes rust
+
+== suppression ratchet across all languages (python-pkg/m.py-def f():\ return 1\ -def f():\ return 1 # noqa: \)
+source: v0.18.0
+-- commit 1
++ pkg/m.py
+| def f():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ pkg/m.py
+| def f():
+|     return 1  # noqa: F401
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown pkg/m.py:2 suppressions.python:pkg
+exit 1
+HARD FAIL goodfence-suppression-grown pkg/m.py:2 ignored codes python
+
+== suppression ratchet across all languages (cpp-src/m.cpp-int f() { return 1; }\ -int f() { return 1; } // NOLINT(readabilit)
+source: v0.18.0
+-- commit 1
++ src/m.cpp
+| int f() { return 1; }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ src/m.cpp
+| int f() { return 1; } // NOLINT(readability)
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown src/m.cpp:1 suppressions.cpp:src
+exit 1
+HARD FAIL goodfence-suppression-grown src/m.cpp:1 ignored codes cpp
+
+== suppression ratchet across all languages (csharp-App/M.cs-namespace App { public class M { public int F() { return 1; } } )
+source: v0.18.0
+-- commit 1
++ App/M.cs
+| namespace App { public class M { public int F() { return 1; } } }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ App/M.cs
+| #pragma warning disable CS0168
+| namespace App { public class M { public int F() { return 1; } } }
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown App/M.cs:1 suppressions.csharp:App
+exit 1
+HARD FAIL goodfence-suppression-grown App/M.cs:1 ignored codes csharp
+HARD FAIL goodfence-suppression-grown App/M.cs:1 wide ignores csharp
+
+== suppression ratchet across all languages (jsts-src/m.ts-export function f(): number { return 1; }\ -// eslint-disable-next)
+source: v0.18.0
+-- commit 1
++ src/m.ts
+| export function f(): number { return 1; }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ src/m.ts
+| // eslint-disable-next-line no-unused-vars
+| export function f(): number { return 1; }
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown src/m.ts:1 suppressions.jsts:src
+exit 1
+HARD FAIL goodfence-suppression-grown src/m.ts:1 ignored codes jsts
+
+== suppression ratchet across all languages (swift-Sources/App/M.swift-func f() -> Int { return 1 }\ -// swiftlint:disable fo)
+source: v0.18.0
+-- commit 1
++ Sources/App/M.swift
+| func f() -> Int { return 1 }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ Sources/App/M.swift
+| // swiftlint:disable force_cast
+| func f() -> Int { return 1 }
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown Sources/App/M.swift:1 suppressions.swift:App
+exit 1
+HARD FAIL goodfence-suppression-grown Sources/App/M.swift:1 ignored codes swift
+HARD FAIL goodfence-suppression-grown Sources/App/M.swift:1 wide ignores swift
+
+== suppression ratchet across all languages (kotlin-app/M.kt-package app.core\ fun f(): Int { return 1 }\ -package app.core\ )
+source: v0.18.0
+-- commit 1
++ app/M.kt
+| package app.core
+| fun f(): Int { return 1 }
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ app/M.kt
+| package app.core
+| @Suppress("UNUSED")
+| fun f(): Int { return 1 }
+-- run check --json --base HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-suppression-grown app/M.kt:2 suppressions.kotlin:app
+exit 1
+HARD FAIL goodfence-suppression-grown app/M.kt:2 ignored codes kotlin
+
+== new cyclic modules in existing gated package hard fail
+source: v0.18.0
+-- commit 1
++ pkg/__init__.py
++ pkg/a.py
+| def fa():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- commit 3: feat/new-acyclic
++ pkg/n1.py
+| from pkg import n2
+| def f1():
+|     return n2.f2()
++ pkg/n2.py
+| def f2():
+|     return 2
+-- HEAD feat/new-acyclic
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== new cyclic modules in existing gated package hard fail, state 2
+source: v0.18.0
+-- commit 1
++ pkg/__init__.py
++ pkg/a.py
+| def fa():
+|     return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- commit 3
++ pkg/n1.py
+| from pkg import n2
+| def f1():
+|     return n2.f2()
++ pkg/n2.py
+| def f2():
+|     return 2
+-- commit 4: feat/new-acyclic
++ pkg/n2.py
+| from pkg import n1
+| def f2():
+|     return n1.f1()
+-- HEAD feat/new-acyclic
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-cycle-new pkg/n1.py:1 python:pkg::pkg.n1
+-- run check --json --target main --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-cycle-new pkg/n1.py:1 python:pkg::pkg.n1
+
+== new cyclic modules in existing gated package hard fail, state 3
+source: v0.18.0
+-- commit 1
++ pkg/__init__.py
++ pkg/x.py
+| from pkg import y
+| def fx(): return y.fy()
++ pkg/y.py
+| from pkg import x
+| def fy(): return x.fx()
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+exit 0
+
+== new cyclic modules in existing gated package hard fail, state 4
+source: v0.18.0
+-- commit 1
++ pkg/__init__.py
++ pkg/x.py
+| from pkg import y
+| def fx(): return y.fy()
++ pkg/y.py
+| from pkg import x
+| def fy(): return x.fx()
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ pkg/n1.py
+| from pkg import n2
+| def f1(): return n2.f2()
++ pkg/n2.py
+| from pkg import n1
+| def f2(): return n1.f1()
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-cycle-new pkg/n1.py:1 python:pkg::pkg.n1
+
+== count neutral cycle swap hard fails and legacy baseline still supported
+source: v0.18.0
+-- commit 1
++ pkg/__init__.py
++ pkg/x.py
+| from pkg import y
+| def fx(): return y.fy()
++ pkg/y.py
+| from pkg import x
+| def fy(): return x.fx()
++ pkg/z.py
+| def fz(): return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- commit 3: feat/clean-legacy
++ pkg/z.py
+| def fz(): return 2
+-- HEAD feat/clean-legacy
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== count neutral cycle swap hard fails and legacy baseline still supported, state 2
+source: v0.18.0
+-- commit 1
++ pkg/__init__.py
++ pkg/x.py
+| from pkg import y
+| def fx(): return y.fy()
++ pkg/y.py
+| from pkg import x
+| def fy(): return x.fx()
++ pkg/z.py
+| def fz(): return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- commit 3
++ pkg/z.py
+| def fz(): return 2
+-- commit 4: feat/clean-legacy
++ pkg/y.py
+| def fy(): return 0
+-- HEAD feat/clean-legacy
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 0
+
+== count neutral cycle swap hard fails and legacy baseline still supported, state 3
+source: v0.18.0
+-- commit 1
++ pkg/__init__.py
++ pkg/x.py
+| from pkg import y
+| def fx(): return y.fy()
++ pkg/y.py
+| from pkg import x
+| def fy(): return x.fx()
++ pkg/z.py
+| def fz(): return 1
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- commit 3
++ pkg/z.py
+| def fz(): return 2
+-- commit 4
++ pkg/y.py
+| def fy(): return 0
+-- commit 5: feat/clean-legacy
++ pkg/n1.py
+| from pkg import n2
+| def f1(): return n2.f2()
++ pkg/n2.py
+| from pkg import n1
+| def f2(): return n1.f1()
+-- HEAD feat/clean-legacy
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-cycle-new pkg/n1.py:1 python:pkg::pkg.n1
+-- run check --json --target main --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-cycle-new pkg/n1.py:1 python:pkg::pkg.n1
+
+== report and check render scc honestly without fabricating edges
+source: v0.18.0
+-- commit 1
++ pkg/__init__.py
++ pkg/a.py
+| from pkg import c
+| def fa(): return c.fc()
++ pkg/b.py
+| def fb(): return 1
++ pkg/c.py
+| from pkg import b
+| def fc(): return b.fb()
+-- commit 2: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+-- HEAD main
+-- worktree
++ pkg/b.py
+| from pkg import a
+| def fb(): return a.fa()
+-- run check --json --target HEAD --as-of 2026-12-23
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-cycle-new pkg/a.py:1 python:pkg::pkg.a
+# v0.18.0: HARD FAIL goodfence-cycle-new pkg/b.py:1 python:pkg::pkg.b
+# v0.18.0: HARD FAIL goodfence-cycle-new pkg/c.py:1 python:pkg::pkg.c
+exit 1
+HARD FAIL goodfence-cycle-new pkg/b.py:1 python:pkg::pkg.a
+-- run report --json
+label same
+decided: asked anew for version 2
+exit 0
+> {
+>   "files_by_lang": {
+>     "python": 4
+>   },
+>   "total_files": 4,
+>   "unresolved_edges": {},
+>   "detector": "goodfence/2",
+>   "clone_families": [],
+>   "cycles": {
+>     "python:pkg": {
+>       "lang": "python",
+>       "modules": 4,
+>       "in_cycle": 3,
+>       "unresolved_edges": 0,
+>       "sccs": [
+>         [
+>           "pkg.a",
+>           "pkg.b",
+>           "pkg.c"
+>         ]
+>       ]
+>     }
+>   },
+>   "suppressions": {},
+>   "largest_files": [
+>     {
+>       "file": "pkg/a.py",
+>       "lines": 2
+>     },
+>     {
+>       "file": "pkg/b.py",
+>       "lines": 2
+>     },
+>     {
+>       "file": "pkg/c.py",
+>       "lines": 2
+>     },
+>     {
+>       "file": "pkg/__init__.py",
+>       "lines": 0
+>     }
+>   ]
+> }
+
+== script-suppression-widened
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
+| languages = ["shell"]
++ ci.sh
+| echo start
+-- commit 2: topic
++ ci.sh
+| # shellcheck disable=all
+| echo start
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-script-suppression-widened ci.sh:1 shellcheck-file:all
+# v0.18.0: HARD FAIL goodfence-suppression-grown ci.sh:1 suppressions.shell:root
+exit 1
+HARD FAIL goodfence-suppression-grown ci.sh:1 ignored codes shell
+HARD FAIL goodfence-suppression-grown ci.sh:1 wide ignores shell +2
+
+== a cycle of two hlsl files that the change closes
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["hlsl"]
+| [cycles]
+| gate = ["hlsl"]
++ src/a.hlsl
+| float a;
++ src/b.hlsl
+| #include "a.hlsl"
+-- commit 2: topic
++ src/a.hlsl
+| #include "b.hlsl"
+| float a;
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: asked anew for version 2
+exit 1
+HARD FAIL goodfence-cycle-new src/a.hlsl:1 hlsl:workspace::src/a.hlsl
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: asked anew for version 2
+exit 1
+HARD FAIL goodfence-cycle-new src/a.hlsl:1 hlsl:workspace::src/a.hlsl
+
+== a cycle of two gdshader files that the change closes
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["gdshader"]
+| [cycles]
+| gate = ["gdshader"]
++ project.godot
+| ; Engine configuration file.
++ src/a.gdshaderinc
+| float a;
++ src/b.gdshaderinc
+| #include "a.gdshaderinc"
+-- commit 2: topic
++ src/a.gdshaderinc
+| #include "b.gdshaderinc"
+| float a;
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: asked anew for version 2
+exit 1
+HARD FAIL goodfence-cycle-new src/a.gdshaderinc:1 gdshader:workspace::src/a.gdshaderinc
+-- run check --target main --json --as-of 2026-12-23
+label same
+decided: asked anew for version 2
+exit 1
+HARD FAIL goodfence-cycle-new src/a.gdshaderinc:1 gdshader:workspace::src/a.gdshaderinc

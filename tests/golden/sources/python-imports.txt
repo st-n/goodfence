@@ -1,0 +1,1965 @@
+# What `goodfence facts` reads from small python sources. Recorded from v0.18.0.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["python"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["python"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+
+== nonclone rekey requires exact preview (cycle-live)
++ keep/motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
++ oldp/__init__.py
++ oldp/a.py
+| from . import b
++ oldp/b.py
+| from . import a
+label same
+exit 0
+file keep/motion.py python production lines 56 tokens 418
+  function ::track_blind_window lines 29-55 statements 25 tokens 201 weight 201 body c99747fa42f6
+  function ::track_roi_window lines 1-27 statements 25 tokens 201 weight 201 body c99747fa42f6
+file oldp/__init__.py python production lines 0 tokens 0
+file oldp/a.py python production lines 1 tokens 4
+  import graph python:oldp oldp.a oldp 1
+  import graph python:oldp oldp.a oldp.b 1
+  edge all path oldp/__init__.py at 1 0 py-from -
+  edge all path oldp/b.py at 1 0 py-from -
+file oldp/b.py python production lines 1 tokens 4
+  import graph python:oldp oldp.b oldp 1
+  import graph python:oldp oldp.b oldp.a 1
+  edge all path oldp/__init__.py at 1 0 py-from -
+  edge all path oldp/a.py at 1 0 py-from -
+
+== nonclone rekey requires exact preview (cycle-live), text 2
++ keep/motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
++ newp/__init__.py
++ newp/a.py
+| from . import b
++ newp/b.py
+| from . import a
+label same
+exit 0
+file keep/motion.py python production lines 56 tokens 418
+  function ::track_blind_window lines 29-55 statements 25 tokens 201 weight 201 body c99747fa42f6
+  function ::track_roi_window lines 1-27 statements 25 tokens 201 weight 201 body c99747fa42f6
+file newp/__init__.py python production lines 0 tokens 0
+file newp/a.py python production lines 1 tokens 4
+  import graph python:newp newp.a newp 1
+  import graph python:newp newp.a newp.b 1
+  edge all path newp/__init__.py at 1 0 py-from -
+  edge all path newp/b.py at 1 0 py-from -
+file newp/b.py python production lines 1 tokens 4
+  import graph python:newp newp.b newp 1
+  import graph python:newp newp.b newp.a 1
+  edge all path newp/__init__.py at 1 0 py-from -
+  edge all path newp/a.py at 1 0 py-from -
+
+== nonclone rekey requires exact preview (cycle-none)
++ oldp/__init__.py
++ oldp/a.py
+| from . import b
++ oldp/b.py
+| from . import a
+label same
+exit 0
+file oldp/__init__.py python production lines 0 tokens 0
+file oldp/a.py python production lines 1 tokens 4
+  import graph python:oldp oldp.a oldp 1
+  import graph python:oldp oldp.a oldp.b 1
+  edge all path oldp/__init__.py at 1 0 py-from -
+  edge all path oldp/b.py at 1 0 py-from -
+file oldp/b.py python production lines 1 tokens 4
+  import graph python:oldp oldp.b oldp 1
+  import graph python:oldp oldp.b oldp.a 1
+  edge all path oldp/__init__.py at 1 0 py-from -
+  edge all path oldp/a.py at 1 0 py-from -
+
+== nonclone rekey requires exact preview (cycle-none), text 2
++ newp/__init__.py
++ newp/a.py
+| from . import b
++ newp/b.py
+| from . import a
+label same
+exit 0
+file newp/__init__.py python production lines 0 tokens 0
+file newp/a.py python production lines 1 tokens 4
+  import graph python:newp newp.a newp 1
+  import graph python:newp newp.a newp.b 1
+  edge all path newp/__init__.py at 1 0 py-from -
+  edge all path newp/b.py at 1 0 py-from -
+file newp/b.py python production lines 1 tokens 4
+  import graph python:newp newp.b newp 1
+  import graph python:newp newp.b newp.a 1
+  edge all path newp/__init__.py at 1 0 py-from -
+  edge all path newp/a.py at 1 0 py-from -
+
+== negative control compensating mutants always caught
++ pkg/__init__.py
++ pkg/mod_a.py
+| from pkg.mod_c import helper
+| def fn_a(x, y, z):
+|     v = helper(x) + y * 2 + z * 3
+|     return v + x + y
++ pkg/mod_b.py
+| def fn_b(x, y, z):
+|     w = x * 4 + y * 5 + z * 6
+|     return w - x - y
++ pkg/mod_c.py
+| def helper(v):
+|     return v + 1
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/mod_a.py python production lines 4 tokens 36
+  function ::fn_a lines 2-4 statements 2 tokens 20 weight 20 body c63e15998559
+  import graph python:pkg pkg.mod_a pkg.mod_c 1
+  edge all path pkg/mod_c.py at 1 0 py-from python-import-name
+file pkg/mod_b.py python production lines 3 tokens 29
+  function ::fn_b lines 1-3 statements 2 tokens 19 weight 19 body d317787b8ebc
+file pkg/mod_c.py python production lines 2 tokens 10
+  function ::helper lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== optional blackbox bundle fields and cli
++ pkg/__init__.py
++ pkg/a.py
+| def alpha(x):
+|     return x + 1
++ pkg/b.py
+| from pkg.a import alpha
+| def beta(x):
+|     return alpha(x) * 2
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/a.py python production lines 2 tokens 10
+  function ::alpha lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/b.py python production lines 3 tokens 19
+  function ::beta lines 2-3 statements 1 tokens 7 weight 7 body 0b69d953c48d
+  import graph python:pkg pkg.b pkg.a 1
+  edge all path pkg/a.py at 1 0 py-from python-import-name
+
+== planted violations through public cli
++ pkg/__init__.py
++ pkg/clones.py
+| def alpha(a, b, c, d, items):
+|     total = (a * 3 + b * 5 + c * 7 + d * 11) + len(items)
+|     scaled = [x * total + (a - b) * (c + d) for x in items if x > 0]
+|     folded = sum(scaled) + max(scaled, default=0) - min(scaled, default=0)
+|     bounded = (folded * 13 + total * 17 + a * 19 + b * 23) % 9973
+|     return bounded + len(scaled) + total + (a ^ b ^ c ^ d)
+|
+| def beta(a, b, c, d, items):
+|     total = (a * 3 + b * 5 + c * 7 + d * 11) + len(items)
+|     scaled = [x * total + (a - b) * (c + d) for x in items if x > 0]
+|     folded = sum(scaled) + max(scaled, default=0) - min(scaled, default=0)
+|     bounded = (folded * 13 + total * 17 + a * 19 + b * 23) % 9973
+|     return bounded + len(scaled) + total + (a ^ b ^ c ^ d)
+|
+| def gamma(a, b, c, d, items):
+|     total = (a * 3 + b * 5 + c * 7 + d * 11) + len(items)
+|     scaled = [x * total + (a - b) * (c + d) for x in items if x > 0]
+|     folded = sum(scaled) + max(scaled, default=0) - min(scaled, default=0)
+|     bounded = (folded * 13 + total * 17 + a * 19 + b * 23) % 9973
+|     return bounded + len(scaled) + total + (a ^ b ^ c ^ d)
+|
++ pkg/core.py
+| from . import util  # noqa: F401
++ pkg/large.py
+*151 1
+| value = 1
++ pkg/util.py
+| from . import core
++ tests/test_skip.py
+| import pytest
+| @pytest.mark.skip
+| def test_skip():
+|     assert True
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/clones.py python production lines 21 tokens 387
+  function ::alpha lines 1-6 statements 5 tokens 115 weight 115 body 586f92357401
+  function ::beta lines 8-13 statements 5 tokens 115 weight 115 body 586f92357401
+  function ::gamma lines 15-20 statements 5 tokens 115 weight 115 body 586f92357401
+file pkg/core.py python production lines 1 tokens 4
+  import graph python:pkg pkg.core pkg 1
+  import graph python:pkg pkg.core pkg.util 1
+  edge all path pkg/__init__.py at 1 0 py-from -
+  edge all path pkg/util.py at 1 0 py-from -
+  suppression 1 # noqa F401 python:pkg
+file pkg/large.py python production lines 151 tokens 453
+file pkg/util.py python production lines 1 tokens 4
+  import graph python:pkg pkg.util pkg 1
+  import graph python:pkg pkg.util pkg.core 1
+  edge all path pkg/__init__.py at 1 0 py-from -
+  edge all path pkg/core.py at 1 0 py-from -
+file tests/test_skip.py python test lines 4 tokens 0
+  skip 2 goodfence-test-skip-added Python pytest/unittest skip @ pytest . mark . skip
+
+== portable unknown independent of native success and scope
++ a.py [no-newline]
+| from zz import child
++ zz/__init__.py
+| type X = int
++ zz/child.py [no-newline]
+| pass
+label same
+decided: what Python 3.14 reads is no mistake, whichever Python the machine has
+# v0.18.0:   error 1 python-syntax all -
+exit 0
+file a.py python production lines 1 tokens 4
+  import cross_shard python:root python:root python:zz 1
+  edge all path zz/__init__.py at 1 0 py-from python-import-name
+  edge all path zz/child.py at 1 0 py-from python-import-name
+file zz/__init__.py python production lines 1 tokens 4
+file zz/child.py python production lines 1 tokens 1
+
+== relative imports loader requests and lazy initializer mutations
++ entry.py
+| import importlib as il
+| from pkg import child as alias, other
+| il.import_module(".child", "pkg")
+| __import__("pkg", fromlist=["child", "missing"])
+| __import__("pkg", fromlist=dynamic)
+| if condition: il = shadow
+| il.import_module("uncertain")
++ pkg/__init__.py [no-newline]
+| other = 9
++ pkg/api.py
+| from . import child
+label same
+exit 0
+file entry.py python production lines 7 tokens 52
+  import cross_shard python:root python:root python:pkg 2
+  edge all path pkg/__init__.py at 2 23 py-from python-import-name
+  edge all path pkg/__init__.py at 4 95 py-load python-import-name
+  edge all path pkg/__init__.py at 5 144 py-load python-import-name
+  edge all unresolved "[\"py-load\",\"[\\\"__import__\\\",\\\"pkg\\\",\\\"fromlist\\\"]\"]" at 5 144 py-load -
+  edge all unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"[\\\\\\\".child\\\\\\\",\\\\\\\"pkg\\\\\\\"]\\\"]\"]" at 3 61 py-load -
+  edge all unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"uncertain\\\"]\"]" at 7 206 py-load -
+file pkg/__init__.py python production lines 1 tokens 3
+file pkg/api.py python production lines 1 tokens 4
+  import graph python:pkg pkg.api pkg 1
+  edge all path pkg/__init__.py at 1 0 py-from -
+
+== relative imports loader requests and lazy initializer mutations, text 2
++ entry.py
+| import importlib as il
+| from pkg import child as alias, other
+| il.import_module(".child", "pkg")
+| __import__("pkg", fromlist=["child", "missing"])
+| __import__("pkg", fromlist=dynamic)
+| if condition: il = shadow
+| il.import_module("uncertain")
++ pkg/__init__.py [no-newline]
+| other = 9
++ pkg/api.py
+| from . import child
++ pkg/child.py [no-newline]
+| from .api import Thing
+label same
+exit 0
+file entry.py python production lines 7 tokens 52
+  import cross_shard python:root python:root python:pkg 2
+  edge all path pkg/__init__.py at 2 23 py-from python-import-name
+  edge all path pkg/__init__.py at 4 95 py-load python-import-name
+  edge all path pkg/__init__.py at 5 144 py-load python-import-name
+  edge all path pkg/child.py at 2 23 py-from python-import-name
+  edge all path pkg/child.py at 3 61 py-load -
+  edge all path pkg/child.py at 4 95 py-load python-import-name
+  edge all unresolved "[\"py-load\",\"[\\\"__import__\\\",\\\"pkg\\\",\\\"fromlist\\\"]\"]" at 5 144 py-load -
+  edge all unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"uncertain\\\"]\"]" at 7 206 py-load -
+file pkg/__init__.py python production lines 1 tokens 3
+file pkg/api.py python production lines 1 tokens 4
+  import graph python:pkg pkg.api pkg 1
+  import graph python:pkg pkg.api pkg.child 1
+  edge all path pkg/__init__.py at 1 0 py-from -
+  edge all path pkg/child.py at 1 0 py-from -
+file pkg/child.py python production lines 1 tokens 5
+  import graph python:pkg pkg.child pkg.api 1
+  edge all path pkg/api.py at 1 0 py-from -
+
+== relative imports loader requests and lazy initializer mutations, text 3
++ entry.py
+| import importlib as il
+| from pkg import child as alias, other
+| il.import_module(".child", "pkg")
+| __import__("pkg", fromlist=["child", "missing"])
+| __import__("pkg", fromlist=dynamic)
+| if condition: il = shadow
+| il.import_module("uncertain")
++ pkg/__init__.py [no-newline]
+| child = 10
++ pkg/api.py
+| from . import child
++ pkg/child.py [no-newline]
+| from .api import Thing
+label same
+exit 0
+file entry.py python production lines 7 tokens 52
+  import cross_shard python:root python:root python:pkg 2
+  edge all path pkg/__init__.py at 2 23 py-from python-import-name
+  edge all path pkg/__init__.py at 4 95 py-load python-import-name
+  edge all path pkg/__init__.py at 5 144 py-load python-import-name
+  edge all path pkg/child.py at 2 23 py-from python-import-name
+  edge all path pkg/child.py at 3 61 py-load -
+  edge all path pkg/child.py at 4 95 py-load python-import-name
+  edge all unresolved "[\"py-load\",\"[\\\"__import__\\\",\\\"pkg\\\",\\\"fromlist\\\"]\"]" at 5 144 py-load -
+  edge all unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"uncertain\\\"]\"]" at 7 206 py-load -
+file pkg/__init__.py python production lines 1 tokens 3
+file pkg/api.py python production lines 1 tokens 4
+  import graph python:pkg pkg.api pkg 1
+  import graph python:pkg pkg.api pkg.child 1
+  edge all path pkg/__init__.py at 1 0 py-from -
+  edge all path pkg/child.py at 1 0 py-from -
+file pkg/child.py python production lines 1 tokens 5
+  import graph python:pkg pkg.child pkg.api 1
+  edge all path pkg/api.py at 1 0 py-from -
+
+== advisory formats waiver and ci cache veto
++ app.py
+*75 1
+| x = 1
+*15 1
+| x=1;y=2;z=3
++ broken.py
+| x = (
++ oversize.py
+*101 1
+| x=1;y=2;z=3
+label same
+exit 0
+file app.py python production lines 90 tokens 390
+file broken.py python production lines 1 tokens 3
+  error null parse-skipped - python:root
+  error 1 python-syntax all -
+file oversize.py python production lines 101 tokens 1111
+
+== nested directory move preserves cycle and suppression budget
++ src/oldp/__init__.py
+| from oldp import a  # noqa: F401
++ src/oldp/a.py
+| from . import b
+| value = b.value
++ src/oldp/b.py
+| from . import a
+| value = 1
+label same
+exit 0
+file src/oldp/__init__.py python production lines 1 tokens 4
+  import graph python:oldp oldp oldp.a 1
+  edge all path src/oldp/__init__.py at 1 0 py-from python-import-name
+  edge all path src/oldp/a.py at 1 0 py-from python-import-name
+  suppression 1 # noqa F401 python:oldp
+file src/oldp/a.py python production lines 2 tokens 9
+  import graph python:oldp oldp.a oldp 1
+  import graph python:oldp oldp.a oldp.b 1
+  edge all path src/oldp/__init__.py at 1 0 py-from -
+  edge all path src/oldp/b.py at 1 0 py-from -
+file src/oldp/b.py python production lines 2 tokens 7
+  import graph python:oldp oldp.b oldp 1
+  import graph python:oldp oldp.b oldp.a 1
+  edge all path src/oldp/__init__.py at 1 0 py-from -
+  edge all path src/oldp/a.py at 1 0 py-from -
+
+== nested directory move preserves cycle and suppression budget, text 2
++ src/newp/__init__.py
+| from newp import a  # noqa: F401
++ src/newp/a.py
+| from . import b
+| value = b.value
++ src/newp/b.py
+| from . import a
+| value = 1
+label same
+exit 0
+file src/newp/__init__.py python production lines 1 tokens 4
+  import graph python:newp newp newp.a 1
+  edge all path src/newp/__init__.py at 1 0 py-from python-import-name
+  edge all path src/newp/a.py at 1 0 py-from python-import-name
+  suppression 1 # noqa F401 python:newp
+file src/newp/a.py python production lines 2 tokens 9
+  import graph python:newp newp.a newp 1
+  import graph python:newp newp.a newp.b 1
+  edge all path src/newp/__init__.py at 1 0 py-from -
+  edge all path src/newp/b.py at 1 0 py-from -
+file src/newp/b.py python production lines 2 tokens 7
+  import graph python:newp newp.b newp 1
+  import graph python:newp newp.b newp.a 1
+  edge all path src/newp/__init__.py at 1 0 py-from -
+  edge all path src/newp/a.py at 1 0 py-from -
+
+== raw legacy views and text only dispatch (python-py)
++ clean.py
+| abc
++ sample.py [escaped no-newline]
+| \ufeffabc
+| def
+| \ufffd
+label same
+exit 0
+file clean.py python production lines 1 tokens 1
+file sample.py python production lines 3 tokens 3
+  error null parse-skipped - python:root
+  error 3 python-syntax all -
+
+== raw legacy views and text only dispatch (python-py), text 2
++ clean.py
+| abc
++ sample.py [escaped no-newline]
+| \ufeffabc\r
+| def\r\ufffd
+label same
+exit 0
+file clean.py python production lines 1 tokens 1
+file sample.py python production lines 3 tokens 3
+  skip 1 goodfence-bare-cr sample.py bare carriage return
+  error null parse-skipped - python:root
+  error 3 python-syntax all -
+
+== adopt unresolved then operand change and stale repair
++ app/client.py
+| import importlib
+| importlib.import_module(name)
+label same
+exit 0
+file app/client.py python production lines 2 tokens 8
+  edge all unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"[[\\\\\\\"NAME\\\\\\\",\\\\\\\"name\\\\\\\"]]\\\"]\"]" at 2 17 py-load -
+
+== adopt unresolved then operand change and stale repair, text 2
++ app/client.py
+| import importlib
+| importlib.import_module(other)
+label same
+exit 0
+file app/client.py python production lines 2 tokens 8
+  edge all unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"[[\\\\\\\"NAME\\\\\\\",\\\\\\\"other\\\\\\\"]]\\\"]\"]" at 2 17 py-load -
+
+== layer input integrity is enforced under protected policy
++ app/client.py
+| invalid (
+label same
+exit 0
+file app/client.py python production lines 1 tokens 2
+  error null parse-skipped - python:app
+  error 1 python-syntax all -
+
+== python loader sites through check (False)
++ app/__init__.py
++ app/local.py
++ app/main.py
+| import importlib.util
+| importlib.import_module(".routing", package="fastapi")
+| importlib.import_module(".local", package="app")
+| f = lambda module=importlib.import_module("fastapi"): module
+| def f(arg: importlib.import_module("fastapi")):
+|     return (importlib.import_module)(
+|         arg,
+|     )
+label same
+exit 0
+file app/__init__.py python production lines 0 tokens 0
+file app/local.py python production lines 0 tokens 0
+file app/main.py python production lines 8 tokens 60
+  function ::f lines 5-8 statements 1 tokens 10 weight 10 body 4cb854598e1e
+  edge all path app/local.py at 3 77 py-load -
+  edge all unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"[[\\\\\\\"NAME\\\\\\\",\\\\\\\"arg\\\\\\\"],[\\\\\\\"OP\\\\\\\",\\\\\\\",\\\\\\\"]]\\\"]\"]" at 6 247 py-load -
+
+== invalid and capped inputs cannot export or seed
++ worker/run.py
+| import fastapi
+| if :
+label same
+exit 0
+file worker/run.py python production lines 2 tokens 4
+  error null parse-skipped - python:worker
+  error 2 python-syntax all -
+
+== python builtins module loader (b)
++ entry.py
+| import builtins as b
+| b.__import__("json")
+| b.__import__("pkg.secret")
+| def shadow(b):
+|     b.__import__("ignore")
++ pkg/secret.py
+label same
+exit 0
+file entry.py python production lines 5 tokens 28
+  function ::shadow lines 4-5 statements 1 tokens 6 weight 6 body e2ac4fc6b31d
+  edge all path pkg/secret.py at 3 42 py-load python-import-name
+file pkg/secret.py python production lines 0 tokens 0
+
+== python builtins module loader (builtins)
++ entry.py
+| import builtins
+| builtins.__import__("json")
+| builtins.__import__("pkg.secret")
+| def shadow(builtins):
+|     builtins.__import__("ignore")
++ pkg/secret.py
+label same
+exit 0
+file entry.py python production lines 5 tokens 26
+  function ::shadow lines 4-5 statements 1 tokens 6 weight 6 body e2ac4fc6b31d
+  edge all path pkg/secret.py at 3 44 py-load python-import-name
+file pkg/secret.py python production lines 0 tokens 0
+
+== python deep cycle warns when unguarded and fails when guarded
++ a/__init__.py
++ b/__init__.py
++ b/x.py
+| import b.y
++ b/y.py
+| import b.x
+label same
+exit 0
+file a/__init__.py python production lines 0 tokens 0
+file b/__init__.py python production lines 0 tokens 0
+file b/x.py python production lines 1 tokens 4
+  import graph python:b b.x b.y 1
+  edge all path b/y.py at 1 0 py-import python-import-name
+file b/y.py python production lines 1 tokens 4
+  import graph python:b b.y b.x 1
+  edge all path b/x.py at 1 0 py-import python-import-name
+
+== python dynamic loader in unpacking target is unresolved
++ entry.py [no-newline]
+| slots[__import__(name)], other = values
+label same
+exit 0
+file entry.py python production lines 1 tokens 11
+  edge all unresolved "[\"py-load\",\"[\\\"__import__\\\",\\\"[[\\\\\\\"NAME\\\\\\\",\\\\\\\"name\\\\\\\"]]\\\"]\"]" at 1 6 py-load -
+
+== python from child retains mixed or uniform owners (def __getattr__(name): return 2)
++ entry.py [no-newline]
+| from pkg import sub
++ pkg/__init__.py [no-newline]
+| def __getattr__(name): return 2
++ pkg/sub.py
+label same
+exit 0
+file entry.py python production lines 1 tokens 4
+  import cross_shard python:root python:root python:pkg 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/sub.py at 1 0 py-from python-import-name
+file pkg/__init__.py python production lines 1 tokens 8
+  function ::__getattr__ lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/sub.py python production lines 0 tokens 0
+
+== python from child retains mixed or uniform owners (exec(code))
++ entry.py [no-newline]
+| from pkg import sub
++ pkg/__init__.py [no-newline]
+| exec(code)
++ pkg/sub.py
+label same
+exit 0
+file entry.py python production lines 1 tokens 4
+  import cross_shard python:root python:root python:pkg 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/sub.py at 1 0 py-from python-import-name
+file pkg/__init__.py python production lines 1 tokens 4
+file pkg/sub.py python production lines 0 tokens 0
+
+== python from child retains mixed or uniform owners (from somewhere import *)
++ entry.py [no-newline]
+| from pkg import sub
++ pkg/__init__.py [no-newline]
+| from somewhere import *
++ pkg/sub.py
+label same
+exit 0
+file entry.py python production lines 1 tokens 4
+  import cross_shard python:root python:root python:pkg 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/sub.py at 1 0 py-from python-import-name
+file pkg/__init__.py python production lines 1 tokens 4
+file pkg/sub.py python production lines 0 tokens 0
+
+== python from child retains mixed or uniform owners (sub = 9)
++ entry.py [no-newline]
+| from pkg import sub
++ pkg/__init__.py [no-newline]
+| sub = 9
++ pkg/sub.py
+label same
+exit 0
+file entry.py python production lines 1 tokens 4
+  import cross_shard python:root python:root python:pkg 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/sub.py at 1 0 py-from python-import-name
+file pkg/__init__.py python production lines 1 tokens 3
+file pkg/sub.py python production lines 0 tokens 0
+
+== python importlib binding redirects (def init():\ global importlib\ import importlib\ init()\ importlib.import_module)
++ entry.py
+| def init():
+|     global importlib
+|     import importlib
+| init()
+| importlib.import_module("pkg.secret")
++ pkg/secret.py
+label same
+exit 0
+file entry.py python production lines 5 tokens 18
+  function ::init lines 1-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  edge all unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"pkg.secret\\\"]\"]" at 5 61 py-load -
+file pkg/secret.py python production lines 0 tokens 0
+
+== python importlib binding redirects (source1)
++ entry.py
+| def outer():
+|     def init():
+|         nonlocal il
+|         import importlib as il
+|     il = None
+|     init()
+|     il.import_module("pkg.secret")
++ pkg/secret.py
+label same
+exit 0
+file entry.py python production lines 7 tokens 28
+  function ::outer lines 1-7 statements 1 tokens 6 weight 6 body 4ac2b754eac5
+  edge all unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"pkg.secret\\\"]\"]" at 7 109 py-load -
+file pkg/secret.py python production lines 0 tokens 0
+
+== python importlib binding redirects (source2)
++ entry.py
+| def outer():
+|     il = None
+|     def intermediate():
+|         def init():
+|             nonlocal il
+|             import importlib as il
+|         init()
+|     intermediate()
+|     il.import_module("pkg.secret")
++ pkg/secret.py
+label same
+exit 0
+file entry.py python production lines 9 tokens 36
+  function ::outer lines 1-9 statements 1 tokens 6 weight 6 body 4ac2b754eac5
+  edge all unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"pkg.secret\\\"]\"]" at 9 168 py-load -
+file pkg/secret.py python production lines 0 tokens 0
+
+== python initializer proof test sources and absolute name provenance
++ fastapi/__init__.py
++ fastapi/routing.py
++ pkg/__init__.py [no-newline]
+| """docs"""
+| from __future__ import annotations
+| other = 1
++ pkg/sub.py
++ tests/test_example.py
+| from pkg import sub
+| import fastapi.routing
+label same
+exit 0
+file fastapi/__init__.py python production lines 0 tokens 0
+file fastapi/routing.py python production lines 0 tokens 0
+file pkg/__init__.py python production lines 3 tokens 8
+file pkg/sub.py python production lines 0 tokens 0
+file tests/test_example.py python test lines 2 tokens 0
+  edge all path fastapi/routing.py at 2 20 py-import python-import-name
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/sub.py at 1 0 py-from python-import-name
+
+== python literal relative loader and formatter target
++ src/pkg/__init__.py
++ src/pkg/sub.py
++ src/pkg/test_loader.py [no-newline]
+| import importlib as il
+| il.import_module('.sub', 'pkg')
+label same
+exit 0
+file src/pkg/__init__.py python production lines 0 tokens 0
+file src/pkg/sub.py python production lines 0 tokens 0
+file src/pkg/test_loader.py python test lines 2 tokens 0
+  edge all path src/pkg/sub.py at 2 23 py-load -
+
+== python literal relative loader and formatter target, text 2
++ src/pkg/__init__.py
++ src/pkg/sub.py
++ src/pkg/test_loader.py [no-newline]
+| import importlib as il
+| il.import_module( '.sub' , package='pkg' )
+label same
+exit 0
+file src/pkg/__init__.py python production lines 0 tokens 0
+file src/pkg/sub.py python production lines 0 tokens 0
+file src/pkg/test_loader.py python test lines 2 tokens 0
+  edge all path src/pkg/sub.py at 2 23 py-load -
+
+== python loader multibyte alias shadowing and computed stability
++ entry.py
+| from importlib import import_module as load
+| def run(key):
+|     é = 1; load("prefix." + key)
+| def unrelated(load):
+|     load('ignore')
+| def shadow():
+|     def __import__(name): return name
+|     __import__('ignore')
+| def uncertain(flag):
+|     from builtins import __import__
+|     if flag: __import__ = other
+|     __import__('maybe')
+label same
+exit 0
+file entry.py python production lines 12 tokens 69
+  function ::run lines 2-3 statements 1 tokens 6 weight 6 body 1bbc3a2a5ccf
+  function ::shadow lines 6-8 statements 1 tokens 4 weight 4 body f40f917516b3
+  function ::uncertain lines 9-12 statements 1 tokens 4 weight 4 body f40f917516b3
+  function ::unrelated lines 4-5 statements 1 tokens 4 weight 4 body f40f917516b3
+  edge all unresolved "[\"py-load\",\"[\\\"__import__\\\",\\\"maybe\\\"]\"]" at 12 301 py-load -
+  edge all unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"[[\\\\\\\"STRING\\\\\\\",\\\\\\\"\\\\\\\\\\\\\\\"prefix.\\\\\\\\\\\\\\\"\\\\\\\"],[\\\\\\\"OP\\\\\\\",\\\\\\\"+\\\\\\\"],[\\\\\\\"NAME\\\\\\\",\\\\\\\"key\\\\\\\"]]\\\"]\"]" at 3 69 py-load -
+
+== python loader multibyte alias shadowing and computed stability, text 2
++ entry.py
+| from importlib import import_module as load
+| def run(key):
+|     é = 1; load( "prefix."  +  key )
+| def unrelated(load):
+|     load('ignore')
+| def shadow():
+|     def __import__(name): return name
+|     __import__('ignore')
+| def uncertain(flag):
+|     from builtins import __import__
+|     if flag: __import__ = other
+|     __import__('maybe')
+label same
+exit 0
+file entry.py python production lines 12 tokens 69
+  function ::run lines 2-3 statements 1 tokens 6 weight 6 body 1bbc3a2a5ccf
+  function ::shadow lines 6-8 statements 1 tokens 4 weight 4 body f40f917516b3
+  function ::uncertain lines 9-12 statements 1 tokens 4 weight 4 body f40f917516b3
+  function ::unrelated lines 4-5 statements 1 tokens 4 weight 4 body f40f917516b3
+  edge all unresolved "[\"py-load\",\"[\\\"__import__\\\",\\\"maybe\\\"]\"]" at 12 305 py-load -
+  edge all unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"[[\\\\\\\"STRING\\\\\\\",\\\\\\\"\\\\\\\\\\\\\\\"prefix.\\\\\\\\\\\\\\\"\\\\\\\"],[\\\\\\\"OP\\\\\\\",\\\\\\\"+\\\\\\\"],[\\\\\\\"NAME\\\\\\\",\\\\\\\"key\\\\\\\"]]\\\"]\"]" at 3 69 py-load -
+
+== python loader multibyte alias shadowing and computed stability, text 3
++ entry.py
+| from importlib import import_module as load
+| def run(key):
+|     é = 1; load("other." + key)
+| def unrelated(load):
+|     load('ignore')
+| def shadow():
+|     def __import__(name): return name
+|     __import__('ignore')
+| def uncertain(flag):
+|     from builtins import __import__
+|     if flag: __import__ = other
+|     __import__('maybe')
+label same
+exit 0
+file entry.py python production lines 12 tokens 69
+  function ::run lines 2-3 statements 1 tokens 6 weight 6 body 1bbc3a2a5ccf
+  function ::shadow lines 6-8 statements 1 tokens 4 weight 4 body f40f917516b3
+  function ::uncertain lines 9-12 statements 1 tokens 4 weight 4 body f40f917516b3
+  function ::unrelated lines 4-5 statements 1 tokens 4 weight 4 body f40f917516b3
+  edge all unresolved "[\"py-load\",\"[\\\"__import__\\\",\\\"maybe\\\"]\"]" at 12 300 py-load -
+  edge all unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"[[\\\\\\\"STRING\\\\\\\",\\\\\\\"\\\\\\\\\\\\\\\"other.\\\\\\\\\\\\\\\"\\\\\\\"],[\\\\\\\"OP\\\\\\\",\\\\\\\"+\\\\\\\"],[\\\\\\\"NAME\\\\\\\",\\\\\\\"key\\\\\\\"]]\\\"]\"]" at 3 69 py-load -
+
+== python parenthesized loader computed keys match across tokenizers
++ entry.py
+| import importlib
+| def f(naḿe):
+|     (importlib.import_module # comment with (
+|      )(
+|         naḿe,
+|     )
+|     importlib.import_module(f"pkg.{naḿe!r:>{4}}")
+|     importlib.import_module("fastapi")
+label same
+exit 0
+file entry.py python production lines 8 tokens 42
+  function ::f lines 2-8 statements 3 tokens 21 weight 21 body 2d51ac0e6973
+  edge all unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"[[\\\\\\\"NAME\\\\\\\",\\\\\\\"nam\\\\\\\\u0301e\\\\\\\"],[\\\\\\\"OP\\\\\\\",\\\\\\\",\\\\\\\"]]\\\"]\"]" at 3 36 py-load -
+  edge all unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"[[\\\\\\\"STRING\\\\\\\",\\\\\\\"f\\\\\\\\\\\\\\\"pkg.{nam\\\\\\\\u0301e!r:>{4}}\\\\\\\\\\\\\\\"\\\\\\\"]]\\\"]\"]" at 7 110 py-load -
+
+== python portable fstrings still allow other quotes and triple quoted newlines
++ entry.py
+| label = f"{item['name']}"
+| value = f"""{(
+|     thing
+| )}"""
+| __import__(label)
+label same
+exit 0
+file entry.py python production lines 5 tokens 23
+  edge all unresolved "[\"py-load\",\"[\\\"__import__\\\",\\\"[[\\\\\\\"NAME\\\\\\\",\\\\\\\"label\\\\\\\"]]\\\"]\"]" at 5 57 py-load -
+
+== python absolute import retains root and script candidates
++ app/example.py
++ app/main.py [no-newline]
+| import example
++ example/__init__.py
+label same
+exit 0
+file app/example.py python production lines 0 tokens 0
+file app/main.py python production lines 1 tokens 2
+  import cross_shard python:app python:app python:example 1
+  edge all path app/example.py at 1 0 py-import python-import-name
+  edge all path example/__init__.py at 1 0 py-import python-import-name
+file example/__init__.py python production lines 0 tokens 0
+
+== python builtin dynamic fromlist retains package
++ entry.py [no-newline]
+| names = ['secret']
+| __import__('pkg', fromlist=names)
++ pkg/__init__.py
+label same
+exit 0
+file entry.py python production lines 2 tokens 13
+  edge all path pkg/__init__.py at 2 19 py-load python-import-name
+  edge all unresolved "[\"py-load\",\"[\\\"__import__\\\",\\\"pkg\\\",\\\"fromlist\\\"]\"]" at 2 19 py-load -
+file pkg/__init__.py python production lines 0 tokens 0
+
+== python builtin fromlist submodule (__builtins__.__import__('pkg', fromlist=['secret']))
++ pkg/__init__.py
++ pkg/app.py [no-newline]
+| __builtins__.__import__('pkg', fromlist=['secret'])
++ pkg/secret.py
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/app.py python production lines 1 tokens 12
+  edge all path pkg/__init__.py at 1 0 py-load python-import-name
+  edge all path pkg/secret.py at 1 0 py-load python-import-name
+file pkg/secret.py python production lines 0 tokens 0
+
+== python builtin fromlist submodule (__import__('pkg', fromlist=['secret']))
++ pkg/__init__.py
++ pkg/app.py [no-newline]
+| __import__('pkg', fromlist=['secret'])
++ pkg/secret.py
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/app.py python production lines 1 tokens 10
+  edge all path pkg/__init__.py at 1 0 py-load python-import-name
+  edge all path pkg/secret.py at 1 0 py-load python-import-name
+file pkg/secret.py python production lines 0 tokens 0
+
+== python builtin fromlist submodule (__import__('pkg', globals(), locals(), ('secret',)))
++ pkg/__init__.py
++ pkg/app.py [no-newline]
+| __import__('pkg', globals(), locals(), ('secret',))
++ pkg/secret.py
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/app.py python production lines 1 tokens 17
+  edge all path pkg/__init__.py at 1 0 py-load python-import-name
+  edge all path pkg/secret.py at 1 0 py-load python-import-name
+file pkg/secret.py python production lines 0 tokens 0
+
+== python builtin fromlist submodule (import builtins\ builtins.__import__('pkg', fromlist={'secret'}))
++ pkg/__init__.py
++ pkg/app.py [no-newline]
+| import builtins
+| builtins.__import__('pkg', fromlist={'secret'})
++ pkg/secret.py
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/app.py python production lines 2 tokens 14
+  edge all path pkg/__init__.py at 2 16 py-load python-import-name
+  edge all path pkg/secret.py at 2 16 py-load python-import-name
+file pkg/secret.py python production lines 0 tokens 0
+
+== python builtin scope and conditional binding (1 if True else (__import__ := None)\ __import__('json')-unresolved)
++ entry.py [no-newline]
+| 1 if True else (__import__ := None)
+| __import__('json')
+label same
+exit 0
+file entry.py python production lines 2 tokens 13
+  edge all unresolved "[\"py-load\",\"[\\\"__import__\\\",\\\"json\\\"]\"]" at 2 36 py-load -
+
+== python builtin scope and conditional binding (False and (__import__ := None)\ __import__('json')-unresolved)
++ entry.py [no-newline]
+| False and (__import__ := None)
+| __import__('json')
+label same
+exit 0
+file entry.py python production lines 2 tokens 11
+  edge all unresolved "[\"py-load\",\"[\\\"__import__\\\",\\\"json\\\"]\"]" at 2 31 py-load -
+
+== python builtin scope and conditional binding (import importlib\ True or (importlib := None)\ importlib.import_module('json')-u)
++ entry.py [no-newline]
+| import importlib
+| True or (importlib := None)
+| importlib.import_module('json')
+label same
+exit 0
+file entry.py python production lines 3 tokens 15
+  edge all unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"json\\\"]\"]" at 3 45 py-load -
+
+== python relative namespace import (acme/app/__init__.py-from ..shared import helper-acme/shared/helper.py)
++ acme/app/__init__.py [no-newline]
+| from ..shared import helper
++ acme/shared/helper.py
+label same
+exit 0
+file acme/app/__init__.py python production lines 1 tokens 6
+  edge all path acme/shared/helper.py at 1 0 py-from -
+file acme/shared/helper.py python production lines 0 tokens 0
+
+== python relative namespace import (acme/app/main.py-from . import helper-acme/app/helper.py)
++ acme/app/helper.py
++ acme/app/main.py [no-newline]
+| from . import helper
+label same
+exit 0
+file acme/app/helper.py python production lines 0 tokens 0
+file acme/app/main.py python production lines 1 tokens 4
+  import graph python:acme acme.app.main acme.app.helper 1
+  edge all path acme/app/helper.py at 1 0 py-from -
+
+== python script directory namespace submodule
++ services/api/app.py [no-newline]
+| import example.secret
+| from example import secret
++ services/api/example/secret.py
+label same
+exit 0
+file services/api/app.py python production lines 2 tokens 8
+  edge all path services/api/example/secret.py at 1 0 py-import python-import-name
+  edge all path services/api/example/secret.py at 2 22 py-from python-import-name
+file services/api/example/secret.py python production lines 0 tokens 0
+
+== python relative loader preserves external package and local proof
++ pkg/__init__.py
++ pkg/local.py
++ pkg/main.py
+| import importlib.util
+| importlib.import_module(".routing", package="fastapi")
+| importlib.import_module(".local", package="pkg")
+| importlib.import_module(".missing", package="pkg")
+| from .missing import absent
+| from .. import outside
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/local.py python production lines 0 tokens 0
+file pkg/main.py python production lines 6 tokens 44
+  import graph python:pkg pkg.main pkg 5
+  edge all path pkg/local.py at 3 77 py-load -
+  edge all unresolved "[\"py-from\",\"..outside\"]" at 6 205 py-from -
+  edge all unresolved "[\"py-from\",\".missing.absent\"]" at 5 177 py-from -
+  edge all unresolved "[\"py-load\",\"[\\\"importlib.import_module\\\",\\\"[\\\\\\\".missing\\\\\\\",\\\\\\\"pkg\\\\\\\"]\\\"]\"]" at 4 126 py-load -
+
+== python root namespace packages (from acme import secret-acme/secret.py)
++ acme/secret.py [no-newline]
+| secret = 1
++ app/main.py
+| from acme import secret
+| import genuine_external.child
+label same
+exit 0
+file acme/secret.py python production lines 1 tokens 3
+file app/main.py python production lines 2 tokens 8
+  import cross_shard python:app python:app python:acme 1
+  edge all path acme/secret.py at 1 0 py-from python-import-name
+
+== python root namespace packages (from acme.forbidden import secret-acme/forbidden/__init__.py)
++ acme/forbidden/__init__.py [no-newline]
+| secret = 1
++ app/main.py
+| from acme.forbidden import secret
+| import genuine_external.child
+label same
+exit 0
+file acme/forbidden/__init__.py python production lines 1 tokens 3
+file app/main.py python production lines 2 tokens 10
+  edge all path acme/forbidden/__init__.py at 1 0 py-from python-import-name
+
+== python root namespace packages (import forbidden.secret-forbidden/secret.py)
++ app/main.py
+| import forbidden.secret
+| import genuine_external.child
++ forbidden/secret.py [no-newline]
+| secret = 1
+label same
+exit 0
+file app/main.py python production lines 2 tokens 8
+  import cross_shard python:app python:app python:forbidden 1
+  edge all path forbidden/secret.py at 1 0 py-import python-import-name
+file forbidden/secret.py python production lines 1 tokens 3
+
+== python script sibling namespace and relative resolution
++ scripts/helper.py
++ scripts/run.py [no-newline]
+| import helper, namespace.missing, namespace.real
+| from . import helper
++ src/namespace/real.py
+label same
+decided: a folder without `__init__.py` is a package too, and an import by its full name leads to it
+exit 0
+file scripts/helper.py python production lines 0 tokens 0
+file scripts/run.py python production lines 2 tokens 14
+  import cross_shard python:scripts python:scripts python:src 1
+  import graph python:scripts scripts.run scripts.helper 2
+  edge all path scripts/helper.py at 1 0 py-import python-import-name
+  edge all path scripts/helper.py at 2 49 py-from -
+  edge all path src/namespace/real.py at 1 0 py-import python-import-name
+file src/namespace/real.py python production lines 0 tokens 0
+
+== python starred builtin arguments are unresolved (__import__(\"secret\", *extra))
++ pkg/__init__.py
++ pkg/entry.py [no-newline]
+| extra = [globals(), locals(), (), 1]
+| __import__("secret", *extra)
++ pkg/secret.py
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/entry.py python production lines 2 tokens 23
+  edge all unresolved "[\"py-load\",\"[\\\"__import__\\\",\\\"[[\\\\\\\"STRING\\\\\\\",\\\\\\\"\\\\\\\\\\\\\\\"secret\\\\\\\\\\\\\\\"\\\\\\\"],[\\\\\\\"OP\\\\\\\",\\\\\\\",\\\\\\\"],[\\\\\\\"OP\\\\\\\",\\\\\\\"*\\\\\\\"],[\\\\\\\"NAME\\\\\\\",\\\\\\\"extra\\\\\\\"]]\\\"]\"]" at 2 37 py-load -
+file pkg/secret.py python production lines 0 tokens 0
+
+== python starred builtin arguments are unresolved (__import__(\"secret\", *extra, level=0))
++ pkg/__init__.py
++ pkg/entry.py [no-newline]
+| extra = [globals(), locals(), (), 1]
+| __import__("secret", *extra, level=0)
++ pkg/secret.py
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/entry.py python production lines 2 tokens 27
+  edge all unresolved "[\"py-load\",\"[\\\"__import__\\\",\\\"[[\\\\\\\"STRING\\\\\\\",\\\\\\\"\\\\\\\\\\\\\\\"secret\\\\\\\\\\\\\\\"\\\\\\\"],[\\\\\\\"OP\\\\\\\",\\\\\\\",\\\\\\\"],[\\\\\\\"OP\\\\\\\",\\\\\\\"*\\\\\\\"],[\\\\\\\"NAME\\\\\\\",\\\\\\\"extra\\\\\\\"],[\\\\\\\"OP\\\\\\\",\\\\\\\",\\\\\\\"],[\\\\\\\"NAME\\\\\\\",\\\\\\\"level\\\\\\\"],[\\\\\\\"OP\\\\\\\",\\\\\\\"=\\\\\\\"],[\\\\\\\"NUMBER\\\\\\\",\\\\\\\"0\\\\\\\"]]\\\"]\"]" at 2 37 py-load -
+file pkg/secret.py python production lines 0 tokens 0
+
+== python starred builtin arguments are unresolved (__import__(*extra, name=\"secret\"))
++ pkg/__init__.py
++ pkg/entry.py [no-newline]
+| extra = [globals(), locals(), (), 1]
+| __import__(*extra, name="secret")
++ pkg/secret.py
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/entry.py python production lines 2 tokens 25
+  edge all unresolved "[\"py-load\",\"[\\\"__import__\\\",\\\"[[\\\\\\\"OP\\\\\\\",\\\\\\\"*\\\\\\\"],[\\\\\\\"NAME\\\\\\\",\\\\\\\"extra\\\\\\\"],[\\\\\\\"OP\\\\\\\",\\\\\\\",\\\\\\\"],[\\\\\\\"NAME\\\\\\\",\\\\\\\"name\\\\\\\"],[\\\\\\\"OP\\\\\\\",\\\\\\\"=\\\\\\\"],[\\\\\\\"STRING\\\\\\\",\\\\\\\"\\\\\\\\\\\\\\\"secret\\\\\\\\\\\\\\\"\\\\\\\"]]\\\"]\"]" at 2 37 py-load -
+file pkg/secret.py python production lines 0 tokens 0
+
+== python syntax error uses portable profile (\ f\"{a:{b:{c}}}\"\)
++ tests/test_broken.py
+|
+| f"{a:{b:{c}}}"
+label same
+decided: what Python 3.14 reads is no mistake, whichever Python the machine has
+# v0.18.0:   error 2 python-syntax all -
+exit 0
+file tests/test_broken.py python test lines 2 tokens 0
+
+== python syntax error uses portable profile (\ f\"{value # comment\ }\"\)
++ tests/test_broken.py
+|
+| f"{value # comment
+| }"
+label same
+decided: what Python 3.14 reads is no mistake, whichever Python the machine has
+# v0.18.0:   error 2 python-syntax all -
+exit 0
+file tests/test_broken.py python test lines 3 tokens 0
+
+== python syntax error uses portable profile (\ f\"{value[\"key\"]}\"\)
++ tests/test_broken.py
+|
+| f"{value["key"]}"
+label same
+decided: what Python 3.14 reads is no mistake, whichever Python the machine has
+# v0.18.0:   error 2 python-syntax all -
+exit 0
+file tests/test_broken.py python test lines 2 tokens 0
+
+== python syntax error uses portable profile (\ if:\)
++ tests/test_broken.py
+|
+| if:
+label same
+exit 0
+file tests/test_broken.py python test lines 2 tokens 0
+  error 2 python-syntax all -
+
+== python syntax error uses portable profile (\ type Alias = int\)
++ tests/test_broken.py
+|
+| type Alias = int
+label same
+decided: what Python 3.14 reads is no mistake, whichever Python the machine has
+# v0.18.0:   error 2 python-syntax all -
+exit 0
+file tests/test_broken.py python test lines 2 tokens 0
+
+== python unicode operand has portable layer key
++ app/main.py
+| __import__(á1e+2)
+label same
+exit 0
+file app/main.py python production lines 1 tokens 6
+  edge all unresolved "[\"py-load\",\"[\\\"__import__\\\",\\\"[[\\\\\\\"NAME\\\\\\\",\\\\\\\"a\\\\\\\\u03011e\\\\\\\"],[\\\\\\\"OP\\\\\\\",\\\\\\\"+\\\\\\\"],[\\\\\\\"NUMBER\\\\\\\",\\\\\\\"2\\\\\\\"]]\\\"]\"]" at 1 0 py-load -
+
+== python unicode operand has portable layer key, text 2
++ app/main.py
+| __import__(á1e + 2)  # spacing only
+label same
+exit 0
+file app/main.py python production lines 1 tokens 6
+  edge all unresolved "[\"py-load\",\"[\\\"__import__\\\",\\\"[[\\\\\\\"NAME\\\\\\\",\\\\\\\"a\\\\\\\\u03011e\\\\\\\"],[\\\\\\\"OP\\\\\\\",\\\\\\\"+\\\\\\\"],[\\\\\\\"NUMBER\\\\\\\",\\\\\\\"2\\\\\\\"]]\\\"]\"]" at 1 0 py-load -
+
+== non ci stale branch uses merge base and still blocks and package rename
++ alpha/__init__.py
++ alpha/display.py
+| from alpha import records
+|
+| def show():
+|     return records.rec()
++ alpha/records.py
+| def rec():
+|     return 1  # noqa: E501
+label same
+exit 0
+file alpha/__init__.py python production lines 0 tokens 0
+file alpha/display.py python production lines 4 tokens 15
+  function ::show lines 3-4 statements 1 tokens 6 weight 6 body d7d6a563bd0b
+  import graph python:alpha alpha.display alpha 1
+  import graph python:alpha alpha.display alpha.records 1
+  edge all path alpha/__init__.py at 1 0 py-from python-import-name
+  edge all path alpha/records.py at 1 0 py-from python-import-name
+file alpha/records.py python production lines 2 tokens 7
+  function ::rec lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:alpha
+
+== non ci stale branch uses merge base and still blocks and package rename, text 2
++ gamma/__init__.py
++ gamma/display.py
+| from gamma import records
+|
+| def show():
+|     return records.rec()
++ gamma/records.py
+| def rec():
+|     return 1  # noqa: E501
+label same
+exit 0
+file gamma/__init__.py python production lines 0 tokens 0
+file gamma/display.py python production lines 4 tokens 15
+  function ::show lines 3-4 statements 1 tokens 6 weight 6 body d7d6a563bd0b
+  import graph python:gamma gamma.display gamma 1
+  import graph python:gamma gamma.display gamma.records 1
+  edge all path gamma/__init__.py at 1 0 py-from python-import-name
+  edge all path gamma/records.py at 1 0 py-from python-import-name
+file gamma/records.py python production lines 2 tokens 7
+  function ::rec lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:gamma
+
+== whole package rename with goodfence accept passes ci and single file move fails
++ alpha/__init__.py
++ alpha/display.py
+| from alpha import records
+|
+| def show():
+|     return records.rec()
++ alpha/records.py
+| def rec():
+|     return 1  # noqa: E501
++ beta/__init__.py
++ beta/keep.py
+| def keep():
+|     return 2
+label same
+exit 0
+file alpha/__init__.py python production lines 0 tokens 0
+file alpha/display.py python production lines 4 tokens 15
+  function ::show lines 3-4 statements 1 tokens 6 weight 6 body d7d6a563bd0b
+  import graph python:alpha alpha.display alpha 1
+  import graph python:alpha alpha.display alpha.records 1
+  edge all path alpha/__init__.py at 1 0 py-from python-import-name
+  edge all path alpha/records.py at 1 0 py-from python-import-name
+file alpha/records.py python production lines 2 tokens 7
+  function ::rec lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:alpha
+file beta/__init__.py python production lines 0 tokens 0
+file beta/keep.py python production lines 2 tokens 7
+  function ::keep lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== whole package rename with goodfence accept passes ci and single file move fails, text 2
++ beta/__init__.py
++ beta/keep.py
+| def keep():
+|     return 2
++ gamma/__init__.py
++ gamma/display.py
+| from gamma import records
+|
+| def show():
+|     return records.rec()
++ gamma/records.py
+| def rec():
+|     return 1  # noqa: E501
+label same
+exit 0
+file beta/__init__.py python production lines 0 tokens 0
+file beta/keep.py python production lines 2 tokens 7
+  function ::keep lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file gamma/__init__.py python production lines 0 tokens 0
+file gamma/display.py python production lines 4 tokens 15
+  function ::show lines 3-4 statements 1 tokens 6 weight 6 body d7d6a563bd0b
+  import graph python:gamma gamma.display gamma 1
+  import graph python:gamma gamma.display gamma.records 1
+  edge all path gamma/__init__.py at 1 0 py-from python-import-name
+  edge all path gamma/records.py at 1 0 py-from python-import-name
+file gamma/records.py python production lines 2 tokens 7
+  function ::rec lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:gamma
+
+== whole package rename with goodfence accept passes ci and single file move fails, text 3
++ alpha/__init__.py
++ alpha/display.py
+| from beta import records
+|
+| def show():
+|     return records.rec()
++ beta/__init__.py
++ beta/keep.py
+| def keep():
+|     return 2
++ beta/records.py
+| def rec():
+|     return 1  # noqa: E501
+label same
+exit 0
+file alpha/__init__.py python production lines 0 tokens 0
+file alpha/display.py python production lines 4 tokens 15
+  function ::show lines 3-4 statements 1 tokens 6 weight 6 body d7d6a563bd0b
+  import cross_shard python:alpha python:alpha python:beta 1
+  edge all path beta/__init__.py at 1 0 py-from python-import-name
+  edge all path beta/records.py at 1 0 py-from python-import-name
+file beta/__init__.py python production lines 0 tokens 0
+file beta/keep.py python production lines 2 tokens 7
+  function ::keep lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file beta/records.py python production lines 2 tokens 7
+  function ::rec lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 2 # noqa E501 python:beta
+
+== count neutral cycle swap hard fails and legacy baseline still supported
++ pkg/__init__.py
++ pkg/x.py
+| from pkg import y
+| def fx(): return y.fy()
++ pkg/y.py
+| from pkg import x
+| def fy(): return x.fx()
++ pkg/z.py
+| def fz(): return 1
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/x.py python production lines 2 tokens 15
+  function ::fx lines 2-2 statements 1 tokens 6 weight 6 body 1d010d525603
+  import graph python:pkg pkg.x pkg 1
+  import graph python:pkg pkg.x pkg.y 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/y.py at 1 0 py-from python-import-name
+file pkg/y.py python production lines 2 tokens 15
+  function ::fy lines 2-2 statements 1 tokens 6 weight 6 body 432bc27b447f
+  import graph python:pkg pkg.y pkg 1
+  import graph python:pkg pkg.y pkg.x 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/x.py at 1 0 py-from python-import-name
+file pkg/z.py python production lines 1 tokens 7
+  function ::fz lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== count neutral cycle swap hard fails and legacy baseline still supported, text 2
++ pkg/__init__.py
++ pkg/x.py
+| from pkg import y
+| def fx(): return y.fy()
++ pkg/y.py
+| from pkg import x
+| def fy(): return x.fx()
++ pkg/z.py
+| def fz(): return 2
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/x.py python production lines 2 tokens 15
+  function ::fx lines 2-2 statements 1 tokens 6 weight 6 body 1d010d525603
+  import graph python:pkg pkg.x pkg 1
+  import graph python:pkg pkg.x pkg.y 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/y.py at 1 0 py-from python-import-name
+file pkg/y.py python production lines 2 tokens 15
+  function ::fy lines 2-2 statements 1 tokens 6 weight 6 body 432bc27b447f
+  import graph python:pkg pkg.y pkg 1
+  import graph python:pkg pkg.y pkg.x 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/x.py at 1 0 py-from python-import-name
+file pkg/z.py python production lines 1 tokens 7
+  function ::fz lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== count neutral cycle swap hard fails and legacy baseline still supported, text 3
++ pkg/__init__.py
++ pkg/x.py
+| from pkg import y
+| def fx(): return y.fy()
++ pkg/y.py
+| def fy(): return 0
++ pkg/z.py
+| def fz(): return 2
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/x.py python production lines 2 tokens 15
+  function ::fx lines 2-2 statements 1 tokens 6 weight 6 body 1d010d525603
+  import graph python:pkg pkg.x pkg 1
+  import graph python:pkg pkg.x pkg.y 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/y.py at 1 0 py-from python-import-name
+file pkg/y.py python production lines 1 tokens 7
+  function ::fy lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/z.py python production lines 1 tokens 7
+  function ::fz lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== count neutral cycle swap hard fails and legacy baseline still supported, text 4
++ pkg/__init__.py
++ pkg/n1.py
+| from pkg import n2
+| def f1(): return n2.f2()
++ pkg/n2.py
+| from pkg import n1
+| def f2(): return n1.f1()
++ pkg/x.py
+| from pkg import y
+| def fx(): return y.fy()
++ pkg/y.py
+| def fy(): return 0
++ pkg/z.py
+| def fz(): return 2
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/n1.py python production lines 2 tokens 15
+  function ::f1 lines 2-2 statements 1 tokens 6 weight 6 body 3a2069214a7d
+  import graph python:pkg pkg.n1 pkg 1
+  import graph python:pkg pkg.n1 pkg.n2 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/n2.py at 1 0 py-from python-import-name
+file pkg/n2.py python production lines 2 tokens 15
+  function ::f2 lines 2-2 statements 1 tokens 6 weight 6 body 42b3e837151d
+  import graph python:pkg pkg.n2 pkg 1
+  import graph python:pkg pkg.n2 pkg.n1 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/n1.py at 1 0 py-from python-import-name
+file pkg/x.py python production lines 2 tokens 15
+  function ::fx lines 2-2 statements 1 tokens 6 weight 6 body 1d010d525603
+  import graph python:pkg pkg.x pkg 1
+  import graph python:pkg pkg.x pkg.y 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/y.py at 1 0 py-from python-import-name
+file pkg/y.py python production lines 1 tokens 7
+  function ::fy lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/z.py python production lines 1 tokens 7
+  function ::fz lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== cross shard edges survive scan aggregation (python-app-shared-files0)
++ app/__init__.py
++ app/a.py
+| from shared import b
+| import shared.b
+| import external
++ shared/__init__.py
++ shared/b.py
+| import app.a
+label same
+exit 0
+file app/__init__.py python production lines 0 tokens 0
+file app/a.py python production lines 3 tokens 10
+  import cross_shard python:app python:app python:shared 1
+  edge all path shared/__init__.py at 1 0 py-from python-import-name
+  edge all path shared/b.py at 1 0 py-from python-import-name
+  edge all path shared/b.py at 2 21 py-import python-import-name
+file shared/__init__.py python production lines 0 tokens 0
+file shared/b.py python production lines 1 tokens 4
+  import cross_shard python:shared python:shared python:app 1
+  edge all path app/a.py at 1 0 py-import python-import-name
+
+== cycle edge sites and findings (python-initial_files1-mypkg/beta.py-from mypkg import alpha\ def g(): return alp)
++ mypkg/__init__.py
++ mypkg/alpha.py
+|
+|
+| from mypkg import beta
+| def f(): return beta.g()
++ mypkg/beta.py
+|
+|
+|
+| from mypkg import alpha
+| def g(): return alpha.f()
+label same
+exit 0
+file mypkg/__init__.py python production lines 0 tokens 0
+file mypkg/alpha.py python production lines 4 tokens 15
+  function ::f lines 4-4 statements 1 tokens 6 weight 6 body 8e55ca459743
+  import graph python:mypkg mypkg.alpha mypkg 3
+  import graph python:mypkg mypkg.alpha mypkg.beta 3
+  edge all path mypkg/__init__.py at 3 2 py-from python-import-name
+  edge all path mypkg/beta.py at 3 2 py-from python-import-name
+file mypkg/beta.py python production lines 5 tokens 15
+  function ::g lines 5-5 statements 1 tokens 6 weight 6 body 2e40b811690b
+  import graph python:mypkg mypkg.beta mypkg 4
+  import graph python:mypkg mypkg.beta mypkg.alpha 4
+  edge all path mypkg/__init__.py at 4 3 py-from python-import-name
+  edge all path mypkg/alpha.py at 4 3 py-from python-import-name
+
+== cycle ratchet and monotonic accept (python-initial_files1-mypkg/beta.py-from mypkg import alpha\ def g(): return alp)
++ mypkg/__init__.py
++ mypkg/alpha.py
+| from mypkg import beta
+| def f(): return beta.g()
++ mypkg/beta.py
+| def g(): return 1
+label same
+exit 0
+file mypkg/__init__.py python production lines 0 tokens 0
+file mypkg/alpha.py python production lines 2 tokens 15
+  function ::f lines 2-2 statements 1 tokens 6 weight 6 body 8e55ca459743
+  import graph python:mypkg mypkg.alpha mypkg 1
+  import graph python:mypkg mypkg.alpha mypkg.beta 1
+  edge all path mypkg/__init__.py at 1 0 py-from python-import-name
+  edge all path mypkg/beta.py at 1 0 py-from python-import-name
+file mypkg/beta.py python production lines 1 tokens 7
+  function ::g lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== cycle ratchet and monotonic accept (python-initial_files1-mypkg/beta.py-from mypkg import alpha\ def g(): return alp), text 2
++ mypkg/__init__.py
++ mypkg/alpha.py
+| from mypkg import beta
+| def f(): return beta.g()
++ mypkg/beta.py
+| from mypkg import alpha
+| def g(): return alpha.f()
+label same
+exit 0
+file mypkg/__init__.py python production lines 0 tokens 0
+file mypkg/alpha.py python production lines 2 tokens 15
+  function ::f lines 2-2 statements 1 tokens 6 weight 6 body 8e55ca459743
+  import graph python:mypkg mypkg.alpha mypkg 1
+  import graph python:mypkg mypkg.alpha mypkg.beta 1
+  edge all path mypkg/__init__.py at 1 0 py-from python-import-name
+  edge all path mypkg/beta.py at 1 0 py-from python-import-name
+file mypkg/beta.py python production lines 2 tokens 15
+  function ::g lines 2-2 statements 1 tokens 6 weight 6 body 2e40b811690b
+  import graph python:mypkg mypkg.beta mypkg 1
+  import graph python:mypkg mypkg.beta mypkg.alpha 1
+  edge all path mypkg/__init__.py at 1 0 py-from python-import-name
+  edge all path mypkg/alpha.py at 1 0 py-from python-import-name
+
+== cycle waiver matches after location changes
++ app/first.py
+|
+| from app import second
++ app/second.py
+|
+|
+| from app import first
+label same
+exit 0
+file app/first.py python production lines 2 tokens 4
+  import graph python:app app.first app.second 2
+  edge all path app/second.py at 2 1 py-from python-import-name
+file app/second.py python production lines 3 tokens 4
+  import graph python:app app.second app.first 3
+  edge all path app/first.py at 3 2 py-from python-import-name
+
+== new cyclic modules in existing gated package hard fail
++ pkg/__init__.py
++ pkg/a.py
+| def fa():
+|     return 1
++ pkg/n1.py
+| from pkg import n2
+| def f1():
+|     return n2.f2()
++ pkg/n2.py
+| def f2():
+|     return 2
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/a.py python production lines 2 tokens 7
+  function ::fa lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/n1.py python production lines 3 tokens 15
+  function ::f1 lines 2-3 statements 1 tokens 6 weight 6 body 3a2069214a7d
+  import graph python:pkg pkg.n1 pkg 1
+  import graph python:pkg pkg.n1 pkg.n2 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/n2.py at 1 0 py-from python-import-name
+file pkg/n2.py python production lines 2 tokens 7
+  function ::f2 lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== new cyclic modules in existing gated package hard fail, text 2
++ pkg/__init__.py
++ pkg/a.py
+| def fa():
+|     return 1
++ pkg/n1.py
+| from pkg import n2
+| def f1():
+|     return n2.f2()
++ pkg/n2.py
+| from pkg import n1
+| def f2():
+|     return n1.f1()
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/a.py python production lines 2 tokens 7
+  function ::fa lines 1-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/n1.py python production lines 3 tokens 15
+  function ::f1 lines 2-3 statements 1 tokens 6 weight 6 body 3a2069214a7d
+  import graph python:pkg pkg.n1 pkg 1
+  import graph python:pkg pkg.n1 pkg.n2 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/n2.py at 1 0 py-from python-import-name
+file pkg/n2.py python production lines 3 tokens 15
+  function ::f2 lines 2-3 statements 1 tokens 6 weight 6 body 42b3e837151d
+  import graph python:pkg pkg.n2 pkg 1
+  import graph python:pkg pkg.n2 pkg.n1 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/n1.py at 1 0 py-from python-import-name
+
+== new cyclic modules in existing gated package hard fail, text 3
++ pkg/__init__.py
++ pkg/x.py
+| from pkg import y
+| def fx(): return y.fy()
++ pkg/y.py
+| from pkg import x
+| def fy(): return x.fx()
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/x.py python production lines 2 tokens 15
+  function ::fx lines 2-2 statements 1 tokens 6 weight 6 body 1d010d525603
+  import graph python:pkg pkg.x pkg 1
+  import graph python:pkg pkg.x pkg.y 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/y.py at 1 0 py-from python-import-name
+file pkg/y.py python production lines 2 tokens 15
+  function ::fy lines 2-2 statements 1 tokens 6 weight 6 body 432bc27b447f
+  import graph python:pkg pkg.y pkg 1
+  import graph python:pkg pkg.y pkg.x 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/x.py at 1 0 py-from python-import-name
+
+== new cyclic modules in existing gated package hard fail, text 4
++ pkg/__init__.py
++ pkg/n1.py
+| from pkg import n2
+| def f1(): return n2.f2()
++ pkg/n2.py
+| from pkg import n1
+| def f2(): return n1.f1()
++ pkg/x.py
+| from pkg import y
+| def fx(): return y.fy()
++ pkg/y.py
+| from pkg import x
+| def fy(): return x.fx()
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/n1.py python production lines 2 tokens 15
+  function ::f1 lines 2-2 statements 1 tokens 6 weight 6 body 3a2069214a7d
+  import graph python:pkg pkg.n1 pkg 1
+  import graph python:pkg pkg.n1 pkg.n2 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/n2.py at 1 0 py-from python-import-name
+file pkg/n2.py python production lines 2 tokens 15
+  function ::f2 lines 2-2 statements 1 tokens 6 weight 6 body 42b3e837151d
+  import graph python:pkg pkg.n2 pkg 1
+  import graph python:pkg pkg.n2 pkg.n1 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/n1.py at 1 0 py-from python-import-name
+file pkg/x.py python production lines 2 tokens 15
+  function ::fx lines 2-2 statements 1 tokens 6 weight 6 body 1d010d525603
+  import graph python:pkg pkg.x pkg 1
+  import graph python:pkg pkg.x pkg.y 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/y.py at 1 0 py-from python-import-name
+file pkg/y.py python production lines 2 tokens 15
+  function ::fy lines 2-2 statements 1 tokens 6 weight 6 body 432bc27b447f
+  import graph python:pkg pkg.y pkg 1
+  import graph python:pkg pkg.y pkg.x 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/x.py at 1 0 py-from python-import-name
+
+== python bom preserves extraction and records invalid source
++ pkg/__init__.py
++ pkg/a.py
+| from pkg import b
+|
+|
+| def calc(value):
+|     return b.transform(value + 1)  # noqa: E501
++ pkg/b.py
+| from pkg import a
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/a.py python production lines 5 tokens 19
+  function ::calc lines 4-5 statements 1 tokens 9 weight 9 body 554610899b08
+  import graph python:pkg pkg.a pkg 1
+  import graph python:pkg pkg.a pkg.b 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/b.py at 1 0 py-from python-import-name
+  suppression 5 # noqa E501 python:pkg
+file pkg/b.py python production lines 1 tokens 4
+  import graph python:pkg pkg.b pkg 1
+  import graph python:pkg pkg.b pkg.a 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/a.py at 1 0 py-from python-import-name
+
+== python bom preserves extraction and records invalid source, text 2
++ pkg/__init__.py
++ pkg/a.py [escaped]
+| \ufefffrom pkg import b
+|
+|
+| def calc(value):
+|     return b.transform(value + 1)  # noqa: E501
++ pkg/b.py
+| from pkg import a
++ pkg/bad.py
+| def (
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/a.py python production lines 5 tokens 19
+  function ::calc lines 4-5 statements 1 tokens 9 weight 9 body 554610899b08
+  import graph python:pkg pkg.a pkg 1
+  import graph python:pkg pkg.a pkg.b 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/b.py at 1 0 py-from python-import-name
+  suppression 5 # noqa E501 python:pkg
+file pkg/b.py python production lines 1 tokens 4
+  import graph python:pkg pkg.b pkg 1
+  import graph python:pkg pkg.b pkg.a 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/a.py at 1 0 py-from python-import-name
+file pkg/bad.py python production lines 1 tokens 2
+  error null parse-skipped - python:pkg
+  error 1 python-syntax all -
+
+== report and check render scc honestly without fabricating edges
++ pkg/__init__.py
++ pkg/a.py
+| from pkg import c
+| def fa(): return c.fc()
++ pkg/b.py
+| def fb(): return 1
++ pkg/c.py
+| from pkg import b
+| def fc(): return b.fb()
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/a.py python production lines 2 tokens 15
+  function ::fa lines 2-2 statements 1 tokens 6 weight 6 body e1f6d23a6739
+  import graph python:pkg pkg.a pkg 1
+  import graph python:pkg pkg.a pkg.c 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/c.py at 1 0 py-from python-import-name
+file pkg/b.py python production lines 1 tokens 7
+  function ::fb lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pkg/c.py python production lines 2 tokens 15
+  function ::fc lines 2-2 statements 1 tokens 6 weight 6 body 45d4c2416f43
+  import graph python:pkg pkg.c pkg 1
+  import graph python:pkg pkg.c pkg.b 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/b.py at 1 0 py-from python-import-name
+
+== report and check render scc honestly without fabricating edges, text 2
++ pkg/__init__.py
++ pkg/a.py
+| from pkg import c
+| def fa(): return c.fc()
++ pkg/b.py
+| from pkg import a
+| def fb(): return a.fa()
++ pkg/c.py
+| from pkg import b
+| def fc(): return b.fb()
+label same
+exit 0
+file pkg/__init__.py python production lines 0 tokens 0
+file pkg/a.py python production lines 2 tokens 15
+  function ::fa lines 2-2 statements 1 tokens 6 weight 6 body e1f6d23a6739
+  import graph python:pkg pkg.a pkg 1
+  import graph python:pkg pkg.a pkg.c 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/c.py at 1 0 py-from python-import-name
+file pkg/b.py python production lines 2 tokens 15
+  function ::fb lines 2-2 statements 1 tokens 6 weight 6 body 8ed0be753ab9
+  import graph python:pkg pkg.b pkg 1
+  import graph python:pkg pkg.b pkg.a 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/a.py at 1 0 py-from python-import-name
+file pkg/c.py python production lines 2 tokens 15
+  function ::fc lines 2-2 statements 1 tokens 6 weight 6 body 45d4c2416f43
+  import graph python:pkg pkg.c pkg 1
+  import graph python:pkg pkg.c pkg.b 1
+  edge all path pkg/__init__.py at 1 0 py-from python-import-name
+  edge all path pkg/b.py at 1 0 py-from python-import-name
+
+== optional scan warnings are advisory end to end
++ pkg_a/__init__.py
++ pkg_a/a.py
+| import pkg_b.b
++ pkg_b/__init__.py
++ pkg_b/b.py
+| import pkg_a.a
++ pkg_c/broken.py
+| def ?
+label same
+exit 0
+file pkg_a/__init__.py python production lines 0 tokens 0
+file pkg_a/a.py python production lines 1 tokens 4
+  import cross_shard python:pkg_a python:pkg_a python:pkg_b 1
+  edge all path pkg_b/b.py at 1 0 py-import python-import-name
+file pkg_b/__init__.py python production lines 0 tokens 0
+file pkg_b/b.py python production lines 1 tokens 4
+  import cross_shard python:pkg_b python:pkg_b python:pkg_a 1
+  edge all path pkg_a/a.py at 1 0 py-import python-import-name
+file pkg_c/broken.py python production lines 1 tokens 2
+  error null parse-skipped - python:pkg_c
+  error 1 python-syntax all -
+
+== relocated findings keep pre location fingerprints
++ app/first.py
+|
+| from app import second
+|
+| import shared.bridge
++ app/second.py
+|
+|
+| from app import first
++ app/tasks.py
+|
+|
+| # noqa: F401
+|
+| def task_a(n):
+|     if n + 1 > limits.step_1():
+|         n = n * weights.step_1() + offsets.step_1()
+|     if n + 2 > limits.step_2():
+|         n = n * weights.step_2() + offsets.step_2()
+|     if n + 3 > limits.step_3():
+|         n = n * weights.step_3() + offsets.step_3()
+|     if n + 4 > limits.step_4():
+|         n = n * weights.step_4() + offsets.step_4()
+|     if n + 5 > limits.step_5():
+|         n = n * weights.step_5() + offsets.step_5()
+|     if n + 6 > limits.step_6():
+|         n = n * weights.step_6() + offsets.step_6()
+|     if n + 7 > limits.step_7():
+|         n = n * weights.step_7() + offsets.step_7()
+|     if n + 8 > limits.step_8():
+|         n = n * weights.step_8() + offsets.step_8()
+|     if n + 9 > limits.step_9():
+|         n = n * weights.step_9() + offsets.step_9()
+|     if n + 10 > limits.step_10():
+|         n = n * weights.step_10() + offsets.step_10()
+|     if n + 11 > limits.step_11():
+|         n = n * weights.step_11() + offsets.step_11()
+|     if n + 12 > limits.step_12():
+|         n = n * weights.step_12() + offsets.step_12()
+|     if n + 13 > limits.step_13():
+|         n = n * weights.step_13() + offsets.step_13()
+|     if n + 14 > limits.step_14():
+|         n = n * weights.step_14() + offsets.step_14()
+|     if n + 15 > limits.step_15():
+|         n = n * weights.step_15() + offsets.step_15()
+|     return n
+|
+|
+| def task_b(n):
+|     if n + 1 > limits.step_1():
+|         n = n * weights.step_1() + offsets.step_1()
+|     if n + 2 > limits.step_2():
+|         n = n * weights.step_2() + offsets.step_2()
+|     if n + 3 > limits.step_3():
+|         n = n * weights.step_3() + offsets.step_3()
+|     if n + 4 > limits.step_4():
+|         n = n * weights.step_4() + offsets.step_4()
+|     if n + 5 > limits.step_5():
+|         n = n * weights.step_5() + offsets.step_5()
+|     if n + 6 > limits.step_6():
+|         n = n * weights.step_6() + offsets.step_6()
+|     if n + 7 > limits.step_7():
+|         n = n * weights.step_7() + offsets.step_7()
+|     if n + 8 > limits.step_8():
+|         n = n * weights.step_8() + offsets.step_8()
+|     if n + 9 > limits.step_9():
+|         n = n * weights.step_9() + offsets.step_9()
+|     if n + 10 > limits.step_10():
+|         n = n * weights.step_10() + offsets.step_10()
+|     if n + 11 > limits.step_11():
+|         n = n * weights.step_11() + offsets.step_11()
+|     if n + 12 > limits.step_12():
+|         n = n * weights.step_12() + offsets.step_12()
+|     if n + 13 > limits.step_13():
+|         n = n * weights.step_13() + offsets.step_13()
+|     if n + 14 > limits.step_14():
+|         n = n * weights.step_14() + offsets.step_14()
+|     if n + 15 > limits.step_15():
+|         n = n * weights.step_15() + offsets.step_15()
+|     return n
++ shared/bridge.py
+| import app.first
+label same
+exit 0
+file app/first.py python production lines 4 tokens 8
+  import cross_shard python:app python:app python:shared 4
+  import graph python:app app.first app.second 2
+  edge all path app/second.py at 2 1 py-from python-import-name
+  edge all path shared/bridge.py at 4 25 py-import python-import-name
+file app/second.py python production lines 3 tokens 4
+  import graph python:app app.second app.first 3
+  edge all path app/first.py at 3 2 py-from python-import-name
+file app/tasks.py python production lines 70 tokens 796
+  function ::task_a lines 5-36 statements 30 tokens 390 weight 390 body 8c01cbadb3f6
+  function ::task_b lines 39-70 statements 30 tokens 390 weight 390 body 8c01cbadb3f6
+  suppression 3 # noqa F401 python:app
+file shared/bridge.py python production lines 1 tokens 4
+  import cross_shard python:shared python:shared python:app 1
+  edge all path app/first.py at 1 0 py-import python-import-name

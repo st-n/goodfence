@@ -1,0 +1,671 @@
+== self authority honors waiver through expiry
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+-- commit 2
+-- commit 3: main
++ README [no-newline]
+| unrelated
+-- HEAD main
+-- run check --json --ci --target {commit-2} --as-of 2026-12-14
+label same
+exit 0
+-- run check --json --ci --target {commit-2} --as-of 2026-12-15
+label same
+decided: only what the change adds to the target blocks, and what moved or was there is not new
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-clone-new motion.py:29 cf-8ddb99be
+# v0.18.0: HARD FAIL goodfence-waiver-expired .goodfence/waivers.toml:1 fixture
+exit 0
+
+== invalid transitions (copy)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tools/voxel-sense/sense/__init__.py
++ tools/voxel-sense/sense/motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+-- commit 2: main
+-- commit 3
++ tools/voxel-sense/clu_sense/__init__.py
++ tools/voxel-sense/clu_sense/motion.py [copy of tools/voxel-sense/sense/motion.py]
+- tools/voxel-sense/sense/__init__.py
+- tools/voxel-sense/sense/motion.py
+-- commit 4: move
++ tools/voxel-sense/clu_sense/copy.py [copy of tools/voxel-sense/clu_sense/motion.py]
+-- HEAD move
+-- run check --json --ci --target main --as-of 2026-12-14
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-clone-grown tools/voxel-sense/clu_sense/copy.py:29 cf-3623e691
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-clone-new tools/voxel-sense/clu_sense/motion.py:1 copies python +2
+
+== invalid transitions (growth)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tools/voxel-sense/sense/__init__.py
++ tools/voxel-sense/sense/motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+-- commit 2: main
+-- commit 3
++ tools/voxel-sense/clu_sense/__init__.py
++ tools/voxel-sense/clu_sense/motion.py [copy of tools/voxel-sense/sense/motion.py]
+- tools/voxel-sense/sense/__init__.py
+- tools/voxel-sense/sense/motion.py
+-- commit 4: move
++ tools/voxel-sense/clu_sense/motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     x = x.adjust(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     x = x.adjust(x)
+|     return x
+|
+-- HEAD move
+-- run check --json --ci --target main --as-of 2026-12-14
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-clone-grown tools/voxel-sense/clu_sense/motion.py:30 cf-6d62d612
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-clone-new tools/voxel-sense/clu_sense/motion.py:1 copies python +2
+
+== invalid transitions (scc)
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ tools/voxel-sense/sense/__init__.py
++ tools/voxel-sense/sense/motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+-- commit 2: main
+-- commit 3
++ tools/voxel-sense/clu_sense/__init__.py
++ tools/voxel-sense/clu_sense/motion.py [copy of tools/voxel-sense/sense/motion.py]
+- tools/voxel-sense/sense/__init__.py
+- tools/voxel-sense/sense/motion.py
+-- commit 4: move
++ tools/voxel-sense/clu_sense/__init__.py
+| from . import motion
++ tools/voxel-sense/clu_sense/motion.py
+| import clu_sense
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+-- HEAD move
+-- run check --json --ci --target main --as-of 2026-12-14
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-cycle-new tools/voxel-sense/clu_sense/motion.py:1 python:clu_sense::clu_sense.motion
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-cycle-new tools/voxel-sense/clu_sense/__init__.py:1 python:clu_sense::clu_sense
+
+== an old copy moves with its folder
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["python"]
++ tools/voxel-sense/sense/__init__.py
++ tools/voxel-sense/sense/motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+-- commit 2: move
++ tools/voxel-sense/clu_sense/__init__.py
++ tools/voxel-sense/clu_sense/motion.py [copy of tools/voxel-sense/sense/motion.py]
+- tools/voxel-sense/sense/__init__.py
+- tools/voxel-sense/sense/motion.py
+-- HEAD move
+-- run check --json --ci --target main --as-of 2026-12-14
+label same
+decided: with version 2 of the policy files move freely and nothing is counted again
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-clone-new tools/voxel-sense/clu_sense/motion.py:29 cf-6d62d612
+exit 0
+
+== an old copy moves with its folder and one more is added
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = ["python"]
++ tools/voxel-sense/sense/__init__.py
++ tools/voxel-sense/sense/motion.py
+| def track_roi_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+| def track_blind_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+|
+-- commit 2: move
++ tools/voxel-sense/clu_sense/__init__.py
++ tools/voxel-sense/clu_sense/motion.py [copy of tools/voxel-sense/sense/motion.py]
++ tools/voxel-sense/clu_sense/more.py
+| def track_third_window(x):
+|     x = -x.adjust_0(x)
+|     x = x.adjust_1(x)
+|     x = x.adjust_2(x)
+|     x = x.adjust_3(x)
+|     x = x.adjust_4(x)
+|     x = x.adjust_5(x)
+|     x = x.adjust_6(x)
+|     x = x.adjust_7(x)
+|     x = x.adjust_8(x)
+|     x = x.adjust_9(x)
+|     x = x.adjust_10(x)
+|     x = x.adjust_11(x)
+|     x = x.adjust_12(x)
+|     x = x.adjust_13(x)
+|     x = x.adjust_14(x)
+|     x = x.adjust_15(x)
+|     x = x.adjust_16(x)
+|     x = x.adjust_17(x)
+|     x = x.adjust_18(x)
+|     x = x.adjust_19(x)
+|     x = x.adjust_20(x)
+|     x = x.adjust_21(x)
+|     x = x.adjust_22(x)
+|     x = x.adjust_23(x)
+|     x = x.adjust_24(x)
+|     return x
+- tools/voxel-sense/sense/__init__.py
+- tools/voxel-sense/sense/motion.py
+-- HEAD move
+-- run check --json --ci --target main --as-of 2026-12-14
+label same
+decided: a move brings the old copies along and makes no room for one more
+exit 1
+HARD FAIL goodfence-clone-new tools/voxel-sense/clu_sense/motion.py:29 copies python

@@ -1,0 +1,465 @@
+# Imports of hlsl whose place only the policy names. Recorded from v0.18.0.
+# our rule, not the language: only the policy names it
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+
+== mount, core from app
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| [[layers.hlsl.mount]]
+| prefix = "/Engine"
+| root = "core"
++ core/part.hlsl
+| float part;
++ app/main.hlsl
+| #include "/Engine/part.hlsl"
+label same
+exit 0
+file app/main.hlsl hlsl production lines 1 tokens 0
+  import graph hlsl:workspace app/main.hlsl core/part.hlsl 1
+  edge all path core/part.hlsl at 1 0 hlsl-include FLAT
+file core/part.hlsl hlsl production lines 1 tokens 3
+
+== external file, core from app
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to_external = ["ext/**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| external_includes = ["ext/**"]
++ app/main.hlsl
+| #include "ext/core.hlsl"
+label same
+exit 0
+file app/main.hlsl hlsl production lines 1 tokens 0
+  edge all external ext/core.hlsl at 1 0 hlsl-include FLAT
+
+== mount, core from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| [[layers.hlsl.mount]]
+| prefix = "/Engine"
+| root = "core"
++ core/part.hlsl
+| float part;
++ app/ui/main.hlsl
+| #include "/Engine/part.hlsl"
+label same
+exit 0
+file app/ui/main.hlsl hlsl production lines 1 tokens 0
+  import graph hlsl:workspace app/ui/main.hlsl core/part.hlsl 1
+  edge all path core/part.hlsl at 1 0 hlsl-include FLAT
+file core/part.hlsl hlsl production lines 1 tokens 3
+
+== external file, core from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to_external = ["ext/**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| external_includes = ["ext/**"]
++ app/ui/main.hlsl
+| #include "ext/core.hlsl"
+label same
+exit 0
+file app/ui/main.hlsl hlsl production lines 1 tokens 0
+  edge all external ext/core.hlsl at 1 0 hlsl-include FLAT
+
+== mount, core from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| [[layers.hlsl.mount]]
+| prefix = "/Engine"
+| root = "core"
++ core/part.hlsl
+| float part;
++ main.hlsl
+| #include "/Engine/part.hlsl"
+label same
+exit 0
+file core/part.hlsl hlsl production lines 1 tokens 3
+file main.hlsl hlsl production lines 1 tokens 0
+  import graph hlsl:workspace main.hlsl core/part.hlsl 1
+  edge all path core/part.hlsl at 1 0 hlsl-include FLAT
+
+== external file, core from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to_external = ["ext/**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| external_includes = ["ext/**"]
++ main.hlsl
+| #include "ext/core.hlsl"
+label same
+exit 0
+file main.hlsl hlsl production lines 1 tokens 0
+  edge all external ext/core.hlsl at 1 0 hlsl-include FLAT
+
+== mount, core/io from app
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| [[layers.hlsl.mount]]
+| prefix = "/Engine"
+| root = "core/io"
++ core/io/part.hlsl
+| float part;
++ app/main.hlsl
+| #include "/Engine/part.hlsl"
+label same
+exit 0
+file app/main.hlsl hlsl production lines 1 tokens 0
+  import graph hlsl:workspace app/main.hlsl core/io/part.hlsl 1
+  edge all path core/io/part.hlsl at 1 0 hlsl-include FLAT
+file core/io/part.hlsl hlsl production lines 1 tokens 3
+
+== external file, core/io from app
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to_external = ["ext/**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| external_includes = ["ext/**"]
++ app/main.hlsl
+| #include "ext/core/io.hlsl"
+label same
+exit 0
+file app/main.hlsl hlsl production lines 1 tokens 0
+  edge all external ext/core/io.hlsl at 1 0 hlsl-include FLAT
+
+== mount, core/io from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| [[layers.hlsl.mount]]
+| prefix = "/Engine"
+| root = "core/io"
++ core/io/part.hlsl
+| float part;
++ app/ui/main.hlsl
+| #include "/Engine/part.hlsl"
+label same
+exit 0
+file app/ui/main.hlsl hlsl production lines 1 tokens 0
+  import graph hlsl:workspace app/ui/main.hlsl core/io/part.hlsl 1
+  edge all path core/io/part.hlsl at 1 0 hlsl-include FLAT
+file core/io/part.hlsl hlsl production lines 1 tokens 3
+
+== external file, core/io from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to_external = ["ext/**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| external_includes = ["ext/**"]
++ app/ui/main.hlsl
+| #include "ext/core/io.hlsl"
+label same
+exit 0
+file app/ui/main.hlsl hlsl production lines 1 tokens 0
+  edge all external ext/core/io.hlsl at 1 0 hlsl-include FLAT
+
+== mount, core/io from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| [[layers.hlsl.mount]]
+| prefix = "/Engine"
+| root = "core/io"
++ core/io/part.hlsl
+| float part;
++ main.hlsl
+| #include "/Engine/part.hlsl"
+label same
+exit 0
+file core/io/part.hlsl hlsl production lines 1 tokens 3
+file main.hlsl hlsl production lines 1 tokens 0
+  import graph hlsl:workspace main.hlsl core/io/part.hlsl 1
+  edge all path core/io/part.hlsl at 1 0 hlsl-include FLAT
+
+== external file, core/io from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to_external = ["ext/**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| external_includes = ["ext/**"]
++ main.hlsl
+| #include "ext/core/io.hlsl"
+label same
+exit 0
+file main.hlsl hlsl production lines 1 tokens 0
+  edge all external ext/core/io.hlsl at 1 0 hlsl-include FLAT
+
+== mount, lib/deep/er from app
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| [[layers.hlsl.mount]]
+| prefix = "/Engine"
+| root = "lib/deep/er"
++ lib/deep/er/part.hlsl
+| float part;
++ app/main.hlsl
+| #include "/Engine/part.hlsl"
+label same
+exit 0
+file app/main.hlsl hlsl production lines 1 tokens 0
+  import graph hlsl:workspace app/main.hlsl lib/deep/er/part.hlsl 1
+  edge all path lib/deep/er/part.hlsl at 1 0 hlsl-include FLAT
+file lib/deep/er/part.hlsl hlsl production lines 1 tokens 3
+
+== external file, lib/deep/er from app
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to_external = ["ext/**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| external_includes = ["ext/**"]
++ app/main.hlsl
+| #include "ext/lib/deep/er.hlsl"
+label same
+exit 0
+file app/main.hlsl hlsl production lines 1 tokens 0
+  edge all external ext/lib/deep/er.hlsl at 1 0 hlsl-include FLAT
+
+== mount, lib/deep/er from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| [[layers.hlsl.mount]]
+| prefix = "/Engine"
+| root = "lib/deep/er"
++ lib/deep/er/part.hlsl
+| float part;
++ app/ui/main.hlsl
+| #include "/Engine/part.hlsl"
+label same
+exit 0
+file app/ui/main.hlsl hlsl production lines 1 tokens 0
+  import graph hlsl:workspace app/ui/main.hlsl lib/deep/er/part.hlsl 1
+  edge all path lib/deep/er/part.hlsl at 1 0 hlsl-include FLAT
+file lib/deep/er/part.hlsl hlsl production lines 1 tokens 3
+
+== external file, lib/deep/er from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to_external = ["ext/**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| external_includes = ["ext/**"]
++ app/ui/main.hlsl
+| #include "ext/lib/deep/er.hlsl"
+label same
+exit 0
+file app/ui/main.hlsl hlsl production lines 1 tokens 0
+  edge all external ext/lib/deep/er.hlsl at 1 0 hlsl-include FLAT
+
+== mount, lib/deep/er from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| [[layers.hlsl.mount]]
+| prefix = "/Engine"
+| root = "lib/deep/er"
++ lib/deep/er/part.hlsl
+| float part;
++ main.hlsl
+| #include "/Engine/part.hlsl"
+label same
+exit 0
+file lib/deep/er/part.hlsl hlsl production lines 1 tokens 3
+file main.hlsl hlsl production lines 1 tokens 0
+  import graph hlsl:workspace main.hlsl lib/deep/er/part.hlsl 1
+  edge all path lib/deep/er/part.hlsl at 1 0 hlsl-include FLAT
+
+== external file, lib/deep/er from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to_external = ["ext/**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+| external_includes = ["ext/**"]
++ main.hlsl
+| #include "ext/lib/deep/er.hlsl"
+label same
+exit 0
+file main.hlsl hlsl production lines 1 tokens 0
+  edge all external ext/lib/deep/er.hlsl at 1 0 hlsl-include FLAT

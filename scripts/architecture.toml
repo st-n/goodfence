@@ -1,0 +1,165 @@
+# Every Python path under src/goodfence must appear in exactly one rank.
+[ranks]
+00 = [
+    "__init__.py",
+    "agent/__init__.py",
+    "agent/hosts.py",
+    "agent/launch.py",
+    "agent/prepush_refs.py",
+    "cache_fields.py",
+    "config_values.py",
+    "git_diff_parse.py",
+    "git_records.py",
+    "langs/__init__.py",
+    "langs/_cargo_layout.py",
+    "langs/_cfamily_literals.py",
+    "model.py",
+    "review/__init__.py",
+    "review/contract.py",
+    "review/secrets.py",
+    "review/storage.py",
+    "source_io.py",
+    "terminal.py",
+    "yaml_subset.py",
+]
+01 = [
+    "agent/jsonsplice.py",
+    "agent/next_steps.py",
+    "blob_facts.py",
+    "cache_ir.py",
+    "clones.py",
+    "config_sections.py",
+    "cycles.py",
+    "engine_config.py",
+    "langs/_cfamily_lex.py",
+    "langs/_pwsh_lex.py",
+    "langs/_rust_syntax.py",
+    "langs/_script_common.py",
+    "langs/_shell_lex.py",
+    "layer_config.py",
+    "lockfile_config.py",
+    "script_config.py",
+    "suppressions.py",
+]
+02 = [
+    "config.py",
+    "gate_workflow_facts.py",
+    "langs/_cpp_scan.py",
+    "langs/_kotlin_expr.py",
+    "langs/_pwsh_gate.py",
+    "langs/_shell_gate.py",
+    "layer_match.py",
+    "lease.py",
+    "lockfile_cargo.py",
+]
+03 = [
+    "gate_slices.py",
+    "git_io.py",
+    "langs/_cfamily_expr.py",
+    "langs/_manifests.py",
+    "langs/_wgsl_ops.py",
+    "policy_layers.py",
+    "script_ratchet.py",
+]
+04 = [
+    "agent/safeio.py",
+    "cache_store.py",
+    "langs/_cfamily.py",
+    "langs/_csharp_layers.py",
+    "langs/_csharp_ops.py",
+    "langs/_include_layers.py",
+    "langs/_jsts_resolve.py",
+    "langs/_python_layers.py",
+    "langs/_rust_layers.py",
+    "langs/_unity_index.py",
+    "langs/_wgsl_layers.py",
+    "lease_git.py",
+    "lockfile_snapshot.py",
+]
+05 = [
+    "agent/drift.py",
+    "agent/session_state.py",
+    "baseline.py",
+    "langs/cpp.py",
+    "langs/csharp.py",
+    "langs/jsts.py",
+    "langs/mobile.py",
+    "langs/pwsh.py",
+    "langs/python.py",
+    "langs/rust.py",
+    "langs/shaders.py",
+    "langs/shell.py",
+    "waivers.py",
+]
+06 = [
+    "agent/hostcfg.py",
+    "cli_parser.py",
+    "compression_streams.py",
+    "gate_configs.py",
+    "langs/_cpp_resolve.py",
+    "langs/_engine_scan.py",
+    "layers.py",
+    "policy_paths.py",
+    "ratchet.py",
+    "upgrade.py",
+    "verdict_contract.py",
+]
+07 = [
+    "compdb.py",
+    "compression.py",
+    "langs/registry.py",
+    "sarif.py",
+    "test_integrity.py",
+]
+08 = [
+    "agent/doctor.py",
+    "agent/skills.py",
+    "policy_diff.py",
+    "review/pack.py",
+    "ue.py",
+]
+09 = [
+    "agent/setup.py",
+    "bug_report.py",
+    "impact.py",
+    "policy_changes.py",
+    "policy_eval.py",
+    "policy_pins.py",
+    "policy_rename.py",
+    "review/offline.py",
+]
+10 = [
+    "import_session.py",
+    "policy.py",
+]
+11 = [
+    "bootstrap.py",
+    "cpp_import.py",
+    "facts.py",
+    "unity_import.py",
+]
+12 = [
+    "agent/attach.py",
+]
+13 = [
+    "agent/hook.py",
+    "agent/prepush.py",
+    "cli_full.py",
+]
+14 = [
+    "cli.py",
+]
+15 = [
+    "__main__.py",
+]
+
+[test_suites]
+G0 = "tests/ng/G0"
+O = "tests/ng/O"
+
+[defense]
+gf-separate-agent-langs = ["src/goodfence/agent/**", "src/goodfence/langs/**"]
+gf-separate-langs-agent = ["src/goodfence/langs/**", "src/goodfence/agent/**"]
+gf-separate-langs-cli = ["src/goodfence/langs/**", "src/goodfence/cli*.py"]
+gf-separate-langs-policy = ["src/goodfence/langs/**", "src/goodfence/policy*.py"]
+gf-separate-langs-ratchet = ["src/goodfence/langs/**", "src/goodfence/ratchet.py"]

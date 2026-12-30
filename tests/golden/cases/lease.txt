@@ -1,0 +1,1516 @@
+== double dash lease check and check abbrev parity
+source: v0.18.0
+-- commit 1: main
++ src/a.py
+| x = 1
+-- HEAD main
+-- outside
++ ext/lease.toml
+| schema = 1
+| base = "{commit-1}"
+| allow_globs = ['src/**']
+-- run check --leas {T}/ext/lease.toml --json --as-of 2026-12-23
+label same
+# goodfence check: error: unrecognized arguments: --leas
+exit 2 (arguments)
+
+== bootstrap suppresses success notice on lease failure
+source: v0.18.0
+-- commit 1: main
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: boot
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD boot
+-- outside
++ ext/lease.toml
+| schema = 1
+| base = "{commit-1}"
+| allow_globs = ["src/**"]
+-- run check --json --ci --target main --as-of 2026-12-13 --lease {T}/ext/lease.toml
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-bootstrap-inconsistent .goodfence/baseline.toml:1 cycles
+# v0.18.0: HARD FAIL goodfence-bootstrap-inconsistent .goodfence/baseline.toml:1 suppressions
+# v0.18.0: HARD FAIL goodfence-lease-out-of-scope .goodfence/baseline.toml:1 task-scope
+exit 1
+HARD FAIL goodfence-lease-out-of-scope .goodfence/config.toml:1 task-scope
+
+== early returns preserve independent findings
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: alias
++ .Goodfence/config.toml
+| schema = 1
+-- HEAD alias
+-- worktree
+- .Goodfence/config.toml
+-- outside
++ ext/l1.toml
+| schema = 1
+| base = "{commit-1}"
+| allow_globs = ["src/**"]
+-- run check --json --ci --target main --as-of 2026-12-13 --lease {T}/ext/l1.toml
+label todo: lease
+exit 1
+HARD FAIL goodfence-lease-invalid .goodfence/baseline.toml:1 task-scope
+HARD FAIL goodfence-lease-out-of-scope .Goodfence/config.toml:1 task-scope
+HARD FAIL goodfence-policy-alias .Goodfence/config.toml:1 .Goodfence
+
+== early returns preserve independent findings, state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- HEAD main
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 900
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- inside .git
+-- outside
++ ext/l2.toml
+| schema = 1
+| base = "{commit-1}"
+| allow_globs = ["src/**"]
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --target main --as-of 2026-12-13 --lease {T}/ext/l2.toml
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-policy-drift .goodfence/config.toml:1 .goodfence/config.toml
+exit 1
+HARD FAIL goodfence-lease-out-of-scope .goodfence/config.toml:1 task-scope
+
+== early returns preserve independent findings, state 3
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: broken-lock
++ Cargo.lock
+| version = 3
+-- HEAD broken-lock
+-- outside
++ ext/l3.toml
+| schema = 1
+| base = "{commit-1}"
+| allow_globs = ["src/**"]
+-- run check --json --ci --target main --as-of 2026-12-13 --lease {T}/ext/l3.toml
+label todo: lease
+exit 1
+HARD FAIL goodfence-lease-out-of-scope Cargo.lock:1 task-scope
+HARD FAIL goodfence-lockfile-unsupported-version Cargo.lock:1 Cargo.lock
+
+== cross feature orthogonality and single ci diff
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: edge
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0", "other 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+-- HEAD edge
+-- outside
++ ext/l21.toml
+| schema = 1
+| base = "{commit-1}"
+| allow_globs = ["Cargo.lock"]
+-- run check --json --ci --target main --as-of 2026-12-13 --lease {T}/ext/l21.toml
+label same
+exit 1
+HARD FAIL goodfence-lockfile-dep-added Cargo.lock:1 app@0.1.0 (path)
+
+== cross feature orthogonality and single ci diff, state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: bump
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.1.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.1.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+-- HEAD bump
+-- outside
++ ext/l22.toml
+| schema = 1
+| base = "{commit-1}"
+| allow_globs = ["src/**"]
+-- run check --json --ci --target main --as-of 2026-12-13 --lease {T}/ext/l22.toml
+label same
+exit 1
+HARD FAIL goodfence-lease-out-of-scope Cargo.lock:1 task-scope
+
+== cross feature orthogonality and single ci diff, state 3
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: topic
++ src/app.py
+| def run():
+|     return 2
+-- HEAD topic
+-- worktree
++ src/extra.py
+| x = 1
+-- outside
++ ext/l27.toml
+| schema = 1
+| base = "{commit-2}"
+| allow_globs = ["src/extra.py"]
+-- run check --json --target main --as-of 2026-12-13 --lease {T}/ext/l27.toml
+label same
+exit 0
+
+== cargo only config change preserves structural scan reuse (False)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: tighten-cargo
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ src/app.py
+| def run():
+|     return 7
+-- HEAD tighten-cargo
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+exit 0
+
+== cargo only config change preserves structural scan reuse (True)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "no-self"
+| langs = ["python"]
+| from = ["src/a/**"]
+| to = ["src/b/**"]
+| reason = "sep"
+|
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: tighten-cargo
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+|
+| [[layers.forbid]]
+| id = "no-self"
+| langs = ["python"]
+| from = ["src/a/**"]
+| to = ["src/b/**"]
+| reason = "sep"
+|
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ src/app.py
+| def run():
+|     return 7
+-- HEAD tighten-cargo
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+exit 0
+
+== disabled feature parity and zero cargo parses
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- HEAD main
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+exit 0
+
+== integrated json sarif text and cli parser guards
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: both-fail
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0", "other 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/denied.py
+| x = 1
+-- HEAD both-fail
+-- outside
++ ext/lease.toml
+| schema = 1
+| base = "{commit-1}"
+| allow_globs = ["src/**"]
+| deny_globs = ["src/denied.py"]
+-- run check --ci --target main --lease {T}/ext/lease.toml --format json --output {T}/ext/report.json --as-of 2026-12-23
+label same
+exit 1
+report written
+HARD FAIL goodfence-lease-out-of-scope Cargo.lock:1 task-scope
+HARD FAIL goodfence-lease-out-of-scope src/denied.py:1 task-scope
+HARD FAIL goodfence-lockfile-dep-added Cargo.lock:1 app@0.1.0 (path)
+-- run check --ci --target main --lease {T}/ext/lease.toml --format sarif --output {T}/ext/report.sarif --as-of 2026-12-23
+label same
+exit 1
+report written
+error goodfence-lease-out-of-scope Cargo.lock:1
+error goodfence-lease-out-of-scope src/denied.py:1
+error goodfence-lockfile-dep-added Cargo.lock:1
+-- run check --ci --target main --lease {T}/ext/lease.toml --json --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-lease-out-of-scope Cargo.lock:1 task-scope
+HARD FAIL goodfence-lease-out-of-scope src/denied.py:1 task-scope
+HARD FAIL goodfence-lockfile-dep-added Cargo.lock:1 app@0.1.0 (path)
+
+== output custody on every exit path
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- HEAD main
+-- outside
++ ext/lease.toml
+| schema = 1
+| base = "{commit-1}"
+| allow_globs = ["src/**"]
+-- run check --lease {T}/ext/lease.toml --output {T}/ext/lease.toml --as-of not-a-date --json
+label same
+# ERROR: cannot verify lease or report destination
+exit 2 (lease or place of the report)
+no report
+-- run check --lease {T}/ext/lease.toml --output {T}/ext/lease.toml --json --format sarif --as-of 2026-12-23
+label same
+# ERROR: cannot verify lease or report destination
+exit 2 (lease or place of the report)
+no report
+
+== output custody on every exit path, state 2
+source: v0.18.0
+-- commit 1: main, sib
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- HEAD main
+-- inside .git
++ worktrees/sibling_wt/HEAD
+| ref: refs/heads/sib
++ worktrees/sibling_wt/ORIG_HEAD
+| {commit-1}
++ worktrees/sibling_wt/commondir
+| ../..
++ worktrees/sibling_wt/gitdir
+| {T}/sibling_wt/.git
++ worktrees/sibling_wt/index [hex]
+| 4449524300000002000000046b2c66512047c34b6b2c66512047c34b0001030107044f72000081a4000003e9000003e9
+| 000000674f754b3ea800c0bf6fc5c9fce368b1b0bb0912e400182e676f6f6466656e63652f626173656c696e652e746f
+| 6d6c00006b2c6651204ab3d66b2c6651204ab3d60001030107044f74000081a4000003e9000003e9000001e3279f9ef0
+| 4bcccaf8bb30e90aa43dfa114c18bd2200162e676f6f6466656e63652f636f6e6669672e746f6d6c000000006b2c6651
+| 204ab3d66b2c6651204ab3d60001030107044f76000081a4000003e9000003e9000001cd48c3aaf88f54c01ae2165aa4
+| ea7d2af96c441126000a436172676f2e6c6f636b00000000000000006b2c6651204ab3d66b2c6651204ab3d600010301
+| 07044f78000081a4000003e9000003e900000018af4e657e1b7554bb166a9d897372f64b3875eade000a7372632f6170
+| 702e707900000000000000005452454500000058003420320a8ecb028f62d4b6d07ce9a9490fa08e54d53bada8737263
+| 003120300abb831998139831647af9945d1142fa1bb0d7ed702e676f6f6466656e6365003220300ab0896fca7d50f982
+| 9cd7e976b283c1b31842dd7d7e11743a184b3a389247de39118e63677f223116
+-- outside
++ ext/lease.toml
+| schema = 1
+| base = "{commit-1}"
+| allow_globs = ["src/**"]
+-- run check --lease {T}/ext/lease.toml --output {T}/repo/report.json --json --as-of 2026-12-23
+label same
+# ERROR: cannot verify lease or report destination
+exit 2 (lease or place of the report)
+no report
+-- run check --lease {T}/ext/lease.toml --output {T}/sibling_wt/report.json --json --as-of 2026-12-23
+label same
+# ERROR: cannot verify lease or report destination
+exit 2 (lease or place of the report)
+no report
+-- run check --target main --lease {T}/ext/lease.toml --json --as-of 2026-12-23
+label same
+exit 1
+HARD FAIL goodfence-lease-invalid .:1 task-scope
+
+== output custody on every exit path, state 3
+source: v0.18.0
+-- commit 1: main, sib
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- HEAD main
+-- inside .git
++ worktrees/sibling_wt/HEAD
+| ref: refs/heads/sib
++ worktrees/sibling_wt/ORIG_HEAD
+| {commit-1}
++ worktrees/sibling_wt/commondir
+| ../..
++ worktrees/sibling_wt/gitdir
+| {T}/sibling_wt/.git
++ worktrees/sibling_wt/index [hex]
+| 4449524300000002000000046b2c66512047c34b6b2c66512047c34b0001030107044f72000081a4000003e9000003e9
+| 000000674f754b3ea800c0bf6fc5c9fce368b1b0bb0912e400182e676f6f6466656e63652f626173656c696e652e746f
+| 6d6c00006b2c6651204ab3d66b2c6651204ab3d60001030107044f74000081a4000003e9000003e9000001e3279f9ef0
+| 4bcccaf8bb30e90aa43dfa114c18bd2200162e676f6f6466656e63652f636f6e6669672e746f6d6c000000006b2c6651
+| 204ab3d66b2c6651204ab3d60001030107044f76000081a4000003e9000003e9000001cd48c3aaf88f54c01ae2165aa4
+| ea7d2af96c441126000a436172676f2e6c6f636b00000000000000006b2c6651204ab3d66b2c6651204ab3d600010301
+| 07044f78000081a4000003e9000003e900000018af4e657e1b7554bb166a9d897372f64b3875eade000a7372632f6170
+| 702e707900000000000000005452454500000058003420320a8ecb028f62d4b6d07ce9a9490fa08e54d53bada8737263
+| 003120300abb831998139831647af9945d1142fa1bb0d7ed702e676f6f6466656e6365003220300ab0896fca7d50f982
+| 9cd7e976b283c1b31842dd7d7e11743a184b3a389247de39118e63677f223116
+-- outside
++ ext/existing.json
+| original
++ ext/lease.toml
+| schema = 1
+| base = "{commit-1}"
+| allow_globs = ["src/**"]
+-- run check --target main --lease {T}/ext/lease.toml --output {T}/ext/existing.json --json --as-of 2026-12-23
+label same
+# ERROR: cannot verify lease or report destination
+exit 2 (lease or place of the report)
+no report
+
+== output custody on every exit path, state 4
+source: v0.18.0
+-- commit 1: main, sib
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- HEAD main
+-- inside .git
++ worktrees/sibling_wt/HEAD
+| ref: refs/heads/sib
++ worktrees/sibling_wt/ORIG_HEAD
+| {commit-1}
++ worktrees/sibling_wt/commondir
+| ../..
++ worktrees/sibling_wt/gitdir
+| {T}/sibling_wt/.git
++ worktrees/sibling_wt/index [hex]
+| 4449524300000002000000046b2c66512047c34b6b2c66512047c34b0001030107044f72000081a4000003e9000003e9
+| 000000674f754b3ea800c0bf6fc5c9fce368b1b0bb0912e400182e676f6f6466656e63652f626173656c696e652e746f
+| 6d6c00006b2c6651204ab3d66b2c6651204ab3d60001030107044f74000081a4000003e9000003e9000001e3279f9ef0
+| 4bcccaf8bb30e90aa43dfa114c18bd2200162e676f6f6466656e63652f636f6e6669672e746f6d6c000000006b2c6651
+| 204ab3d66b2c6651204ab3d60001030107044f76000081a4000003e9000003e9000001cd48c3aaf88f54c01ae2165aa4
+| ea7d2af96c441126000a436172676f2e6c6f636b00000000000000006b2c6651204ab3d66b2c6651204ab3d600010301
+| 07044f78000081a4000003e9000003e900000018af4e657e1b7554bb166a9d897372f64b3875eade000a7372632f6170
+| 702e707900000000000000005452454500000058003420320a8ecb028f62d4b6d07ce9a9490fa08e54d53bada8737263
+| 003120300abb831998139831647af9945d1142fa1bb0d7ed702e676f6f6466656e6365003220300ab0896fca7d50f982
+| 9cd7e976b283c1b31842dd7d7e11743a184b3a389247de39118e63677f223116
+-- outside
++ ext/existing.json
+| swapped-by-attacker
++ ext/lease.toml
+| schema = 1
+| base = "{commit-1}"
+| allow_globs = ["src/**"]
+-- run check --target main --lease {T}/ext/lease.toml --output {T}/ext/existing.json --json --as-of 2026-12-23
+label same
+# ERROR: cannot verify lease or report destination
+exit 2 (lease or place of the report)
+no report
+
+== output custody on every exit path, state 5
+source: v0.18.0
+-- commit 1: main, sib
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- HEAD main
+-- inside .git
++ worktrees/sibling_wt/HEAD
+| ref: refs/heads/sib
++ worktrees/sibling_wt/ORIG_HEAD
+| {commit-1}
++ worktrees/sibling_wt/commondir
+| ../..
++ worktrees/sibling_wt/gitdir
+| {T}/sibling_wt/.git
++ worktrees/sibling_wt/index [hex]
+| 4449524300000002000000046b2c66512047c34b6b2c66512047c34b0001030107044f72000081a4000003e9000003e9
+| 000000674f754b3ea800c0bf6fc5c9fce368b1b0bb0912e400182e676f6f6466656e63652f626173656c696e652e746f
+| 6d6c00006b2c6651204ab3d66b2c6651204ab3d60001030107044f74000081a4000003e9000003e9000001e3279f9ef0
+| 4bcccaf8bb30e90aa43dfa114c18bd2200162e676f6f6466656e63652f636f6e6669672e746f6d6c000000006b2c6651
+| 204ab3d66b2c6651204ab3d60001030107044f76000081a4000003e9000003e9000001cd48c3aaf88f54c01ae2165aa4
+| ea7d2af96c441126000a436172676f2e6c6f636b00000000000000006b2c6651204ab3d66b2c6651204ab3d600010301
+| 07044f78000081a4000003e9000003e900000018af4e657e1b7554bb166a9d897372f64b3875eade000a7372632f6170
+| 702e707900000000000000005452454500000058003420320a8ecb028f62d4b6d07ce9a9490fa08e54d53bada8737263
+| 003120300abb831998139831647af9945d1142fa1bb0d7ed702e676f6f6466656e6365003220300ab0896fca7d50f982
+| 9cd7e976b283c1b31842dd7d7e11743a184b3a389247de39118e63677f223116
+-- outside
++ ext/bad_schema.toml
+| schema = 99
+| base = "HEAD"
+| allow_globs = ["src/**"]
+-- run check --target main --lease {T}/ext/bad_schema.toml --output {T}/ext/invalid_report.json --json --as-of 2026-12-23
+label same
+# ERROR: cannot verify lease or report destination
+exit 2 (lease or place of the report)
+no report
+
+== output custody on every exit path, state 6
+source: v0.18.0
+-- commit 1: main, sib
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- HEAD main
+-- inside .git
++ worktrees/sibling_wt/HEAD
+| ref: refs/heads/sib
++ worktrees/sibling_wt/ORIG_HEAD
+| {commit-1}
++ worktrees/sibling_wt/commondir
+| ../..
++ worktrees/sibling_wt/gitdir
+| {T}/sibling_wt/.git
++ worktrees/sibling_wt/index [hex]
+| 4449524300000002000000046b2c66512047c34b6b2c66512047c34b0001030107044f72000081a4000003e9000003e9
+| 000000674f754b3ea800c0bf6fc5c9fce368b1b0bb0912e400182e676f6f6466656e63652f626173656c696e652e746f
+| 6d6c00006b2c6651204ab3d66b2c6651204ab3d60001030107044f74000081a4000003e9000003e9000001e3279f9ef0
+| 4bcccaf8bb30e90aa43dfa114c18bd2200162e676f6f6466656e63652f636f6e6669672e746f6d6c000000006b2c6651
+| 204ab3d66b2c6651204ab3d60001030107044f76000081a4000003e9000003e9000001cd48c3aaf88f54c01ae2165aa4
+| ea7d2af96c441126000a436172676f2e6c6f636b00000000000000006b2c6651204ab3d66b2c6651204ab3d600010301
+| 07044f78000081a4000003e9000003e900000018af4e657e1b7554bb166a9d897372f64b3875eade000a7372632f6170
+| 702e707900000000000000005452454500000058003420320a8ecb028f62d4b6d07ce9a9490fa08e54d53bada8737263
+| 003120300abb831998139831647af9945d1142fa1bb0d7ed702e676f6f6466656e6365003220300ab0896fca7d50f982
+| 9cd7e976b283c1b31842dd7d7e11743a184b3a389247de39118e63677f223116
+-- outside
++ ext/lease.toml
+| schema = 1
+| base = "{commit-1}"
+| allow_globs = ["**"]
++ ext/untouched.json
+| keep
+-- run check --target main --lease {T}/ext/lease.toml --output {T}/ext/untouched.json --json --as-of 2026-12-23
+label same
+# ERROR: cannot verify lease or report destination
+exit 2 (lease or place of the report)
+no report
+
+== nongit lease nonutf8 serialization and standalone parity
+source: v0.18.0
+-- no repository
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ app.py
+| x = 1
+-- outside
++ ext/lease.toml
+| schema = 1
+| base = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+| allow_globs = ["**"]
+-- run check --lease {T}/ext/lease.toml --json --as-of 2026-12-23
+label todo: lease
+exit 1
+HARD FAIL goodfence-lease-invalid .:1 task-scope
+HARD FAIL goodfence-policy-mixed .github/workflows/ci.yml:1 protected-path
+HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+HARD FAIL goodfence-policy-mixed export/INVENTORY.txt:1 protected-path
+HARD FAIL goodfence-policy-mixed pyproject.toml:1 linter-config-slice
+
+== deterministic verdict across hash seeds and record order
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: det
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0", "other 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+-- HEAD det
+-- outside
++ ext/da.toml
+| schema = 1
+| base = "{commit-1}"
+| allow_globs = ["src/**"]
+-- run check --ci --target main --lease {T}/ext/da.toml --format sarif --as-of 2026-12-23
+label same
+exit 1
+error goodfence-lease-out-of-scope Cargo.lock:1
+error goodfence-lockfile-dep-added Cargo.lock:1
+
+== deterministic verdict across hash seeds and record order, state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: det
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["other 1.0.0", "dep 1.0.0"]
+-- HEAD det
+-- outside
++ ext/db.toml
+| schema = 1
+| base = "{commit-1}"
+| allow_globs = ["src/**"]
+-- run check --ci --target main --lease {T}/ext/db.toml --format sarif --as-of 2026-12-23
+label same
+exit 1
+error goodfence-lease-out-of-scope Cargo.lock:1
+error goodfence-lockfile-dep-added Cargo.lock:1
+
+== integration mutant kills
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep 1.0.0"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "other"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: alias
++ .Goodfence/config.toml
+| schema = 1
+-- HEAD alias
+-- worktree
+- .Goodfence/config.toml
+-- outside
++ ext/lease.toml
+| schema = 1
+| base = "{commit-1}"
+| allow_globs = ["src/**"]
+-- run check --json --ci --target main --as-of 2026-12-13 --lease {T}/ext/lease.toml
+label todo: lease
+exit 1
+HARD FAIL goodfence-lease-invalid .goodfence/baseline.toml:1 task-scope
+HARD FAIL goodfence-lease-out-of-scope .Goodfence/config.toml:1 task-scope
+HARD FAIL goodfence-policy-alias .Goodfence/config.toml:1 .Goodfence

@@ -1,0 +1,656 @@
+# Imports of jsts that lead to a file, and the language itself opens the same one. Recorded from v0.18.0.
+# No case looks up the same thing as another one.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["jsts"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["jsts"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+
+== alias in tsconfig.json, export, core from app
++ core/part.ts
+| export const run = 1;
++ app/main.ts
+| export * from "@part/part";
++ tsconfig.json
+| {"compilerOptions": {"paths": {"@part/*": ["./core/*"]}}}
+label same
+exit 0
+file app/main.ts jsts production lines 1 tokens 5
+  edge all path core/part.ts at 1 0 js-export value
+file core/part.ts jsts production lines 1 tokens 6
+
+== base folder, export, core from app
++ core/part.ts
+| export const run = 1;
++ app/main.ts
+| export * from "core/part";
++ tsconfig.json
+| {"compilerOptions": {"baseUrl": "."}}
+label same
+exit 0
+file app/main.ts jsts production lines 1 tokens 5
+  edge all path core/part.ts at 1 0 js-export value
+file core/part.ts jsts production lines 1 tokens 6
+
+== package imports, export, core from app
++ core/part.ts
+| export const run = 1;
++ app/main.ts
+| export * from "#part";
++ package.json
+| {"name": "root", "imports": {"#part": "./core/part.ts"}}
+label same
+exit 0
+file app/main.ts jsts production lines 1 tokens 5
+  edge all path core/part.ts at 1 0 js-export value
+file core/part.ts jsts production lines 1 tokens 6
+
+== package imports, require, core from app
++ core/part.ts
+| export const run = 1;
++ app/main.ts
+| const a = require("#part");
++ package.json
+| {"name": "root", "imports": {"#part": "./core/part.ts"}}
+label same
+exit 0
+file app/main.ts jsts production lines 1 tokens 8
+  edge all path core/part.ts at 1 10 js-load require
+file core/part.ts jsts production lines 1 tokens 6
+
+== alias in tsconfig.json, load, core from app
++ core/part.ts
+| export const run = 1;
++ app/main.ts
+| const a = import("@part/part");
++ tsconfig.json
+| {"compilerOptions": {"paths": {"@part/*": ["./core/*"]}}}
+label same
+exit 0
+file app/main.ts jsts production lines 1 tokens 8
+  edge all path core/part.ts at 1 10 js-load import
+file core/part.ts jsts production lines 1 tokens 6
+
+== base folder, load, core from app
++ core/part.ts
+| export const run = 1;
++ app/main.ts
+| const a = import("core/part");
++ tsconfig.json
+| {"compilerOptions": {"baseUrl": "."}}
+label same
+exit 0
+file app/main.ts jsts production lines 1 tokens 8
+  edge all path core/part.ts at 1 10 js-load import
+file core/part.ts jsts production lines 1 tokens 6
+
+== package imports, load, core from app
++ core/part.ts
+| export const run = 1;
++ app/main.ts
+| const a = import("#part");
++ package.json
+| {"name": "root", "imports": {"#part": "./core/part.ts"}}
+label same
+exit 0
+file app/main.ts jsts production lines 1 tokens 8
+  edge all path core/part.ts at 1 10 js-load import
+file core/part.ts jsts production lines 1 tokens 6
+
+== inherited settings, load, core from app
++ core/part.ts
+| export const run = 1;
++ app/main.ts
+| const a = import("@part/part");
++ base.json
+| {"compilerOptions": {"paths": {"@part/*": ["./core/*"]}}}
++ tsconfig.json
+| {"extends": "./base.json"}
+label same
+exit 0
+file app/main.ts jsts production lines 1 tokens 8
+  edge all path core/part.ts at 1 10 js-load import
+file core/part.ts jsts production lines 1 tokens 6
+
+== alias in tsconfig.json, import, core from app/ui
++ core/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| import { run } from "@part/part";
++ tsconfig.json
+| {"compilerOptions": {"paths": {"@part/*": ["./core/*"]}}}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 7
+  edge all path core/part.ts at 1 0 js-import value
+file core/part.ts jsts production lines 1 tokens 6
+
+== base folder, import, core from app/ui
++ core/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| import { run } from "core/part";
++ tsconfig.json
+| {"compilerOptions": {"baseUrl": "."}}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 7
+  edge all path core/part.ts at 1 0 js-import value
+file core/part.ts jsts production lines 1 tokens 6
+
+== package imports, import, core from app/ui
++ core/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| import { run } from "#part";
++ package.json
+| {"name": "root", "imports": {"#part": "./core/part.ts"}}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 7
+  edge all path core/part.ts at 1 0 js-import value
+file core/part.ts jsts production lines 1 tokens 6
+
+== inherited settings, import, core from app/ui
++ core/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| import { run } from "@part/part";
++ base.json
+| {"compilerOptions": {"paths": {"@part/*": ["./core/*"]}}}
++ tsconfig.json
+| {"extends": "./base.json"}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 7
+  edge all path core/part.ts at 1 0 js-import value
+file core/part.ts jsts production lines 1 tokens 6
+
+== alias in tsconfig.json, import, core from .
++ core/part.ts
+| export const run = 1;
++ main.ts
+| import { run } from "@part/part";
++ tsconfig.json
+| {"compilerOptions": {"paths": {"@part/*": ["./core/*"]}}}
+label same
+exit 0
+file core/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 7
+  edge all path core/part.ts at 1 0 js-import value
+
+== base folder, import, core from .
++ core/part.ts
+| export const run = 1;
++ main.ts
+| import { run } from "core/part";
++ tsconfig.json
+| {"compilerOptions": {"baseUrl": "."}}
+label same
+exit 0
+file core/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 7
+  edge all path core/part.ts at 1 0 js-import value
+
+== package imports, import, core from .
++ core/part.ts
+| export const run = 1;
++ main.ts
+| import { run } from "#part";
++ package.json
+| {"name": "root", "imports": {"#part": "./core/part.ts"}}
+label same
+exit 0
+file core/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 7
+  edge all path core/part.ts at 1 0 js-import value
+
+== inherited settings, import, core from .
++ core/part.ts
+| export const run = 1;
++ main.ts
+| import { run } from "@part/part";
++ base.json
+| {"compilerOptions": {"paths": {"@part/*": ["./core/*"]}}}
++ tsconfig.json
+| {"extends": "./base.json"}
+label same
+exit 0
+file core/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 7
+  edge all path core/part.ts at 1 0 js-import value
+
+== alias in tsconfig.json, import, core/io from app/ui
++ core/io/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| import { run } from "@part/part";
++ tsconfig.json
+| {"compilerOptions": {"paths": {"@part/*": ["./core/io/*"]}}}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 7
+  edge all path core/io/part.ts at 1 0 js-import value
+file core/io/part.ts jsts production lines 1 tokens 6
+
+== base folder, import, core/io from app/ui
++ core/io/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| import { run } from "core/io/part";
++ tsconfig.json
+| {"compilerOptions": {"baseUrl": "."}}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 7
+  edge all path core/io/part.ts at 1 0 js-import value
+file core/io/part.ts jsts production lines 1 tokens 6
+
+== package imports, import, core/io from app/ui
++ core/io/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| import { run } from "#part";
++ package.json
+| {"name": "root", "imports": {"#part": "./core/io/part.ts"}}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 7
+  edge all path core/io/part.ts at 1 0 js-import value
+file core/io/part.ts jsts production lines 1 tokens 6
+
+== inherited settings, import, core/io from app/ui
++ core/io/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| import { run } from "@part/part";
++ base.json
+| {"compilerOptions": {"paths": {"@part/*": ["./core/io/*"]}}}
++ tsconfig.json
+| {"extends": "./base.json"}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 7
+  edge all path core/io/part.ts at 1 0 js-import value
+file core/io/part.ts jsts production lines 1 tokens 6
+
+== alias in tsconfig.json, export, core/io from app/ui
++ core/io/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| export * from "@part/part";
++ tsconfig.json
+| {"compilerOptions": {"paths": {"@part/*": ["./core/io/*"]}}}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 5
+  edge all path core/io/part.ts at 1 0 js-export value
+file core/io/part.ts jsts production lines 1 tokens 6
+
+== base folder, export, core/io from app/ui
++ core/io/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| export * from "core/io/part";
++ tsconfig.json
+| {"compilerOptions": {"baseUrl": "."}}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 5
+  edge all path core/io/part.ts at 1 0 js-export value
+file core/io/part.ts jsts production lines 1 tokens 6
+
+== package imports, export, core/io from app/ui
++ core/io/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| export * from "#part";
++ package.json
+| {"name": "root", "imports": {"#part": "./core/io/part.ts"}}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 5
+  edge all path core/io/part.ts at 1 0 js-export value
+file core/io/part.ts jsts production lines 1 tokens 6
+
+== package imports, require, core/io from app/ui
++ core/io/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| const a = require("#part");
++ package.json
+| {"name": "root", "imports": {"#part": "./core/io/part.ts"}}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 8
+  edge all path core/io/part.ts at 1 10 js-load require
+file core/io/part.ts jsts production lines 1 tokens 6
+
+== alias in tsconfig.json, load, core/io from app/ui
++ core/io/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| const a = import("@part/part");
++ tsconfig.json
+| {"compilerOptions": {"paths": {"@part/*": ["./core/io/*"]}}}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 8
+  edge all path core/io/part.ts at 1 10 js-load import
+file core/io/part.ts jsts production lines 1 tokens 6
+
+== base folder, load, core/io from app/ui
++ core/io/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| const a = import("core/io/part");
++ tsconfig.json
+| {"compilerOptions": {"baseUrl": "."}}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 8
+  edge all path core/io/part.ts at 1 10 js-load import
+file core/io/part.ts jsts production lines 1 tokens 6
+
+== package imports, load, core/io from app/ui
++ core/io/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| const a = import("#part");
++ package.json
+| {"name": "root", "imports": {"#part": "./core/io/part.ts"}}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 8
+  edge all path core/io/part.ts at 1 10 js-load import
+file core/io/part.ts jsts production lines 1 tokens 6
+
+== inherited settings, load, core/io from app/ui
++ core/io/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| const a = import("@part/part");
++ base.json
+| {"compilerOptions": {"paths": {"@part/*": ["./core/io/*"]}}}
++ tsconfig.json
+| {"extends": "./base.json"}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 8
+  edge all path core/io/part.ts at 1 10 js-load import
+file core/io/part.ts jsts production lines 1 tokens 6
+
+== alias in tsconfig.json, import, core/io from .
++ core/io/part.ts
+| export const run = 1;
++ main.ts
+| import { run } from "@part/part";
++ tsconfig.json
+| {"compilerOptions": {"paths": {"@part/*": ["./core/io/*"]}}}
+label same
+exit 0
+file core/io/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 7
+  edge all path core/io/part.ts at 1 0 js-import value
+
+== base folder, import, core/io from .
++ core/io/part.ts
+| export const run = 1;
++ main.ts
+| import { run } from "core/io/part";
++ tsconfig.json
+| {"compilerOptions": {"baseUrl": "."}}
+label same
+exit 0
+file core/io/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 7
+  edge all path core/io/part.ts at 1 0 js-import value
+
+== package imports, import, core/io from .
++ core/io/part.ts
+| export const run = 1;
++ main.ts
+| import { run } from "#part";
++ package.json
+| {"name": "root", "imports": {"#part": "./core/io/part.ts"}}
+label same
+exit 0
+file core/io/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 7
+  edge all path core/io/part.ts at 1 0 js-import value
+
+== inherited settings, import, core/io from .
++ core/io/part.ts
+| export const run = 1;
++ main.ts
+| import { run } from "@part/part";
++ base.json
+| {"compilerOptions": {"paths": {"@part/*": ["./core/io/*"]}}}
++ tsconfig.json
+| {"extends": "./base.json"}
+label same
+exit 0
+file core/io/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 7
+  edge all path core/io/part.ts at 1 0 js-import value
+
+== alias in tsconfig.json, import, lib/deep/er from app/ui
++ lib/deep/er/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| import { run } from "@part/part";
++ tsconfig.json
+| {"compilerOptions": {"paths": {"@part/*": ["./lib/deep/er/*"]}}}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 7
+  edge all path lib/deep/er/part.ts at 1 0 js-import value
+file lib/deep/er/part.ts jsts production lines 1 tokens 6
+
+== base folder, import, lib/deep/er from app/ui
++ lib/deep/er/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| import { run } from "lib/deep/er/part";
++ tsconfig.json
+| {"compilerOptions": {"baseUrl": "."}}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 7
+  edge all path lib/deep/er/part.ts at 1 0 js-import value
+file lib/deep/er/part.ts jsts production lines 1 tokens 6
+
+== package imports, import, lib/deep/er from app/ui
++ lib/deep/er/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| import { run } from "#part";
++ package.json
+| {"name": "root", "imports": {"#part": "./lib/deep/er/part.ts"}}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 7
+  edge all path lib/deep/er/part.ts at 1 0 js-import value
+file lib/deep/er/part.ts jsts production lines 1 tokens 6
+
+== inherited settings, import, lib/deep/er from app/ui
++ lib/deep/er/part.ts
+| export const run = 1;
++ app/ui/main.ts
+| import { run } from "@part/part";
++ base.json
+| {"compilerOptions": {"paths": {"@part/*": ["./lib/deep/er/*"]}}}
++ tsconfig.json
+| {"extends": "./base.json"}
+label same
+exit 0
+file app/ui/main.ts jsts production lines 1 tokens 7
+  edge all path lib/deep/er/part.ts at 1 0 js-import value
+file lib/deep/er/part.ts jsts production lines 1 tokens 6
+
+== alias in tsconfig.json, import, lib/deep/er from .
++ lib/deep/er/part.ts
+| export const run = 1;
++ main.ts
+| import { run } from "@part/part";
++ tsconfig.json
+| {"compilerOptions": {"paths": {"@part/*": ["./lib/deep/er/*"]}}}
+label same
+exit 0
+file lib/deep/er/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 7
+  edge all path lib/deep/er/part.ts at 1 0 js-import value
+
+== base folder, import, lib/deep/er from .
++ lib/deep/er/part.ts
+| export const run = 1;
++ main.ts
+| import { run } from "lib/deep/er/part";
++ tsconfig.json
+| {"compilerOptions": {"baseUrl": "."}}
+label same
+exit 0
+file lib/deep/er/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 7
+  edge all path lib/deep/er/part.ts at 1 0 js-import value
+
+== package imports, import, lib/deep/er from .
++ lib/deep/er/part.ts
+| export const run = 1;
++ main.ts
+| import { run } from "#part";
++ package.json
+| {"name": "root", "imports": {"#part": "./lib/deep/er/part.ts"}}
+label same
+exit 0
+file lib/deep/er/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 7
+  edge all path lib/deep/er/part.ts at 1 0 js-import value
+
+== inherited settings, import, lib/deep/er from .
++ lib/deep/er/part.ts
+| export const run = 1;
++ main.ts
+| import { run } from "@part/part";
++ base.json
+| {"compilerOptions": {"paths": {"@part/*": ["./lib/deep/er/*"]}}}
++ tsconfig.json
+| {"extends": "./base.json"}
+label same
+exit 0
+file lib/deep/er/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 7
+  edge all path lib/deep/er/part.ts at 1 0 js-import value
+
+== alias in tsconfig.json, export, lib/deep/er from .
++ lib/deep/er/part.ts
+| export const run = 1;
++ main.ts
+| export * from "@part/part";
++ tsconfig.json
+| {"compilerOptions": {"paths": {"@part/*": ["./lib/deep/er/*"]}}}
+label same
+exit 0
+file lib/deep/er/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 5
+  edge all path lib/deep/er/part.ts at 1 0 js-export value
+
+== base folder, export, lib/deep/er from .
++ lib/deep/er/part.ts
+| export const run = 1;
++ main.ts
+| export * from "lib/deep/er/part";
++ tsconfig.json
+| {"compilerOptions": {"baseUrl": "."}}
+label same
+exit 0
+file lib/deep/er/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 5
+  edge all path lib/deep/er/part.ts at 1 0 js-export value
+
+== package imports, export, lib/deep/er from .
++ lib/deep/er/part.ts
+| export const run = 1;
++ main.ts
+| export * from "#part";
++ package.json
+| {"name": "root", "imports": {"#part": "./lib/deep/er/part.ts"}}
+label same
+exit 0
+file lib/deep/er/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 5
+  edge all path lib/deep/er/part.ts at 1 0 js-export value
+
+== package imports, require, lib/deep/er from .
++ lib/deep/er/part.ts
+| export const run = 1;
++ main.ts
+| const a = require("#part");
++ package.json
+| {"name": "root", "imports": {"#part": "./lib/deep/er/part.ts"}}
+label same
+exit 0
+file lib/deep/er/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 8
+  edge all path lib/deep/er/part.ts at 1 10 js-load require
+
+== alias in tsconfig.json, load, lib/deep/er from .
++ lib/deep/er/part.ts
+| export const run = 1;
++ main.ts
+| const a = import("@part/part");
++ tsconfig.json
+| {"compilerOptions": {"paths": {"@part/*": ["./lib/deep/er/*"]}}}
+label same
+exit 0
+file lib/deep/er/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 8
+  edge all path lib/deep/er/part.ts at 1 10 js-load import
+
+== base folder, load, lib/deep/er from .
++ lib/deep/er/part.ts
+| export const run = 1;
++ main.ts
+| const a = import("lib/deep/er/part");
++ tsconfig.json
+| {"compilerOptions": {"baseUrl": "."}}
+label same
+exit 0
+file lib/deep/er/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 8
+  edge all path lib/deep/er/part.ts at 1 10 js-load import
+
+== package imports, load, lib/deep/er from .
++ lib/deep/er/part.ts
+| export const run = 1;
++ main.ts
+| const a = import("#part");
++ package.json
+| {"name": "root", "imports": {"#part": "./lib/deep/er/part.ts"}}
+label same
+exit 0
+file lib/deep/er/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 8
+  edge all path lib/deep/er/part.ts at 1 10 js-load import
+
+== inherited settings, load, lib/deep/er from .
++ lib/deep/er/part.ts
+| export const run = 1;
++ main.ts
+| const a = import("@part/part");
++ base.json
+| {"compilerOptions": {"paths": {"@part/*": ["./lib/deep/er/*"]}}}
++ tsconfig.json
+| {"extends": "./base.json"}
+label same
+exit 0
+file lib/deep/er/part.ts jsts production lines 1 tokens 6
+file main.ts jsts production lines 1 tokens 8
+  edge all path lib/deep/er/part.ts at 1 10 js-load import

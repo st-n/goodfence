@@ -1,0 +1,1986 @@
+# What `goodfence facts` reads from small wgsl sources. Recorded from v0.18.0.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["wgsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["wgsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+
+== synthetic corpus byte for byte determinism and hash seeds
++ a.wgsl
+| import package::common::shade_helper;
+| fn shade_main(v: f32) -> f32 {
+|     let r = shade_helper(v);
+|     return r + 0.5;
+| }
+label same
+exit 0
+file a.wgsl wgsl production lines 5 tokens 31
+  function ::shade_main lines 2-5 statements 2 tokens 13 weight 13 body 4d63cff4f7ea
+  edge all unresolved "[\"wesl-import\",\"package::common::shade_helper\"]" at 1 24 wesl-import -
+
+== dual owner and inline oil
++ a.wesl [no-newline]
+| import package::math::x;
+| fn f() { oil::pkg::x(); }
++ math.wesl [no-newline]
+| fn x() {}
++ math/x.wesl
++ vendor/Lib.WGSL [no-newline]
+| #define_import_path oil::pkg
+| fn x() {}
+label todo: wgsl
+decided: a folder is left out if Git ignores it or the policy names it, not because it is called build or vendor
+exit 0
+file a.wesl wgsl production lines 2 tokens 21
+  function ::f lines 2-2 statements 1 tokens 8 weight 8 body 8aa1ce9732f5
+  import graph wgsl:workspace a.wesl math.wesl 1
+  import graph wgsl:workspace a.wesl math/x.wesl 1
+  import graph wgsl:workspace a.wesl vendor/Lib.WGSL 2
+  edge all path math.wesl at 1 22 wesl-import -
+  edge all path math/x.wesl at 1 22 wesl-import -
+  edge all path vendor/Lib.WGSL at 2 34 wesl-use -
+file math.wesl wgsl production lines 1 tokens 6
+  function ::x lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file math/x.wesl wgsl production lines 0 tokens 0
+file vendor/Lib.WGSL wgsl production lines 2 tokens 6
+  function ::x lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== same blob new provider
++ a.wgsl [no-newline]
+| #define_import_path lib
++ main.wgsl [no-newline]
+| fn f() { lib::run(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+file main.wgsl wgsl production lines 1 tokens 12
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+  import graph wgsl:workspace main.wgsl a.wgsl 1
+  edge all path a.wgsl at 1 9 wesl-use -
+
+== same blob new provider, text 2
++ b.wgsl [no-newline]
+| #define_import_path lib
++ main.wgsl [no-newline]
+| fn f() { lib::run(); }
+label same
+exit 0
+file b.wgsl wgsl production lines 1 tokens 0
+file main.wgsl wgsl production lines 1 tokens 12
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+  import graph wgsl:workspace main.wgsl b.wgsl 1
+  edge all path b.wgsl at 1 9 wesl-use -
+
+== seven breaks nested eof
++ a.wgsl [no-newline]
+| // hidden
+| #import p::x
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 0
+  edge all unresolved "[\"oil-import\",\"p::x\"]" at 2 21 oil-import -
+
+== seven breaks nested eof, text 2
++ a.wgsl [escaped no-newline]
+| // hidden\r#import p::x
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 0
+  edge all unresolved "[\"oil-import\",\"p::x\"]" at 2 21 oil-import -
+  skip 1 goodfence-bare-cr a.wgsl bare carriage return
+
+== seven breaks nested eof, text 3
++ a.wgsl [escaped no-newline]
+| // hidden\u000b#import p::x
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  edge all unresolved "[\"oil-import\",\"p::x\"]" at 1 21 oil-import -
+
+== seven breaks nested eof, text 4
++ a.wgsl [escaped no-newline]
+| // hidden\f#import p::x
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  edge all unresolved "[\"oil-import\",\"p::x\"]" at 1 21 oil-import -
+
+== seven breaks nested eof, text 5
++ a.wgsl [escaped no-newline]
+| // hidden\u0085#import p::x
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  edge all unresolved "[\"oil-import\",\"p::x\"]" at 1 21 oil-import -
+
+== seven breaks nested eof, text 6
++ a.wgsl [escaped no-newline]
+| // hidden\u2028#import p::x
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  edge all unresolved "[\"oil-import\",\"p::x\"]" at 1 21 oil-import -
+
+== seven breaks nested eof, text 7
++ a.wgsl [escaped no-newline]
+| // hidden\u2029#import p::x
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  edge all unresolved "[\"oil-import\",\"p::x\"]" at 1 21 oil-import -
+
+== invalid required source (/* unclosed)
++ bad.wgsl [no-newline]
+| /* unclosed
+label same
+exit 0
+file bad.wgsl wgsl production lines 1 tokens 0
+  error null engine-syntax all unterminated block comment
+  error null missing-wgsl-facts all -
+
+== conditional arms and lexical decoys
++ a.wgsl
+| #if 0
+| #define_import_path pkg::first
+| #import a::b
+| #ifdef X
+| #import a::c
+| #else
+| #import a::d
+| #endif
+| #elif OTHER
+| fn f() { pkg::x(); }
+| #else
+| #ifndef Y
+| #import a::e
+| #endif
+| #endif
+| /* #define_import_path nope
+|  /* #import decoy::fake */
+|  #import other::fake */
+| #import a::f // #else
+| fn g() { let s = "#import bogus::a"; }
+label same
+exit 0
+file a.wgsl wgsl production lines 20 tokens 23
+  function ::f lines 10-10 statements 1 tokens 6 weight 6 body 07562759dacc
+  function ::g lines 20-20 statements 1 tokens 5 weight 5 body beee00587276
+  edge all unresolved "[\"oil-import\",\"a::b\"]" at 3 48 oil-import conditional
+  edge all unresolved "[\"oil-import\",\"a::c\"]" at 5 70 oil-import conditional
+  edge all unresolved "[\"oil-import\",\"a::d\"]" at 7 89 oil-import conditional
+  edge all unresolved "[\"oil-import\",\"a::e\"]" at 13 158 oil-import conditional
+  edge all unresolved "[\"oil-import\",\"a::f\"]" at 19 264 oil-import -
+  edge all unresolved "[\"wesl-use\",\"pkg::x\"]" at 10 119 wesl-use conditional
+
+== conditional provider and conditional alias
++ a.wgsl [no-newline]
+| #ifdef A
+| #import pkg as m
+| #endif
+| fn f(){ m::item(); pkg::item(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 4 tokens 18
+  function ::f lines 4-4 statements 2 tokens 12 weight 12 body 6bf3b605c79b
+  edge all unresolved "[\"oil-import\",\"pkg as m\"]" at 2 17 oil-import conditional
+  edge all unresolved "[\"wesl-use\",\"m::item\"]" at 4 41 wesl-use -
+  edge all unresolved "[\"wesl-use\",\"pkg::item\"]" at 4 52 wesl-use -
+
+== conflicting excluded providers rejected before first site
++ a.wgsl [no-newline]
+| fn f() { other::thing(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 12
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+  edge all unresolved "[\"wesl-use\",\"other::thing\"]" at 1 9 wesl-use -
+
+== incomplete condition (!)
++ a.wgsl [no-newline]
+| #if !
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 0
+  error 1 invalid-oil-condition all -
+
+== incomplete condition (())
++ a.wgsl [no-newline]
+| #if ()
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 0
+  error 1 invalid-oil-condition all -
+
+== incomplete condition (X &&)
++ a.wgsl [no-newline]
+| #if X &&
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 0
+  error 1 invalid-oil-condition all -
+
+== incomplete condition (X ==)
++ a.wgsl [no-newline]
+| #if X ==
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 0
+  error 1 invalid-oil-condition all -
+
+== longest whole provider and aliases
++ a.wgsl
+| #import my_package::third_module::item
+| #import my_package::third_module as tm;
+| #import my_package::third
+| fn f() {
+|     my_package::third_module::item();
+|     my_package::third_module_ex::other();
+|     tm::x();
+|     my_package_extra::value();
+| }
+label same
+exit 0
+file a.wgsl wgsl production lines 9 tokens 34
+  function ::f lines 4-9 statements 4 tokens 28 weight 28 body e0bddf53d42d
+  edge all unresolved "[\"oil-import\",\"my_package::third\"]" at 3 99 oil-import -
+  edge all unresolved "[\"oil-import\",\"my_package::third_module as tm\"]" at 2 59 oil-import -
+  edge all unresolved "[\"oil-import\",\"my_package::third_module::item\"]" at 1 34 oil-import -
+  edge all unresolved "[\"wesl-use\",\"my_package::third_module::item\"]" at 5 118 wesl-use -
+  edge all unresolved "[\"wesl-use\",\"my_package::third_module_ex::other\"]" at 6 156 wesl-use -
+  edge all unresolved "[\"wesl-use\",\"my_package_extra::value\"]" at 8 211 wesl-use -
+  edge all unresolved "[\"wesl-use\",\"tm::x\"]" at 7 198 wesl-use -
+
+== malformed directive (#define_import_path a b)
++ a.wgsl [no-newline]
+| #define_import_path a b
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error 1 invalid-oil-provider all -
+
+== malformed directive (#define_import_path a::)
++ a.wgsl [no-newline]
+| #define_import_path a::
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error 1 invalid-oil-provider all -
+
+== malformed directive (#define_import_path)
++ a.wgsl [no-newline]
+| #define_import_path
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error 1 invalid-oil-provider all -
+
+== malformed directive (#elif B)
++ a.wgsl [no-newline]
+| #elif B
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error 1 unmatched-oil-condition all -
+
+== malformed directive (#else)
++ a.wgsl [no-newline]
+| #else
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error 1 unmatched-oil-condition all -
+
+== malformed directive (#endif)
++ a.wgsl [no-newline]
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error 1 unmatched-oil-condition all -
+
+== malformed directive (#if (X\ #endif)
++ a.wgsl [no-newline]
+| #if (X
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 0
+  error 1 invalid-oil-condition all -
+
+== malformed directive (#if A\ #else BAD\ #endif)
++ a.wgsl [no-newline]
+| #if A
+| #else BAD
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 3 tokens 0
+  error 2 invalid-oil-else all -
+
+== malformed directive (#if A\ #else\ #elif B\ #endif)
++ a.wgsl [no-newline]
+| #if A
+| #else
+| #elif B
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 4 tokens 0
+  error 3 duplicate-oil-else all -
+
+== malformed directive (#if A\ #else\ #else\ #endif)
++ a.wgsl [no-newline]
+| #if A
+| #else
+| #else
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 4 tokens 0
+  error 3 duplicate-oil-else all -
+
+== malformed directive (#if A\ #endif x)
++ a.wgsl [no-newline]
+| #if A
+| #endif x
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 0
+  error 2 invalid-oil-endif all -
+
+== malformed directive (#if A\ #import a)
++ a.wgsl [no-newline]
+| #if A
+| #import a
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 0
+  edge all unresolved "[\"oil-import\",\"a\"]" at 2 14 oil-import conditional
+  error 1 unterminated-oil-condition all -
+
+== malformed directive (#if\ #endif)
++ a.wgsl [no-newline]
+| #if
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 0
+  error 1 invalid-oil-condition all -
+
+== malformed directive (#ifdef (A)\ #endif)
++ a.wgsl [no-newline]
+| #ifdef (A)
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 0
+  error 1 invalid-oil-condition all -
+
+== malformed directive (#ifdef A B\ #endif)
++ a.wgsl [no-newline]
+| #ifdef A B
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 0
+  error 1 invalid-oil-condition all -
+
+== malformed directive (#ifdef\ #endif)
++ a.wgsl [no-newline]
+| #ifdef
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 0
+  error 1 invalid-oil-condition all -
+
+== malformed directive (#ifndef 0 1\ #endif)
++ a.wgsl [no-newline]
+| #ifndef 0 1
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 0
+  error 1 invalid-oil-condition all -
+
+== malformed directive (#ifndef A B\ #endif)
++ a.wgsl [no-newline]
+| #ifndef A B
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 0
+  error 1 invalid-oil-condition all -
+
+== malformed directive (#import \"\")
++ a.wgsl [no-newline]
+| #import ""
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error 1 invalid-import-item all -
+
+== malformed directive (#import \"bad)
++ a.wgsl [no-newline]
+| #import "bad
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error 1 invalid-import-item all -
+
+== malformed directive (#import \"path\" trailing)
++ a.wgsl [no-newline]
+| #import "path" trailing
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error 1 invalid-oil-import all -
+
+== malformed directive (#import a as)
++ a.wgsl [no-newline]
+| #import a as
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error 1 invalid-import-alias all -
+
+== malformed directive (#import a::* as b)
++ a.wgsl [no-newline]
+| #import a::* as b
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error 1 invalid-import-alias all -
+
+== malformed directive (#import a::)
++ a.wgsl [no-newline]
+| #import a::
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error 1 invalid-import-item all -
+
+== malformed directive (#import a::{b,,c})
++ a.wgsl [no-newline]
+| #import a::{b,,c}
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error 1 invalid-import-item all -
+
+== malformed directive (#import a::{})
++ a.wgsl [no-newline]
+| #import a::{}
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error 1 invalid-import-item all -
+
+== malformed directive (#import)
++ a.wgsl [no-newline]
+| #import
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error 1 invalid-import-item all -
+
+== multiline groups with aliases and optional semicolons
++ a.wgsl
+| /* é */ #define_import_path mine::shaders
+| #import bevy_pbr::{
+|     lights::{point, /* } /* other::fake */ */ sun as solar},
+|     // }
+|     mesh::vertex,
+| };
+| #import bevy_pbr::tools as t
+| #import module
+| #import {a::b, other::{c, d},}
+| #import "rel/path.wgsl" as local;
+| #import base::*
+| fn f() { t::call(); local::item(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 12 tokens 18
+  function ::f lines 12-12 statements 2 tokens 12 weight 12 body 6bf3b605c79b
+  edge all unresolved "[\"oil-import\",\"\\\"rel/path.wgsl\\\" as local\"]" at 10 236 oil-import -
+  edge all unresolved "[\"oil-import\",\"a::b\"]" at 9 209 oil-import -
+  edge all unresolved "[\"oil-import\",\"base::*\"]" at 11 276 oil-import -
+  edge all unresolved "[\"oil-import\",\"bevy_pbr::lights::point\"]" at 3 75 oil-import -
+  edge all unresolved "[\"oil-import\",\"bevy_pbr::lights::sun as solar\"]" at 3 108 oil-import -
+  edge all unresolved "[\"oil-import\",\"bevy_pbr::mesh::vertex\"]" at 5 142 oil-import -
+  edge all unresolved "[\"oil-import\",\"bevy_pbr::tools as t\"]" at 7 171 oil-import -
+  edge all unresolved "[\"oil-import\",\"module\"]" at 8 190 oil-import -
+  edge all unresolved "[\"oil-import\",\"other::c\"]" at 9 220 oil-import -
+  edge all unresolved "[\"oil-import\",\"other::d\"]" at 9 223 oil-import -
+  edge all unresolved "[\"wesl-use\",\"local::item\"]" at 12 298 wesl-use -
+  edge all unresolved "[\"wesl-use\",\"t::call\"]" at 12 287 wesl-use -
+
+== named competition and external fallback
++ a.wgsl [no-newline]
+| #import p::x
+| #import ext::a
+| #import other
+| fn f(){ p::x(); ext::call(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 4 tokens 18
+  function ::f lines 4-4 statements 2 tokens 12 weight 12 body 6bf3b605c79b
+  edge all unresolved "[\"oil-import\",\"ext::a\"]" at 2 26 oil-import -
+  edge all unresolved "[\"oil-import\",\"other\"]" at 3 36 oil-import -
+  edge all unresolved "[\"oil-import\",\"p::x\"]" at 1 11 oil-import -
+  edge all unresolved "[\"wesl-use\",\"ext::call\"]" at 4 58 wesl-use -
+  edge all unresolved "[\"wesl-use\",\"p::x\"]" at 4 50 wesl-use -
+
+== numeric shader def preserves both arms (ifdef)
++ a.wgsl [no-newline]
+| #ifdef 0
+| #import a::one
+| #else
+| #import b::two
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 5 tokens 0
+  edge all unresolved "[\"oil-import\",\"a::one\"]" at 2 20 oil-import conditional
+  edge all unresolved "[\"oil-import\",\"b::two\"]" at 4 41 oil-import conditional
+
+== numeric shader def preserves both arms (ifndef)
++ a.wgsl [no-newline]
+| #ifndef 0
+| #import a::one
+| #else
+| #import b::two
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 5 tokens 0
+  edge all unresolved "[\"oil-import\",\"a::one\"]" at 2 21 oil-import conditional
+  edge all unresolved "[\"oil-import\",\"b::two\"]" at 4 42 oil-import conditional
+
+== oil limits
++ a.wgsl [no-newline]
+~ ["#import ", "a::{", 64, "b}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"]
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  edge all unresolved "[\"oil-import\",\"a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::a::b\"]" at 1 264 oil-import -
+
+== oil limits, text 2
++ a.wgsl [no-newline]
+~ ["#import ", "a::{", 65, "b}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"]
+label same
+# ERROR: 'a.wgsl': engine-syntax (import group depth exceeded)
+exit 2 (engine-syntax)
+
+== paths in macro bodies are lexical and never expanded
++ a.wgsl
+| #define M vendor::path
+| #if FEATURE == 1
+| #import M
+| #else ifndef OTHER
+| #import vendor::path::item
+| #else
+| #import other::path;
+| #endif
+| fn f() { M::call(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 9 tokens 12
+  function ::f lines 9-9 statements 1 tokens 6 weight 6 body 07562759dacc
+  edge all unresolved "[\"oil-import\",\"M\"]" at 3 48 oil-import conditional
+  edge all unresolved "[\"oil-import\",\"other::path\"]" at 7 117 oil-import conditional
+  edge all unresolved "[\"oil-import\",\"vendor::path::item\"]" at 5 91 oil-import conditional
+  edge all unresolved "[\"wesl-use\",\"M::call\"]" at 9 139 wesl-use -
+  edge all unresolved "[\"wesl-use\",\"vendor::path\"]" at 1 10 wesl-use -
+
+== preprocessor arms are sibling scopes
++ a.wgsl
+|
+| #ifdef A
+| fn a() {
+| #else ifdef B
+| fn b() {
+| #else
+| fn c() {
+| #endif
+|     pkg::shared();
+| }
+| fn after() {}
+label same
+exit 0
+file a.wgsl wgsl production lines 11 tokens 18
+  function ::a lines 3-11 statements 1 tokens 6 weight 6 body 07562759dacc
+  function ::after lines 11-11 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  edge all unresolved "[\"wesl-use\",\"pkg::shared\"]" at 9 68 wesl-use -
+
+== preprocessor arms are sibling scopes, text 2
++ a.wgsl [no-newline]
+| #if X
+| fn a(){
+| #else
+| }
+| #endif
+label same
+exit 0
+file a.wgsl wgsl production lines 5 tokens 5
+  function ::a lines 2-4 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  error 4 unmatched-wesl-brace all -
+
+== preprocessor arms are sibling scopes, text 3
++ a.wgsl [no-newline]
+| #if X
+| {
+| #endif
+| }
+label same
+exit 0
+file a.wgsl wgsl production lines 4 tokens 2
+  error 3 invalid-oil-endif all -
+
+== preprocessor arms are sibling scopes, text 4
++ a.wgsl [no-newline]
+| #if X
+| {
+| #else
+| #endif
+| }
+label same
+exit 0
+file a.wgsl wgsl production lines 5 tokens 2
+  error 4 inconsistent-oil-branches all -
+
+== same blob new provider, text 3
++ a.wgsl [no-newline]
+| #import p::x
+| fn f(){ p::y(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 12
+  function ::f lines 2-2 statements 1 tokens 6 weight 6 body 07562759dacc
+  edge all unresolved "[\"oil-import\",\"p::x\"]" at 1 11 oil-import -
+  edge all unresolved "[\"wesl-use\",\"p::y\"]" at 2 21 wesl-use -
+
+== unsafe quoted import (link/../a.wgsl)
++ a.wgsl [no-newline]
+| #import "link/../a.wgsl"
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  edge all path a.wgsl at 1 8 oil-import -
+
+== registry oracle
++ consumer.wesl
+| import package::scene::main::evaluate;
++ lighting.wesl
+| fn light() {}
++ lighting.wgsl
+| fn ignored() {}
++ noise/package.wesl
+| fn a() {}
+| fn b() {}
++ package.wesl
+| fn root_fn() {}
++ package.wgsl
+| fn ignored() {}
++ scene/helper.wgsl
+| fn work() {}
++ scene/main.wesl
+| /* outer /* inner */ import package::decoy; */
+| private import package::lighting;
+| public import package::util::sample as evaluate;
+| import { noise::a,
+|          noise::b };
+| import super::helper::work;
+| import super::super::root_fn;
++ util.wesl
+| fn sample() {}
++ util/sample.wgsl
+| fn run() {}
+label same
+exit 0
+file consumer.wesl wgsl production lines 1 tokens 9
+  import graph wgsl:workspace consumer.wesl scene/main.wesl 1
+  edge all path scene/main.wesl at 1 29 wesl-import -
+file lighting.wesl wgsl production lines 1 tokens 6
+  function ::light lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file lighting.wgsl wgsl production lines 1 tokens 6
+  function ::ignored lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file noise/package.wesl wgsl production lines 2 tokens 12
+  function ::a lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::b lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file package.wesl wgsl production lines 1 tokens 6
+  function ::root_fn lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file package.wgsl wgsl production lines 1 tokens 6
+  function ::ignored lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file scene/helper.wgsl wgsl production lines 1 tokens 6
+  function ::work lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file scene/main.wesl wgsl production lines 7 tokens 41
+  import graph wgsl:workspace scene/main.wesl lighting.wesl 2
+  import graph wgsl:workspace scene/main.wesl package.wesl 7
+  import graph wgsl:workspace scene/main.wesl scene/helper.wgsl 6
+  import graph wgsl:workspace scene/main.wesl util.wesl 3
+  import graph wgsl:workspace scene/main.wesl util/sample.wgsl 3
+  edge all path lighting.wesl at 2 71 wesl-import -
+  edge all path package.wesl at 7 219 wesl-import -
+  edge all path scene/helper.wgsl at 6 192 wesl-import -
+  edge all path util.wesl at 3 110 wesl-import -
+  edge all path util/sample.wgsl at 3 110 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"noise::a\"]" at 4 146 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"noise::b\"]" at 5 165 wesl-import -
+file util.wesl wgsl production lines 1 tokens 6
+  function ::sample lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file util/sample.wgsl wgsl production lines 1 tokens 6
+  function ::run lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== registry oracle, text 2
++ main.wesl
+| import package::shared::*;
+| import super::super::x;
++ package.wesl
+| fn x() {}
++ shared.wgsl
+| fn f() {}
+label same
+exit 0
+file main.wesl wgsl production lines 2 tokens 14
+  import graph wgsl:workspace main.wesl shared.wgsl 1
+  edge all path shared.wgsl at 1 24 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"super::super::x\"]" at 2 48 wesl-import -
+file package.wesl wgsl production lines 1 tokens 6
+  function ::x lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file shared.wgsl wgsl production lines 1 tokens 6
+  function ::f lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== registry oracle, text 3
++ base.wgsl
+| #define_import_path pkg
+| fn base() {}
++ inline.wgsl
+| fn demo() { pkg::mod::item(); }
++ main.wgsl
+| #import pkg::mod::{
+|     a,
+|     b as renamed,
+| }
++ maybe.wgsl
+| #ifdef HAS_FX
+| #define_import_path fx::fog
+| #endif
+| fn draw() {}
++ mod.wgsl
+| #define_import_path pkg::mod
+| fn a() {}
+| fn b() {}
+| fn item() {}
++ pass.wgsl
+| #import fx::fog::draw
+label same
+exit 0
+file base.wgsl wgsl production lines 2 tokens 6
+  function ::base lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file inline.wgsl wgsl production lines 1 tokens 14
+  function ::demo lines 1-1 statements 1 tokens 8 weight 8 body 8aa1ce9732f5
+  import graph wgsl:workspace inline.wgsl mod.wgsl 1
+  edge all path mod.wgsl at 1 12 wesl-use -
+file main.wgsl wgsl production lines 4 tokens 0
+  import graph wgsl:workspace main.wgsl mod.wgsl 2
+  edge all path mod.wgsl at 2 24 oil-import -
+  edge all path mod.wgsl at 3 31 oil-import -
+file maybe.wgsl wgsl production lines 4 tokens 6
+  function ::draw lines 4-4 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file mod.wgsl wgsl production lines 4 tokens 18
+  function ::a lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::b lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::item lines 4-4 statements 0 tokens 0 weight 0 body e3b0c44298fc
+file pass.wgsl wgsl production lines 1 tokens 0
+  import graph wgsl:workspace pass.wgsl maybe.wgsl 1
+  edge all path maybe.wgsl at 1 17 oil-import -
+  edge all unresolved "[\"oil-import\",\"fx::fog::draw\"]" at 1 17 oil-import -
+
+== error replay (wgsl-import package::ok;\ #ifdef A)
++ a.wgsl [no-newline]
+| import package::ok;
+| #ifdef A
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 5
+  edge all unresolved "[\"wesl-import\",\"package::ok\"]" at 1 16 wesl-import -
+  error 2 unterminated-oil-condition all -
+
+== shader cache profiles across paths
++ a.wgsl [no-newline]
+| diagnostic(off, x);
+| fn f() { let v = lib::value(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 22
+  function ::f lines 2-2 statements 1 tokens 9 weight 9 body 0424e0da302d
+  edge all unresolved "[\"wesl-use\",\"lib::value\"]" at 2 37 wesl-use -
+  suppression 1 diagnostic x wgsl:workspace
+
+== shader replay (wgsl-#import oil::{\ a, b\ }\ import package::math::x;\ diagnostic(off, derivati)
++ a.wgsl [no-newline]
+| /* λ */
+| #/**/if 0
+| #import oil::{
+|   a, b
+| }
+| import package::math::x;
+| diagnostic(off, derivative_uniformity);
+| fn removed() {}
+| #endif
+| fn run() { let x = oil::a(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 10 tokens 15
+  function ::run lines 10-10 statements 1 tokens 9 weight 9 body 0424e0da302d
+  edge all unresolved "[\"oil-import\",\"oil::a\"]" at 4 35 oil-import conditional
+  edge all unresolved "[\"oil-import\",\"oil::b\"]" at 4 38 oil-import conditional
+  edge all unresolved "[\"wesl-import\",\"package::math::x\"]" at 6 64 wesl-import conditional
+  edge all unresolved "[\"wesl-use\",\"oil::a\"]" at 10 149 wesl-use -
+  suppression 7 diagnostic derivative_uniformity wgsl:workspace
+
+== shader replay (wgsl-#import oil::{\ a, b\ }\ import package::math::x;\ diagnostic(off, derivati), text 2
++ a.wgsl [no-newline]
+| fn run() { let x = oil::a(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 15
+  function ::run lines 1-1 statements 1 tokens 9 weight 9 body 0424e0da302d
+  edge all unresolved "[\"wesl-use\",\"oil::a\"]" at 1 19 wesl-use -
+
+== wgsl diagnostics
++ a.wgsl
+| diagnostic /* outer /* inner */ */ (off, derivative_uniformity,);
+| diagnostic(off, vendor /* gap */ . rule);
+| diagnostic(warning, ignore);
+| diagnostic(info, ignore);
+| diagnostic(error, ignore);
+| // diagnostic(off, commented);
+| const s = "@diagnostic(off, quoted)";
+| @diagnostic(
+|     off, vendor.rule,
+| ) @compute @workgroup_size(1)
+| fn main() {
+|     @diagnostic(off, vendor.rule) if true {}
+|     obj.diagnostic(off, member);
+|     pkg::diagnostic(off, qualified);
+| }
+label same
+exit 0
+file a.wgsl wgsl production lines 15 tokens 97
+  function ::main lines 11-15 statements 2 tokens 31 weight 18 body 240ae12181f0
+  edge all unresolved "[\"wesl-use\",\"pkg::diagnostic\"]" at 14 418 wesl-use -
+  suppression 1 diagnostic derivative_uniformity wgsl:workspace
+  suppression 2 diagnostic vendor.rule wgsl:workspace
+  suppression 8 @diagnostic vendor.rule wgsl:workspace
+  suppression 12 @diagnostic vendor.rule wgsl:workspace
+
+== wgsl comment closure and logical breaks
++ a.wgsl [no-newline]
+| /* outer /* inner */
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error null engine-syntax all unterminated block comment
+  error null missing-wgsl-facts all -
+
+== multiline oil group preserves spans
++ a.wgsl [no-newline]
+| /* #import fake */
+|   #import Foo::{
+|   a, /* } /* } */ */
+|   bar::{c, d}, // }
+|   "x{",
+| };
+| fn f() { let x = "#else"; }
+label same
+exit 0
+file a.wgsl wgsl production lines 7 tokens 11
+  function ::f lines 7-7 statements 1 tokens 5 weight 5 body beee00587276
+  error 5 invalid-import-item all -
+
+== nested depth and closure
++ a.wgsl [no-newline]
+| /* /* */
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error null engine-syntax all unterminated block comment
+  error null missing-wgsl-facts all -
+
+== nested depth and closure, text 2
++ a.wgsl [no-newline]
+| #import x::{a
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error null engine-syntax all unterminated import group
+  error null missing-wgsl-facts all -
+
+== nested depth and closure, text 3
++ a.wgsl [no-newline]
+| #import x::{a}}
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 0
+  error null engine-syntax all unmatched import brace
+  error null missing-wgsl-facts all -
+
+== nested depth and closure, text 4
++ a.wgsl [no-newline]
+| #import {{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+label same
+# ERROR: 'a.wgsl': engine-syntax (import group depth exceeded)
+exit 2 (engine-syntax)
+
+== aliases shadow and conditional aliases retain original
++ a.wgsl
+| import package::first as x;
+| @if(a) import package::second as y;
+| @if(b) import package::third as y;
+| import package::fourth;
+| fn f() { x::v(); y::v(); fourth::v(); ext::v(); missing::v(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 5 tokens 72
+  function ::f lines 5-5 statements 5 tokens 30 weight 30 body a3111ed39428
+  edge all unresolved "[\"wesl-import\",\"package::first as x\"]" at 1 16 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::fourth\"]" at 4 115 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::second as y\"]" at 2 51 wesl-import conditional
+  edge all unresolved "[\"wesl-import\",\"package::third as y\"]" at 3 87 wesl-import conditional
+  edge all unresolved "[\"wesl-use\",\"ext::v\"]" at 5 161 wesl-use -
+  edge all unresolved "[\"wesl-use\",\"fourth::v\"]" at 5 148 wesl-use -
+  edge all unresolved "[\"wesl-use\",\"missing::v\"]" at 5 171 wesl-use -
+  edge all unresolved "[\"wesl-use\",\"x::v\"]" at 5 132 wesl-use -
+  edge all unresolved "[\"wesl-use\",\"y::v\"]" at 5 140 wesl-use -
+
+== cached consumer follows physical root and rechecks suffixes
++ a.wgsl [no-newline]
+| import package::m;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 5
+  edge all unresolved "[\"wesl-import\",\"package::m\"]" at 1 16 wesl-import -
+
+== conditional and unbounded exports are uncertain
++ a.wgsl [no-newline]
+| import package::{a::x, b::x, c::x};
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 17
+  edge all unresolved "[\"wesl-import\",\"package::a::x\"]" at 1 20 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::b::x\"]" at 1 26 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::c::x\"]" at 1 32 wesl-import -
+
+== conditional and unbounded exports are uncertain, text 2
++ a.wgsl [no-newline]
+| @if(flag) public import package::a::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 13
+  edge all path a.wgsl at 1 36 wesl-import conditional
+  edge all unresolved "[\"wesl-import\",\"package::a::x\"]" at 1 36 wesl-import conditional
+
+== conditional and unbounded exports are uncertain, text 3
++ a.wgsl [no-newline]
+| public import package::a::*;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all path a.wgsl at 1 26 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct
++ a.wgsl [no-newline]
+| import package::m0::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 7
+  edge all unresolved "[\"wesl-import\",\"package::m0::x\"]" at 1 20 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 2
++ a.wgsl [no-newline]
+| public import package::m17::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m17::x\"]" at 1 28 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 3
++ a.wgsl [no-newline]
+| public import package::m34::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m34::x\"]" at 1 28 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 4
++ a.wgsl [no-newline]
+| public import package::m51::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m51::x\"]" at 1 28 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 5
++ a.wgsl [no-newline]
+| public import package::m68::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m68::x\"]" at 1 28 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 6
++ a.wgsl [no-newline]
+| public import package::m85::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m85::x\"]" at 1 28 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 7
++ a.wgsl [no-newline]
+| public import package::m102::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m102::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 8
++ a.wgsl [no-newline]
+| public import package::m119::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m119::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 9
++ a.wgsl [no-newline]
+| public import package::m136::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m136::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 10
++ a.wgsl [no-newline]
+| public import package::m153::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m153::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 11
++ a.wgsl [no-newline]
+| public import package::m170::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m170::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 12
++ a.wgsl [no-newline]
+| public import package::m187::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m187::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 13
++ a.wgsl [no-newline]
+| public import package::m205::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m205::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 14
++ a.wgsl [no-newline]
+| public import package::m222::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m222::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 15
++ a.wgsl [no-newline]
+| public import package::m239::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m239::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 16
++ a.wgsl [no-newline]
+| public import package::m256::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m256::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 17
++ a.wgsl [no-newline]
+| public import package::m273::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m273::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 18
++ a.wgsl [no-newline]
+| public import package::m290::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m290::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 19
++ a.wgsl [no-newline]
+| public import package::m307::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m307::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 20
++ a.wgsl [no-newline]
+| public import package::m324::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m324::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 21
++ a.wgsl [no-newline]
+| public import package::m341::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m341::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 22
++ a.wgsl [no-newline]
+| public import package::m358::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m358::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 23
++ a.wgsl [no-newline]
+| public import package::m375::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m375::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 24
++ a.wgsl [no-newline]
+| public import package::m392::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m392::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 25
++ a.wgsl [no-newline]
+| public import package::m410::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m410::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 26
++ a.wgsl [no-newline]
+| public import package::m427::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m427::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 27
++ a.wgsl [no-newline]
+| public import package::m444::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m444::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 28
++ a.wgsl [no-newline]
+| public import package::m461::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m461::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 29
++ a.wgsl [no-newline]
+| public import package::m478::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m478::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 30
++ a.wgsl [no-newline]
+| public import package::m495::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m495::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 31
++ a.wgsl [no-newline]
+| public import package::m512::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m512::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 32
++ a.wgsl [no-newline]
+| public import package::m529::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m529::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 33
++ a.wgsl [no-newline]
+| public import package::m546::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m546::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 34
++ a.wgsl [no-newline]
+| public import package::m563::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m563::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 35
++ a.wgsl [no-newline]
+| public import package::m580::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m580::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 36
++ a.wgsl [no-newline]
+| public import package::m597::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m597::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 37
++ a.wgsl [no-newline]
+| public import package::m615::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m615::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 38
++ a.wgsl [no-newline]
+| public import package::m632::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m632::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 39
++ a.wgsl [no-newline]
+| public import package::m649::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m649::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 40
++ a.wgsl [no-newline]
+| public import package::m666::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m666::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 41
++ a.wgsl [no-newline]
+| public import package::m683::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m683::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 42
++ a.wgsl [no-newline]
+| public import package::m700::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m700::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 43
++ a.wgsl [no-newline]
+| public import package::m717::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m717::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 44
++ a.wgsl [no-newline]
+| public import package::m734::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m734::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 45
++ a.wgsl [no-newline]
+| public import package::m751::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m751::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 46
++ a.wgsl [no-newline]
+| public import package::m768::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m768::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 47
++ a.wgsl [no-newline]
+| public import package::m785::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m785::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 48
++ a.wgsl [no-newline]
+| public import package::m802::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m802::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 49
++ a.wgsl [no-newline]
+| public import package::m820::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m820::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 50
++ a.wgsl [no-newline]
+| public import package::m837::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m837::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 51
++ a.wgsl [no-newline]
+| public import package::m854::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m854::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 52
++ a.wgsl [no-newline]
+| public import package::m871::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m871::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 53
++ a.wgsl [no-newline]
+| public import package::m888::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m888::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 54
++ a.wgsl [no-newline]
+| public import package::m905::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m905::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 55
++ a.wgsl [no-newline]
+| public import package::m922::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m922::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 56
++ a.wgsl [no-newline]
+| public import package::m939::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m939::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 57
++ a.wgsl [no-newline]
+| public import package::m956::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m956::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 58
++ a.wgsl [no-newline]
+| public import package::m973::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m973::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 59
++ a.wgsl [no-newline]
+| public import package::m990::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m990::x\"]" at 1 29 wesl-import -
+
+== deep reexport chain is iterative and each edge stays direct, text 60
++ a.wgsl [no-newline]
+| public import package::m1007::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  edge all unresolved "[\"wesl-import\",\"package::m1007::x\"]" at 1 30 wesl-import -
+
+== depth and operand bounds
++ a.wgsl [no-newline]
+~ ["import package::", "x::{", 64, "leaf}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}};"]
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 261
+  edge all unresolved "[\"wesl-import\",\"package::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::x::leaf\"]" at 1 272 wesl-import -
+
+== depth and operand bounds, text 2
++ a.wgsl [no-newline]
+~ ["import package::", "x::{", 65, "leaf}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}};"]
+label same
+# ERROR: 'a.wgsl': wgsl-import-group-cap
+exit 2 (wgsl-import-group-cap)
+
+== dual owner and inline oil, text 2
++ a.wgsl [no-newline]
+| import package::math::x;
+| fn f() { oil::pkg::x(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 21
+  function ::f lines 2-2 statements 1 tokens 8 weight 8 body 8aa1ce9732f5
+  edge all unresolved "[\"wesl-import\",\"package::math::x\"]" at 1 22 wesl-import -
+  edge all unresolved "[\"wesl-use\",\"oil::pkg::x\"]" at 2 34 wesl-use -
+
+== global scopes and every maximal path
++ a.wgsl
+|
+| /* import fake::a; /* import fake::b; */ import fake::c; */
+| @group(0) @binding(1) var<storage, read_write> buffer: types::Buffer;
+| struct Vertex { x: types::Vertex, }
+| alias T = types::T;
+| const C = math::pi;
+| override N: u32;
+| @if(cfg::flag) {
+|     @compute @workgroup_size(cfg::size) fn run() {
+|         var local: lib::sub::T;
+|         let text = "hidden::noise";
+|         foo /*ok*/ :: fn :: bar(foo::fn::bar());
+|     }
+|     @if(more) { const D = cfg::value; }
+| } @elif(other) { public fn alt() {} }
+| @else { private fn fallback() {} }
+| fn tail() { if (true) { let x = a::b::c; } }
+label same
+exit 0
+file a.wgsl wgsl production lines 17 tokens 164
+  function ::alt lines 15-15 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::fallback lines 16-16 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::run lines 9-13 statements 3 tokens 29 weight 29 body 634d1c57c4e1
+  function ::tail lines 17-17 statements 2 tokens 15 weight 14 body e31134c1fcb6
+  edge all unresolved "[\"wesl-use\",\"a::b::c\"]" at 17 560 wesl-use -
+  edge all unresolved "[\"wesl-use\",\"cfg::flag\"]" at 8 228 wesl-use conditional
+  edge all unresolved "[\"wesl-use\",\"cfg::size\"]" at 9 270 wesl-use conditional
+  edge all unresolved "[\"wesl-use\",\"cfg::value\"]" at 14 441 wesl-use conditional
+  edge all unresolved "[\"wesl-use\",\"foo::fn::bar\"]" at 12 368 wesl-use conditional
+  edge all unresolved "[\"wesl-use\",\"foo::fn::bar\"]" at 12 392 wesl-use conditional
+  edge all unresolved "[\"wesl-use\",\"lib::sub::T\"]" at 10 311 wesl-use conditional
+  edge all unresolved "[\"wesl-use\",\"math::pi\"]" at 6 197 wesl-use -
+  edge all unresolved "[\"wesl-use\",\"types::Buffer\"]" at 3 116 wesl-use -
+  edge all unresolved "[\"wesl-use\",\"types::T\"]" at 5 177 wesl-use -
+  edge all unresolved "[\"wesl-use\",\"types::Vertex\"]" at 4 150 wesl-use -
+
+== import grammar and physical leaves
++ a.wgsl
+| /* λ */ private import package::lighting;
+| @if(feature) public import package::util::sample as evaluate;
+| import { noise::a, noise::b, };
+| import super::super::util::{first, second as c};
+| import package::math::{scalar, vector::{dot, cross}};
+| import package::shared::*;
+| import self::struct::fn::class as override;
+| import { a, b };
+| import single;
+label same
+exit 0
+file a.wgsl wgsl production lines 9 tokens 93
+  edge all unresolved "[\"wesl-import\",\"noise::a\"]" at 3 120 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"noise::b\"]" at 3 130 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::lighting\"]" at 1 32 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::math::scalar\"]" at 5 208 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::math::vector::cross\"]" at 5 230 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::math::vector::dot\"]" at 5 225 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::shared::*\"]" at 6 263 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::util::sample as evaluate\"]" at 2 84 wesl-import conditional
+  edge all unresolved "[\"wesl-import\",\"self::struct::fn::class as override\"]" at 7 291 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"super::super::util::first\"]" at 4 164 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"super::super::util::second as c\"]" at 4 171 wesl-import -
+
+== incomplete index fails before resolution
++ a.wgsl [no-newline]
+| import broken::;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 4
+  error 1 invalid-import-item all -
+
+== incomplete index fails before resolution, text 2
++ a.wgsl [no-newline]
+| import package::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 5
+  edge all unresolved "[\"wesl-import\",\"package::x\"]" at 1 16 wesl-import -
+
+== malformed wesl (@else { fn f() {} })
++ a.wgsl [no-newline]
+| @else { fn f() {} }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 10
+  function ::f lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  error 1 invalid-wesl-condition all -
+
+== malformed wesl (@if() fn f() {})
++ a.wgsl [no-newline]
+| @if() fn f() {}
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 10
+  function ::f lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  error 1 invalid-wesl-condition all -
+
+== malformed wesl (@if(flag { fn f() {})
++ a.wgsl [no-newline]
+| @if(flag { fn f() {}
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 11
+  function ::f lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  error 1 invalid-wesl-attribute all -
+
+== malformed wesl (@if(flag) { fn f() {})
++ a.wgsl [no-newline]
+| @if(flag) { fn f() {}
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 12
+  function ::f lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  error 1 unterminated-wesl-brace all -
+
+== malformed wesl (@if(flag) {} @else {} @else {})
++ a.wgsl [no-newline]
+| @if(flag) {} @else {} @else {}
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 15
+  error 1 invalid-wesl-condition all -
+
+== malformed wesl (import a::b)
++ a.wgsl [no-newline]
+| import a::b
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 4
+  error 1 incomplete-wesl-import all -
+
+== malformed wesl (import package;)
++ a.wgsl [no-newline]
+| import package;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 3
+  error 1 invalid-import-item all -
+
+== malformed wesl (import x::* as y;)
++ a.wgsl [no-newline]
+| import x::* as y;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 7
+  error 1 invalid-import-alias all -
+
+== malformed wesl (import x::*::y;)
++ a.wgsl [no-newline]
+| import x::*::y;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 7
+  error 1 incomplete-wesl-import all -
+
+== malformed wesl (import x::;)
++ a.wgsl [no-newline]
+| import x::;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 4
+  error 1 invalid-import-item all -
+
+== malformed wesl (import x::a as super;)
++ a.wgsl [no-newline]
+| import x::a as super;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 7
+  error 1 invalid-import-alias all -
+
+== malformed wesl (import x::a, y::b;)
++ a.wgsl [no-newline]
+| import x::a, y::b;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 9
+  error 1 incomplete-wesl-import all -
+
+== malformed wesl (import x::as;)
++ a.wgsl [no-newline]
+| import x::as;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 5
+  error 1 invalid-import-item all -
+
+== malformed wesl (import x::b as ;)
++ a.wgsl [no-newline]
+| import x::b as ;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 6
+  error 1 invalid-import-alias all -
+
+== malformed wesl (import x::else;)
++ a.wgsl [no-newline]
+| import x::else;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 5
+  error 1 invalid-import-item all -
+
+== malformed wesl (import x::{a,,b};)
++ a.wgsl [no-newline]
+| import x::{a,,b};
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 10
+  error 1 invalid-import-item all -
+
+== malformed wesl (import x::{a,b;)
++ a.wgsl [no-newline]
+| import x::{a,b;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 8
+  error 1 invalid-import-group all -
+
+== malformed wesl (import x::{a} as y;)
++ a.wgsl [no-newline]
+| import x::{a} as y;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 9
+  error 1 incomplete-wesl-import all -
+
+== malformed wesl (import x::{};)
++ a.wgsl [no-newline]
+| import x::{};
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 6
+  error 1 invalid-import-item all -
+
+== malformed wesl (public import ;)
++ a.wgsl [no-newline]
+| public import ;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 3
+  error 1 invalid-import-item all -
+
+== malformed wesl (})
++ a.wgsl [no-newline]
+| }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 1
+  error 1 unmatched-wesl-brace all -
+
+== member and parameter attributes do not leak
++ a.wgsl
+|
+| struct S { @if(a) x: a::X, @if(b) y: b::Y, z: c::Z }
+| fn f(@if(x) a: p::Q, @if(y) b: p::Y) { some::f(); }
+| @if(enabled) fn g(@if(x) a: p::Q) { other::g(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 4 tokens 91
+  function ::f lines 3-3 statements 1 tokens 6 weight 6 body 07562759dacc
+  function ::g lines 4-4 statements 1 tokens 6 weight 6 body 07562759dacc
+  edge all unresolved "[\"wesl-use\",\"a::X\"]" at 2 22 wesl-use conditional
+  edge all unresolved "[\"wesl-use\",\"b::Y\"]" at 2 38 wesl-use conditional
+  edge all unresolved "[\"wesl-use\",\"c::Z\"]" at 2 47 wesl-use -
+  edge all unresolved "[\"wesl-use\",\"other::g\"]" at 4 142 wesl-use conditional
+  edge all unresolved "[\"wesl-use\",\"p::Q\"]" at 3 69 wesl-use conditional
+  edge all unresolved "[\"wesl-use\",\"p::Q\"]" at 4 134 wesl-use conditional
+  edge all unresolved "[\"wesl-use\",\"p::Y\"]" at 3 85 wesl-use conditional
+  edge all unresolved "[\"wesl-use\",\"some::f\"]" at 3 93 wesl-use -
+
+== owning module and named package precedence
++ a.wgsl
+| import package::root;
+| import self::child;
+| import super::b;
+| import super::super::root;
+| import super::super::super::root;
+| import engine::entry;
+| import utils::tools::*;
+| import package::mixed;
+label same
+exit 0
+file a.wgsl wgsl production lines 8 tokens 48
+  edge all unresolved "[\"wesl-import\",\"engine::entry\"]" at 6 135 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::mixed\"]" at 8 182 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::root\"]" at 1 16 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"self::child\"]" at 2 35 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"super::b\"]" at 3 56 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"super::super::root\"]" at 4 80 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"super::super::super::root\"]" at 5 114 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"utils::tools::*\"]" at 7 163 wesl-import -
+
+== public bindings target facade and follow excluded cycle once
++ a.wgsl [no-newline]
+| import package::api::{shown, original, hidden, direct};
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 15
+  edge all unresolved "[\"wesl-import\",\"package::api::direct\"]" at 1 47 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::api::hidden\"]" at 1 39 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::api::original\"]" at 1 29 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::api::shown\"]" at 1 22 wesl-import -
+
+== public bindings target facade and follow excluded cycle once, text 2
++ a.wgsl [no-newline]
+| public import package::impl::{original as shown, direct};
+| private import package::impl::hidden;
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 22
+  edge all unresolved "[\"wesl-import\",\"package::impl::direct\"]" at 1 49 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::impl::hidden\"]" at 2 88 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::impl::original as shown\"]" at 1 30 wesl-import -
+
+== public bindings target facade and follow excluded cycle once, text 3
++ a.wgsl [no-newline]
+| import package::api; fn original() {} fn hidden() {} fn direct() {}
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 23
+  function ::direct lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::hidden lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::original lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  edge all unresolved "[\"wesl-import\",\"package::api\"]" at 1 16 wesl-import -
+
+== public bindings target facade and follow excluded cycle once, text 4
++ a.wgsl [no-newline]
+| import absent::thing;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 5
+  edge all unresolved "[\"wesl-import\",\"absent::thing\"]" at 1 15 wesl-import -
+
+== public module alias inlines and cyclic reexports
++ a.wgsl
+| public import package::api as lib;
+| fn f() { lib::ok(); lib::looped(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 26
+  function ::f lines 2-2 statements 2 tokens 12 weight 12 body 6bf3b605c79b
+  edge all unresolved "[\"wesl-import\",\"package::api as lib\"]" at 1 23 wesl-import -
+  edge all unresolved "[\"wesl-use\",\"lib::looped\"]" at 2 55 wesl-use -
+  edge all unresolved "[\"wesl-use\",\"lib::ok\"]" at 2 44 wesl-use -
+
+== public module alias inlines and cyclic reexports, text 2
++ a.wgsl [no-newline]
+| public import package::middle::{original as ok, circular as looped};
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 16
+  edge all unresolved "[\"wesl-import\",\"package::middle::circular as looped\"]" at 1 48 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::middle::original as ok\"]" at 1 32 wesl-import -
+
+== public module alias inlines and cyclic reexports, text 3
++ a.wgsl [no-newline]
+| public import package::impl::f as original;
+| public import package::api::looped as circular;
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 20
+  edge all unresolved "[\"wesl-import\",\"package::api::looped as circular\"]" at 2 72 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::impl::f as original\"]" at 1 29 wesl-import -
+
+== repeated aliases keep distinct physical import sites
++ a.wgsl [no-newline]
+| import package::{x as m, x as m}; fn f() { m::item(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 25
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+  edge all unresolved "[\"wesl-import\",\"package::x as m\"]" at 1 17 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::x as m\"]" at 1 25 wesl-import -
+  edge all unresolved "[\"wesl-use\",\"m::item\"]" at 1 43 wesl-use -
+
+== resolver charges before expansion (probe-20000000)
++ a.wgsl [no-newline]
+| import package::{a, b};
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 9
+  edge all path a.wgsl at 1 17 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::b\"]" at 1 20 wesl-import -
+
+== root module wildcards and missing owners
++ a.wgsl
+| import self::x;
+| import super::x;
+| import package::x::*;
+| import package::*;
+| import self::missing;
+| import package::facade::hidden;
+label same
+exit 0
+file a.wgsl wgsl production lines 6 tokens 34
+  edge all unresolved "[\"wesl-import\",\"package::*\"]" at 4 71 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::facade::hidden\"]" at 6 120 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"package::x::*\"]" at 3 52 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"self::missing\"]" at 5 87 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"self::x\"]" at 1 13 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"super::x\"]" at 2 30 wesl-import -
+
+== seven breaks nested eof (wgsl)
++ a.wgsl [no-newline]
+| /* /* */ hidden::value */ // a::b
+| fn f(){ mod::x(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 12
+  function ::f lines 2-2 statements 1 tokens 6 weight 6 body 07562759dacc
+  edge all unresolved "[\"wesl-use\",\"mod::x\"]" at 2 42 wesl-use -
+
+== seven breaks nested eof (wgsl), text 2
++ a.wgsl [escaped no-newline]
+| /* /* */ hidden::value */ // a::b\rfn f(){ mod::x(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 2 tokens 12
+  function ::f lines 2-2 statements 1 tokens 6 weight 6 body 07562759dacc
+  edge all unresolved "[\"wesl-use\",\"mod::x\"]" at 2 42 wesl-use -
+  skip 1 goodfence-bare-cr a.wgsl bare carriage return
+
+== seven breaks nested eof (wgsl), text 3
++ a.wgsl [escaped no-newline]
+| /* /* */ hidden::value */ // a::b\u000bfn f(){ mod::x(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 12
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+  edge all unresolved "[\"wesl-use\",\"mod::x\"]" at 1 42 wesl-use -
+
+== seven breaks nested eof (wgsl), text 4
++ a.wgsl [escaped no-newline]
+| /* /* */ hidden::value */ // a::b\ffn f(){ mod::x(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 12
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+  edge all unresolved "[\"wesl-use\",\"mod::x\"]" at 1 42 wesl-use -
+
+== seven breaks nested eof (wgsl), text 5
++ a.wgsl [escaped no-newline]
+| /* /* */ hidden::value */ // a::b\u0085fn f(){ mod::x(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 12
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+  edge all unresolved "[\"wesl-use\",\"mod::x\"]" at 1 42 wesl-use -
+
+== seven breaks nested eof (wgsl), text 6
++ a.wgsl [escaped no-newline]
+| /* /* */ hidden::value */ // a::b\u2028fn f(){ mod::x(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 12
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+  edge all unresolved "[\"wesl-use\",\"mod::x\"]" at 1 42 wesl-use -
+
+== seven breaks nested eof (wgsl), text 7
++ a.wgsl [escaped no-newline]
+| /* /* */ hidden::value */ // a::b\u2029fn f(){ mod::x(); }
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 12
+  function ::f lines 1-1 statements 1 tokens 6 weight 6 body 07562759dacc
+  edge all unresolved "[\"wesl-use\",\"mod::x\"]" at 1 42 wesl-use -
+
+== single character named root beats repository
++ a.wgsl [no-newline]
+| import package::x; import super::x;
+label same
+exit 0
+file a.wgsl wgsl production lines 1 tokens 10
+  edge all unresolved "[\"wesl-import\",\"package::x\"]" at 1 16 wesl-import -
+  edge all unresolved "[\"wesl-import\",\"super::x\"]" at 1 33 wesl-import -

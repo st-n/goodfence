@@ -1,0 +1,970 @@
+# What `goodfence facts` reads from small gdshader sources. Recorded from v0.18.0.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["gdshader"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["gdshader"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+
+== gd parent and blocked path
++ game/sub/main.gdshader [no-newline]
+| #include "../Foo"
+label same
+exit 0
+file game/sub/main.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"../Foo\\\"\"]" at 1 0 gd-include -
+
+== gd parent and blocked path, text 2
++ game/sub/main.gdshader [no-newline]
+| #include "../link/../Foo"
+label same
+exit 0
+file game/sub/main.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"../link/../Foo\\\"\"]" at 1 0 gd-include -
+
+== godot escape has unresolved site and integrity failure
++ game/a.gdshader [no-newline]
+| #include "../private/file"
++ private/file
+label same
+exit 0
+file game/a.gdshader gdshader production lines 1 tokens 0
+  import graph gdshader:workspace game/a.gdshader private/file 1
+  edge all path private/file at 1 0 gd-include -
+
+== registry oracle
++ game/lib/a.gdshaderinc
+| #include "b.gdshaderinc"
++ game/lib/b.gdshaderinc
+| float b;
++ game/passes/main.gdshader
+| shader_type spatial;
+| #include "res://lib/a.gdshaderinc"
+| #include "../lib/b.gdshaderinc"
+label same
+exit 0
+file game/lib/a.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace game/lib/a.gdshaderinc game/lib/b.gdshaderinc 1
+  edge all path game/lib/b.gdshaderinc at 1 0 gd-include -
+file game/lib/b.gdshaderinc gdshader production lines 1 tokens 3
+file game/passes/main.gdshader gdshader production lines 3 tokens 3
+  import graph gdshader:workspace game/passes/main.gdshader game/lib/b.gdshaderinc 3
+  edge all path game/lib/b.gdshaderinc at 3 56 gd-include -
+  edge all unresolved "[\"gd-include\",\"\\\"res://lib/a.gdshaderinc\\\"\"]" at 2 21 gd-include -
+
+== registry oracle, text 2
++ game/passes/main.gdshader
+| #include "../../outside.gdshaderinc"
++ outside.gdshaderinc
+| float bad;
+label same
+exit 0
+file game/passes/main.gdshader gdshader production lines 1 tokens 0
+  import graph gdshader:workspace game/passes/main.gdshader outside.gdshaderinc 1
+  edge all path outside.gdshaderinc at 1 0 gd-include -
+file outside.gdshaderinc gdshader production lines 1 tokens 3
+
+== error replay (gdshader-#include \"ok\"\ #if A)
++ a.gdshader [no-newline]
+| #include "ok"
+| #if A
+label same
+exit 0
+file a.gdshader gdshader production lines 2 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"ok\\\"\"]" at 1 0 gd-include -
+  error 2 gd-unbalanced-conditional all -
+
+== shader replay (gdshader-#include \"res://lib.gdshaderinc\"-void run() { int x = 1; }-void remov)
++ a.gdshader [no-newline]
+| /* λ */
+| #/**/if 0
+| #include "res://lib.gdshaderinc"
+| void removed() {}
+| #endif
+| void run() { int x = 1; }
+label same
+exit 0
+file a.gdshader gdshader production lines 6 tokens 11
+  function ::run lines 6-6 statements 1 tokens 5 weight 5 body 660d60519fc3
+  edge all unresolved "[\"gd-include\",\"\\\"res://lib.gdshaderinc\\\"\"]" at 3 18 gd-include -
+
+== shader macros (gdshader)
++ a.gdshader
+| // #define SKIP x();x();
+| #include "x"
+label same
+exit 0
+file a.gdshader gdshader production lines 2 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"x\\\"\"]" at 2 25 gd-include -
+
+== gd malformed condition (#if A\ #elif\ #endif)
++ a.gdshader [no-newline]
+| #if A
+| #elif
+| #endif
+label same
+exit 0
+file a.gdshader gdshader production lines 3 tokens 0
+  error 2 gd-invalid-conditional all -
+
+== gd malformed condition (#if A\ #else x\ #endif)
++ a.gdshader [no-newline]
+| #if A
+| #else x
+| #endif
+label same
+exit 0
+file a.gdshader gdshader production lines 3 tokens 0
+  error 2 gd-invalid-conditional all -
+
+== gd malformed condition (#if A\ #endif junk)
++ a.gdshader [no-newline]
+| #if A
+| #endif junk
+label same
+exit 0
+file a.gdshader gdshader production lines 2 tokens 0
+  error 2 gd-invalid-conditional all -
+
+== gd malformed condition (#if\ #endif)
++ a.gdshader [no-newline]
+| #if
+| #endif
+label same
+exit 0
+file a.gdshader gdshader production lines 2 tokens 0
+  error 1 gd-invalid-conditional all -
+
+== gd malformed condition (#ifdef A B\ #endif)
++ a.gdshader [no-newline]
+| #ifdef A B
+| #endif
+label same
+exit 0
+file a.gdshader gdshader production lines 2 tokens 0
+  error 1 gd-invalid-conditional all -
+
+== gd malformed condition (#ifndef\ #endif)
++ a.gdshader [no-newline]
+| #ifndef
+| #endif
+label same
+exit 0
+file a.gdshader gdshader production lines 2 tokens 0
+  error 1 gd-invalid-conditional all -
+
+== gd only recognizes include
++ a.gdshader [no-newline]
+| #import "a"
+| #include_with_pragmas "b"
+| #include_next "c"
+| #include "res://d"
+label same
+exit 0
+file a.gdshader gdshader production lines 4 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"res://d\\\"\"]" at 4 56 gd-include -
+
+== gd parent and blocked path, text 3
++ a.gdshader [no-newline]
+| #include "../shared/a"
+| #include "res://sub/other"
+| #include "nope"
+| #include MACRO
+label todo: shaders
+exit 0
+file a.gdshader gdshader production lines 4 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"../shared/a\\\"\"]" at 1 0 gd-include -
+
+== gd parent and blocked path, text 4
++ a.gdshader
+| #include "res://sub/main.gdshader"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"res://sub/main.gdshader\\\"\"]" at 1 0 gd-include -
+
+== gd parent and blocked path, text 5
++ a.gdshader
+| #include "../link/x"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"../link/x\\\"\"]" at 1 0 gd-include -
+
+== gd parent and blocked path, text 6
++ a.gdshader
+| #include "../link/../shared/a"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"../link/../shared/a\\\"\"]" at 1 0 gd-include -
+
+== gd parent and blocked path, text 7
++ a.gdshader
+| #include "res://link/x"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"res://link/x\\\"\"]" at 1 0 gd-include -
+
+== gd unsafe operand (../../game/x)
++ a.gdshader
+| #include "../../game/x"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"../../game/x\\\"\"]" at 1 0 gd-include -
+
+== gd unsafe operand (/tmp/x)
++ a.gdshader
+| #include "/tmp/x"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"/tmp/x\\\"\"]" at 1 0 gd-include -
+
+== gd unsafe operand (C:/x)
++ a.gdshader
+| #include "C:/x"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"C:/x\\\"\"]" at 1 0 gd-include -
+
+== gd unsafe operand (a//b)
++ a.gdshader
+| #include "a//b"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"a//b\\\"\"]" at 1 0 gd-include -
+
+== gd unsafe operand (dir/)
++ a.gdshader
+| #include "dir/"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"dir/\\\"\"]" at 1 0 gd-include -
+
+== gd unsafe operand (http://x)
++ a.gdshader
+| #include "http://x"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"http://x\\\"\"]" at 1 0 gd-include -
+
+== gd unsafe operand (res://../x)
++ a.gdshader
+| #include "res://../x"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"res://../x\\\"\"]" at 1 0 gd-include -
+
+== gd unsafe operand (res:///x)
++ a.gdshader
+| #include "res:///x"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"res:///x\\\"\"]" at 1 0 gd-include -
+
+== gd unsafe operand (res://)
++ a.gdshader
+| #include "res://"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"res://\\\"\"]" at 1 0 gd-include -
+
+== gd unsafe operand (res://sub/../x)
++ a.gdshader
+| #include "res://sub/../x"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"res://sub/../x\\\"\"]" at 1 0 gd-include -
+
+== gd unsafe operand (user://x)
++ a.gdshader
+| #include "user://x"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"user://x\\\"\"]" at 1 0 gd-include -
+
+== gd unsafe operand (x\\\\y)
++ a.gdshader
+| #include "x\y"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"x\\\\y\\\"\"]" at 1 0 gd-include -
+
+== invalid directives keep earlier operations (#elif X-gdshader)
++ a.gdshader [no-newline]
+| #include "ok"
+| #elif X
+label same
+exit 0
+file a.gdshader gdshader production lines 2 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"ok\\\"\"]" at 1 0 gd-include -
+  error 2 gd-unbalanced-conditional all -
+
+== invalid directives keep earlier operations (#else-gdshader)
++ a.gdshader [no-newline]
+| #include "ok"
+| #else
+label same
+exit 0
+file a.gdshader gdshader production lines 2 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"ok\\\"\"]" at 1 0 gd-include -
+  error 2 gd-unbalanced-conditional all -
+
+== invalid directives keep earlier operations (#endif-gdshader)
++ a.gdshader [no-newline]
+| #include "ok"
+| #endif
+label same
+exit 0
+file a.gdshader gdshader production lines 2 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"ok\\\"\"]" at 1 0 gd-include -
+  error 2 gd-unbalanced-conditional all -
+
+== invalid directives keep earlier operations (#if X\ #else\ #elif Y\ #endif-gdshader)
++ a.gdshader [no-newline]
+| #include "ok"
+| #if X
+| #else
+| #elif Y
+| #endif
+label same
+exit 0
+file a.gdshader gdshader production lines 5 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"ok\\\"\"]" at 1 0 gd-include -
+  error 4 gd-unbalanced-conditional all -
+
+== invalid directives keep earlier operations (#if X\ #else\ #else\ #endif-gdshader)
++ a.gdshader [no-newline]
+| #include "ok"
+| #if X
+| #else
+| #else
+| #endif
+label same
+exit 0
+file a.gdshader gdshader production lines 5 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"ok\\\"\"]" at 1 0 gd-include -
+  error 4 gd-unbalanced-conditional all -
+
+== invalid directives keep earlier operations (#ifdef X-gdshader)
++ a.gdshader [no-newline]
+| #include "ok"
+| #ifdef X
+label same
+exit 0
+file a.gdshader gdshader production lines 2 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"ok\\\"\"]" at 1 0 gd-include -
+  error 2 gd-unbalanced-conditional all -
+
+== invalid directives keep earlier operations (#include \"\"-gdshader)
++ a.gdshader [no-newline]
+| #include "ok"
+| #include ""
+label same
+exit 0
+file a.gdshader gdshader production lines 2 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"ok\\\"\"]" at 1 0 gd-include -
+  error 2 invalid-operand all -
+
+== invalid directives keep earlier operations (#include \"broken-gdshader)
++ a.gdshader [no-newline]
+| #include "ok"
+| #include "broken
+label same
+exit 0
+file a.gdshader gdshader production lines 2 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"ok\\\"\"]" at 1 0 gd-include -
+  error 2 cpp-unterminated-header all -
+
+== invalid directives keep earlier operations (#include \"x\" junk-gdshader)
++ a.gdshader [no-newline]
+| #include "ok"
+| #include "x" junk
+label same
+exit 0
+file a.gdshader gdshader production lines 2 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"ok\\\"\"]" at 1 0 gd-include -
+  error 2 invalid-operand all -
+
+== invalid directives keep earlier operations (#include /* never closed-gdshader)
++ a.gdshader [no-newline]
+| #include "ok"
+| #include /* never closed
+label same
+exit 0
+file a.gdshader gdshader production lines 2 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"ok\\\"\"]" at 1 0 gd-include -
+  error 2 cpp-unterminated-comment all -
+
+== invalid directives keep earlier operations (#include-gdshader)
++ a.gdshader [no-newline]
+| #include "ok"
+| #include
+label same
+exit 0
+file a.gdshader gdshader production lines 2 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"ok\\\"\"]" at 1 0 gd-include -
+  error 2 invalid-operand all -
+
+== invalid source (\\x00-nul-byte-gdshader)
++ a.gdshader [escaped no-newline]
+| \u0000
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  error null nul-byte all -
+
+== logical directives and physical coordinates (gdshader)
++ a.gdshader [escaped no-newline]
+| \ufeff/* \u00e9 #include \"x\" */\r
+| const char *s = \"#include\"; #include \"decoy\"\r
+| // splice \\\r
+| #include HIDDEN\r
+| #define D \\\r
+| #include HIDDEN\r
+| #if 0\r
+|   /* prefix */ #inc\\ \r
+| lude /* a */ \"mu\\\r
+| lti\" // trail\r
+| #elif B\r
+| # include MAKE(/* gap */VAR)\r
+| #else\r
+| #ifndef C\r
+| #include \"other\"\r
+| #endif\r
+| #endif\r
+| #ifdef D\r
+| #include NAME\r
+| #endif\r
+| #include \"\u00e9\"
+label same
+exit 0
+file a.gdshader gdshader production lines 21 tokens 10
+  edge all unresolved "[\"gd-include\",\"MAKE( VAR)\"]" at 12 190 gd-include -
+  edge all unresolved "[\"gd-include\",\"NAME\"]" at 19 275 gd-include -
+  edge all unresolved "[\"gd-include\",\"\\\"\\u00e9\\\"\"]" at 21 296 gd-include -
+  edge all unresolved "[\"gd-include\",\"\\\"multi\\\"\"]" at 8 143 gd-include -
+  edge all unresolved "[\"gd-include\",\"\\\"other\\\"\"]" at 15 235 gd-include -
+
+== malformed required header fails integrity (gdshader)
++ a.gdshader
+| #include "bad"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"bad\\\"\"]" at 1 0 gd-include -
+
+== malformed required header fails integrity (gdshader), text 2
++ a.gdshader [no-newline]
+| #include "oops
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  error 1 cpp-unterminated-header all -
+
+== self include and long chain are iterative (gdshader)
++ a.gdshader
+| #include "1"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"1\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 2
++ a.gdshader
+| #include "19"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"19\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 3
++ a.gdshader
+| #include "37"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"37\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 4
++ a.gdshader
+| #include "56"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"56\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 5
++ a.gdshader
+| #include "74"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"74\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 6
++ a.gdshader
+| #include "92"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"92\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 7
++ a.gdshader
+| #include "111"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"111\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 8
++ a.gdshader
+| #include "129"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"129\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 9
++ a.gdshader
+| #include "147"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"147\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 10
++ a.gdshader
+| #include "166"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"166\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 11
++ a.gdshader
+| #include "184"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"184\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 12
++ a.gdshader
+| #include "202"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"202\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 13
++ a.gdshader
+| #include "221"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"221\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 14
++ a.gdshader
+| #include "239"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"239\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 15
++ a.gdshader
+| #include "257"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"257\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 16
++ a.gdshader
+| #include "276"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"276\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 17
++ a.gdshader
+| #include "294"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"294\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 18
++ a.gdshader
+| #include "312"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"312\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 19
++ a.gdshader
+| #include "331"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"331\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 20
++ a.gdshader
+| #include "349"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"349\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 21
++ a.gdshader
+| #include "367"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"367\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 22
++ a.gdshader
+| #include "386"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"386\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 23
++ a.gdshader
+| #include "404"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"404\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 24
++ a.gdshader
+| #include "422"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"422\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 25
++ a.gdshader
+| #include "441"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"441\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 26
++ a.gdshader
+| #include "459"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"459\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 27
++ a.gdshader
+| #include "477"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"477\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 28
++ a.gdshader
+| #include "496"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"496\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 29
++ a.gdshader
+| #include "514"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"514\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 30
++ a.gdshader
+| #include "532"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"532\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 31
++ a.gdshader
+| #include "551"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"551\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 32
++ a.gdshader
+| #include "569"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"569\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 33
++ a.gdshader
+| #include "587"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"587\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 34
++ a.gdshader
+| #include "606"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"606\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 35
++ a.gdshader
+| #include "624"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"624\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 36
++ a.gdshader
+| #include "642"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"642\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 37
++ a.gdshader
+| #include "661"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"661\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 38
++ a.gdshader
+| #include "679"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"679\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 39
++ a.gdshader
+| #include "697"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"697\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 40
++ a.gdshader
+| #include "716"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"716\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 41
++ a.gdshader
+| #include "734"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"734\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 42
++ a.gdshader
+| #include "752"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"752\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 43
++ a.gdshader
+| #include "771"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"771\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 44
++ a.gdshader
+| #include "789"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"789\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 45
++ a.gdshader
+| #include "807"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"807\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 46
++ a.gdshader
+| #include "826"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"826\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 47
++ a.gdshader
+| #include "844"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"844\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 48
++ a.gdshader
+| #include "862"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"862\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 49
++ a.gdshader
+| #include "881"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"881\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 50
++ a.gdshader
+| #include "899"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"899\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 51
++ a.gdshader
+| #include "917"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"917\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 52
++ a.gdshader
+| #include "936"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"936\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 53
++ a.gdshader
+| #include "954"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"954\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 54
++ a.gdshader
+| #include "972"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"972\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 55
++ a.gdshader
+| #include "991"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"991\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 56
++ a.gdshader
+| #include "1009"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"1009\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 57
++ a.gdshader
+| #include "1027"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"1027\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 58
++ a.gdshader
+| #include "1046"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"1046\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 59
++ a.gdshader
+| #include "1064"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"1064\\\"\"]" at 1 0 gd-include -
+
+== self include and long chain are iterative (gdshader), text 60
++ a.gdshader
+| #include "1082"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"1082\\\"\"]" at 1 0 gd-include -
+
+== unstable reached target (gdshader)
++ a.gdshader
+| #include "x"
+label same
+exit 0
+file a.gdshader gdshader production lines 1 tokens 0
+  edge all unresolved "[\"gd-include\",\"\\\"x\\\"\"]" at 1 0 gd-include -

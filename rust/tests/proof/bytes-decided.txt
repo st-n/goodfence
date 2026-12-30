@@ -1,0 +1,349 @@
+# What the output of this program says otherwise than v0.18.0, on purpose. See bytes.rs for the form.
+
+== baseline-invalid json
+decided: the text names the line and the value. No policy was applied, so there is no digest of one. JSON has the two counts also when the check stops early, so a reader needs no special case.
+-   "policy_digest": "63b5dd330a10306639bad19b1088bb60914927ba772fa66e51400fbdecf70d35",
++   "policy_digest": "",
+
+-       "expected": "valid TOML",
+-       "actual": ".goodfence/baseline.toml: [suppressions] values must be non-negative integers",
+-       "detail": ""
++       "expected": "valid policy",
++       "actual": ".goodfence/baseline.toml: line 4: invalid value: integer `-1`, expected a whole number from 0 on; correct this line",
++       "detail": ".goodfence/baseline.toml: line 4: invalid value: integer `-1`, expected a whole number from 0 on; correct this line"
+
+-   ]
++   ],
++   "files_by_lang": {},
++   "unresolved_edges": {}
+
+== baseline-invalid sarif
+decided: the text names the line and the value. No policy was applied, so there is no digest of one. JSON has the two counts also when the check stops early, so a reader needs no special case.
+-             "text": ".goodfence/baseline.toml: expected valid TOML, actual .goodfence/baseline.toml: [suppressions] values must be non-negative integers"
++             "text": ".goodfence/baseline.toml: expected valid policy, actual .goodfence/baseline.toml: line 4: invalid value: integer `-1`, expected a whole number from 0 on; correct this line"
+
+== bootstrap-inconsistent json
+decided: 0.18.0 printed the notation of Python. Numbers, rule and place are equal.
+-       "expected": "{'python:app': 0}",
+-       "actual": "{'python:app': 5}",
++       "expected": "{\"python:app\": 0}",
++       "actual": "{\"python:app\": 5}",
+
+== bootstrap-inconsistent sarif
+decided: 0.18.0 printed the notation of Python. Numbers, rule and place are equal.
+-             "text": "suppressions: expected {'python:app': 0}, actual {'python:app': 5} (bootstrap baseline [suppressions] does not match fresh `goodfence init`)"
++             "text": "suppressions: expected {\"python:app\": 0}, actual {\"python:app\": 5} (bootstrap baseline [suppressions] does not match fresh `goodfence init`)"
+
+== ci-required-missing json
+decided: `--target HEAD` compares nothing, and everybody sees it. 0.18.0 was silent, so an OK could be taken for a checked change.
+-   "notices": [],
++   "notices": [
++     "[NOT COMPARED] nothing was compared: the target is HEAD itself"
++   ],
+
+== ci-required-missing sarif
+decided: `--target HEAD` compares nothing, and everybody sees it. 0.18.0 was silent, so an OK could be taken for a checked change.
+-           "executionSuccessful": true
++           "executionSuccessful": true,
++           "toolExecutionNotifications": [
++             {
++               "level": "note",
++               "message": {
++                 "text": "[NOT COMPARED] nothing was compared: the target is HEAD itself"
++               }
++             }
++           ]
+
+== compression-unavailable json
+decided: `SyntaxError` is a name of Python. The text says what it means.
+-       "actual": "lexical failure (SyntaxError)",
++       "actual": "lexical failure: this is no Python that can be read",
+
+== compression-unavailable sarif
+decided: `SyntaxError` is a name of Python. The text says what it means.
+-             "text": "app/a.py: expected compression measurement, actual lexical failure (SyntaxError)"
++             "text": "app/a.py: expected compression measurement, actual lexical failure: this is no Python that can be read"
+
+== detector-migration json
+decided: a change that moves its numbers to the other counting is stopped at once, and the advice works (blind vote, 3 of 3). Rule, place and exit code are as before. No policy was applied, so there is no digest of one and nothing was counted.
+-   "policy_digest": "b2631ca7d95fdab4e28f85deff382ac4bdcf8d33b0d14c633becd4c4388e1dc2",
++   "policy_digest": "",
+
+-   "notices": [
+-     "[OWNER REVIEW REQUIRED] policy-only loosening: baseline detector changed (goodfence/1 -> goodfence/2)"
+-   ],
++   "notices": [],
+
+-       "symbol": "cf-8de4ab8d",
+-       "expected": "272 goodfence/2 tokens",
+-       "actual": "9999 tokens",
+-       "detail": "re-run `goodfence migrate --detector goodfence/2` and change nothing else in the same PR"
++       "symbol": "detector",
++       "expected": "numbers of one counting",
++       "actual": "numbers of two countings, which nobody can compare",
++       "detail": "run `goodfence migrate --write` in this change, which takes the stored numbers away, and commit it; change nothing else in the same PR"
+
+-   "files_by_lang": {
+-     "python": 2
+-   },
++   "files_by_lang": {},
+
+== detector-migration sarif
+decided: a change that moves its numbers to the other counting is stopped at once, and the advice works (blind vote, 3 of 3). Rule, place and exit code are as before. No policy was applied, so there is no digest of one and nothing was counted.
+-           "executionSuccessful": true,
+-           "toolExecutionNotifications": [
+-             {
+-               "level": "note",
+-               "message": {
+-                 "text": "[OWNER REVIEW REQUIRED] policy-only loosening: baseline detector changed (goodfence/1 -> goodfence/2)"
+-               }
+-             }
+-           ]
++           "executionSuccessful": true
+
+-             "text": "cf-8de4ab8d: expected 272 goodfence/2 tokens, actual 9999 tokens (re-run `goodfence migrate --detector goodfence/2` and change nothing else in the same PR)"
++             "text": "detector: expected numbers of one counting, actual numbers of two countings, which nobody can compare (run `goodfence migrate --write` in this change, which takes the stored numbers away, and commit it; change nothing else in the same PR)"
+
+-             "goodfence/v1": "5820fb3eef59e357b15e6ed5208e48402175a75e583b8ee23efc637917c7175b"
++             "goodfence/v1": "8de51a699e80fb8db2452c0b827c85d4b45efc4cfbf8302690f60a6c0c02d799"
+
+== layer-debt-stale json
+decided: `accept` only approves findings now and rewrites no stored debt, so the owner removes the row.
+-       "detail": "The interface does not open the database. This layer edge is absent. Run goodfence accept."
++       "detail": "The interface does not open the database. This layer edge is absent: the owner removes its row."
+
+== layer-debt-stale sarif
+decided: `accept` only approves findings now and rewrites no stored debt, so the owner removes the row.
+-             "text": "[\"ui-db\",\"python\",\"ui/page.py\",\"path\",\"db/table.py\"]: expected present, actual absent (The interface does not open the database. This layer edge is absent. Run goodfence accept.)"
++             "text": "[\"ui-db\",\"python\",\"ui/page.py\",\"path\",\"db/table.py\"]: expected present, actual absent (The interface does not open the database. This layer edge is absent: the owner removes its row.)"
+
+== lockfile-limit json
+decided: this program reads version 3 of Cargo.lock too, which Cargo wrote until 1.82. JSON has the two counts also when the check stops early, so a reader needs no special case.
+-       "expected": "bounded Cargo.lock v4",
++       "expected": "bounded Cargo.lock v3/v4",
+
+-   ]
++   ],
++   "files_by_lang": {},
++   "unresolved_edges": {}
+
+== lockfile-limit sarif
+decided: this program reads version 3 of Cargo.lock too, which Cargo wrote until 1.82. JSON has the two counts also when the check stops early, so a reader needs no special case.
+-             "text": "Cargo.lock: expected bounded Cargo.lock v4, actual candidate limit (Cannot validate candidate Cargo.lock (field-bytes).)"
++             "text": "Cargo.lock: expected bounded Cargo.lock v3/v4, actual candidate limit (Cannot validate candidate Cargo.lock (field-bytes).)"
+
+== lockfile-malformed json
+decided: this program reads version 3 of Cargo.lock too, which Cargo wrote until 1.82. JSON has the two counts also when the check stops early, so a reader needs no special case.
+-       "expected": "bounded Cargo.lock v4",
++       "expected": "bounded Cargo.lock v3/v4",
+
+-   ]
++   ],
++   "files_by_lang": {},
++   "unresolved_edges": {}
+
+== lockfile-malformed sarif
+decided: this program reads version 3 of Cargo.lock too, which Cargo wrote until 1.82. JSON has the two counts also when the check stops early, so a reader needs no special case.
+-             "text": "Cargo.lock: expected bounded Cargo.lock v4, actual candidate malformed (Cannot validate candidate Cargo.lock (profile).)"
++             "text": "Cargo.lock: expected bounded Cargo.lock v3/v4, actual candidate malformed (Cannot validate candidate Cargo.lock (profile).)"
+
+== lockfile-missing json
+decided: this program reads version 3 of Cargo.lock too, which Cargo wrote until 1.82. JSON has the two counts also when the check stops early, so a reader needs no special case.
+-       "expected": "bounded Cargo.lock v4",
++       "expected": "bounded Cargo.lock v3/v4",
+
+-   ]
++   ],
++   "files_by_lang": {},
++   "unresolved_edges": {}
+
+== lockfile-missing sarif
+decided: this program reads version 3 of Cargo.lock too, which Cargo wrote until 1.82. JSON has the two counts also when the check stops early, so a reader needs no special case.
+-             "text": "Cargo.lock: expected bounded Cargo.lock v4, actual candidate missing (Cannot validate candidate Cargo.lock (missing).)"
++             "text": "Cargo.lock: expected bounded Cargo.lock v3/v4, actual candidate missing (Cannot validate candidate Cargo.lock (missing).)"
+
+== lockfile-unsupported-version json
+decided: this program reads version 3 of Cargo.lock too, which Cargo wrote until 1.82. The refusal names the way out. JSON has the two counts also when the check stops early, so a reader needs no special case.
+-       "expected": "bounded Cargo.lock v4",
++       "expected": "bounded Cargo.lock v3/v4",
+
+-       "detail": "Cannot validate candidate Cargo.lock (version)."
++       "detail": "Cannot validate candidate Cargo.lock (version). Only versions 3 and 4 are read: write the lockfile anew with Cargo 1.83 or later, or turn off [lockfiles.cargo]."
+
+-   ]
++   ],
++   "files_by_lang": {},
++   "unresolved_edges": {}
+
+== lockfile-unsupported-version sarif
+decided: this program reads version 3 of Cargo.lock too, which Cargo wrote until 1.82. The refusal names the way out. JSON has the two counts also when the check stops early, so a reader needs no special case.
+-             "text": "Cargo.lock: expected bounded Cargo.lock v4, actual candidate unsupported-version (Cannot validate candidate Cargo.lock (version).)"
++             "text": "Cargo.lock: expected bounded Cargo.lock v3/v4, actual candidate unsupported-version (Cannot validate candidate Cargo.lock (version). Only versions 3 and 4 are read: write the lockfile anew with Cargo 1.83 or later, or turn off [lockfiles.cargo].)"
+
+== policy-alias json
+decided: a folder that Windows and macOS take for the policy folder is named with the reason and the way out (blind vote, 3 of 3). Exit code, rule and place are as before. JSON has the two counts also when the check stops early, so a reader needs no special case.
+-       "expected": "exact policy spelling",
+-       "actual": "case-folding alias `.GoodFence`",
+-       "detail": "Git path collision '.GoodFence' with '.goodfence' in '.goodfence/baseline.toml'"
++       "expected": "valid policy",
++       "actual": "on Windows and macOS this is the same as `.goodfence`. Only `.goodfence` may stay, and it must have the settings that should apply; then commit what changed",
++       "detail": "on Windows and macOS this is the same as `.goodfence`. Only `.goodfence` may stay, and it must have the settings that should apply; then commit what changed"
+
+-   ]
++   ],
++   "files_by_lang": {},
++   "unresolved_edges": {}
+
+== policy-alias sarif
+decided: a folder that Windows and macOS take for the policy folder is named with the reason and the way out (blind vote, 3 of 3). Exit code, rule, place and fingerprint are as before.
+-             "text": ".GoodFence: expected exact policy spelling, actual case-folding alias `.GoodFence` (Git path collision '.GoodFence' with '.goodfence' in '.goodfence/baseline.toml')"
++             "text": ".GoodFence: expected valid policy, actual on Windows and macOS this is the same as `.goodfence`. Only `.goodfence` may stay, and it must have the settings that should apply; then commit what changed"
+
+== policy-drift json
+decided: CI judges by an old private policy of the target branch as before, and says so in one notice with the way out (blind vote, 3 of 3). `--target` is HEAD here, so nothing is compared, and everybody sees it.
+-   "notices": [],
++   "notices": [
++     "[NOT COMPARED] nothing was compared: the target is HEAD itself",
++     "Old private policy, judged as before. To update: a person runs `goodfence migrate --write` at a terminal and commits the result."
++   ],
+
+== policy-drift sarif
+decided: CI judges by an old private policy of the target branch as before, and says so in one notice with the way out (blind vote, 3 of 3). `--target` is HEAD here, so nothing is compared, and everybody sees it.
+-           "executionSuccessful": true
++           "executionSuccessful": true,
++           "toolExecutionNotifications": [
++             {
++               "level": "note",
++               "message": {
++                 "text": "[NOT COMPARED] nothing was compared: the target is HEAD itself"
++               }
++             },
++             {
++               "level": "note",
++               "message": {
++                 "text": "Old private policy, judged as before. To update: a person runs `goodfence migrate --write` at a terminal and commits the result."
++               }
++             }
++           ]
+
+== policy-mixed json
+decided: the third finding named the smaller of the two limits that the other two name. It rises only with one of them.
+-   "hard_fail": 3,
++   "hard_fail": 2,
+
+-     },
+-     {
+-       "severity": "HARD FAIL",
+-       "rule": "goodfence-policy-mixed",
+-       "file": ".goodfence/config.toml",
+-       "line": 1,
+-       "symbol": "policy-diff",
+-       "expected": "separate policy-only PR for loosening",
+-       "actual": "effective fail_lines raised (20 -> 200)",
+-       "detail": "policy loosening cannot be combined with non-.goodfence/ changes"
+
+== policy-mixed sarif
+decided: the third finding named the smaller of the two limits that the other two name. It rises only with one of them.
+-         {
+-           "ruleId": "goodfence-policy-mixed",
+-           "level": "error",
+-           "message": {
+-             "text": "policy-diff: expected separate policy-only PR for loosening, actual effective fail_lines raised (20 -> 200) (policy loosening cannot be combined with non-.goodfence/ changes)"
+-           },
+-           "locations": [
+-             {
+-               "physicalLocation": {
+-                 "artifactLocation": {
+-                   "uri": ".goodfence/config.toml",
+-                   "uriBaseId": "%SRCROOT%"
+-                 },
+-                 "region": {
+-                   "startLine": 1
+-                 }
+-               }
+-             }
+-           ],
+-           "partialFingerprints": {
+-             "goodfence/v1": "1f6a3e7e0b8ea904788dcc44f7317198d977c17194fe7286c82ffeda0eba6176"
+-           }
+-         },
+
+== test-unexecuted json
+decided: `--target HEAD` compares nothing, and everybody sees it. 0.18.0 was silent, so an OK could be taken for a checked change.
+-   "notices": [],
++   "notices": [
++     "[NOT COMPARED] nothing was compared: the target is HEAD itself"
++   ],
+
+== test-unexecuted sarif
+decided: `--target HEAD` compares nothing, and everybody sees it. 0.18.0 was silent, so an OK could be taken for a checked change.
+-           "executionSuccessful": true
++           "executionSuccessful": true,
++           "toolExecutionNotifications": [
++             {
++               "level": "note",
++               "message": {
++                 "text": "[NOT COMPARED] nothing was compared: the target is HEAD itself"
++               }
++             }
++           ]
+
+== variant-stale json
+decided: `--target HEAD` compares nothing, and everybody sees it. 0.18.0 was silent, so an OK could be taken for a checked change.
+-   "notices": [],
++   "notices": [
++     "[NOT COMPARED] nothing was compared: the target is HEAD itself"
++   ],
+
+== variant-stale sarif
+decided: `--target HEAD` compares nothing, and everybody sees it. 0.18.0 was silent, so an OK could be taken for a checked change.
+-           "executionSuccessful": true
++           "executionSuccessful": true,
++           "toolExecutionNotifications": [
++             {
++               "level": "note",
++               "message": {
++                 "text": "[NOT COMPARED] nothing was compared: the target is HEAD itself"
++               }
++             }
++           ]
+
+== waiver-expired json
+decided: `--target HEAD` compares nothing, and everybody sees it. 0.18.0 was silent, so an OK could be taken for a checked change.
+-   "notices": [],
++   "notices": [
++     "[NOT COMPARED] nothing was compared: the target is HEAD itself"
++   ],
+
+== waiver-expired sarif
+decided: `--target HEAD` compares nothing, and everybody sees it. 0.18.0 was silent, so an OK could be taken for a checked change.
+-           "executionSuccessful": true
++           "executionSuccessful": true,
++           "toolExecutionNotifications": [
++             {
++               "level": "note",
++               "message": {
++                 "text": "[NOT COMPARED] nothing was compared: the target is HEAD itself"
++               }
++             }
++           ]
+
+== waiver-unused json
+decided: `--target HEAD` compares nothing, and everybody sees it. 0.18.0 was silent, so an OK could be taken for a checked change.
+-   "notices": [],
++   "notices": [
++     "[NOT COMPARED] nothing was compared: the target is HEAD itself"
++   ],
+
+== waiver-unused sarif
+decided: `--target HEAD` compares nothing, and everybody sees it. 0.18.0 was silent, so an OK could be taken for a checked change.
+-           "executionSuccessful": true
++           "executionSuccessful": true,
++           "toolExecutionNotifications": [
++             {
++               "level": "note",
++               "message": {
++                 "text": "[NOT COMPARED] nothing was compared: the target is HEAD itself"
++               }
++             }
++           ]

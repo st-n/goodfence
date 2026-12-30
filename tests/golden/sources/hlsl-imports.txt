@@ -1,0 +1,1342 @@
+# What `goodfence facts` reads from small hlsl sources. Recorded from v0.18.0.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["hlsl"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.hlsl]
+
+== cold warm disabled
++ main.hlsl [no-newline]
+| #include "vendor/common"
++ vendor/common [no-newline]
+| #include MACRO
+label same
+exit 0
+file main.hlsl hlsl production lines 1 tokens 0
+  import graph hlsl:workspace main.hlsl vendor/common 1
+  edge all path vendor/common at 1 0 hlsl-include FLAT
+
+== splice and optional head (import M-.sub)
++ a.hlsl
+| import M;
+| #inc\
+| lude_with_pragmas "a"
+label same
+exit 0
+file a.hlsl hlsl production lines 3 tokens 3
+  edge all unresolved "[\"hlsl-include\",\"\\\"a\\\"\"]" at 2 10 hlsl-include FLAT
+
+== two policies one tree
++ main.usf [no-newline]
+| #include "private/tip"
+| #include "other/b"
+label same
+exit 0
+file main.usf hlsl production lines 2 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"other/b\\\"\"]" at 2 23 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"private/tip\\\"\"]" at 1 0 hlsl-include FLAT
+
+== git closure without rules
++ main.hlsl [no-newline]
+| #include "vendor/bridge"
+label same
+exit 0
+file main.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"vendor/bridge\\\"\"]" at 1 0 hlsl-include FLAT
+
+== shaderlab and baseline lifecycle
++ a.hlsl [no-newline]
+| #include "private/x"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"private/x\\\"\"]" at 1 0 hlsl-include FLAT
+
+== registry oracle
++ Packages/com.game/Lighting.hlsl
+| float light;
++ Plugins/Water/Shaders/Sea.ush
+| float sea;
++ Shaders/Core.ush
+| float core;
++ main.usf
+| #include "/Project/Core.ush"
+| #include "/Plugin/Water/Sea.ush"
+| #include_with_pragmas "Packages/com.game/Lighting.hlsl"
+| #include HEADER
+label same
+exit 0
+file Packages/com.game/Lighting.hlsl hlsl production lines 1 tokens 3
+file Plugins/Water/Shaders/Sea.ush hlsl production lines 1 tokens 3
+file Shaders/Core.ush hlsl production lines 1 tokens 3
+file main.usf hlsl production lines 4 tokens 0
+  import graph hlsl:workspace main.usf Packages/com.game/Lighting.hlsl 3
+  edge all path Packages/com.game/Lighting.hlsl at 3 62 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"HEADER\"]" at 4 118 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"/Plugin/Water/Sea.ush\\\"\"]" at 2 29 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"/Project/Core.ush\\\"\"]" at 1 0 hlsl-include FLAT
+
+== error replay (hlsl-#include \"ok\"\ #if A)
++ a.hlsl [no-newline]
+| #include "ok"
+| #if A
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"ok\\\"\"]" at 1 0 hlsl-include FLAT
+  error 2 hlsl-unbalanced-conditional all -
+
+== shader replay (hlsl-#include_with_pragmas <x.h>\ #pragma warning(push; disable: 3206)-void run()
++ a.hlsl [no-newline]
+| /* λ */
+| #/**/if 0
+| #include_with_pragmas <x.h>
+| #pragma warning(push; disable: 3206)
+| void removed() {}
+| #endif
+| void run() { int x = 1; }
+label same
+exit 0
+file a.hlsl hlsl production lines 7 tokens 11
+  function ::run lines 7-7 statements 1 tokens 5 weight 5 body 660d60519fc3
+  edge all unresolved "[\"hlsl-include\",\"<x.h>\"]" at 3 18 hlsl-include FLAT
+  suppression 4 #pragma warning 3206 hlsl:workspace
+
+== shader macros (hlsl)
++ a.hlsl
+| // #define SKIP x();x();
+| #include "x"
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"x\\\"\"]" at 2 25 hlsl-include FLAT
+
+== ancestor union
++ a.hlsl
+| #include "m.hlsli"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"m.hlsli\\\"\"]" at 1 0 hlsl-include FLAT
+
+== ancestor union, text 2
++ a.hlsl
+| #include "x.hlsli"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"x.hlsli\\\"\"]" at 1 0 hlsl-include FLAT
+
+== blocked search fails before fallback (LINK/x)
++ a.hlsl
+| #include "LINK/x"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"LINK/x\\\"\"]" at 1 0 hlsl-include FLAT
+
+== blocked search fails before fallback (link/../x)
++ a.hlsl
+| #include "link/../x"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"link/../x\\\"\"]" at 1 0 hlsl-include FLAT
+
+== blocked search fails before fallback (link/x)
++ a.hlsl
+| #include "link/x"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"link/x\\\"\"]" at 1 0 hlsl-include FLAT
+
+== candidate limit across profiles and folded hits
++ a.hlsl [no-newline]
+| #include <aaaaaaaaa>
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"<aaaaaaaaa>\"]" at 1 0 hlsl-include FLAT
+
+== directory probes are shared across sites and profiles
++ a.hlsl
+| #include "x"
+| #include "x"
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"x\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"x\\\"\"]" at 2 13 hlsl-include FLAT
+
+== external exact and prefix after local search
++ a.hlsl
+| #include <a>
+| #include <b>
+| #include <sdk/a>
+| #include <sdk/sub/b>
+| #include "a"
+| #include "abc"
+| #include "sdk"
+| #include "sdk2/b"
+| #include "/Engine/Generated/h"
+| #include "Packages/sdk/h"
+| #include_next "a"
+| #include COMPUTED
+label same
+exit 0
+file a.hlsl hlsl production lines 12 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"<a>\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"<b>\"]" at 2 13 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"<sdk/a>\"]" at 3 26 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"<sdk/sub/b>\"]" at 4 43 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"COMPUTED\"]" at 12 200 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"/Engine/Generated/h\\\"\"]" at 9 125 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"Packages/sdk/h\\\"\"]" at 10 156 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"a\\\"\"]" at 5 64 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"a\\\"\"]" at 11 182 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"abc\\\"\"]" at 6 77 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"sdk2/b\\\"\"]" at 8 107 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"sdk\\\"\"]" at 7 92 hlsl-include FLAT
+
+== fold alternatives preserved until first exact hit
++ a.hlsl
+| #include "x"
+| #include "y"
+| #include "café"
+label same
+exit 0
+file a.hlsl hlsl production lines 3 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"cafe\\u0301\\\"\"]" at 3 26 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"x\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"y\\\"\"]" at 2 13 hlsl-include FLAT
+
+== hlsl unsupported forms and flag translation
++ a.hlsl
+| import Mod;
+| #include_with_pragmas <dir/a.h>
+| #if 0
+| #include_next "x"
+| #import <y>
+| #embed "z" limit(5)
+| #endif
+| #include HEADER
+| ??=include "tri"
+label same
+exit 0
+file a.hlsl hlsl production lines 9 tokens 7
+  edge all unresolved "[\"hlsl-include\",\"<dir/a.h>\"]" at 2 12 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"<y>\"]" at 5 68 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"HEADER\"]" at 8 107 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"x\\\"\"]" at 4 50 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"z\\\" limit(5)\"]" at 6 80 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"trigraph:cf4ca946ea4f8215896e7859f3ed347bee46a5541d46f8aebfe1a2763e4f4208\"]" at 9 123 hlsl-include FLAT
+
+== hlsl unsupported forms and flag translation, text 2
++ a.hlsl [no-newline]
+| #include "a??/b"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"a??/b\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"trigraph:af9257474e5d31508d224d9e6c88c9a37637d359adbfaea37931402c90e4ff15\"]" at 1 11 hlsl-include FLAT
+
+== invalid directives keep earlier operations (#elif X-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #elif X
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"ok\\\"\"]" at 1 0 hlsl-include FLAT
+  error 2 hlsl-unbalanced-conditional all -
+
+== invalid directives keep earlier operations (#else-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #else
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"ok\\\"\"]" at 1 0 hlsl-include FLAT
+  error 2 hlsl-unbalanced-conditional all -
+
+== invalid directives keep earlier operations (#endif-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #endif
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"ok\\\"\"]" at 1 0 hlsl-include FLAT
+  error 2 hlsl-unbalanced-conditional all -
+
+== invalid directives keep earlier operations (#if X\ #else\ #elif Y\ #endif-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #if X
+| #else
+| #elif Y
+| #endif
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"ok\\\"\"]" at 1 0 hlsl-include FLAT
+  error 4 hlsl-unbalanced-conditional all -
+
+== invalid directives keep earlier operations (#if X\ #else\ #else\ #endif-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #if X
+| #else
+| #else
+| #endif
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"ok\\\"\"]" at 1 0 hlsl-include FLAT
+  error 4 hlsl-unbalanced-conditional all -
+
+== invalid directives keep earlier operations (#ifdef X-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #ifdef X
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"ok\\\"\"]" at 1 0 hlsl-include FLAT
+  error 2 hlsl-unbalanced-conditional all -
+
+== invalid directives keep earlier operations (#include \"\"-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #include ""
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"ok\\\"\"]" at 1 0 hlsl-include FLAT
+  error 2 invalid-operand all -
+
+== invalid directives keep earlier operations (#include \"broken-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #include "broken
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"ok\\\"\"]" at 1 0 hlsl-include FLAT
+  error 2 cpp-unterminated-header all -
+
+== invalid directives keep earlier operations (#include \"x\" junk-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #include "x" junk
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"ok\\\"\"]" at 1 0 hlsl-include FLAT
+  error 2 invalid-operand all -
+
+== invalid directives keep earlier operations (#include /* never closed-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #include /* never closed
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"ok\\\"\"]" at 1 0 hlsl-include FLAT
+  error 2 cpp-unterminated-comment all -
+
+== invalid directives keep earlier operations (#include-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #include
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"ok\\\"\"]" at 1 0 hlsl-include FLAT
+  error 2 invalid-operand all -
+
+== invalid source (\\x00-nul-byte-hlsl)
++ a.hlsl [escaped no-newline]
+| \u0000
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  error null nul-byte all -
+
+== late ancestors flow through existing and new edges and cycles
++ a.hlsl
+| #include "n.inc"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"n.inc\\\"\"]" at 1 0 hlsl-include FLAT
+
+== late ancestors flow through existing and new edges and cycles, text 2
++ a.hlsl
+| #include "via"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"via\\\"\"]" at 1 0 hlsl-include FLAT
+
+== late ancestors flow through existing and new edges and cycles, text 3
++ a.hlsl
+| #include "x.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"x.h\\\"\"]" at 1 0 hlsl-include FLAT
+
+== late ancestors flow through existing and new edges and cycles, text 4
++ a.hlsl
+| #include "y"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"y\\\"\"]" at 1 0 hlsl-include FLAT
+
+== layered graph is polynomial (6-8-49-328-1008)
++ a.hlsl
+| #include "d1_0/f.h"
+| #include "d1_1/f.h"
+| #include "d1_2/f.h"
+| #include "d1_3/f.h"
+| #include "d1_4/f.h"
+| #include "d1_5/f.h"
+| #include "d1_6/f.h"
+| #include "d1_7/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 8 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"d1_0/f.h\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d1_1/f.h\\\"\"]" at 2 20 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d1_2/f.h\\\"\"]" at 3 40 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d1_3/f.h\\\"\"]" at 4 60 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d1_4/f.h\\\"\"]" at 5 80 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d1_5/f.h\\\"\"]" at 6 100 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d1_6/f.h\\\"\"]" at 7 120 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d1_7/f.h\\\"\"]" at 8 140 hlsl-include FLAT
+
+== layered graph is polynomial (6-8-49-328-1008), text 2
++ a.hlsl
+| #include "d2_0/f.h"
+| #include "d2_1/f.h"
+| #include "d2_2/f.h"
+| #include "d2_3/f.h"
+| #include "d2_4/f.h"
+| #include "d2_5/f.h"
+| #include "d2_6/f.h"
+| #include "d2_7/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 8 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"d2_0/f.h\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d2_1/f.h\\\"\"]" at 2 20 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d2_2/f.h\\\"\"]" at 3 40 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d2_3/f.h\\\"\"]" at 4 60 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d2_4/f.h\\\"\"]" at 5 80 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d2_5/f.h\\\"\"]" at 6 100 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d2_6/f.h\\\"\"]" at 7 120 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d2_7/f.h\\\"\"]" at 8 140 hlsl-include FLAT
+
+== layered graph is polynomial (6-8-49-328-1008), text 3
++ a.hlsl
+| #include "d3_0/f.h"
+| #include "d3_1/f.h"
+| #include "d3_2/f.h"
+| #include "d3_3/f.h"
+| #include "d3_4/f.h"
+| #include "d3_5/f.h"
+| #include "d3_6/f.h"
+| #include "d3_7/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 8 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"d3_0/f.h\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d3_1/f.h\\\"\"]" at 2 20 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d3_2/f.h\\\"\"]" at 3 40 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d3_3/f.h\\\"\"]" at 4 60 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d3_4/f.h\\\"\"]" at 5 80 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d3_5/f.h\\\"\"]" at 6 100 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d3_6/f.h\\\"\"]" at 7 120 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d3_7/f.h\\\"\"]" at 8 140 hlsl-include FLAT
+
+== layered graph is polynomial (6-8-49-328-1008), text 4
++ a.hlsl
+| #include "d4_0/f.h"
+| #include "d4_1/f.h"
+| #include "d4_2/f.h"
+| #include "d4_3/f.h"
+| #include "d4_4/f.h"
+| #include "d4_5/f.h"
+| #include "d4_6/f.h"
+| #include "d4_7/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 8 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"d4_0/f.h\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d4_1/f.h\\\"\"]" at 2 20 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d4_2/f.h\\\"\"]" at 3 40 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d4_3/f.h\\\"\"]" at 4 60 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d4_4/f.h\\\"\"]" at 5 80 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d4_5/f.h\\\"\"]" at 6 100 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d4_6/f.h\\\"\"]" at 7 120 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d4_7/f.h\\\"\"]" at 8 140 hlsl-include FLAT
+
+== layered graph is polynomial (6-8-49-328-1008), text 5
++ a.hlsl
+| #include "d5_0/f.h"
+| #include "d5_1/f.h"
+| #include "d5_2/f.h"
+| #include "d5_3/f.h"
+| #include "d5_4/f.h"
+| #include "d5_5/f.h"
+| #include "d5_6/f.h"
+| #include "d5_7/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 8 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"d5_0/f.h\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d5_1/f.h\\\"\"]" at 2 20 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d5_2/f.h\\\"\"]" at 3 40 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d5_3/f.h\\\"\"]" at 4 60 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d5_4/f.h\\\"\"]" at 5 80 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d5_5/f.h\\\"\"]" at 6 100 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d5_6/f.h\\\"\"]" at 7 120 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d5_7/f.h\\\"\"]" at 8 140 hlsl-include FLAT
+
+== layered graph is polynomial (6-8-49-328-1008), text 6
++ a.hlsl
+| #include "d6_0/f.h"
+| #include "d6_1/f.h"
+| #include "d6_2/f.h"
+| #include "d6_3/f.h"
+| #include "d6_4/f.h"
+| #include "d6_5/f.h"
+| #include "d6_6/f.h"
+| #include "d6_7/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 8 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"d6_0/f.h\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d6_1/f.h\\\"\"]" at 2 20 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d6_2/f.h\\\"\"]" at 3 40 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d6_3/f.h\\\"\"]" at 4 60 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d6_4/f.h\\\"\"]" at 5 80 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d6_5/f.h\\\"\"]" at 6 100 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d6_6/f.h\\\"\"]" at 7 120 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d6_7/f.h\\\"\"]" at 8 140 hlsl-include FLAT
+
+== layered graph is polynomial (8-5-41-180-740)
++ a.hlsl
+| #include "d1_0/f.h"
+| #include "d1_1/f.h"
+| #include "d1_2/f.h"
+| #include "d1_3/f.h"
+| #include "d1_4/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"d1_0/f.h\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d1_1/f.h\\\"\"]" at 2 20 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d1_2/f.h\\\"\"]" at 3 40 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d1_3/f.h\\\"\"]" at 4 60 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d1_4/f.h\\\"\"]" at 5 80 hlsl-include FLAT
+
+== layered graph is polynomial (8-5-41-180-740), text 2
++ a.hlsl
+| #include "d2_0/f.h"
+| #include "d2_1/f.h"
+| #include "d2_2/f.h"
+| #include "d2_3/f.h"
+| #include "d2_4/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"d2_0/f.h\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d2_1/f.h\\\"\"]" at 2 20 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d2_2/f.h\\\"\"]" at 3 40 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d2_3/f.h\\\"\"]" at 4 60 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d2_4/f.h\\\"\"]" at 5 80 hlsl-include FLAT
+
+== layered graph is polynomial (8-5-41-180-740), text 3
++ a.hlsl
+| #include "d3_0/f.h"
+| #include "d3_1/f.h"
+| #include "d3_2/f.h"
+| #include "d3_3/f.h"
+| #include "d3_4/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"d3_0/f.h\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d3_1/f.h\\\"\"]" at 2 20 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d3_2/f.h\\\"\"]" at 3 40 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d3_3/f.h\\\"\"]" at 4 60 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d3_4/f.h\\\"\"]" at 5 80 hlsl-include FLAT
+
+== layered graph is polynomial (8-5-41-180-740), text 4
++ a.hlsl
+| #include "d4_0/f.h"
+| #include "d4_1/f.h"
+| #include "d4_2/f.h"
+| #include "d4_3/f.h"
+| #include "d4_4/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"d4_0/f.h\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d4_1/f.h\\\"\"]" at 2 20 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d4_2/f.h\\\"\"]" at 3 40 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d4_3/f.h\\\"\"]" at 4 60 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d4_4/f.h\\\"\"]" at 5 80 hlsl-include FLAT
+
+== layered graph is polynomial (8-5-41-180-740), text 5
++ a.hlsl
+| #include "d5_0/f.h"
+| #include "d5_1/f.h"
+| #include "d5_2/f.h"
+| #include "d5_3/f.h"
+| #include "d5_4/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"d5_0/f.h\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d5_1/f.h\\\"\"]" at 2 20 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d5_2/f.h\\\"\"]" at 3 40 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d5_3/f.h\\\"\"]" at 4 60 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d5_4/f.h\\\"\"]" at 5 80 hlsl-include FLAT
+
+== layered graph is polynomial (8-5-41-180-740), text 6
++ a.hlsl
+| #include "d6_0/f.h"
+| #include "d6_1/f.h"
+| #include "d6_2/f.h"
+| #include "d6_3/f.h"
+| #include "d6_4/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"d6_0/f.h\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d6_1/f.h\\\"\"]" at 2 20 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d6_2/f.h\\\"\"]" at 3 40 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d6_3/f.h\\\"\"]" at 4 60 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d6_4/f.h\\\"\"]" at 5 80 hlsl-include FLAT
+
+== layered graph is polynomial (8-5-41-180-740), text 7
++ a.hlsl
+| #include "d7_0/f.h"
+| #include "d7_1/f.h"
+| #include "d7_2/f.h"
+| #include "d7_3/f.h"
+| #include "d7_4/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"d7_0/f.h\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d7_1/f.h\\\"\"]" at 2 20 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d7_2/f.h\\\"\"]" at 3 40 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d7_3/f.h\\\"\"]" at 4 60 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d7_4/f.h\\\"\"]" at 5 80 hlsl-include FLAT
+
+== layered graph is polynomial (8-5-41-180-740), text 8
++ a.hlsl
+| #include "d8_0/f.h"
+| #include "d8_1/f.h"
+| #include "d8_2/f.h"
+| #include "d8_3/f.h"
+| #include "d8_4/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"d8_0/f.h\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d8_1/f.h\\\"\"]" at 2 20 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d8_2/f.h\\\"\"]" at 3 40 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d8_3/f.h\\\"\"]" at 4 60 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"d8_4/f.h\\\"\"]" at 5 80 hlsl-include FLAT
+
+== logical directives and physical coordinates (hlsl)
++ a.hlsl [escaped no-newline]
+| \ufeff/* \u00e9 #include \"x\" */\r
+| const char *s = \"#include\"; #include \"decoy\"\r
+| // splice \\\r
+| #include HIDDEN\r
+| #define D \\\r
+| #include HIDDEN\r
+| #if 0\r
+|   /* prefix */ #inc\\ \r
+| lude /* a */ \"mu\\\r
+| lti\" // trail\r
+| #elif B\r
+| # include MAKE(/* gap */VAR)\r
+| #else\r
+| #ifndef C\r
+| #include \"other\"\r
+| #endif\r
+| #endif\r
+| #ifdef D\r
+| #include NAME\r
+| #endif\r
+| #include \"\u00e9\"
+label same
+exit 0
+file a.hlsl hlsl production lines 21 tokens 10
+  edge all unresolved "[\"hlsl-include\",\"MAKE( VAR)\"]" at 12 190 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"NAME\"]" at 19 275 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"\\u00e9\\\"\"]" at 21 296 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"multi\\\"\"]" at 8 143 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"other\\\"\"]" at 15 235 hlsl-include FLAT
+
+== malformed required header fails integrity (hlsl)
++ a.hlsl
+| #include "bad"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"bad\\\"\"]" at 1 0 hlsl-include FLAT
+
+== malformed required header fails integrity (hlsl), text 2
++ a.hlsl [no-newline]
+| #include "oops
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  error 1 cpp-unterminated-header all -
+
+== mount replaces identity even on miss
++ a.hlsl
+| #include "Assets/x"
+| #include "Assets/y"
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"Assets/x\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"Assets/y\\\"\"]" at 2 20 hlsl-include FLAT
+
+== multiple ancestors do not override exact importer or angle
++ a.hlsl
+| #include "bridge"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"bridge\\\"\"]" at 1 0 hlsl-include FLAT
+
+== multiple ancestors do not override exact importer or angle, text 2
++ a.hlsl
+| #include "local"
+| #include "shared"
+| #include <shared>
+label same
+exit 0
+file a.hlsl hlsl production lines 3 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"<shared>\"]" at 3 35 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"local\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"shared\\\"\"]" at 2 17 hlsl-include FLAT
+
+== profiles preserve independent miss and ordered root search
++ a.hlsl
+| #include "x"
+| #include <x>
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"<x>\"]" at 2 13 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"x\\\"\"]" at 1 0 hlsl-include FLAT
+
+== profiles preserve independent miss and ordered root search, text 2
++ a.hlsl
+| #include "x"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"x\\\"\"]" at 1 0 hlsl-include FLAT
+
+== reached header inherits profile in addition to own seed
++ a.hlsl [no-newline]
+| #include <x>
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"<x>\"]" at 1 0 hlsl-include FLAT
+
+== reached header inherits profile in addition to own seed, text 2
++ a.hlsl
+| #include "lib.hlsli"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"lib.hlsli\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl)
++ a.hlsl
+| #include "1"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"1\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 2
++ a.hlsl
+| #include "19"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"19\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 3
++ a.hlsl
+| #include "37"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"37\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 4
++ a.hlsl
+| #include "56"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"56\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 5
++ a.hlsl
+| #include "74"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"74\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 6
++ a.hlsl
+| #include "92"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"92\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 7
++ a.hlsl
+| #include "111"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"111\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 8
++ a.hlsl
+| #include "129"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"129\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 9
++ a.hlsl
+| #include "147"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"147\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 10
++ a.hlsl
+| #include "166"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"166\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 11
++ a.hlsl
+| #include "184"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"184\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 12
++ a.hlsl
+| #include "202"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"202\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 13
++ a.hlsl
+| #include "221"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"221\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 14
++ a.hlsl
+| #include "239"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"239\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 15
++ a.hlsl
+| #include "257"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"257\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 16
++ a.hlsl
+| #include "276"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"276\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 17
++ a.hlsl
+| #include "294"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"294\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 18
++ a.hlsl
+| #include "312"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"312\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 19
++ a.hlsl
+| #include "331"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"331\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 20
++ a.hlsl
+| #include "349"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"349\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 21
++ a.hlsl
+| #include "367"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"367\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 22
++ a.hlsl
+| #include "386"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"386\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 23
++ a.hlsl
+| #include "404"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"404\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 24
++ a.hlsl
+| #include "422"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"422\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 25
++ a.hlsl
+| #include "441"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"441\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 26
++ a.hlsl
+| #include "459"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"459\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 27
++ a.hlsl
+| #include "477"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"477\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 28
++ a.hlsl
+| #include "496"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"496\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 29
++ a.hlsl
+| #include "514"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"514\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 30
++ a.hlsl
+| #include "532"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"532\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 31
++ a.hlsl
+| #include "551"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"551\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 32
++ a.hlsl
+| #include "569"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"569\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 33
++ a.hlsl
+| #include "587"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"587\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 34
++ a.hlsl
+| #include "606"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"606\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 35
++ a.hlsl
+| #include "624"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"624\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 36
++ a.hlsl
+| #include "642"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"642\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 37
++ a.hlsl
+| #include "661"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"661\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 38
++ a.hlsl
+| #include "679"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"679\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 39
++ a.hlsl
+| #include "697"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"697\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 40
++ a.hlsl
+| #include "716"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"716\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 41
++ a.hlsl
+| #include "734"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"734\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 42
++ a.hlsl
+| #include "752"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"752\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 43
++ a.hlsl
+| #include "771"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"771\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 44
++ a.hlsl
+| #include "789"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"789\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 45
++ a.hlsl
+| #include "807"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"807\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 46
++ a.hlsl
+| #include "826"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"826\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 47
++ a.hlsl
+| #include "844"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"844\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 48
++ a.hlsl
+| #include "862"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"862\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 49
++ a.hlsl
+| #include "881"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"881\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 50
++ a.hlsl
+| #include "899"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"899\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 51
++ a.hlsl
+| #include "917"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"917\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 52
++ a.hlsl
+| #include "936"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"936\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 53
++ a.hlsl
+| #include "954"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"954\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 54
++ a.hlsl
+| #include "972"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"972\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 55
++ a.hlsl
+| #include "991"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"991\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 56
++ a.hlsl
+| #include "1009"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"1009\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 57
++ a.hlsl
+| #include "1027"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"1027\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 58
++ a.hlsl
+| #include "1046"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"1046\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 59
++ a.hlsl
+| #include "1064"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"1064\\\"\"]" at 1 0 hlsl-include FLAT
+
+== self include and long chain are iterative (hlsl), text 60
++ a.hlsl
+| #include "1082"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"\\\"1082\\\"\"]" at 1 0 hlsl-include FLAT
+
+== virtual mounts and unity identity are exclusive
++ a.hlsl
+| #include "/Plugin/Foo/file"
+| #include "/Plugin/FooBar/file"
+| #include "/A+1/Company.Lib/a-b/file"
+| #include "/App/file"
+| #include "Assets/local"
+| #include "Packages/pkg/local"
+| #include "Packages/pkg.ex/local"
+| #include "AssetsExtra/local"
+| #include </App/file>
+label same
+exit 0
+file a.hlsl hlsl production lines 9 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"</App/file>\"]" at 9 233 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"/A+1/Company.Lib/a-b/file\\\"\"]" at 3 59 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"/App/file\\\"\"]" at 4 96 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"/Plugin/Foo/file\\\"\"]" at 1 0 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"/Plugin/FooBar/file\\\"\"]" at 2 28 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"Assets/local\\\"\"]" at 5 117 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"AssetsExtra/local\\\"\"]" at 8 204 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"Packages/pkg.ex/local\\\"\"]" at 7 171 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"Packages/pkg/local\\\"\"]" at 6 141 hlsl-include FLAT
+
+== hlsl cursor preserves arms flags and physical lines
++ a.hlsl
+| module x;
+| #if 0
+| #include "a"
+| #else
+| #include_with_pragmas <b>
+| #endif
+| #include MACRO
+label same
+exit 0
+file a.hlsl hlsl production lines 7 tokens 3
+  edge all unresolved "[\"hlsl-include\",\"<b>\"]" at 5 35 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"MACRO\"]" at 7 68 hlsl-include FLAT
+  edge all unresolved "[\"hlsl-include\",\"\\\"a\\\"\"]" at 3 16 hlsl-include FLAT
+
+== hlsl cursor preserves arms flags and physical lines, text 2
++ a.hlsl [no-newline]
+| R"tag(
+| #include "actual"
+| )tag"
+label same
+exit 0
+file a.hlsl hlsl production lines 3 tokens 5
+  edge all unresolved "[\"hlsl-include\",\"\\\"actual\\\"\"]" at 2 7 hlsl-include FLAT
+
+== hlsl cursor preserves arms flags and physical lines, text 3
++ a.hlsl [no-newline]
+| #include "bad
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  error 1 cpp-unterminated-header all -
+
+== hlsl cursor preserves arms flags and physical lines, text 4
++ a.hlsl [no-newline]
+| #include <bad
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  error 1 cpp-unterminated-header all -
+
+== hlsl cursor preserves arms flags and physical lines, text 5
++ a.hlsl [no-newline]
+| #if A
+| #include HEADER
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+  edge all unresolved "[\"hlsl-include\",\"HEADER\"]" at 2 6 hlsl-include FLAT
+  error 1 hlsl-unbalanced-conditional all -
+
+== hlsl cursor preserves arms flags and physical lines, text 6
++ a.hlsl
+| #else
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+  error 1 hlsl-unbalanced-conditional all -

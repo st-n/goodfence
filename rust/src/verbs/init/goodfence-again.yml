@@ -1,0 +1,172 @@
+# Starts the check of a pull request again when an owner approves something in a comment, or takes it back by deleting or
+# editing the comment. It fetches no code and starts none. Without this file an owner clicks "Re-run jobs" instead.
+# Guide: https://github.com/st-n/goodfence/blob/main/docs/APPROVE.md
+name: goodfence again
+
+on:
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions: {}
+
+env:
+  REPOSITORY: ${{ github.repository }}
+  NUMBER: ${{ github.event.issue.number }}
+  ACTION: ${{ github.event.action }}
+  HERE: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  PAUSE: "10"
+  TAKEN_BACK: An approval was taken back. If this stays, open Details and click Re-run jobs.
+  QUERY: |
+    query($owner: String!, $name: String!, $number: Int!) {
+      repository(owner: $owner, name: $name) {
+        pullRequest(number: $number) {
+          number
+          state
+          createdAt
+          headRefOid
+          mergeQueueEntry { headCommit { oid } }
+          baseRef { target { ... on Commit { file(path: ".goodfence/config.toml") { object { ... on Blob { text isTruncated } } } } } }
+        }
+      }
+    }
+  # A pull request can have a workflow file of the same name, but not with these events. After the last page, the time
+  # is null, which is before every other.
+  FIND: |
+    [.workflow_runs[] | select(.display_title == $title and (.event == "pull_request_target" or .event == "merge_group"))][0] as $run
+    | if $run then "\($run.id)/\($run.run_attempt) \($run.status)"
+      elif .workflow_runs[-1].created_at < $since then error("there is no run for " + $title)
+      else "older" end
+  # What both jobs do, in bash.
+  TOOLS: |
+    try() { local i; for i in 1 2 3; do "$@" && return; sleep "$PAUSE"; done; return 1; }
+    ask() {
+      gh api graphql -f query="$QUERY" -f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY#*/}" -F number="$NUMBER" > answer.json &&
+        jq -e 'if has("errors") then error("GitHub did not answer") else .data.repository.pullRequest | select(has("state")) end' answer.json > request.json &&
+        since="$(jq -er .createdAt request.json)"
+    }
+    # The commits whose check decides about the merge now: the newest of the request, and the one in the merge queue.
+    commits() { jq -r 'select(.state == "OPEN") | "\(.number) \(.headRefOid)", (.mergeQueueEntry.headCommit.oid // empty | "queue \(.)")' request.json; }
+    latest() {
+      local page found
+      for ((page = 1; ; page++)); do
+        gh api "repos/$REPOSITORY/actions/workflows/goodfence.yml/runs?per_page=100&page=$page" > runs.json || return
+        found="$(jq -er --arg title "goodfence $1" --arg since "$since" "$FIND" runs.json)" || return
+        [ "$found" = older ] || { echo "$found"; return; }
+      done
+    }
+    # Done when a run is there that began after this was called. Only that one has surely read the comments as they are now.
+    restart() {
+      local first now sent= failed=0
+      first="$(try latest "$1")" || return
+      while now="$(try latest "$1")" || return; [ "${now% *}" = "${first% *}" ]; do
+        if [ -z "$sent" ] && [ "${now#* }" = completed ]; then
+          # A newer commit has a run of its own, and this one would stop it.
+          try ask || return
+          commits | grep -qxF "$1" || return 0
+          if gh api -X POST "repos/$REPOSITORY/actions/runs/${now%%/*}/rerun" > /dev/null; then sent=yes; else ((++failed < 5)) || return; fi
+        fi
+        sleep "$PAUSE"
+      done
+    }
+    # GitHub asks for both, the check and a status with its name. So `pending` stops a merge although the check is green.
+    mark() { gh api -X POST "repos/$REPOSITORY/statuses/$1" -f context=goodfence -f state="$2" -f description="$3" -f target_url="$HERE" | jq -e .id; }
+    # The marks on a commit, the newest first. GitHub keeps every one.
+    marks() { gh api "repos/$REPOSITORY/commits/$1/statuses?per_page=100" | jq -e '[.[] | select(.context == "goodfence")]'; }
+
+jobs:
+  # Stops the merge at once. It waits for nobody, and no stranger comes further.
+  mark:
+    # Only a first filter, so that most comments need no machine. Who is an owner is asked below.
+    if: github.event.issue.pull_request && github.event.issue.state == 'open' && github.event.comment.user.type == 'User' && (contains(github.event.comment.body, 'goodfence approve ') || contains(github.event.changes.body.from, 'goodfence approve '))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      statuses: write
+    outputs:
+      states: ${{ steps.mark.outputs.states }}
+    steps:
+      - name: Mark what an owner took back
+        id: mark
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Whose comment it was, not who deleted or edited it.
+          AUTHOR: ${{ github.event.comment.user.login }}
+          OWNER: |
+            import os, sys, tomllib
+            owners = tomllib.loads(sys.stdin.read()).get("owners", [])
+            print("yes" if os.environ["AUTHOR"].lower() in [owner.lower() for owner in owners] else "no")
+        run: |
+          eval "$TOOLS"
+          try ask
+          states="$(commits)"
+          [ -n "$states" ] || { echo "The pull request is closed: nothing to start."; exit 0; }
+          owner="$(jq -er '.baseRef.target.file.object | if .isTruncated == false then .text else error("the policy is not whole") end' request.json | python3 -I -c "$OWNER")"
+          [ "$owner" = yes ] || { echo "This is no comment of an owner: nothing starts."; exit 0; }
+          if [ "$ACTION" != created ]; then
+            # What fails here is tried once more by the next job, which says so.
+            while read -r _ commit; do try mark "$commit" pending "$TAKEN_BACK" || true; done <<< "$states"
+          fi
+          # Every run after these has read the comment.
+          while read -r state; do
+            run="$(try latest "$state")" || run="unknown"
+            echo "$state ${run% *}"
+          done <<< "$states" > states
+          echo "states=$(xargs < states)" >> "$GITHUB_OUTPUT"
+
+  again:
+    needs: mark
+    if: needs.mark.outputs.states != ''
+    # One after the other, because only this job says that a merge may go on. Whoever is no owner stays out of the queue.
+    concurrency:
+      group: goodfence-again-${{ needs.mark.outputs.states != '' && github.event.issue.number || github.run_id }}
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Start the check again
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATES: ${{ needs.mark.outputs.states }}
+        run: |
+          eval "$TOOLS"
+          # GitHub cannot write only if nothing has changed. So this looks afterwards whether it has covered the mark of a
+          # newer comment, and puts that back. The job for that comment comes later in the queue.
+          clear() {
+            local mine="$2" newest id below
+            newest="$(try marks "$1" | jq -r '.[0].id')" || return
+            [ "$newest" = "$mine" ] || return 0
+            id="$(try mark "$1" success "The check has started again.")" || return
+            below() { marks "$1" | jq -e --argjson id "$2" '(map(.id) | index($id)) as $at | if $at then .[$at:] | map(select(.state == "pending"))[0].id else error("not there yet") end'; }
+            below="$(try below "$1" "$id")" || below=
+            [ "$below" = "$mine" ] || try mark "$1" pending "$TAKEN_BACK" > /dev/null || return
+            [ -n "$below" ]
+          }
+          settle() {
+            local commit="$2" seen="$3" now mine failed=0
+            now="$(try latest "$1 $commit")" || now=unknown
+            mine="$(try marks "$commit" | jq -r '.[0] | select(.state == "pending").id')" || mine=
+            # Another comment has started the check since then, and nothing waits.
+            if [ -z "$mine" ] && [ "$seen" != unknown ] && [ "$now" != unknown ] && [ "${now% *}" != "$seen" ]; then return 0; fi
+            if [ -z "$mine" ] && [ "$ACTION" != created ]; then
+              mine="$(try mark "$commit" pending "$TAKEN_BACK")" || failed=1
+            fi
+            restart "$1 $commit" || return
+            [ -z "$mine" ] || clear "$commit" "$mine" || return
+            return "$failed"
+          }
+          try ask
+          result=0
+          while read -r name commit seen; do
+            settle "$name" "$commit" "$seen" || { echo "The check of $commit did not start again as it should."; result=1; }
+          done < <(xargs -n 3 <<< "$STATES")
+          exit "$result"

@@ -1,0 +1,1309 @@
+# What `goodfence facts` reads from small hlsl sources. Recorded from v0.18.0.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["hlsl"]
+
+== no permission transport across roles (.hlsli-.hlsl)
++ app/a.hlsli
+label same
+exit 0
+file app/a.hlsli hlsl production lines 0 tokens 0
+
+== no permission transport across roles (.hlsli-.hlsl), text 2
++ app/z.hlsl
+label same
+exit 0
+file app/z.hlsl hlsl production lines 0 tokens 0
+
+== no permission transport across roles (.wesl-.compute)
++ app/z.compute
+label same
+exit 0
+file app/z.compute hlsl production lines 0 tokens 0
+
+== cold warm disabled
++ main.hlsl [no-newline]
+| #include "vendor/common"
++ vendor/common [no-newline]
+| #include MACRO
+label same
+exit 0
+file main.hlsl hlsl production lines 1 tokens 0
+  import graph hlsl:workspace main.hlsl vendor/common 1
+
+== splice and optional head (import M-.sub)
++ a.hlsl
+| import M;
+| #inc\
+| lude_with_pragmas "a"
+label same
+exit 0
+file a.hlsl hlsl production lines 3 tokens 3
+
+== two policies one tree
++ main.usf [no-newline]
+| #include "private/tip"
+| #include "other/b"
+label same
+exit 0
+file main.usf hlsl production lines 2 tokens 0
+
+== git closure without rules
++ main.hlsl [no-newline]
+| #include "vendor/bridge"
+label same
+exit 0
+file main.hlsl hlsl production lines 1 tokens 0
+
+== shader compression cli (hlsl)
++ packed.hlsl [no-newline]
+~ ["", "x = x + 1;", 100, ""]
+label same
+exit 0
+file packed.hlsl hlsl production lines 1 tokens 600
+
+== shader compression cli (hlsl), text 2
++ a.hlsl [no-newline]
+~ ["", "x = x + 1;", 100, ""]
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 600
+
+== shaderlab and baseline lifecycle
++ a.hlsl [no-newline]
+| #include "private/x"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== shaderlab and baseline lifecycle, text 2
++ a.hlsl
+label same
+exit 0
+file a.hlsl hlsl production lines 0 tokens 0
+
+== registry oracle
++ Packages/com.game/Lighting.hlsl
+| float light;
++ Plugins/Water/Shaders/Sea.ush
+| float sea;
++ Shaders/Core.ush
+| float core;
++ main.usf
+| #include "/Project/Core.ush"
+| #include "/Plugin/Water/Sea.ush"
+| #include_with_pragmas "Packages/com.game/Lighting.hlsl"
+| #include HEADER
+label same
+exit 0
+file Packages/com.game/Lighting.hlsl hlsl production lines 1 tokens 3
+file Plugins/Water/Shaders/Sea.ush hlsl production lines 1 tokens 3
+file Shaders/Core.ush hlsl production lines 1 tokens 3
+file main.usf hlsl production lines 4 tokens 0
+  import graph hlsl:workspace main.usf Packages/com.game/Lighting.hlsl 3
+
+== error replay (hlsl-#include \"ok\"\ #if A)
++ a.hlsl [no-newline]
+| #include "ok"
+| #if A
+label same
+# ERROR: 'a.hlsl': hlsl-unbalanced-conditional
+exit 2 (hlsl-unbalanced-conditional)
+
+== hlsl logical pragmas
++ a.hlsl
+| #pragma warning(disable: 3206 3557 3206)
+| #if 0
+| #pragma warning(push; disable: 3557; error: 123; disable: 3557 456)
+| #endif
+| #/*p*/prag\
+| ma warning( /* comment */ dis\
+| able: 32\
+| 06 /* 99 */ 42)
+| #pragma warning(/* block
+| */disable: 101)
+| #pragma warning(push; default: 1; once: 2; error: 3; pop)
+| #pragma message("warning(disable: 4)")
+| #pragma warning(push /* ;disable: 5 */) // disable: 6
+| #define HIDDEN \
+| #pragma warning(disable: 7)
+| // continued \
+| #pragma warning(disable: 8)
+| /*
+| #pragma warning(disable: 9)
+| */
+| string s = "#pragma warning(disable: 10)";
+| void real() {}
+label same
+exit 0
+file a.hlsl hlsl production lines 22 tokens 11
+  function ::real lines 22-22 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  suppression 1 #pragma warning 3206 hlsl:workspace
+  suppression 1 #pragma warning 3557 hlsl:workspace
+  suppression 3 #pragma warning 3557 hlsl:workspace
+  suppression 3 #pragma warning 456 hlsl:workspace
+  suppression 5 #pragma warning 3206 hlsl:workspace
+  suppression 5 #pragma warning 42 hlsl:workspace
+  suppression 9 #pragma warning 101 hlsl:workspace
+
+== hlsl structure
++ a.hlsl
+| cbuffer Params : register(b0, space1) { float4 tint : packoffset(c0); };
+| Texture2D<float4> tex : register(t0);
+| SamplerState samp : register(s0) { Filter = LINEAR; };
+| float4 proto(float2 uv : TEXCOORD) : SV_Target0;
+| static float4 color = make(0);
+| static float4 lut[2] = { float4(0,0,0,1), float4(1,1,1,1) };
+| [numthreads(8, 8, 1)]
+| void main(uint3 id : SV_DispatchThreadID) { if (id.x > 1) { return; } }
+| [shader("pixel")]
+| static inline precise float4
+| shade(float2 uv : TEXCOORD0) : SV_Target0 { return tex.Sample(samp, uv); }
+| float4 shade() : SV_Target1 { return tint; }
+| namespace Post {
+|     struct Data { float value; float read() { return value; } };
+|     class Pass { float read() const { return 1; } };
+|     struct Data make() { return (Data)0; }
+| }
+label same
+exit 0
+file a.hlsl hlsl production lines 17 tokens 219
+  function ::Post::Data::read lines 14-14 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::Post::Pass::read lines 15-15 statements 0 tokens 3 weight 0 body e3b0c44298fc
+  function ::Post::make lines 16-16 statements 1 tokens 6 weight 6 body d12b565ce841
+  function ::main lines 8-8 statements 1 tokens 12 weight 9 body 69d20ebc30f2
+  function ::shade lines 11-11 statements 1 tokens 10 weight 10 body c162c0d39b6a
+  function ::shade#2 lines 12-12 statements 0 tokens 3 weight 0 body e3b0c44298fc
+
+== no call or block decoys (hlsl)
++ a.hlsl
+| if (enabled) { fake(); }
+| for (;;) { } while (enabled) {}
+| [numthreads(1, 1, 1)] { }
+| loose_call(foo) { }
+| Thing t = factory(1) { float fake() {} };
+| float prototype();
+| void real() { for (;;) { break; } }
+label same
+exit 0
+file a.hlsl hlsl production lines 7 tokens 77
+  function ::real lines 7-7 statements 1 tokens 9 weight 6 body 611d53d5a198
+
+== shader replay (hlsl-#include_with_pragmas <x.h>\ #pragma warning(push; disable: 3206)-void run()
++ a.hlsl [no-newline]
+| /* λ */
+| #/**/if 0
+| #include_with_pragmas <x.h>
+| #pragma warning(push; disable: 3206)
+| void removed() {}
+| #endif
+| void run() { int x = 1; }
+label same
+exit 0
+file a.hlsl hlsl production lines 7 tokens 11
+  function ::run lines 7-7 statements 1 tokens 5 weight 5 body 660d60519fc3
+  suppression 4 #pragma warning 3206 hlsl:workspace
+
+== shader replay (hlsl-#include_with_pragmas <x.h>\ #pragma warning(push; disable: 3206)-void run(), text 2
++ a.hlsl [no-newline]
+| void run() { int x = 1; }
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 11
+  function ::run lines 1-1 statements 1 tokens 5 weight 5 body 660d60519fc3
+
+== rename history and physical precedence (hlsl-.cginc)
++ a.hlsl [no-newline]
+| fn f() -> i32 {
+| var x: i32 = -1;
+*40 1
+| x = x + 1;x = x + 1;
+*120 1
+| x = x + 1;
+| return x;
+| }
+label same
+exit 0
+file a.hlsl hlsl production lines 164 tokens 1219
+
+== shader macros (hlsl)
++ a.hlsl [no-newline]
+~ ["#define STEP ", "a();", 70, ""]
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== shader macros (hlsl), text 2
++ a.hlsl
+| /* lead */ # /* before */ define X a();b();c()
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== shader macros (hlsl), text 3
++ a.hlsl
+| #define X .5f + 0x1.fp-2h
+| .5f
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 1
+
+== shader macros (hlsl), text 4
++ a.hlsl [no-newline]
+| #define X a(); /* gap  */ b();c()
+| .5f
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 1
+
+== shader macros (hlsl), text 5
++ a.hlsl [no-newline]
+| f(
+| #define X a();b();c()
+| #define OPEN (
+| a();b();c())
+| a();b();c()
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 25
+
+== shader macros (hlsl), text 6
++ a.hlsl
+| // #define SKIP x();x();
+| #include "x"
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+
+== ancestor union
++ a.hlsl
+| #include "m.hlsli"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== ancestor union, text 2
++ a.hlsl
+| #include "x.hlsli"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== blocked search fails before fallback (LINK/x)
++ a.hlsl
+| #include "LINK/x"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== blocked search fails before fallback (link/../x)
++ a.hlsl
+| #include "link/../x"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== blocked search fails before fallback (link/x)
++ a.hlsl
+| #include "link/x"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== candidate limit across profiles and folded hits
++ a.hlsl [no-newline]
+| #include <aaaaaaaaa>
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== directory probes are shared across sites and profiles
++ a.hlsl
+| #include "x"
+| #include "x"
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+
+== external exact and prefix after local search
++ a.hlsl
+| #include <a>
+| #include <b>
+| #include <sdk/a>
+| #include <sdk/sub/b>
+| #include "a"
+| #include "abc"
+| #include "sdk"
+| #include "sdk2/b"
+| #include "/Engine/Generated/h"
+| #include "Packages/sdk/h"
+| #include_next "a"
+| #include COMPUTED
+label same
+exit 0
+file a.hlsl hlsl production lines 12 tokens 0
+
+== fold alternatives preserved until first exact hit
++ a.hlsl
+| #include "x"
+| #include "y"
+| #include "café"
+label same
+exit 0
+file a.hlsl hlsl production lines 3 tokens 0
+
+== hlsl unsupported forms and flag translation
++ a.hlsl
+| import Mod;
+| #include_with_pragmas <dir/a.h>
+| #if 0
+| #include_next "x"
+| #import <y>
+| #embed "z" limit(5)
+| #endif
+| #include HEADER
+| ??=include "tri"
+label same
+exit 0
+file a.hlsl hlsl production lines 9 tokens 7
+
+== hlsl unsupported forms and flag translation, text 2
++ a.hlsl [no-newline]
+| #include "a??/b"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== invalid directives keep earlier operations (#elif X-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #elif X
+label same
+# ERROR: 'a.hlsl': hlsl-unbalanced-conditional
+exit 2 (hlsl-unbalanced-conditional)
+
+== invalid directives keep earlier operations (#else-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #else
+label same
+# ERROR: 'a.hlsl': hlsl-unbalanced-conditional
+exit 2 (hlsl-unbalanced-conditional)
+
+== invalid directives keep earlier operations (#endif-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #endif
+label same
+# ERROR: 'a.hlsl': hlsl-unbalanced-conditional
+exit 2 (hlsl-unbalanced-conditional)
+
+== invalid directives keep earlier operations (#if X\ #else\ #elif Y\ #endif-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #if X
+| #else
+| #elif Y
+| #endif
+label same
+# ERROR: 'a.hlsl': hlsl-unbalanced-conditional
+exit 2 (hlsl-unbalanced-conditional)
+
+== invalid directives keep earlier operations (#if X\ #else\ #else\ #endif-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #if X
+| #else
+| #else
+| #endif
+label same
+# ERROR: 'a.hlsl': hlsl-unbalanced-conditional
+exit 2 (hlsl-unbalanced-conditional)
+
+== invalid directives keep earlier operations (#ifdef X-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #ifdef X
+label same
+# ERROR: 'a.hlsl': hlsl-unbalanced-conditional
+exit 2 (hlsl-unbalanced-conditional)
+
+== invalid directives keep earlier operations (#include \"\"-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #include ""
+label same
+# ERROR: 'a.hlsl': invalid-operand
+exit 2 (invalid-operand)
+
+== invalid directives keep earlier operations (#include \"broken-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #include "broken
+label same
+# ERROR: 'a.hlsl': cpp-unterminated-header
+exit 2 (cpp-unterminated-header)
+
+== invalid directives keep earlier operations (#include \"x\" junk-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #include "x" junk
+label same
+# ERROR: 'a.hlsl': invalid-operand
+exit 2 (invalid-operand)
+
+== invalid directives keep earlier operations (#include /* never closed-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #include /* never closed
+label same
+# ERROR: 'a.hlsl': cpp-unterminated-comment
+exit 2 (cpp-unterminated-comment)
+
+== invalid directives keep earlier operations (#include-hlsl)
++ a.hlsl [no-newline]
+| #include "ok"
+| #include
+label same
+# ERROR: 'a.hlsl': invalid-operand
+exit 2 (invalid-operand)
+
+== invalid source (\\x00-nul-byte-hlsl)
++ a.hlsl [escaped no-newline]
+| \u0000
+label same
+# ERROR: 'a.hlsl': nul-byte
+exit 2 (nul-byte)
+
+== late ancestors flow through existing and new edges and cycles
++ a.hlsl
+| #include "n.inc"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== late ancestors flow through existing and new edges and cycles, text 2
++ a.hlsl
+| #include "via"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== late ancestors flow through existing and new edges and cycles, text 3
++ a.hlsl
+| #include "x.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== late ancestors flow through existing and new edges and cycles, text 4
++ a.hlsl
+| #include "../mid/m.hlsli"
+label same
+# ERROR: '../mid/m.hlsli': unsafe-path
+exit 2 (unsafe-path)
+
+== late ancestors flow through existing and new edges and cycles, text 5
++ a.hlsl
+| #include "../mid/m.hlsli"
+| #include "../lib/noext"
+label same
+# ERROR: '../mid/m.hlsli': unsafe-path
+exit 2 (unsafe-path)
+
+== late ancestors flow through existing and new edges and cycles, text 6
++ a.hlsl
+| #include "y"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== layered graph is polynomial (6-8-49-328-1008)
++ a.hlsl
+| #include "d1_0/f.h"
+| #include "d1_1/f.h"
+| #include "d1_2/f.h"
+| #include "d1_3/f.h"
+| #include "d1_4/f.h"
+| #include "d1_5/f.h"
+| #include "d1_6/f.h"
+| #include "d1_7/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 8 tokens 0
+
+== layered graph is polynomial (6-8-49-328-1008), text 2
++ a.hlsl
+| #include "d2_0/f.h"
+| #include "d2_1/f.h"
+| #include "d2_2/f.h"
+| #include "d2_3/f.h"
+| #include "d2_4/f.h"
+| #include "d2_5/f.h"
+| #include "d2_6/f.h"
+| #include "d2_7/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 8 tokens 0
+
+== layered graph is polynomial (6-8-49-328-1008), text 3
++ a.hlsl
+| #include "d3_0/f.h"
+| #include "d3_1/f.h"
+| #include "d3_2/f.h"
+| #include "d3_3/f.h"
+| #include "d3_4/f.h"
+| #include "d3_5/f.h"
+| #include "d3_6/f.h"
+| #include "d3_7/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 8 tokens 0
+
+== layered graph is polynomial (6-8-49-328-1008), text 4
++ a.hlsl
+| #include "d4_0/f.h"
+| #include "d4_1/f.h"
+| #include "d4_2/f.h"
+| #include "d4_3/f.h"
+| #include "d4_4/f.h"
+| #include "d4_5/f.h"
+| #include "d4_6/f.h"
+| #include "d4_7/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 8 tokens 0
+
+== layered graph is polynomial (6-8-49-328-1008), text 5
++ a.hlsl
+| #include "d5_0/f.h"
+| #include "d5_1/f.h"
+| #include "d5_2/f.h"
+| #include "d5_3/f.h"
+| #include "d5_4/f.h"
+| #include "d5_5/f.h"
+| #include "d5_6/f.h"
+| #include "d5_7/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 8 tokens 0
+
+== layered graph is polynomial (6-8-49-328-1008), text 6
++ a.hlsl
+| #include "d6_0/f.h"
+| #include "d6_1/f.h"
+| #include "d6_2/f.h"
+| #include "d6_3/f.h"
+| #include "d6_4/f.h"
+| #include "d6_5/f.h"
+| #include "d6_6/f.h"
+| #include "d6_7/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 8 tokens 0
+
+== layered graph is polynomial (8-5-41-180-740)
++ a.hlsl
+| #include "d1_0/f.h"
+| #include "d1_1/f.h"
+| #include "d1_2/f.h"
+| #include "d1_3/f.h"
+| #include "d1_4/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+
+== layered graph is polynomial (8-5-41-180-740), text 2
++ a.hlsl
+| #include "d2_0/f.h"
+| #include "d2_1/f.h"
+| #include "d2_2/f.h"
+| #include "d2_3/f.h"
+| #include "d2_4/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+
+== layered graph is polynomial (8-5-41-180-740), text 3
++ a.hlsl
+| #include "d3_0/f.h"
+| #include "d3_1/f.h"
+| #include "d3_2/f.h"
+| #include "d3_3/f.h"
+| #include "d3_4/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+
+== layered graph is polynomial (8-5-41-180-740), text 4
++ a.hlsl
+| #include "d4_0/f.h"
+| #include "d4_1/f.h"
+| #include "d4_2/f.h"
+| #include "d4_3/f.h"
+| #include "d4_4/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+
+== layered graph is polynomial (8-5-41-180-740), text 5
++ a.hlsl
+| #include "d5_0/f.h"
+| #include "d5_1/f.h"
+| #include "d5_2/f.h"
+| #include "d5_3/f.h"
+| #include "d5_4/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+
+== layered graph is polynomial (8-5-41-180-740), text 6
++ a.hlsl
+| #include "d6_0/f.h"
+| #include "d6_1/f.h"
+| #include "d6_2/f.h"
+| #include "d6_3/f.h"
+| #include "d6_4/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+
+== layered graph is polynomial (8-5-41-180-740), text 7
++ a.hlsl
+| #include "d7_0/f.h"
+| #include "d7_1/f.h"
+| #include "d7_2/f.h"
+| #include "d7_3/f.h"
+| #include "d7_4/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+
+== layered graph is polynomial (8-5-41-180-740), text 8
++ a.hlsl
+| #include "d8_0/f.h"
+| #include "d8_1/f.h"
+| #include "d8_2/f.h"
+| #include "d8_3/f.h"
+| #include "d8_4/f.h"
+label same
+exit 0
+file a.hlsl hlsl production lines 5 tokens 0
+
+== logical directives and physical coordinates (hlsl)
++ a.hlsl [escaped no-newline]
+| \ufeff/* \u00e9 #include \"x\" */\r
+| const char *s = \"#include\"; #include \"decoy\"\r
+| // splice \\\r
+| #include HIDDEN\r
+| #define D \\\r
+| #include HIDDEN\r
+| #if 0\r
+|   /* prefix */ #inc\\ \r
+| lude /* a */ \"mu\\\r
+| lti\" // trail\r
+| #elif B\r
+| # include MAKE(/* gap */VAR)\r
+| #else\r
+| #ifndef C\r
+| #include \"other\"\r
+| #endif\r
+| #endif\r
+| #ifdef D\r
+| #include NAME\r
+| #endif\r
+| #include \"\u00e9\"
+label same
+exit 0
+file a.hlsl hlsl production lines 21 tokens 10
+
+== malformed required header fails integrity (hlsl)
++ a.hlsl
+| #include "bad"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== malformed required header fails integrity (hlsl), text 2
++ a.hlsl [no-newline]
+| #include "oops
+label same
+# ERROR: 'a.hlsl': cpp-unterminated-header
+exit 2 (cpp-unterminated-header)
+
+== mount replaces identity even on miss
++ a.hlsl
+| #include "Assets/x"
+| #include "Assets/y"
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+
+== multiple ancestors do not override exact importer or angle
++ a.hlsl
+| #include "bridge"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== multiple ancestors do not override exact importer or angle, text 2
++ a.hlsl
+| #include "local"
+| #include "shared"
+| #include <shared>
+label same
+exit 0
+file a.hlsl hlsl production lines 3 tokens 0
+
+== profiles preserve independent miss and ordered root search
++ a.hlsl
+| #include "x"
+| #include <x>
+label same
+exit 0
+file a.hlsl hlsl production lines 2 tokens 0
+
+== profiles preserve independent miss and ordered root search, text 2
++ a.hlsl
+| #include "x"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== reached header inherits profile in addition to own seed
++ a.hlsl [no-newline]
+| #include <x>
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== reached header inherits profile in addition to own seed, text 2
++ a.hlsl
+| #include "lib.hlsli"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl)
++ a.hlsl
+| #include "1"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 2
++ a.hlsl
+| #include "19"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 3
++ a.hlsl
+| #include "37"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 4
++ a.hlsl
+| #include "56"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 5
++ a.hlsl
+| #include "74"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 6
++ a.hlsl
+| #include "92"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 7
++ a.hlsl
+| #include "111"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 8
++ a.hlsl
+| #include "129"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 9
++ a.hlsl
+| #include "147"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 10
++ a.hlsl
+| #include "166"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 11
++ a.hlsl
+| #include "184"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 12
++ a.hlsl
+| #include "202"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 13
++ a.hlsl
+| #include "221"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 14
++ a.hlsl
+| #include "239"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 15
++ a.hlsl
+| #include "257"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 16
++ a.hlsl
+| #include "276"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 17
++ a.hlsl
+| #include "294"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 18
++ a.hlsl
+| #include "312"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 19
++ a.hlsl
+| #include "331"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 20
++ a.hlsl
+| #include "349"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 21
++ a.hlsl
+| #include "367"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 22
++ a.hlsl
+| #include "386"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 23
++ a.hlsl
+| #include "404"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 24
++ a.hlsl
+| #include "422"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 25
++ a.hlsl
+| #include "441"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 26
++ a.hlsl
+| #include "459"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 27
++ a.hlsl
+| #include "477"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 28
++ a.hlsl
+| #include "496"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 29
++ a.hlsl
+| #include "514"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 30
++ a.hlsl
+| #include "532"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 31
++ a.hlsl
+| #include "551"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 32
++ a.hlsl
+| #include "569"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 33
++ a.hlsl
+| #include "587"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 34
++ a.hlsl
+| #include "606"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 35
++ a.hlsl
+| #include "624"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 36
++ a.hlsl
+| #include "642"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 37
++ a.hlsl
+| #include "661"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 38
++ a.hlsl
+| #include "679"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 39
++ a.hlsl
+| #include "697"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 40
++ a.hlsl
+| #include "716"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 41
++ a.hlsl
+| #include "734"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 42
++ a.hlsl
+| #include "752"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 43
++ a.hlsl
+| #include "771"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 44
++ a.hlsl
+| #include "789"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 45
++ a.hlsl
+| #include "807"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 46
++ a.hlsl
+| #include "826"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 47
++ a.hlsl
+| #include "844"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 48
++ a.hlsl
+| #include "862"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 49
++ a.hlsl
+| #include "881"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 50
++ a.hlsl
+| #include "899"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 51
++ a.hlsl
+| #include "917"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 52
++ a.hlsl
+| #include "936"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 53
++ a.hlsl
+| #include "954"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 54
++ a.hlsl
+| #include "972"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 55
++ a.hlsl
+| #include "991"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 56
++ a.hlsl
+| #include "1009"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 57
++ a.hlsl
+| #include "1027"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 58
++ a.hlsl
+| #include "1046"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 59
++ a.hlsl
+| #include "1064"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== self include and long chain are iterative (hlsl), text 60
++ a.hlsl
+| #include "1082"
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 0
+
+== virtual mounts and unity identity are exclusive
++ a.hlsl
+| #include "/Plugin/Foo/file"
+| #include "/Plugin/FooBar/file"
+| #include "/A+1/Company.Lib/a-b/file"
+| #include "/App/file"
+| #include "Assets/local"
+| #include "Packages/pkg/local"
+| #include "Packages/pkg.ex/local"
+| #include "AssetsExtra/local"
+| #include </App/file>
+label same
+exit 0
+file a.hlsl hlsl production lines 9 tokens 0
+
+== virtual parent rejected (/Other/../x)
++ a.hlsl
+| #include "/Other/../x"
+label same
+# ERROR: '/Other/../x': unsafe-path
+exit 2 (unsafe-path)
+
+== virtual parent rejected (/Plugin/Foo/../x)
++ a.hlsl
+| #include "/Plugin/Foo/../x"
+label same
+# ERROR: '/Plugin/Foo/../x': unsafe-path
+exit 2 (unsafe-path)
+
+== virtual parent rejected (Assets/../x)
++ a.hlsl
+| #include "Assets/../x"
+label same
+# ERROR: 'Assets/../x': unsafe-path
+exit 2 (unsafe-path)
+
+== virtual parent rejected (Packages/pkg/../x)
++ a.hlsl
+| #include "Packages/pkg/../x"
+label same
+# ERROR: 'Packages/pkg/../x': unsafe-path
+exit 2 (unsafe-path)
+
+== hlsl cursor preserves arms flags and physical lines
++ a.hlsl
+| module x;
+| #if 0
+| #include "a"
+| #else
+| #include_with_pragmas <b>
+| #endif
+| #include MACRO
+label same
+exit 0
+file a.hlsl hlsl production lines 7 tokens 3
+
+== hlsl cursor preserves arms flags and physical lines, text 2
++ a.hlsl [no-newline]
+| R"tag(
+| #include "actual"
+| )tag"
+label same
+exit 0
+file a.hlsl hlsl production lines 3 tokens 5
+
+== hlsl cursor preserves arms flags and physical lines, text 3
++ a.hlsl [no-newline]
+| #include "bad
+label same
+# ERROR: 'a.hlsl': cpp-unterminated-header
+exit 2 (cpp-unterminated-header)
+
+== hlsl cursor preserves arms flags and physical lines, text 4
++ a.hlsl [no-newline]
+| #include <bad
+label same
+# ERROR: 'a.hlsl': cpp-unterminated-header
+exit 2 (cpp-unterminated-header)
+
+== hlsl cursor preserves arms flags and physical lines, text 5
++ a.hlsl [no-newline]
+| #if A
+| #include HEADER
+label same
+# ERROR: 'a.hlsl': hlsl-unbalanced-conditional
+exit 2 (hlsl-unbalanced-conditional)
+
+== hlsl cursor preserves arms flags and physical lines, text 6
++ a.hlsl
+| #else
+label same
+# ERROR: 'a.hlsl': hlsl-unbalanced-conditional
+exit 2 (hlsl-unbalanced-conditional)
+
+== shader numbers (hlsl)
++ a.hlsl [no-newline]
+| .5f 0x1.fp-2h 1u >>
+label same
+exit 0
+file a.hlsl hlsl production lines 1 tokens 4

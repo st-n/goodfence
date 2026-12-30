@@ -1,0 +1,325 @@
+name: Scoreboard delete
+
+# Reusable deletion workflow (v0.14.0 spec P4.5; FABLE_CONSENT_LOCKED.md). Zero inputs, zero secrets.
+#
+# A repository requests removal of its row by dispatching a workflow of its own, for example:
+#
+#   on: workflow_dispatch
+#   permissions: {}
+#   jobs:
+#     scoreboard-delete:
+#       permissions: {contents: read, id-token: write}
+#       uses: st-n/goodfence/.github/workflows/scoreboard-delete.yml@<released commit sha>
+#
+# The row is hidden at the next settlement and erased within 7 days plus two settlement runs. A new submission
+# inside that window cancels the deletion. Removing the workflow or the consent file stops future submissions
+# but deletes nothing.
+#
+# A repository of the same owner may name a lost repository as `delete_repository_id` in its committed
+# `.goodfence/scoreboard.toml`; this workflow reads that field through the GitHub API (no checkout anywhere) and
+# puts it in the receipt. The settle job decides whether the owner IDs match.
+#
+# Deletion files live under `delete/`, so the 30-minute submission cooldown never blocks them. Failure of
+# either job never fails the caller's workflow.
+
+on:
+  workflow_call:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  intent:
+    name: Build the delete receipt (contents read only, no checkout, no OIDC token)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+    outputs:
+      eligible: ${{ steps.receipt.outputs.eligible }}
+      receipt_sha256: ${{ steps.receipt.outputs.receipt_sha256 }}
+    env:
+      EVENT_NAME: ${{ github.event_name }}
+      REF: ${{ github.ref }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      REPOSITORY: ${{ github.repository }}
+      REPOSITORY_ID: ${{ github.repository_id }}
+      SHA: ${{ github.sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Build the closed-schema delete receipt
+        id: receipt
+        run: |
+          set -euo pipefail
+          python3 -I -S - <<'PY'
+          import base64, hashlib, json, os, re, subprocess, sys, tomllib
+
+          def out(key, value):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as fh:
+                  fh.write(f"{key}={value}\n")
+
+          def stop(message):
+              print(f"::notice title=Scoreboard::{message} Nothing was sent.")
+              sys.exit(0)
+
+          def norm_id(value):
+              if isinstance(value, bool):
+                  return None
+              if isinstance(value, int) and value > 0:
+                  value = str(value)
+              return value if isinstance(value, str) and re.fullmatch(r"[1-9][0-9]{0,19}", value) else None
+
+          env = os.environ
+          if env["EVENT_NAME"] != "workflow_dispatch":
+              stop("Deletion runs only from workflow_dispatch.")
+          if not env["DEFAULT_BRANCH"] or env["REF"] != f"refs/heads/{env['DEFAULT_BRANCH']}":
+              stop("Dispatch the default branch.")
+
+          # Optional lost-repository erasure: read the committed consent file through the API, never a checkout.
+          lost = None
+          proc = subprocess.run(["gh", "api", f"repos/{env['REPOSITORY']}/contents/.goodfence/scoreboard.toml?ref={env['SHA']}"],
+                                capture_output=True, text=True, check=False)
+          if proc.returncode == 0:
+              try:
+                  meta = json.loads(proc.stdout)
+                  assert meta["type"] == "file" and meta["encoding"] == "base64" and meta["size"] <= 4096
+                  doc = tomllib.loads(base64.b64decode(meta["content"], validate=False).decode("utf-8"))
+                  allowed = {"submit", "link", "repository_id", "delete_repository_id"}
+                  # An inherited or malformed file is ignored: only this repository's own row is requested.
+                  if not set(doc) - allowed and norm_id(doc.get("repository_id")) == env["REPOSITORY_ID"]:
+                      lost = norm_id(doc.get("delete_repository_id")) if "delete_repository_id" in doc else None
+                  else:
+                      print("::notice title=Scoreboard::The consent file was ignored (unknown keys or another repository_id).")
+              except (KeyError, TypeError, ValueError, AssertionError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+                  print("::notice title=Scoreboard::The consent file was ignored (not a valid regular TOML file).")
+          if lost == env["REPOSITORY_ID"]:
+              lost = None
+
+          # The token's own repository: settlement requires it to equal the signed repository_id claim.
+          own = norm_id(env["REPOSITORY_ID"])
+          if own is None:
+              stop("The repository ID is not usable.")
+
+          # Fields the delete action does not use carry fixed, valid placeholders so the schema stays closed.
+          receipt = {
+              "action": "delete", "counts": {}, "delete_repository_id": lost, "link": "none",
+              "repository_id": own, "schema": "goodfence-impact-receipt/1", "scope_digest": "0" * 64, "sha": env["SHA"],
+              "target_sha": env["SHA"], "tool_digest": "0" * 64, "tool_version": "delete",
+          }
+          data = json.dumps(receipt, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+          os.makedirs("receipt", exist_ok=True)
+          with open("receipt/receipt.json", "wb") as fh:
+              fh.write(data)
+          out("eligible", "true")
+          out("receipt_sha256", hashlib.sha256(data).hexdigest())
+          print(f"Delete receipt {hashlib.sha256(data).hexdigest()}; lost repository named: {'yes' if lost else 'no'}")
+          PY
+      - name: Hand the receipt to the delete job
+        if: steps.receipt.outputs.eligible == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scoreboard-delete-receipt
+          path: receipt/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+
+  submit-delete:
+    name: Send the delete request (separate runner, no checkout)
+    needs: intent
+    if: needs.intent.outputs.eligible == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      id-token: write
+    env:
+      # Same placeholders as scoreboard.yml; see infra/gcp outputs. A value with a double underscore means "not deployed".
+      WIF_PROVIDER: projects/__GCP_PROJECT_NUMBER__/locations/global/workloadIdentityPools/goodfence-scoreboard/providers/github
+      WIF_AUDIENCE: https://github.com/st-n/goodfence/scoreboard/v1/enter
+      INBOX_BUCKET: __GCP_PROJECT_ID__-scoreboard-inbox
+      REPOSITORY_ID: ${{ github.repository_id }}
+      OWNER_ID: ${{ github.repository_owner_id }}
+      SHA: ${{ github.sha }}
+      INTENT_RECEIPT_SHA256: ${{ needs.intent.outputs.receipt_sha256 }}
+    steps:
+      - name: Download the receipt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: scoreboard-delete-receipt
+          path: receipt
+      - name: Re-validate the delete receipt as closed-schema data
+        id: validate
+        run: |
+          set -euo pipefail
+          python3 -I -S - <<'PY'
+          import hashlib, json, os, re, sys
+
+          def out(key, value):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as fh:
+                  fh.write(f"{key}={value}\n")
+
+          def refuse(message):
+              print(f"::warning title=Scoreboard::{message} Nothing was sent.")
+              out("ok", "false")
+              sys.exit(0)
+
+          def no_duplicates(pairs):
+              keys = [k for k, _ in pairs]
+              if len(keys) != len(set(keys)):
+                  raise ValueError("duplicate key")
+              return dict(pairs)
+
+          if sorted(os.listdir("receipt")) != ["receipt.json"] or os.path.islink("receipt/receipt.json"):
+              refuse("The receipt artifact must hold exactly receipt.json.")
+          data = open("receipt/receipt.json", "rb").read(8193)
+          if not data or len(data) > 8192 or not data.isascii():
+              refuse("The receipt is empty, oversize or not ASCII.")
+          try:
+              obj = json.loads(data, object_pairs_hook=no_duplicates)
+          except ValueError:
+              refuse("The receipt is not valid JSON.")
+          keys = {"action", "counts", "delete_repository_id", "link", "repository_id", "schema", "scope_digest", "sha", "target_sha", "tool_digest", "tool_version"}
+          if not isinstance(obj, dict) or set(obj) != keys:
+              refuse("The receipt does not have exactly the closed set of fields.")
+          lost = obj["delete_repository_id"]
+          good = (
+              obj["schema"] == "goodfence-impact-receipt/1" and obj["action"] == "delete" and obj["link"] == "none"
+              and obj["counts"] == {} and obj["repository_id"] == os.environ["REPOSITORY_ID"]
+              and re.fullmatch(r"[1-9][0-9]{0,19}", obj["repository_id"]) is not None and obj["sha"] == os.environ["SHA"] and obj["target_sha"] == obj["sha"]
+              and re.fullmatch(r"[0-9a-f]{40}", obj["sha"]) is not None
+              and obj["scope_digest"] == "0" * 64 and obj["tool_digest"] == "0" * 64 and obj["tool_version"] == "delete"
+              and (lost is None or (isinstance(lost, str) and re.fullmatch(r"[1-9][0-9]{0,19}", lost) is not None))
+          )
+          if not good:
+              refuse("The receipt failed closed-schema validation.")
+          if json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii") != data:
+              refuse("The receipt is not in canonical form.")
+          digest = hashlib.sha256(data).hexdigest()
+          if digest != os.environ["INTENT_RECEIPT_SHA256"]:
+              refuse("The receipt does not match the intent job's digest.")
+          out("ok", "true")
+          out("receipt_sha256", digest)
+          print(f"Delete receipt {digest} is valid.")
+          PY
+      - name: Stop unless the backend is configured
+        id: configured
+        if: steps.validate.outputs.ok == 'true'
+        run: |
+          if [[ "$WIF_PROVIDER" == *__* || "$INBOX_BUCKET" == *__* ]]; then
+            echo "::notice title=Scoreboard::The scoreboard backend is not configured in this release yet. Nothing was sent."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Exchange the fixed-audience OIDC token for a federated Google credential
+        id: auth
+        if: steps.configured.outputs.ok == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          audience: ${{ env.WIF_AUDIENCE }}
+          create_credentials_file: false
+          export_environment_variables: false
+          cleanup_credentials: true
+      - name: Request the receipt-bound OIDC token and create the inbox file once
+        if: steps.configured.outputs.ok == 'true'
+        env:
+          GCS_TOKEN: ${{ steps.auth.outputs.auth_token }}
+          RECEIPT_SHA256: ${{ steps.validate.outputs.receipt_sha256 }}
+          OBJECT_PREFIX: delete
+        run: |
+          set -euo pipefail
+          python3 -I -S - <<'PY'
+          import base64, hashlib, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+
+          GCS = "https://storage.googleapis.com"
+          AUD_PREFIX = "https://github.com/st-n/goodfence/scoreboard/v1/"
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              """Never follow a redirect: an Authorization header must not travel to another host."""
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          opener = urllib.request.build_opener(NoRedirect)
+
+          def mask(value):
+              # Register every secret with the runner before anything else can print it.
+              for piece in {value, *value.split(".")}:
+                  if len(piece) >= 8:
+                      print(f"::add-mask::{piece}")
+
+          def done(level, message):
+              print(f"::{level} title=Scoreboard::{message} This never fails your workflow.")
+              sys.exit(0)
+
+          gcs_token = os.environ["GCS_TOKEN"]
+          oidc_request_token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
+          mask(gcs_token)
+          mask(oidc_request_token)
+          if not gcs_token or not oidc_request_token or not os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL"):
+              done("warning", "No credential was available.")
+
+          receipt = open("receipt/receipt.json", "rb").read()
+          receipt_sha = hashlib.sha256(receipt).hexdigest()
+          if receipt_sha != os.environ["RECEIPT_SHA256"]:
+              done("warning", "The receipt changed after validation.")
+
+          # Receipt-bound token: aud commits to exactly these receipt bytes.
+          audience = AUD_PREFIX + receipt_sha
+          url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
+          url += ("&" if "?" in url else "?") + "audience=" + urllib.parse.quote(audience, safe="")
+          try:
+              request = urllib.request.Request(url, headers={"Authorization": "bearer " + oidc_request_token, "Accept": "application/json; api-version=2.0", "User-Agent": "goodfence-scoreboard"})
+              with opener.open(request, timeout=20) as response:
+                  token = json.loads(response.read(65536))["value"]
+          except Exception as exc:  # never print the message: keep every credential out of the log
+              done("warning", f"Could not request the receipt-bound token ({type(exc).__name__}).")
+          if not isinstance(token, str):
+              done("warning", "The receipt-bound token was not a string.")
+          mask(token)
+          segments = token.split(".")
+          if len(token) > 8192 or len(segments) != 3 or not all(re.fullmatch(r"[A-Za-z0-9_-]+", s) for s in segments):
+              done("warning", "The receipt-bound token had an unexpected shape.")
+          try:
+              claims = json.loads(base64.urlsafe_b64decode(segments[1] + "=" * (-len(segments[1]) % 4)))
+          except Exception:
+              done("warning", "The receipt-bound token payload could not be read.")
+
+          action = os.environ["OBJECT_PREFIX"]
+          workflow = "st-n/goodfence/.github/workflows/" + ("scoreboard.yml" if action == "submit" else "scoreboard-delete.yml") + "@"
+          expected = {"aud": audience, "sha": os.environ["SHA"], "repository_id": os.environ["REPOSITORY_ID"],
+                      "repository_owner_id": os.environ["OWNER_ID"], "event_name": "workflow_dispatch"}
+          if (not isinstance(claims, dict) or any(claims.get(k) != v for k, v in expected.items())
+                  or not str(claims.get("job_workflow_ref", "")).startswith(workflow)
+                  or not str(claims.get("ref", "")).startswith("refs/heads/") or type(claims.get("iat")) is not int):
+              done("warning", "The receipt-bound token claims do not match this run.")
+
+          body = receipt + b"\n" + token.encode("ascii")
+          if len(body) > 16 * 1024:
+              done("warning", "The object would exceed 16 KiB.")
+          # The name is recomputed by the settle job from the verified claims; build it the same way here.
+          name = f"{action}/{claims['repository_owner_id']}/{claims['repository_id']}/{claims['iat'] // 1800}.json"
+          upload = f"{GCS}/upload/storage/v1/b/{urllib.parse.quote(os.environ['INBOX_BUCKET'], safe='')}/o?uploadType=media&ifGenerationMatch=0&name={urllib.parse.quote(name, safe='')}"
+
+          for attempt in range(3):
+              try:
+                  request = urllib.request.Request(upload, data=body, method="POST", headers={
+                      "Authorization": "Bearer " + gcs_token, "Content-Type": "application/octet-stream", "User-Agent": "goodfence-scoreboard"})
+                  with opener.open(request, timeout=30) as response:
+                      response.read(65536)
+                  print(f"::notice title=Scoreboard::Sent {name}. Your row is hidden at the next update and erased in about 7 days.")
+                  sys.exit(0)
+              except urllib.error.HTTPError as err:
+                  if err.code == 412:
+                      done("notice", "A deletion was already requested in this 30-minute window.")
+                  if err.code < 500:
+                      done("warning", f"The inbox refused the file (HTTP {err.code}).")
+              except Exception:
+                  pass  # network error: retry, never print the message
+              time.sleep(2 * (attempt + 1))
+          done("warning", "The inbox was unavailable.")
+          PY

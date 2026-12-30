@@ -1,0 +1,186 @@
+name: Trials
+
+# Nothing here is a required check, and no release waits for it. A row that stays green moves to ci.yml.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The toolchain of release.yml, so that the tests and the release use the same compiler.
+  RUST_VERSION: "1.99.1"
+  RUST_COMMIT: "58cf8f9c35b355199727627d07ae34a4e2846d67"
+  # Installs that toolchain and makes it the default for later steps: bash -c "$GF_RUST_SH" _ [rustup options]
+  GF_RUST_SH: |
+    set -euo pipefail
+    rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update "$@"
+    RUSTUP_TOOLCHAIN="$RUST_VERSION" rustc -vV | tee "$RUNNER_TEMP/rustc-vV.txt"
+    grep -Fx "release: $RUST_VERSION" "$RUNNER_TEMP/rustc-vV.txt"
+    grep -Fx "commit-hash: $RUST_COMMIT" "$RUNNER_TEMP/rustc-vV.txt"
+    echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
+
+jobs:
+  native:
+    name: Trial / ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Known faults: two processes that create the cache lock at once, and a test that needs setsid(1).
+          - name: macOS
+            os: macos-15
+            target: aarch64-apple-darwin
+            autocrlf: "false"
+          # What most people on Windows have. Known fault: the program takes converted line ends for changes.
+          - name: Windows line ends
+            os: windows-2025
+            target: x86_64-pc-windows-msvc
+            autocrlf: "true"
+          # Not released yet.
+          - name: Alpine x64
+            os: ubuntu-26.04
+            target: x86_64-unknown-linux-musl
+            autocrlf: "false"
+          - name: Alpine ARM64
+            os: ubuntu-26.04-arm
+            target: aarch64-unknown-linux-musl
+            autocrlf: "false"
+          - name: Windows ARM64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            autocrlf: "false"
+    env:
+      RUST_TARGET: ${{ matrix.target }}
+      AUTOCRLF: ${{ matrix.autocrlf }}
+      # docker.io/library/alpine:3.23, digest of the multi-architecture index read on 2026-12-23
+      ALPINE_IMAGE: docker.io/library/alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+    steps:
+      # In the system file and nowhere else, because that is where Git for Windows writes it.
+      - name: Set how Git converts line ends
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --system core.autocrlf "$AUTOCRLF"
+          git config --global --unset-all core.autocrlf || true
+          [[ "$(git config --show-scope --get core.autocrlf)" == "system"*"$AUTOCRLF" ]]
+      - name: Checkout repository (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install and verify the release toolchain
+        shell: bash
+        run: bash -c "$GF_RUST_SH" _ --target "$RUST_TARGET"
+      # One Linux test counts system calls, and strace is not part of the runner image.
+      - name: Install strace
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends strace
+      # On macOS the default folder is below /var, a link, and the program refuses state folders behind links.
+      - name: Keep test data out of linked folders
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$HOME/goodfence-tests"
+          echo "TMPDIR=$HOME/goodfence-tests" >> "$GITHUB_ENV"
+      # The hosted checkout inherits write access that the native executable check rejects.
+      - name: Build Windows binaries under the runner profile
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $target = Join-Path $env:LOCALAPPDATA 'goodfence-ci-target'
+          "CARGO_TARGET_DIR=$target" >> $env:GITHUB_ENV
+      - name: Build the release program
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path rust/Cargo.toml --target "$RUST_TARGET" --bin goodfence
+          dir="${CARGO_TARGET_DIR:-$PWD/rust/target}"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then dir="$(cygpath -u "$dir")"; fi
+          echo "PROGRAM=$dir/$RUST_TARGET/release/goodfence" >> "$GITHUB_ENV"
+          "$dir/$RUST_TARGET/release/goodfence" --version
+      - name: A fresh checkout is clean, whatever its line ends
+        shell: bash
+        run: |
+          set -euo pipefail
+          want=w/lf; if [[ "$AUTOCRLF" == "true" ]]; then want=w/crlf; fi
+          git ls-files --eol README.md | grep -F "$want"
+          [[ -z "$(git status --porcelain)" ]]
+          "$PROGRAM" check --root . --target "$(git rev-parse HEAD)"
+      - name: The musl program is static and works in Alpine
+        if: "!cancelled() && contains(matrix.target, 'musl')"
+        shell: bash
+        run: |
+          set -euo pipefail
+          if readelf -d "$PROGRAM" | grep -F NEEDED; then echo "::error::Not static"; exit 1; fi
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PROGRAM:/goodfence:ro" -v "$PWD:/repo:ro" -w /repo \
+            "$ALPINE_IMAGE" /goodfence check --ci --target "$(git rev-parse HEAD)"
+      - name: Run native tests
+        if: "!cancelled()"
+        shell: bash
+        run: cargo test --manifest-path rust/Cargo.toml --locked --no-fail-fast --target "$RUST_TARGET" -- --test-threads=1
+
+  # A release depends on this check, but only a tag makes signed programs. So it is tried here on the last public ones.
+  windows-signature:
+    name: Trial / signature check on Windows
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      PUBLISHED: "0.17.0"
+      SUMS_NATIVE_SHA256: 9ce22d34f0a969050123ead005b25cb9d53d5471f127f14af410772796ea4611
+      SUMS_WIN_SHA256: e7dccd7510e98c4f9daf39f90e36f9e61ba7b6161daa86a6c83151972dc060c3
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python (stdlib-only verifier)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Download the published programs
+        run: |
+          set -euo pipefail
+          mkdir published && cd published
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$PUBLISHED"
+          for f in SHA256SUMS-native.txt SHA256SUMS-win.txt goodfence-"$PUBLISHED"-{linux-x64,linux-arm64,macos-arm64}.tar.gz \
+            "goodfence-$PUBLISHED-win-x64.zip" goodfence.exe LICENSE THIRD_PARTY_NOTICES.md COPYRIGHT-library.html; do
+            curl --proto '=https' --tlsv1.2 -fsSLo "$f" "$base/$f"
+          done
+          printf '%s  %s\n' "$SUMS_NATIVE_SHA256" SHA256SUMS-native.txt "$SUMS_WIN_SHA256" SHA256SUMS-win.txt | sha256sum -c --strict -
+      - name: The published programs are accepted
+        run: python -I -B packaging/native/verify_release.py --folder published --version "$PUBLISHED" --digests-out accepted.txt
+      - name: Without its signature, or changed after signing, the same program is refused
+        run: |
+          set -euo pipefail
+          python -I -S - "published/goodfence-$PUBLISHED-win-x64.zip" <<'PY'
+          import struct, sys, zipfile
+          signed = zipfile.ZipFile(sys.argv[1]).read("goodfence.exe")
+          entry = struct.unpack_from("<I", signed, 0x3C)[0] + 24 + 112 + 8 * 4  # data directory 4: the certificate table
+          start = struct.unpack_from("<I", signed, entry)[0]
+          unsigned = bytearray(signed[:start])
+          struct.pack_into("<II", unsigned, entry, 0, 0)
+          changed = bytearray(signed)
+          changed[start - 1] ^= 1
+          for name, data in (("signed", signed), ("unsigned", unsigned), ("changed", changed)):
+              with open(f"{name}.exe", "wb") as out:
+                  out.write(data)
+          PY
+          check() { python -I -B packaging/native/verify_native.py --no-runtime --require-signature --binary "$1" 2>&1; }
+          check signed.exe
+          for f in unsigned changed; do
+            if out="$(check "$f.exe")"; then echo "::error::$f.exe was accepted"; exit 1; fi
+            grep -F "[invalid-signature]" <<< "$out"
+          done

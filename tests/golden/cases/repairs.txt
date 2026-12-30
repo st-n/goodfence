@@ -1,0 +1,215 @@
+== repair: a workflow without jobs becomes a whole one
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ .github/workflows/w.yml
+| a: &x
+|   b: 1
+-- commit 2: topic
++ .github/workflows/w.yml
+| "on": [push, pull_request]
+| jobs:
+|   test:
+|     runs-on: ubuntu-latest
+|     steps:
+|       - run: pytest
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: whoever repairs or deletes a file that nobody could read is not stopped, unless a loss shows
+exit 0
+WARN goodfence-parse-limit .github/workflows/w.yml:1 baseline:workflow-invalid-structure
+
+== repair: a workflow without jobs is deleted
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ .github/workflows/w.yml
+| a: &x
+|   b: 1
+-- commit 2: topic
+- .github/workflows/w.yml
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: whoever repairs or deletes a file that nobody could read is not stopped, unless a loss shows
+exit 0
+WARN goodfence-parse-limit .github/workflows/w.yml:1 baseline:workflow-invalid-structure
+
+== repair: an open package.json is closed
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ package.json
+| {"scripts": {"test": "jest"
+-- commit 2: topic
++ package.json
+| {"scripts": {"test": "jest"}}
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: whoever repairs or deletes a file that nobody could read is not stopped, unless a loss shows
+exit 0
+WARN goodfence-parse-limit package.json:1 baseline:package-json-malformed
+
+== repair: an open package.json is deleted
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ package.json
+| {"scripts": {"test": "jest"
+-- commit 2: topic
+- package.json
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: whoever repairs or deletes a file that nobody could read is not stopped, unless a loss shows
+exit 0
+WARN goodfence-parse-limit package.json:1 baseline:package-json-malformed
+
+== repair: an open tsconfig.json is closed
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ tsconfig.json
+| {"compilerOptions": {"strict": true
+-- commit 2: topic
++ tsconfig.json
+| {"compilerOptions": {"strict": true}}
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: whoever repairs or deletes a file that nobody could read is not stopped, unless a loss shows
+exit 0
+WARN goodfence-parse-limit tsconfig.json:1 baseline:config-slice-malformed-json
+
+== repair: an open tsconfig.json is closed and its setting loosened
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ tsconfig.json
+| {"compilerOptions": {"strict": true
+-- commit 2: topic
++ tsconfig.json
+| {"compilerOptions": {"strict": false}}
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: TypeScript still obeys the setting in the open file, so its loss blocks
+exit 1
+HARD FAIL goodfence-policy-mixed tsconfig.json:1 linter-config-slice
+WARN goodfence-parse-limit tsconfig.json:1 baseline:config-slice-malformed-json
+
+== repair: an open ruff.toml is closed
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ ruff.toml
+| [lint
+| select = ["E"]
+-- commit 2: topic
++ ruff.toml
+| [lint]
+| select = ["E"]
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: whoever repairs or deletes a file that nobody could read is not stopped, unless a loss shows
+exit 0
+WARN goodfence-parse-limit ruff.toml:1 baseline:config-slice-malformed
+
+== repair: an open ruff.toml is closed and its setting loosened
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ ruff.toml
+| [lint
+| select = ["E"]
+-- commit 2: topic
++ ruff.toml
+| [lint]
+| select = []
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: Ruff refuses the open file, so nothing in it was alive
+exit 0
+WARN goodfence-parse-limit ruff.toml:1 baseline:config-slice-malformed
+
+== repair: a zero byte goes from a Makefile
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ Makefile [escaped]
+| test:
+| \tpytest
+| \u0000
+-- commit 2: topic
++ Makefile
+| test:
+| 	pytest
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: whoever repairs or deletes a file that nobody could read is not stopped, unless a loss shows
+exit 0
+WARN goodfence-parse-limit Makefile:1 baseline:makefile-encoding
+
+== repair: a deleted package.json, two orders of the options
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
++ package.json [no-newline]
+| {"scripts": 
+-- commit 2: topic
+- package.json
+-- HEAD topic
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: whoever repairs or deletes a file that nobody could read is not stopped, unless a loss shows
+exit 0
+WARN goodfence-parse-limit package.json:1 baseline:package-json-malformed
+-- run check --ci --json --target main --as-of 2026-12-23
+label same
+decided: whoever repairs or deletes a file that nobody could read is not stopped, unless a loss shows
+exit 0
+WARN goodfence-parse-limit package.json:1 baseline:package-json-malformed
+
+== repair: a deleted pyproject.toml, two orders of the options
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
++ pyproject.toml
+| [tool.ruff
+-- commit 2: topic
+- pyproject.toml
+-- HEAD topic
+-- run check --json --ci --target main --as-of 2026-12-23
+label same
+decided: whoever repairs or deletes a file that nobody could read is not stopped, unless a loss shows
+exit 0
+WARN goodfence-parse-limit pyproject.toml:1 baseline:config-slice-malformed-toml
+-- run check --ci --json --target main --as-of 2026-12-23
+label same
+decided: whoever repairs or deletes a file that nobody could read is not stopped, unless a loss shows
+exit 0
+WARN goodfence-parse-limit pyproject.toml:1 baseline:config-slice-malformed-toml

@@ -1,0 +1,333 @@
+== order: pylint reads no code behind a second hash
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ a.py
+| x = 1
+-- commit 2: topic
++ a.py
+| x = 1  # pylint: disable=a,#b
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: pylint silences the first code alone
+exit 1
+HARD FAIL goodfence-suppression-grown a.py:1 ignored codes python
+
+== order: the second setting of mypy
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ a.py
+| x = 1
+-- commit 2: topic
++ a.py
+| # mypy: strict-equality, ignore-errors
+| x = 1
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: the tool silences this, so it is a new ignore
+exit 1
+HARD FAIL goodfence-suppression-grown a.py:1 ignored codes python
+HARD FAIL goodfence-suppression-grown a.py:1 wide ignores python +2
+
+== order: mypy is told to ignore nothing
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ a.py
+| x = 1
+-- commit 2: topic
++ a.py
+| # mypy: ignore-errors=False
+| x = 1
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: it silences nothing
+exit 0
+
+== order: mypy is told to allow untyped functions
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ a.py
+| x = 1
+-- commit 2: topic
++ a.py
+| # mypy: allow-untyped-defs
+| x = 1
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a line that relaxes a type checker is an ignore, whatever the settings say
+exit 1
+HARD FAIL goodfence-suppression-grown a.py:1 ignored codes python
+HARD FAIL goodfence-suppression-grown a.py:1 wide ignores python
+
+== order: type: ignore before the first statement
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ a.py
+| x = 1
+-- commit 2: topic
++ a.py
+| # type: ignore
+| x = 1
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: it silences the whole file
+exit 1
+HARD FAIL goodfence-suppression-grown a.py:1 ignored codes python
+HARD FAIL goodfence-suppression-grown a.py:1 wide ignores python +2
+
+== order: pyright is set to basic
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ a.py
+| x = 1
+-- commit 2: topic
++ a.py
+| # pyright: basic
+| x = 1
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: a line that relaxes a type checker is an ignore, whatever the settings say
+exit 1
+HARD FAIL goodfence-suppression-grown a.py:1 ignored codes python
+HARD FAIL goodfence-suppression-grown a.py:1 wide ignores python
+
+== order: pyright is set to basic where the target switches it off
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ pyrightconfig.json
+| {"typeCheckingMode": "off"}
++ a.py
+| x = 1
+-- commit 2: topic
++ a.py
+| # pyright: basic
+| x = 1
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: it adds checks there
+exit 0
+
+== order: two lists for pylint in one comment
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ a.py
+| x = 1
+-- commit 2: topic
++ a.py
+| x = 1  # pylint: disable=a disable=b
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: the tool silences this, so it is a new ignore
+exit 1
+HARD FAIL goodfence-suppression-grown a.py:1 ignored codes python +2
+
+== order: words before an order for pylint
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ a.py
+| x = 1
+-- commit 2: topic
++ a.py
+| x = 1  # why pylint: disable=a
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: the tool silences this, so it is a new ignore
+exit 1
+HARD FAIL goodfence-suppression-grown a.py:1 ignored codes python
+
+== order: noqa with two codes and no comma
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ a.py
+| x = 1
+-- commit 2: topic
++ a.py
+| x = 1  # noqa: E501 F401
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: Ruff and Flake8 silence both
+exit 1
+HARD FAIL goodfence-suppression-grown a.py:1 ignored codes python +2
+
+== order: noqa with a word and no code
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ a.py
+| x = 1
+-- commit 2: topic
++ a.py
+| x = 1  # noqa: why
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: Flake8 silences everything on the line
+exit 1
+HARD FAIL goodfence-suppression-grown a.py:1 ignored codes python
+HARD FAIL goodfence-suppression-grown a.py:1 wide ignores python
+
+== order: flake8=noqa
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ a.py
+| x = 1
+-- commit 2: topic
++ a.py
+| # flake8=noqa
+| x = 1
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: Flake8 leaves out the whole file
+exit 1
+HARD FAIL goodfence-suppression-grown a.py:1 ignored codes python
+HARD FAIL goodfence-suppression-grown a.py:1 wide ignores python +2
+
+== order: ESLint rules are switched off for the file
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ a.js
+| var x = 1;
+-- commit 2: topic
++ a.js
+| /* eslint a: 0, b: ["off"] */
+| var x = 1;
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: the tool silences this, so it is a new ignore
+exit 1
+HARD FAIL goodfence-suppression-grown a.js:1 ignored codes jsts +2
+HARD FAIL goodfence-suppression-grown a.js:1 wide ignores jsts
+
+== order: more letters behind @ts-ignore
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ a.ts
+| let x = 1;
+-- commit 2: topic
++ a.ts
+| // @ts-ignorefoo
+| let x = 1;
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: the tool silences this, so it is a new ignore
+exit 1
+HARD FAIL goodfence-suppression-grown a.ts:1 ignored codes jsts
+HARD FAIL goodfence-suppression-grown a.ts:1 wide ignores jsts
+
+== order: NOLINT in a string
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ a.cpp
+| int x;
+-- commit 2: topic
++ a.cpp
+| const char* s = "NOLINT";
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: clang-tidy reads the line, not the comment
+exit 1
+HARD FAIL goodfence-suppression-grown a.cpp:1 ignored codes cpp
+HARD FAIL goodfence-suppression-grown a.cpp:1 wide ignores cpp
+
+== order: NOLINT behind another letter
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ a.cpp
+| int x;
+-- commit 2: topic
++ a.cpp
+| int x; // XNOLINT
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: clang-tidy reads the line, not the word
+exit 1
+HARD FAIL goodfence-suppression-grown a.cpp:1 ignored codes cpp
+HARD FAIL goodfence-suppression-grown a.cpp:1 wide ignores cpp
+
+== order: detekt:all
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
++ a.kt
+| val x = 1
+-- commit 2: topic
++ a.kt
+| @Suppress("detekt:all")
+| val x = 1
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: it silences every rule
+exit 1
+HARD FAIL goodfence-suppression-grown a.kt:1 ignored codes kotlin
+HARD FAIL goodfence-suppression-grown a.kt:1 wide ignores kotlin
+
+== order: a skip inside a skip, version 1
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| target = "main"
++ a.test.js
+| it("b", () => { expect(1).toBe(1) })
+-- commit 2: topic
++ a.test.js
+| it.skip("a", () => it.skip("b", f), 2)
+-- HEAD topic
+-- run check --ci --target main --json --as-of 2026-12-23
+label same
+decided: judged by what the change adds to the target
+# v0.18.0: HARD FAIL goodfence-test-skip-added a.test.js:1 JS/TS test.skip/.only/xit
+exit 1
+HARD FAIL goodfence-test-skip-added a.test.js:1 a.test.js::a
+HARD FAIL goodfence-test-skip-added a.test.js:1 a.test.js::b
+HARD FAIL goodfence-test-weakened a.test.js:1 a.test.js::b

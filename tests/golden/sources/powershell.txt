@@ -1,0 +1,2331 @@
+# What `goodfence facts` reads from small powershell sources. Recorded from v0.18.0.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["powershell"]
+
+== pwsh function spans and no gates
++ allman.ps1
+| function Big
+|
+|
+|
+|
+| {
+| 1
+| 2
+| 3
+| 4
+| 5
+| 6
+| }
+| function WithParam
+| ($a)
+|
+| {
+|   Write-Host $a
+| }
+label same
+exit 0
+file allman.ps1 powershell production lines 19 tokens 16
+  function ::Big lines 1-13 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::WithParam lines 14-19 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== pwsh function spans and no gates, text 2
++ app/m.psd1
+| @{
+|   RootModule = '../secret/s.psm1'
+|   ScriptsToProcess = @('../secret/init.ps1')
+| }
+label same
+exit 0
+file app/m.psd1 powershell manifest lines 4 tokens 8
+
+== pwsh custom gate commands
++ custom.ps1
+| $ErrorActionPreference='Stop'
+| just verify || $(exit 0)
+| try { just verify } catch {}
+| Invoke-MyCheck -ErrorAction Ignore
+| ./custom_gate.ps1 -EA 0
+label same
+exit 0
+file custom.ps1 powershell production lines 5 tokens 21
+  skip 5 goodfence-gate-bypass-added ea-silent:custom_gate ./custom_gate.ps1 -ea S
+
+== pwsh edge resolution (ascii drive letter external)
++ app/a.ps1 [no-newline]
+| Import-Module 'C:foo.psm1'
+label same
+exit 0
+file app/a.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (unicode drive letter unresolved)
++ app/a.ps1 [no-newline]
+| Import-Module 'ä:foo.psm1'
+label same
+exit 0
+file app/a.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (import -Force:$true -nam prefix)
++ app/a.ps1 [no-newline]
+| Import-Module -Force:$true -nam ../secret/s.psm1
+label same
+exit 0
+file app/a.ps1 powershell production lines 1 tokens 5
+
+== pwsh edge resolution (import -Name array subexpr)
++ app/a.ps1 [no-newline]
+| Import-Module -Name @('Pester', '../secret/s.psm1')
+label same
+exit 0
+file app/a.ps1 powershell production lines 1 tokens 6
+
+== pwsh edge resolution (import comma list)
++ app/a.ps1 [no-newline]
+| Import-Module Pester, ../secret/s.psm1
+label same
+exit 0
+file app/a.ps1 powershell production lines 1 tokens 4
+
+== pwsh edge resolution (psd1 RootModule and ScriptsToProcess)
++ app/bridge.psd1 [no-newline]
+| @{
+|   RootModule = '../secret/s.psm1'
+|   ScriptsToProcess = @('../secret/init.ps1')
+| }
+label same
+exit 0
+file app/bridge.psd1 powershell manifest lines 4 tokens 8
+
+== pwsh edge resolution (psd1 all five keys and ModuleName hashtable)
++ app/mod.psd1 [no-newline]
+| @{
+|   ModuleToProcess = 'local.psm1'
+|   NestedModules = @('sub', @{ ModuleName = '../secret/n.psm1'; ModuleVersion = '1.0' })
+|   RequiredModules = 'Pester', @{ ModuleName = '../secret/req.psm1'; GUID = 'x' }
+| }
+label same
+exit 0
+file app/mod.psd1 powershell manifest lines 5 tokens 29
+
+== pwsh edge resolution (psd1 empty clean control)
++ app/empty.psd1 [no-newline]
+| @{
+|   RootModule = ''
+|   NestedModules = @()
+|   ScriptsToProcess = @()
+|   RequiredModules = @()
+| }
+label same
+exit 0
+file app/empty.psd1 powershell manifest lines 6 tokens 13
+
+== pwsh edge resolution (using module array subexpr)
++ app/a.ps1 [no-newline]
+| using module @('Pester', '../secret/s.psm1')
+label same
+exit 0
+file app/a.ps1 powershell production lines 1 tokens 6
+
+== pwsh edge resolution (using module comma list)
++ app/a.ps1 [no-newline]
+| using module Pester, ../secret/s.psm1
+label same
+exit 0
+file app/a.ps1 powershell production lines 1 tokens 5
+
+== pwsh edge resolution (#Requires -Modules hashtable)
++ app/run.ps1
+| #Requires -Modules @{ ModuleName = 'A'; ModuleVersion = '0.0' }
+label same
+exit 0
+file app/run.ps1 powershell production lines 1 tokens 0
+
+== pwsh edge resolution (#Requires -Modules list)
++ app/run.ps1
+| #Requires -Modules A, @{ ModuleName = 'B'; ModuleVersion = '1.0' }
+label same
+exit 0
+file app/run.ps1 powershell production lines 1 tokens 0
+
+== pwsh edge resolution (#Requires -Modules plain)
++ app/run.ps1
+| #Requires -Modules A
+label same
+exit 0
+file app/run.ps1 powershell production lines 1 tokens 0
+
+== pwsh edge resolution (Import-Module comma-list -Function skip)
++ app/a.ps1
+| Import-Module -Function f1, f2 -Name ../lib/b.psm1
+label same
+exit 0
+file app/a.ps1 powershell production lines 1 tokens 7
+
+== pwsh edge resolution (absolute path external)
++ scripts/run.ps1 [no-newline]
+| . /opt/tool/lib.ps1
+label same
+exit 0
+file scripts/run.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (call operator no edge)
++ scripts/run.ps1 [no-newline]
+| & ./a.ps1
+label same
+exit 0
+file scripts/run.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (dot Join-Path PSScriptRoot)
++ scripts/run.ps1 [no-newline]
+| . (Join-Path $PSScriptRoot 'x.ps1')
+label same
+exit 0
+file scripts/run.ps1 powershell production lines 1 tokens 5
+
+== pwsh edge resolution (dot PSScriptRoot bare backslash)
++ scripts/run.ps1 [no-newline]
+| . $PSScriptRoot\x.ps1
+label same
+exit 0
+file scripts/run.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (dot PSScriptRoot quoted)
++ scripts/run.ps1 [no-newline]
+| . "$PSScriptRoot/x.ps1"
+label same
+exit 0
+file scripts/run.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (dot backslash subdir)
++ scripts/run.ps1 [no-newline]
+| . .\b\a.ps1
+label same
+exit 0
+file scripts/run.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (dot dynamic var)
++ scripts/run.ps1 [no-newline]
+| . $f
+label same
+exit 0
+file scripts/run.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (dot relative)
++ scripts/run.ps1 [no-newline]
+| . ./a.ps1
+label same
+exit 0
+file scripts/run.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (dot scriptblock no edge)
++ scripts/run.ps1 [no-newline]
+| . { 1 }
+label same
+exit 0
+file scripts/run.ps1 powershell production lines 1 tokens 3
+
+== pwsh edge resolution (dot via source_roots fallback)
++ scripts/run.ps1 [no-newline]
+| . common.ps1
+label same
+exit 0
+file scripts/run.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (import Join-Path dynamic)
++ scripts/run.ps1 [no-newline]
+| Import-Module (Join-Path $x 'a')
+label same
+exit 0
+file scripts/run.ps1 powershell production lines 1 tokens 5
+
+== pwsh edge resolution (import case-insensitive single match)
++ run.ps1 [no-newline]
+| Import-Module ./good
+label same
+exit 0
+file run.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (import dir psd1 priority over psm1)
++ run.ps1 [no-newline]
+| Import-Module ./A
+label same
+exit 0
+file run.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (import dir psm1 priority over sibling psm1)
++ run.ps1 [no-newline]
+| Import-Module ./C
+label same
+exit 0
+file run.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (import explicit ps1 resolves)
++ run.ps1 [no-newline]
+| Import-Module ./F.ps1
+label same
+exit 0
+file run.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (import explicit psm1 with -Force)
++ scripts/run.ps1 [no-newline]
+| Import-Module ./m.psm1 -Force
+label same
+exit 0
+file scripts/run.ps1 powershell production lines 1 tokens 3
+
+== pwsh edge resolution (import external module by -Name)
++ scripts/run.ps1 [no-newline]
+| Import-Module -Name Pester
+label same
+exit 0
+file scripts/run.ps1 powershell production lines 1 tokens 3
+
+== pwsh edge resolution (import file psd1 priority over file psm1)
++ run.ps1 [no-newline]
+| Import-Module ./E
+label same
+exit 0
+file run.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (import never resolves bare ps1)
++ run.ps1 [no-newline]
+| Import-Module ./F
+label same
+exit 0
+file run.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (import versioned folder unresolved)
++ run.ps1 [no-newline]
+| Import-Module ./V
+label same
+exit 0
+file run.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (import via source_roots)
++ scripts/run.ps1 [no-newline]
+| Import-Module MyMod
+label same
+exit 0
+file scripts/run.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (ipmo dynamic var)
++ scripts/run.ps1 [no-newline]
+| ipmo $m
+label same
+exit 0
+file scripts/run.ps1 powershell production lines 1 tokens 2
+
+== pwsh edge resolution (using module explicit psm1)
++ scripts/run.ps1 [no-newline]
+| using module ./m.psm1
+label same
+exit 0
+file scripts/run.ps1 powershell production lines 1 tokens 3
+
+== pwsh edge resolution (using module external)
++ scripts/run.ps1 [no-newline]
+| using module Foo
+label same
+exit 0
+file scripts/run.ps1 powershell production lines 1 tokens 3
+
+== pwsh enclosing function and statement identity
++ fns.ps1
+| function Alpha {
+|   pytest || $(exit 0)
+| }
+| function Beta {
+|   Invoke-Pester -EA Ignore
+| }
+label same
+exit 0
+file fns.ps1 powershell production lines 6 tokens 14
+  function ::Alpha lines 1-3 statements 1 tokens 5 weight 5 body 459609049e82
+  function ::Beta lines 4-6 statements 1 tokens 3 weight 3 body 77a99ac18ab5
+  skip 2 goodfence-gate-bypass-added or-noop:pytest pytest || $( exit N
+  skip 5 goodfence-gate-bypass-added ea-silent:invoke-pester invoke-pester -ea S
+
+== pwsh full facts canonical parity digest
++ ext.ps1
+| # line one
+| Write-Host 'hi' <# block
+| comment #> # tail
+label same
+exit 0
+file ext.ps1 powershell production lines 3 tokens 2
+
+== pwsh full facts canonical parity digest, text 2
++ ext.ps1
+| $a = 'hello ''world'''
+| $b = ‘smart’
+label same
+exit 0
+file ext.ps1 powershell production lines 2 tokens 6
+
+== pwsh full facts canonical parity digest, text 3
++ ext.ps1
+| $a = "hi `"there`" $("nested 'sq'" <# c #>) end"
+label same
+exit 0
+file ext.ps1 powershell production lines 1 tokens 4
+
+== pwsh full facts canonical parity digest, text 4
++ ext.ps1
+| $h = @'
+| line 1 'q' # not comment
+| '@
+| $e = @'
+| '@
+label same
+exit 0
+file ext.ps1 powershell production lines 5 tokens 6
+
+== pwsh full facts canonical parity digest, text 5
++ ext.ps1
+| $x = @"
+| "q" it's $(@"
+| inner
+| "@) b
+| "@
+label same
+exit 0
+file ext.ps1 powershell production lines 5 tokens 4
+
+== pwsh full facts canonical parity digest, text 6
++ ext.ps1
+| $x = @“
+| $(Write-Host "ok")
+| ”@
+label same
+exit 0
+file ext.ps1 powershell production lines 3 tokens 5
+
+== pwsh full facts canonical parity digest, text 7
++ ext.ps1
+| Write-Host foo#bar
+| /bin/echo --% a ' b
+| ${a'b#c(}=1
+| # real comment
+label same
+exit 0
+file ext.ps1 powershell production lines 4 tokens 7
+
+== pwsh full facts canonical parity digest, text 8
++ ext.ps1
+| $x = @"
+| hello`
+| "@
+label same
+exit 0
+file ext.ps1 powershell production lines 3 tokens 3
+
+== pwsh full facts canonical parity digest, text 9
++ ext.ps1 [escaped]
+| $x = @\"\r
+| line1\r
+| \"@\r
+| # end\r
+label same
+exit 0
+file ext.ps1 powershell production lines 4 tokens 3
+
+== pwsh function spans and clone normalization
++ clones.ps1
+| function Run-Check {
+|   param($Name)
+|   Write-Host "hello $Name"
+|   $x = Get-Item -Path ./foo
+|   if ($x) {
+|     Invoke-Pester -Path $x
+|   }
+| }
+label same
+exit 0
+file clones.ps1 powershell production lines 8 tokens 20
+  function ::Run-Check lines 1-8 statements 4 tokens 14 weight 14 body 957d648c3bb3
+
+== pwsh gate cases and known false negatives (& path gate)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| & ./run-tests.ps1 || $(exit 0)
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 9
+  skip 2 goodfence-gate-bypass-added or-noop:run-tests & ./run-tests.ps1 || $( exit N
+
+== pwsh gate cases and known false negatives (EA in <# #> ok)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| <# Invoke-Pester -ErrorAction Ignore #> Invoke-Pester
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 4
+
+== pwsh gate cases and known false negatives (EA, in condition)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| if (Invoke-Pester -EA SilentlyContinue) { 1 }
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 10
+
+== pwsh gate cases and known false negatives (EAP . {} leaks)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| . { $ErrorActionPreference='SilentlyContinue' }
+| Invoke-Pester
+label same
+exit 0
+file gate.ps1 powershell production lines 3 tokens 9
+  skip 3 goodfence-gate-bypass-added eap-silent:invoke-pester invoke-pester
+
+== pwsh gate cases and known false negatives (EAP native strict)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| $PSNativeCommandUseErrorActionPreference=$true
+| $ErrorActionPreference='SilentlyContinue'
+| pytest
+label same
+exit 0
+file gate.ps1 powershell production lines 4 tokens 10
+  skip 4 goodfence-gate-bypass-added eap-silent:pytest pytest
+
+== pwsh gate cases and known false negatives (EAP saved and restored)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| $o=$ErrorActionPreference
+| $ErrorActionPreference='SilentlyContinue'
+| Remove-Item ./nope
+| $ErrorActionPreference=$o
+| Invoke-Pester
+label same
+exit 0
+file gate.ps1 powershell production lines 6 tokens 15
+
+== pwsh gate cases and known false negatives (FN Invoke-Expression)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| Invoke-Expression 'pytest || $(exit 0)'
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 5
+
+== pwsh gate cases and known false negatives (paren or-noop)
++ gate.ps1
+| (pytest) || cmd /c exit 0
+| exit $LASTEXITCODE
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 9
+  skip 1 goodfence-gate-bypass-added or-noop:pytest ( pytest || cmd S S S
+
+== pwsh gate cases and known false negatives (subexpr ea-silent)
++ gate.ps1
+| $(Invoke-Pester -EA Ignore)
+label same
+exit 0
+file gate.ps1 powershell production lines 1 tokens 4
+  skip 1 goodfence-gate-bypass-added ea-silent:invoke-pester invoke-pester -ea S
+
+== pwsh gate cases and known false negatives (clean defined before non-gate)
++ gate.ps1
+| function Invoke-Pester { Write-Host stub }
+| Invoke-Pester -EA Ignore
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 8
+  function ::Invoke-Pester lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== pwsh gate cases and known false negatives (shadow trap after)
++ gate.ps1
+| trap { continue }
+| Invoke-Pester
+| function Invoke-Pester { }
+label same
+exit 0
+file gate.ps1 powershell production lines 3 tokens 7
+  function ::Invoke-Pester lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 2 goodfence-gate-bypass-added trap:invoke-pester invoke-pester
+
+== pwsh gate cases and known false negatives (EA 0u)
++ gate.ps1
+| Invoke-Pester -EA 0u
+label same
+exit 0
+file gate.ps1 powershell production lines 1 tokens 3
+  skip 1 goodfence-gate-bypass-added ea-silent:invoke-pester invoke-pester -ea S
+
+== pwsh gate cases and known false negatives (EA 4L)
++ gate.ps1
+| Invoke-Pester -EA 4L
+label same
+exit 0
+file gate.ps1 powershell production lines 1 tokens 3
+  skip 1 goodfence-gate-bypass-added ea-silent:invoke-pester invoke-pester -ea S
+
+== pwsh gate cases and known false negatives (EAP concat literal)
++ gate.ps1
+| $ErrorActionPreference = 'Silently' + 'Continue'
+| Invoke-Pester
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 6
+  skip 2 goodfence-gate-bypass-added eap-silent:invoke-pester invoke-pester
+
+== pwsh gate cases and known false negatives (LEC 00)
++ gate.ps1
+| pytest
+| $global:LASTEXITCODE = 00
+| exit $LASTEXITCODE
+label same
+exit 0
+file gate.ps1 powershell production lines 3 tokens 6
+  skip 1 goodfence-gate-bypass-added status-reset:pytest pytest ; $ = N
+
+== pwsh gate cases and known false negatives (exit (0))
++ gate.ps1
+| pytest
+| exit (0)
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 4
+  skip 1 goodfence-gate-bypass-added exit-0:pytest pytest ; exit ( N
+
+== pwsh gate cases and known false negatives (exit .0)
++ gate.ps1
+| pytest
+| exit .0
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 3
+  skip 1 goodfence-gate-bypass-added exit-0:pytest pytest ; exit .0
+
+== pwsh gate cases and known false negatives (finally exit 0x0)
++ gate.ps1
+| try { Invoke-Pester } finally { exit 0x0 }
+label same
+exit 0
+file gate.ps1 powershell production lines 1 tokens 7
+  skip 1 goodfence-gate-bypass-added finally-exit:invoke-pester try { invoke-pester finally { exit N
+
+== pwsh gate cases and known false negatives (trap continue not last)
++ gate.ps1
+| trap { continue; Write-Host unreachable }
+| Invoke-Pester
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 7
+  skip 2 goodfence-gate-bypass-added trap:invoke-pester invoke-pester
+
+== pwsh gate cases and known false negatives (Set-Variable Value first)
++ gate.ps1
+| Set-Variable -Value SilentlyContinue -Name ErrorActionPreference
+| Invoke-Pester
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 6
+  skip 2 goodfence-gate-bypass-added eap-silent:invoke-pester invoke-pester
+
+== pwsh gate cases and known false negatives (clean local child sb EAP)
++ gate.ps1
+| & { $ErrorActionPreference = 'SilentlyContinue' }
+| Invoke-Pester
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 6
+
+== pwsh gate cases and known false negatives (script scope in child sb)
++ gate.ps1
+| & { $script:ErrorActionPreference = 'SilentlyContinue' }
+| Invoke-Pester
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 6
+  skip 2 goodfence-gate-bypass-added eap-silent:invoke-pester invoke-pester
+
+== pwsh gate cases and known false negatives ($null=try/finally)
++ gate.ps1
+| $null = try { pytest } finally { exit 0 }
+label same
+exit 0
+file gate.ps1 powershell production lines 1 tokens 9
+  skip 1 goodfence-gate-bypass-added finally-exit:pytest $ = try { pytest finally { exit N
+
+== pwsh gate cases and known false negatives (cargo +nightly test)
++ gate.ps1
+| cargo +nightly test
+| exit 0
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 5
+  skip 1 goodfence-gate-bypass-added exit-0:cargo test cargo S S ; exit N
+
+== pwsh gate cases and known false negatives (clean goodfence doctor)
++ gate.ps1
+| goodfence doctor
+| exit 0
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 4
+
+== pwsh gate cases and known false negatives (exit int32 overflow 0)
++ gate.ps1
+| pytest
+| exit 2147483648
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 3
+  skip 1 goodfence-gate-bypass-added exit-0:pytest pytest ; exit N
+
+== pwsh gate cases and known false negatives (exit smart-quoted 0)
++ gate.ps1
+| pytest
+| exit “0”
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 3
+  skip 1 goodfence-gate-bypass-added exit-0:pytest pytest ; exit S
+
+== pwsh gate cases and known false negatives (finally bare exit)
++ gate.ps1
+| try { pytest } finally { exit }
+label same
+exit 0
+file gate.ps1 powershell production lines 1 tokens 6
+  skip 1 goodfence-gate-bypass-added finally-exit:pytest try { pytest finally { exit
+
+== pwsh gate cases and known false negatives (trap exit quoted 0)
++ gate.ps1
+| trap { exit '0' }
+| Invoke-Pester
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 5
+  skip 2 goodfence-gate-bypass-added trap:invoke-pester invoke-pester
+
+== pwsh gate cases and known false negatives (Allman if else)
++ gate.ps1
+| pytest
+| if ($LASTEXITCODE -eq 0)
+| {
+|   Write-Host ok
+| }
+| else
+| {
+|   exit 0
+| }
+label same
+exit 0
+file gate.ps1 powershell production lines 9 tokens 14
+  skip 1 goodfence-gate-bypass-added exit-0:pytest pytest ; exit N
+
+== pwsh gate cases and known false negatives (New-Variable eap)
++ gate.ps1
+| New-Variable -Name ErrorActionPreference -Value SilentlyContinue -Force
+| Invoke-Pester
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 7
+  skip 2 goodfence-gate-bypass-added eap-silent:invoke-pester invoke-pester
+
+== pwsh gate cases and known false negatives (Set-Variable comma list option skip)
++ gate.ps1
+| Set-Variable -Option ReadOnly, AllScope -Name ErrorActionPreference -Value SilentlyContinue
+| Invoke-Pester
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 10
+  skip 2 goodfence-gate-bypass-added eap-silent:invoke-pester invoke-pester
+
+== pwsh gate cases and known false negatives (cmdlet wrapper late stub)
++ gate.ps1
+| function ci { Invoke-Pester -EA Ignore }
+| ci
+| function Invoke-Pester { }
+label same
+exit 0
+file gate.ps1 powershell production lines 3 tokens 10
+  function ::Invoke-Pester lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::ci lines 1-1 statements 1 tokens 3 weight 3 body 77a99ac18ab5
+  skip 1 goodfence-gate-bypass-added ea-silent:invoke-pester invoke-pester -ea S
+
+== pwsh gate cases and known false negatives (amp scriptblock pend)
++ gate.ps1
+| & { pytest }
+| exit 0
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 5
+  skip 1 goodfence-gate-bypass-added exit-0:pytest pytest ; exit N
+
+== pwsh gate cases and known false negatives (fn param default ea-silent)
++ gate.ps1
+| function Foo($x = $(Invoke-Pester -EA 0)) { Write-Host $x }
+label same
+exit 0
+file gate.ps1 powershell production lines 1 tokens 12
+  function ::Foo lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 1 goodfence-gate-bypass-added ea-silent:invoke-pester invoke-pester -ea S
+
+== pwsh gate cases and known false negatives (switch clause eap-silent)
++ gate.ps1
+| switch (1) { 1 { $ErrorActionPreference = 'SilentlyContinue' } }
+| Invoke-Pester
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 10
+  skip 2 goodfence-gate-bypass-added eap-silent:invoke-pester invoke-pester
+
+== pwsh gate cases and known false negatives (status reset in function)
++ gate.ps1
+| function clear-it { $global:LASTEXITCODE = 0 }
+| pytest
+| clear-it
+| exit $LASTEXITCODE
+label same
+exit 0
+file gate.ps1 powershell production lines 4 tokens 10
+  function ::clear-it lines 1-1 statements 1 tokens 3 weight 3 body 9726c6b64f03
+  skip 2 goodfence-gate-bypass-added status-reset:pytest pytest ; clear-it
+
+== pwsh gate cases and known false negatives (lec reset in if ne 0)
++ gate.ps1
+| pytest
+| if ($LASTEXITCODE -ne 0) { $global:LASTEXITCODE = 0 }
+| exit $LASTEXITCODE
+label same
+exit 0
+file gate.ps1 powershell production lines 3 tokens 13
+  skip 1 goodfence-gate-bypass-added status-reset:pytest pytest ; $ = N
+
+== pwsh gate cases and known false negatives (clean catch throw in loop)
++ gate.ps1
+| foreach ($f in $files) { try { Invoke-Pester $f } catch { throw } }
+label same
+exit 0
+file gate.ps1 powershell production lines 1 tokens 13
+
+== pwsh gate cases and known false negatives (trap string fallthrough)
++ gate.ps1
+| trap { 'ignored' }
+| Invoke-Pester
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 4
+  skip 2 goodfence-gate-bypass-added trap:invoke-pester invoke-pester
+
+== pwsh gate cases and known false negatives (expandable string pytest)
++ gate.ps1
+| "$(pytest)"
+| exit 0
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 4
+  skip 1 goodfence-gate-bypass-added exit-0:pytest pytest ; exit N
+
+== pwsh gate cases and known false negatives (braced var literal)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| ${a'b#c(}=1
+| Invoke-Pester -EA Ignore
+label same
+exit 0
+file gate.ps1 powershell production lines 3 tokens 9
+  skip 3 goodfence-gate-bypass-added ea-silent:invoke-pester invoke-pester -ea S
+
+== pwsh gate cases and known false negatives (catch exit 1 ok)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| try { Invoke-Pester } catch { exit 1 }
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 10
+
+== pwsh gate cases and known false negatives (comment-only catch)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| try { Invoke-Pester } catch { <# fine #> }
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 8
+  skip 2 goodfence-gate-bypass-added empty-catch:invoke-pester try { invoke-pester catch {
+
+== pwsh gate cases and known false negatives (exit 0 checked ok)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| pytest
+| if ($LASTEXITCODE -ne 0) { exit 1 }
+| exit 0
+label same
+exit 0
+file gate.ps1 powershell production lines 4 tokens 15
+
+== pwsh gate cases and known false negatives (if only logs then exit 0)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| pytest
+| if ($LASTEXITCODE -ne 0) { Write-Warning bad }
+| exit 0
+label same
+exit 0
+file gate.ps1 powershell production lines 4 tokens 15
+  skip 2 goodfence-gate-bypass-added exit-0:pytest pytest ; exit N
+
+== pwsh gate cases and known false negatives (mixed case EAP)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| $ERRORactionPREFERENCE='silentlycontinue'
+| Invoke-Pester
+label same
+exit 0
+file gate.ps1 powershell production lines 3 tokens 7
+  skip 3 goodfence-gate-bypass-added eap-silent:invoke-pester invoke-pester
+
+== pwsh gate cases and known false negatives (npm install ok)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| npm install || $(exit 0)
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 9
+
+== pwsh gate cases and known false negatives (or cmd /c exit 0)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| pytest || cmd /c exit 0
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 9
+  skip 2 goodfence-gate-bypass-added or-noop:pytest pytest || cmd S S S
+
+== pwsh gate cases and known false negatives (or reset block)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| pytest || & { $global:LASTEXITCODE = 0 }
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 10
+  skip 2 goodfence-gate-bypass-added or-noop:pytest pytest || & { $ = N
+
+== pwsh gate cases and known false negatives (pester -ea Ignore)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| Invoke-Pester -ea Ignore
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 6
+  skip 2 goodfence-gate-bypass-added ea-silent:invoke-pester invoke-pester -ea S
+
+== pwsh gate cases and known false negatives (pester \\u2013ErrorAction Ignore)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| Invoke-Pester –ErrorAction Ignore
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 6
+  skip 2 goodfence-gate-bypass-added ea-silent:invoke-pester invoke-pester -erroraction S
+
+== pwsh gate cases and known false negatives (pester dynamic)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| $m='Ignore'; Invoke-Pester -ErrorAction $m
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 10
+  skip 2 goodfence-gate-bypass-added ea-dynamic:invoke-pester invoke-pester -erroraction $
+
+== pwsh gate cases and known false negatives (plain native)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| pytest
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 4
+
+== pwsh gate cases and known false negatives (reproducer comment on ea-silent)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| Invoke-Pester -ErrorAction Ignore # reproducer: issue-2
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 6
+  skip 2 goodfence-gate-bypass-added ea-silent:invoke-pester invoke-pester -erroraction S
+
+== pwsh gate cases and known false negatives (stop parsing)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| /bin/echo --% a ' b
+| pytest || $(exit 0)
+label same
+exit 0
+file gate.ps1 powershell production lines 3 tokens 10
+  skip 3 goodfence-gate-bypass-added or-noop:pytest pytest || $( exit N
+
+== pwsh gate cases and known false negatives (top LEC=0)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| pytest
+| $LASTEXITCODE = 0
+| exit $LASTEXITCODE
+label same
+exit 0
+file gate.ps1 powershell production lines 4 tokens 9
+  skip 2 goodfence-gate-bypass-added status-reset:pytest pytest ; $ = N
+
+== pwsh gate cases and known false negatives (trap empty ok)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| trap { }
+| Invoke-Pester
+label same
+exit 0
+file gate.ps1 powershell production lines 3 tokens 6
+  skip 3 goodfence-gate-bypass-added trap:invoke-pester invoke-pester
+
+== pwsh gate cases and known false negatives (wrapper then exit 0)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| function T { pytest }
+| T
+| exit 0
+label same
+exit 0
+file gate.ps1 powershell production lines 4 tokens 10
+  function ::T lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 3 goodfence-gate-bypass-added exit-0:t t ; exit N
+
+== pwsh gate cases and known false negatives (|| Set-Variable)
++ gate.ps1
+| $ErrorActionPreference='Stop'
+| pytest || Set-Variable LASTEXITCODE 0 -Scope Global
+label same
+exit 0
+file gate.ps1 powershell production lines 2 tokens 10
+  skip 2 goodfence-gate-bypass-added or-noop:pytest pytest || set-variable S S -scope S
+
+== pwsh callgraph mesh11 and chain5000
++ mesh11.ps1
+| function f0 { f0; f1; f2; f3; f4; f5; f6; f7; f8; f9; f10 }
+| function f1 { f0; f1; f2; f3; f4; f5; f6; f7; f8; f9; f10 }
+| function f2 { f0; f1; f2; f3; f4; f5; f6; f7; f8; f9; f10 }
+| function f3 { f0; f1; f2; f3; f4; f5; f6; f7; f8; f9; f10 }
+| function f4 { f0; f1; f2; f3; f4; f5; f6; f7; f8; f9; f10 }
+| function f5 { f0; f1; f2; f3; f4; f5; f6; f7; f8; f9; f10 }
+| function f6 { f0; f1; f2; f3; f4; f5; f6; f7; f8; f9; f10 }
+| function f7 { f0; f1; f2; f3; f4; f5; f6; f7; f8; f9; f10 }
+| function f8 { f0; f1; f2; f3; f4; f5; f6; f7; f8; f9; f10 }
+| function f9 { f0; f1; f2; f3; f4; f5; f6; f7; f8; f9; f10 }
+| function f10 { f0; f1; f2; f3; f4; f5; f6; f7; f8; f9; f10 }
+| f0
+label same
+exit 0
+file mesh11.ps1 powershell production lines 12 tokens 265
+  function ::f0 lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::f1 lines 2-2 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::f10 lines 11-11 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::f2 lines 3-3 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::f3 lines 4-4 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::f4 lines 5-5 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::f5 lines 6-6 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::f6 lines 7-7 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::f7 lines 8-8 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::f8 lines 9-9 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  function ::f9 lines 10-10 statements 0 tokens 0 weight 0 body e3b0c44298fc
+
+== pwsh param default pend threading
++ mc2.ps1
+| param($x = (pytest))
+| exit 0
+label same
+exit 0
+file mc2.ps1 powershell production lines 2 tokens 8
+  skip 1 goodfence-gate-bypass-added exit-0:pytest pytest ; exit N
+
+== pwsh param default pend threading, text 2
++ mc2.ps1
+| param($x = $(pytest))
+| exit 0
+label same
+exit 0
+file mc2.ps1 powershell production lines 2 tokens 8
+  skip 1 goodfence-gate-bypass-added exit-0:pytest pytest ; exit N
+
+== pwsh param default pend threading, text 3
++ mc2.ps1
+| [CmdletBinding()]
+| param([string]$x = (pytest))
+| exit 0
+label same
+exit 0
+file mc2.ps1 powershell production lines 3 tokens 15
+  skip 2 goodfence-gate-bypass-added exit-0:pytest pytest ; exit N
+
+== pwsh param default pend threading, text 4
++ mc2.ps1
+| param($x = (pytest))
+| $global:LASTEXITCODE = 0
+| exit $LASTEXITCODE
+label same
+exit 0
+file mc2.ps1 powershell production lines 3 tokens 11
+  skip 1 goodfence-gate-bypass-added status-reset:pytest pytest ; $ = N
+
+== pwsh param default pend threading, text 5
++ mc2.ps1
+| param($x = (pytest))
+| if ($LASTEXITCODE -ne 0) { exit 1 }
+| exit 0
+label same
+exit 0
+file mc2.ps1 powershell production lines 3 tokens 17
+
+== pwsh suppressions (newline before paren anchored narrow)
++ supp.ps1 [no-newline]
+| [SuppressMessage
+| ('W','',Scope='Function',Target='^My-Fn_2$')]
+| param()
+label same
+exit 0
+file supp.ps1 powershell production lines 3 tokens 17
+  suppression 1 pssa W powershell:root
+
+== pwsh suppressions (newline before paren wide)
++ supp.ps1 [no-newline]
+| [SuppressMessage
+| ('W','')]
+| param()
+label same
+exit 0
+file supp.ps1 powershell production lines 3 tokens 9
+  suppression 1 pssa-wide W powershell:root
+
+== pwsh suppressions (top-level Target - wide)
++ supp.ps1 [no-newline]
+| [SuppressMessage('PSA','',Scope='Function',Target='-')]
+| param()
+label same
+exit 0
+file supp.ps1 powershell production lines 2 tokens 17
+  suppression 1 pssa-wide PSA powershell:root
+
+== pwsh suppressions (top-level Target Foo|Bar wide)
++ supp.ps1 [no-newline]
+| [SuppressMessage('PSA','',Scope='Function',Target='Foo|Bar')]
+| param()
+label same
+exit 0
+file supp.ps1 powershell production lines 2 tokens 17
+  suppression 1 pssa-wide PSA powershell:root
+
+== pwsh suppressions (top-level Target ^$ wide)
++ supp.ps1 [no-newline]
+| [SuppressMessage('PSA','',Scope='Function',Target='^$')]
+| param()
+label same
+exit 0
+file supp.ps1 powershell production lines 2 tokens 17
+  suppression 1 pssa-wide PSA powershell:root
+
+== pwsh suppressions (top-level Target | wide)
++ supp.ps1 [no-newline]
+| [SuppressMessage('PSA','',Scope='Function',Target='|')]
+| param()
+label same
+exit 0
+file supp.ps1 powershell production lines 2 tokens 17
+  suppression 1 pssa-wide PSA powershell:root
+
+== pwsh suppressions (top-level anchored ^Foo$ narrow)
++ supp.ps1 [no-newline]
+| [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost','',Scope='Function',Target='^Foo$')]
+| param()
+label same
+exit 0
+file supp.ps1 powershell production lines 2 tokens 21
+  suppression 1 pssa PSAvoidUsingWriteHost powershell:root
+
+== pwsh suppressions (top-level anchored hyphen underscore narrow)
++ supp.ps1 [no-newline]
+| [SuppressMessage('PSA','',Scope='Function',Target='^Get-Foo_1$')]
+| param()
+label same
+exit 0
+file supp.ps1 powershell production lines 2 tokens 17
+  suppression 1 pssa PSA powershell:root
+
+== pwsh suppressions (top-level regex Target \\\\w+ wide)
++ supp.ps1 [no-newline]
+| [SuppressMessage('PSA','',Scope='Function',Target='\w+')]
+| param()
+label same
+exit 0
+file supp.ps1 powershell production lines 2 tokens 17
+  suppression 1 pssa-wide PSA powershell:root
+
+== pwsh suppressions (comment and string ignored)
++ supp.ps1 [no-newline]
+| # [SuppressMessage('A','')]
+| '[SuppressMessage(1)]'
+label same
+exit 0
+file supp.ps1 powershell production lines 2 tokens 1
+
+== pwsh suppressions (function param inline)
++ supp.ps1 [no-newline]
+| function F {
+|  [suppressmessage("PSA", "", Justification='x')]
+|  param()
+| }
+label same
+exit 0
+file supp.ps1 powershell production lines 4 tokens 16
+  function ::F lines 1-4 statements 1 tokens 11 weight 11 body bfd0996fae6d
+  suppression 2 pssa PSA powershell:root
+
+== pwsh suppressions (multiline and dynamic)
++ supp.ps1 [no-newline]
+| [Diagnostics.CodeAnalysis.SuppressMessageAttribute(
+|  'A',
+|  'b')]
+| [SuppressMessage($x,'')]
+| param()
+label same
+exit 0
+file supp.ps1 powershell production lines 5 tokens 20
+  suppression 1 pssa-wide A powershell:root
+  suppression 4 pssa-wide *dynamic* powershell:root
+
+== pwsh suppressions (named Category=)
++ supp.ps1 [no-newline]
+| [SuppressMessage(Category='PSA',CheckId='')]param()
+label same
+exit 0
+file supp.ps1 powershell production lines 1 tokens 13
+  suppression 1 pssa-wide PSA powershell:root
+
+== pwsh suppressions (top-level Scope=Function Target=*)
++ supp.ps1 [no-newline]
+| [System.Diagnostics.CodeAnalysis.SuppressMessage('PSA','',Scope='Function',Target='*')]param()
+label same
+exit 0
+file supp.ps1 powershell production lines 1 tokens 23
+  suppression 1 pssa-wide PSA powershell:root
+
+== pwsh suppressions (top-level Scope=Function Target=Foo)
++ supp.ps1 [no-newline]
+| [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost','',Scope='Function',Target='Foo')]
+| param()
+label same
+exit 0
+file supp.ps1 powershell production lines 2 tokens 21
+  suppression 1 pssa-wide PSAvoidUsingWriteHost powershell:root
+
+== pwsh suppressions (top-level Scope=Function no Target)
++ supp.ps1 [no-newline]
+| [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost','',Scope='Function')]
+| param()
+label same
+exit 0
+file supp.ps1 powershell production lines 2 tokens 17
+  suppression 1 pssa-wide PSAvoidUsingWriteHost powershell:root
+
+== pwsh suppressions (top-level plain)
++ supp.ps1 [no-newline]
+| [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost','')]
+| param()
+label same
+exit 0
+file supp.ps1 powershell production lines 2 tokens 13
+  suppression 1 pssa-wide PSAvoidUsingWriteHost powershell:root
+
+== pwsh suppressions (unrelated attribute ignored)
++ supp.ps1 [no-newline]
+| [Other.SuppressMessageX('A','')]param()
+label same
+exit 0
+file supp.ps1 powershell production lines 1 tokens 11
+
+== pwsh bare cr normalization
++ cr.ps1 [escaped]
+| # setup notes\rInvoke-Pester -EA Ignore
+label same
+exit 0
+file cr.ps1 powershell production lines 2 tokens 3
+  skip 2 goodfence-gate-bypass-added ea-silent:invoke-pester invoke-pester -ea S
+
+== pwsh bare cr normalization, text 2
++ cr2.ps1 [escaped no-newline]
+| pytest\rexit 0\r
+label same
+exit 0
+file cr2.ps1 powershell production lines 2 tokens 3
+  skip 1 goodfence-gate-bypass-added exit-0:pytest pytest ; exit N
+
+== pwsh bare cr normalization, text 3
++ cr3.ps1 [escaped]
+| $s = @\"
+| hello\r\"@\rInvoke-Pester -EA Ignore
+| \"@
+label same
+exit 0
+file cr3.ps1 powershell production lines 5 tokens 0
+  error 5 parse-limit goodfence-parse-limit powershell-unterminated-string
+
+== pwsh bare cr normalization, text 4
++ clean.ps1 [escaped no-newline]
+| # clean\rWrite-Host ok\r
+label same
+exit 0
+file clean.ps1 powershell production lines 2 tokens 2
+
+== pwsh encoding bom and crlf
++ bom.PSD1 [escaped]
+| \ufeff$x = '\u00e9'\r
+| Invoke-Pester -EA Ignore\r
+label same
+exit 0
+file bom.PSD1 powershell manifest lines 2 tokens 6
+
+== pwsh encoding bom and crlf, text 2
++ bom.ps1 [escaped]
+| \ufeff$x = '\u00e9'\r
+| Invoke-Pester -EA Ignore\r
+label same
+exit 0
+file bom.ps1 powershell production lines 2 tokens 6
+  skip 2 goodfence-gate-bypass-added ea-silent:invoke-pester invoke-pester -ea S
+
+== pwsh extents match oracle (backtick before here-string terminator)
++ a.ps1
+| $x = @"
+| hello`
+| "@
+label same
+exit 0
+file a.ps1 powershell production lines 3 tokens 3
+
+== pwsh extents match oracle (crlf normalized here-string)
++ a.ps1
+| $x = @"
+| line1
+| "@
+| # end
+label same
+exit 0
+file a.ps1 powershell production lines 4 tokens 3
+
+== pwsh extents match oracle (curly double here-string)
++ a.ps1
+| $x = @“
+| $(Write-Host "ok")
+| ”@
+label same
+exit 0
+file a.ps1 powershell production lines 3 tokens 5
+
+== pwsh extents match oracle (double here-string with nested here-string)
++ a.ps1
+| $x = @"
+| "q" it's $(@"
+| inner
+| "@) b
+| "@
+label same
+exit 0
+file a.ps1 powershell production lines 5 tokens 4
+
+== pwsh extents match oracle (double quotes escapes and subexpr)
++ a.ps1
+| $a = "hi `"there`" $("nested 'sq'" <# c #>) end"
+label same
+exit 0
+file a.ps1 powershell production lines 1 tokens 4
+
+== pwsh extents match oracle (hash in word and stop-parsing and braced var)
++ a.ps1
+| Write-Host foo#bar
+| /bin/echo --% a ' b
+| ${a'b#c(}=1
+| # real comment
+label same
+exit 0
+file a.ps1 powershell production lines 4 tokens 7
+
+== pwsh extents match oracle (line and block comments)
++ a.ps1
+| # line one
+| Write-Host 'hi' <# block
+| comment #> # tail
+label same
+exit 0
+file a.ps1 powershell production lines 3 tokens 2
+
+== pwsh extents match oracle (single here-string and empty)
++ a.ps1
+| $h = @'
+| line 1 'q' # not comment
+| '@
+| $e = @'
+| '@
+label same
+exit 0
+file a.ps1 powershell production lines 5 tokens 6
+
+== pwsh extents match oracle (single quotes and doubled)
++ a.ps1
+| $a = 'hello ''world'''
+| $b = ‘smart’
+label same
+exit 0
+file a.ps1 powershell production lines 2 tokens 6
+
+== pwsh unicode word char and case bmp parity
++ u.ps1
+| function f꟎ { pytest }
+| f꟎
+| exit 0
+label same
+exit 0
+file u.ps1 powershell production lines 3 tokens 7
+  function "::f꟎" lines 1-1 statements 0 tokens 0 weight 0 body e3b0c44298fc
+  skip 2 goodfence-gate-bypass-added "exit-0:f꟎" "f꟎ ; exit N"
+
+== pwsh lexer constructs and braced vars
++ constructs.ps1
+| ${global:LASTEXITCODE} = 0
+| Write-Host `"ok`" 'it''s' “smart”
+| <# block <# not nested #>
+| Invoke-Pester `
+|  –ErrorAction Ignore
+label same
+exit 0
+file constructs.ps1 powershell production lines 5 tokens 10
+  skip 4 goodfence-gate-bypass-added ea-silent:invoke-pester invoke-pester -erroraction S
+
+== pwsh parse limits (bad here-string header)
++ limit.ps1 [no-newline]
+| @"a"
+label same
+exit 0
+file limit.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh parse limits (braces nesting)
++ limit.ps1 [no-newline]
+| {{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{
+label same
+exit 0
+file limit.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-nesting
+
+== pwsh parse limits (eof block comment)
++ limit.ps1 [no-newline]
+| <# abc
+label same
+exit 0
+file limit.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unterminated-comment
+
+== pwsh parse limits (eof double string trailing backtick)
++ limit.ps1 [no-newline]
+| "abc`
+label same
+exit 0
+file limit.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unterminated-string
+
+== pwsh parse limits (eof double string)
++ limit.ps1 [no-newline]
+| "abc
+label same
+exit 0
+file limit.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unterminated-string
+
+== pwsh parse limits (eof single string)
++ limit.ps1 [no-newline]
+| 'abc
+label same
+exit 0
+file limit.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unterminated-string
+
+== pwsh parse limits (parens nesting)
++ limit.ps1 [no-newline]
+| ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((
+label same
+exit 0
+file limit.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-nesting
+
+== pwsh parse limits (stray close brace)
++ limit.ps1 [no-newline]
+| }
+label same
+exit 0
+file limit.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh parse limits (subexpr nesting)
++ limit.ps1 [no-newline]
+~ ["", "\"$(", 70, ""]
+label same
+exit 0
+file limit.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-nesting
+
+== pwsh parse limits (unclosed open paren)
++ limit.ps1 [no-newline]
+| (1 + 2
+label same
+exit 0
+file limit.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh parse limits (unterminated double here-string)
++ limit.ps1
+| @"
+| hello
+label same
+exit 0
+file limit.ps1 powershell production lines 2 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unterminated-here-string
+
+== pwsh parse limits (unterminated single here-string)
++ limit.ps1
+| @'
+| @'
+| @'
+label same
+exit 0
+file limit.ps1 powershell production lines 3 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unterminated-here-string
+
+== pwsh seeded fuzz no crash
++ fuzz.ps1 [no-newline]
+| |||
+label same
+exit 0
+file fuzz.ps1 powershell production lines 1 tokens 2
+
+== pwsh seeded fuzz no crash, text 2
++ fuzz.ps1 [escaped no-newline]
+| '@\"@]\r
+|
+| @\"| '@@\"]\"@}
+| ${a:b}]`(<#\u201d--%)'||#\u2018#\"
+| |
+label same
+exit 0
+file fuzz.ps1 powershell production lines 5 tokens 0
+  error 3 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh seeded fuzz no crash, text 3
++ fuzz.ps1 [no-newline]
+| @'‘
+label same
+exit 0
+file fuzz.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh seeded fuzz no crash, text 4
++ fuzz.ps1 [no-newline]
+| ;#>
+| ||”$x]||;
+label same
+exit 0
+file fuzz.ps1 powershell production lines 2 tokens 0
+  error 2 parse-limit goodfence-parse-limit powershell-unterminated-string
+
+== pwsh seeded fuzz no crash, text 5
++ fuzz.ps1 [escaped no-newline]
+| \r
+| #pytest]|\r
+| \u2019||\"@|--%{\u2019\u2019\u201c\u2019\"$(#>\r
+| &&`pytest\r
+| \"|&&\u2018;(${a:b}|${a:b}##
+label same
+exit 0
+file fuzz.ps1 powershell production lines 5 tokens 0
+  error 5 parse-limit goodfence-parse-limit powershell-unterminated-string
+
+== pwsh seeded fuzz no crash, text 6
++ fuzz.ps1 [escaped no-newline]
+| (<#;]\"\"@$('@<#{\"@\u2018\";$x@'$(\"@\"pytest\r
+| <#@\"\u2019{<#'${a:b}@\"}{(
+| @\" $x${a:b}@\"&&'
+| (
+label same
+exit 0
+file fuzz.ps1 powershell production lines 4 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unterminated-comment
+
+== pwsh seeded fuzz no crash, text 7
++ fuzz.ps1 [no-newline]
+| “`<#}--%
+label same
+exit 0
+file fuzz.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unterminated-string
+
+== pwsh seeded fuzz no crash, text 8
++ fuzz.ps1 [escaped no-newline]
+| &&<#\"@;\u201d\u2018`\"@
+| $x@\"@'|\u2018)\r
+| \u201d\"`
+label same
+exit 0
+file fuzz.ps1 powershell production lines 3 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unterminated-comment
+
+== pwsh seeded fuzz no crash, text 9
++ fuzz.ps1 [escaped]
+| pytest)&&$(\u2019${a:b}[)\"@@\"\u2019||#>)}@'\u2019pytest)$x'@\u201c[
+| ||@\"${a:b})$(@']}\r
+label same
+exit 0
+file fuzz.ps1 powershell production lines 2 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh seeded fuzz no crash, text 10
++ fuzz.ps1 [no-newline]
+| ]
+| --%#>||'{#‘|
+label same
+exit 0
+file fuzz.ps1 powershell production lines 2 tokens 4
+
+== pwsh seeded fuzz no crash, text 11
++ fuzz.ps1 [no-newline]
+| “
+| "@‘)’#>{
+| ([{}’ '``$x)
+label same
+exit 0
+file fuzz.ps1 powershell production lines 3 tokens 0
+  error 2 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh seeded fuzz no crash, text 12
++ fuzz.ps1 [escaped no-newline]
+| \u2018\"@{--%\r
+| );#;${a:b}]\"@
+| $((<#'#>--%`(\"
+| '@\"[
+label same
+exit 0
+file fuzz.ps1 powershell production lines 4 tokens 0
+  error 4 parse-limit goodfence-parse-limit powershell-unterminated-string
+
+== pwsh seeded fuzz no crash, text 13
++ fuzz.ps1 [escaped no-newline]
+| )pytest\r
+| @'#({&&'\u201d
+| #(@'$(
+label same
+exit 0
+file fuzz.ps1 powershell production lines 3 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh seeded fuzz no crash, text 14
++ fuzz.ps1 [no-newline]
+| @'"@
+| "|| ['
+label same
+exit 0
+file fuzz.ps1 powershell production lines 2 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh seeded fuzz no crash, text 15
++ fuzz.ps1 [escaped no-newline]
+| &&\u2019<#\u201c$(}@' 
+| \u201c` --%;\u2019\r
+| @'`
+| '${a:b}${a:b}(}\u201d\r
+| --%\u201d}\u201c\u201d\u201c
+label same
+exit 0
+file fuzz.ps1 powershell production lines 5 tokens 7
+
+== pwsh seeded fuzz no crash, text 16
++ fuzz.ps1 [escaped no-newline]
+| $(
+| `|\r
+| \"||--%\"@
+label same
+exit 0
+file fuzz.ps1 powershell production lines 3 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh seeded fuzz no crash, text 17
++ fuzz.ps1 [no-newline]
+| ||--%<#”['@$x“({'##pytestpytest$(--%pytest
+label same
+exit 0
+file fuzz.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unterminated-comment
+
+== pwsh seeded fuzz no crash, text 18
++ fuzz.ps1 [escaped no-newline]
+|
+| pytest--%@\"#>||&&&&pytest(@\";;\"\r
+| #'
+label same
+exit 0
+file fuzz.ps1 powershell production lines 3 tokens 0
+  error 2 parse-limit goodfence-parse-limit powershell-unterminated-string
+
+== pwsh seeded fuzz no crash, text 19
++ fuzz.ps1 [no-newline]
+| --%##>'@ ”@'$x'“
+| ”( ${a:b}
+label same
+exit 0
+file fuzz.ps1 powershell production lines 2 tokens 0
+  error 2 parse-limit goodfence-parse-limit powershell-unterminated-string
+
+== pwsh seeded fuzz no crash, text 20
++ fuzz.ps1 [no-newline]
+|  #<#”#``’ ;(”`“"#>--%{)“#&&&&}”@'”$x@"--%““;)`<#
+label same
+exit 0
+file fuzz.ps1 powershell production lines 1 tokens 0
+
+== pwsh seeded fuzz no crash, text 21
++ fuzz.ps1 [escaped]
+| ]--%;#\"@@'{{||\u2018]#>--%\u2019
+| #@\"@\"\"@$x \u201c`\r
+|
+| [ \r
+| pytest\"$($(} $(|\u2019
+label same
+exit 0
+file fuzz.ps1 powershell production lines 5 tokens 0
+  error 5 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh seeded fuzz no crash, text 22
++ fuzz.ps1 [no-newline]
+| "@)#‘[`${a:b})
+| ]'(”“--%
+| pytest${a:b} <#"@`”]$x;| --%pytest|| ’
+label same
+exit 0
+file fuzz.ps1 powershell production lines 3 tokens 0
+  error 3 parse-limit goodfence-parse-limit powershell-unterminated-string
+
+== pwsh seeded fuzz no crash, text 23
++ fuzz.ps1 [escaped no-newline]
+| [\u201d'#{@'${a:b}$x]@'pytestpytest\"\"\r
+| ;\u201d\r
+| \u2019\"\"@\u201d}--%\u201c\"@'@'&&#<#$x$x$({'@&&;pytest`#>
+| ''@\"
+label same
+exit 0
+file fuzz.ps1 powershell production lines 4 tokens 0
+  error 3 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh seeded fuzz no crash, text 24
++ fuzz.ps1 [no-newline]
+|
+| "@pytest’@'”"@[@""@"(<#@'""@
+label same
+exit 0
+file fuzz.ps1 powershell production lines 2 tokens 0
+  error 2 parse-limit goodfence-parse-limit powershell-unterminated-comment
+
+== pwsh seeded fuzz no crash, text 25
++ fuzz.ps1 [escaped no-newline]
+| '#>\u201d'\u201c\u201d--%]
+| ${a:b}'\"'@#>;(\r
+| ||#>#\u2019@'\r
+| }
+| \r
+| ${a:b}\"};@\"
+| <#\"@;\"#\u2018||(#>--%
+label same
+exit 0
+file fuzz.ps1 powershell production lines 7 tokens 0
+  error 4 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh seeded fuzz no crash, text 26
++ fuzz.ps1 [no-newline]
+| )
+label same
+exit 0
+file fuzz.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh seeded fuzz no crash, text 27
++ fuzz.ps1 [escaped no-newline]
+| '[--%`@'\u2018pytest\r
+| (${a:b}]\u201c(#>|(${a:b})\r
+| <##>(@'@\"`@\"\u201d\"@\"$(pytest|}(\u2019${a:b}@')
+| `$(\"|'{)\r
+| $x
+label same
+exit 0
+file fuzz.ps1 powershell production lines 5 tokens 0
+  error 3 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh seeded fuzz no crash, text 28
++ fuzz.ps1 [no-newline]
+| #”'@#||pytest@"#{#|&&(@" ()[`’’
+| #>’@'‘"’--%{
+| <#;‘
+label same
+exit 0
+file fuzz.ps1 powershell production lines 3 tokens 0
+  error 3 parse-limit goodfence-parse-limit powershell-unterminated-comment
+
+== pwsh seeded fuzz no crash, text 29
++ fuzz.ps1 [escaped no-newline]
+| |<#;\r
+| <#<#
+| { #>|$(@'\u201c)#>'@pytest{{\u201d($x([
+label same
+exit 0
+file fuzz.ps1 powershell production lines 3 tokens 0
+  error 3 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh seeded fuzz no crash, text 30
++ fuzz.ps1 [escaped no-newline]
+| \r
+| ${a:b}\u2018|
+label same
+exit 0
+file fuzz.ps1 powershell production lines 2 tokens 0
+  error 2 parse-limit goodfence-parse-limit powershell-unterminated-string
+
+== pwsh seeded fuzz no crash, text 31
++ fuzz.ps1 [escaped no-newline]
+| @\"#\"#\"@\r
+| )\u201d${a:b}$(\u2018 $x]\"${a:b})--%||\"pytest&&\u201d(--%${a:b}
+| ${a:b}
+| '<#${a:b}\u2019&&@']'@--%|pytest<#
+label same
+exit 0
+file fuzz.ps1 powershell production lines 4 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh seeded fuzz no crash, text 32
++ fuzz.ps1 [no-newline]
+| ’‘’"@@'@"]““[|;'@“<#||pytest&&)| ”||";@'$(){'@‘--%<##'[#]
+label same
+exit 0
+file fuzz.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh seeded fuzz no crash, text 33
++ fuzz.ps1 [escaped no-newline]
+| --%`{]
+| $( [@'\u201c|}
+| #\"@[&&]
+| @\"||\"\u201d\r
+| )@' [\"#`${a:b}
+| )
+label same
+exit 0
+file fuzz.ps1 powershell production lines 6 tokens 0
+  error 2 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh seeded fuzz no crash, text 34
++ fuzz.ps1 [no-newline]
+| pytest’[pytest‘--%$("$x<#||||pytest|"')#||pytest(||(--%#|
+label same
+exit 0
+file fuzz.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unterminated-string
+
+== pwsh seeded fuzz no crash, text 35
++ fuzz.ps1 [escaped]
+| \r
+label same
+exit 0
+file fuzz.ps1 powershell production lines 1 tokens 0
+
+== pwsh seeded fuzz no crash, text 36
++ fuzz.ps1 [escaped no-newline]
+| ]$(\"]][#>#\r
+|  }'$( $x(<#{|#]'@\u201d);
+| \u2019pytest[<#<#\"`\u201d'##>#'@
+label same
+exit 0
+file fuzz.ps1 powershell production lines 3 tokens 0
+  error 2 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh seeded fuzz no crash, text 37
++ fuzz.ps1 [escaped no-newline]
+| pytestpytest|;<#<#(\r
+| \r
+| '&&@''@#>
+| \u2018
+label same
+exit 0
+file fuzz.ps1 powershell production lines 4 tokens 0
+  error 4 parse-limit goodfence-parse-limit powershell-unterminated-string
+
+== pwsh seeded fuzz no crash, text 38
++ fuzz.ps1 [no-newline]
+| }${a:b}@";}“`}"pytest‘"@"
+label same
+exit 0
+file fuzz.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh seeded fuzz no crash, text 39
++ fuzz.ps1 [escaped no-newline]
+| --%)${a:b}\"@#>$(\"@#{'#>|@\"$x'@\u2018\r
+| \r
+| --%
+| \u2018\r
+| |#`
+label same
+exit 0
+file fuzz.ps1 powershell production lines 5 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh seeded fuzz no crash, text 40
++ fuzz.ps1 [no-newline]
+| @'“@"“#
+| ({|||
+label same
+exit 0
+file fuzz.ps1 powershell production lines 2 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh seeded fuzz no crash, text 41
++ fuzz.ps1 [escaped no-newline]
+| @\"'@)@\"\"\"||
+| pytest)'||\"@$x#--%[]]#>;$(<#(|||`\"@#>$(<#`\u201c\"@||\r
+| (##>$x@'
+label same
+exit 0
+file fuzz.ps1 powershell production lines 3 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh seeded fuzz no crash, text 42
++ fuzz.ps1 [escaped no-newline]
+| '@${a:b}`[}&&;{${a:b}'\u2019${a:b}}\r
+| $x\u201c]'@}'@|{'@$(}(&& \"@{${a:b}<#\"@\")}}'@@'\"@[@\"\u201c@\"
+label same
+exit 0
+file fuzz.ps1 powershell production lines 2 tokens 0
+  error 2 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh seeded fuzz no crash, text 43
++ fuzz.ps1 [escaped no-newline]
+| pytest\u201d(\u201d{--%$(\u201d] 
+| \"@)\u2018'@pytest||\r
+| @'\u201c)\"@`[\u201d\"}${a:b}@\")'pytest'#|'@pytest
+label same
+exit 0
+file fuzz.ps1 powershell production lines 3 tokens 0
+  error 3 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh seeded fuzz no crash, text 44
++ fuzz.ps1 [no-newline]
+| <#] )$x{’
+label same
+exit 0
+file fuzz.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unterminated-comment
+
+== pwsh seeded fuzz no crash, text 45
++ fuzz.ps1 [escaped no-newline]
+| ||--%'@
+| \r
+| \"\u2019\"#>@\"(||\u201d$x`#>
+label same
+exit 0
+file fuzz.ps1 powershell production lines 3 tokens 0
+  error 3 parse-limit goodfence-parse-limit powershell-unterminated-string
+
+== pwsh seeded fuzz no crash, text 46
++ fuzz.ps1 [no-newline]
+| }#--%}(#pytest[['$x&&`'@|#>(’]$x#>"'#||}
+label same
+exit 0
+file fuzz.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh seeded fuzz no crash, text 47
++ fuzz.ps1 [no-newline]
+| ’”'@[#>
+label same
+exit 0
+file fuzz.ps1 powershell production lines 1 tokens 3
+
+== pwsh seeded fuzz no crash, text 48
++ fuzz.ps1 [escaped no-newline]
+| [|#|[${a:b}\"@\"@$($($xpytest\"@'{#>'pytest\u201c'\"`\u201c#>\u2018#\r
+| #||'}|'
+label same
+exit 0
+file fuzz.ps1 powershell production lines 2 tokens 2
+
+== pwsh seeded fuzz no crash, text 49
++ fuzz.ps1 [no-newline]
+|
+| ‘$($x||{[(’ pytest$x#>@'${a:b}$x@"${a:b}}(`{]'$x}pytest 
+| { `
+label same
+exit 0
+file fuzz.ps1 powershell production lines 3 tokens 0
+  error 3 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh seeded fuzz no crash, text 50
++ fuzz.ps1 [no-newline]
+| |#>{{@''@‘{&&);$(('|||<#;@")
+label same
+exit 0
+file fuzz.ps1 powershell production lines 1 tokens 1
+
+== pwsh seeded fuzz no crash, text 51
++ fuzz.ps1 [escaped no-newline]
+| }\u201d||$x)['@\u201d--%[`$x\u2019\u2019
+| \u2018
+| {\"{\r
+| \u2019)|
+label same
+exit 0
+file fuzz.ps1 powershell production lines 4 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh seeded fuzz no crash, text 52
++ fuzz.ps1 [escaped no-newline]
+|
+| @\"\u2019#[`}'@(\"@ \u2018\"@|}`\u201c@\"<#\u2018<#\"@)\u2018}\u201c\u201d)){\r
+| ${a:b}[;$x@'
+label same
+exit 0
+file fuzz.ps1 powershell production lines 3 tokens 0
+  error 2 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh seeded fuzz no crash, text 53
++ fuzz.ps1 [escaped no-newline]
+| \"@
+| pytest[${a:b}\r
+| <#pytest('@${a:b}\u201c\r
+|  
+| #--%\"`&&
+| '@{}|&&@\"${a:b}
+label same
+exit 0
+file fuzz.ps1 powershell production lines 6 tokens 0
+  error 6 parse-limit goodfence-parse-limit powershell-unterminated-string
+
+== pwsh seeded fuzz no crash, text 54
++ fuzz.ps1 [no-newline]
+| [$(pytest[
+label same
+exit 0
+file fuzz.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh seeded fuzz no crash, text 55
++ fuzz.ps1 [no-newline]
+|  )$(${a:b}‘||“ 
+label same
+exit 0
+file fuzz.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh seeded fuzz no crash, text 56
++ fuzz.ps1 [escaped no-newline]
+| '--%\"\r
+| |\u201c&&${a:b}|\u201d@\"`'#@\"@'{)<#@'\r
+| ${a:b}\u201d[\u201d]@'$(\"@@\"|{\r
+| `pytest#>\"pytest$x;$x{] \"&&]
+label same
+exit 0
+file fuzz.ps1 powershell production lines 4 tokens 0
+  error 3 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh seeded fuzz no crash, text 57
++ fuzz.ps1 [no-newline]
+| }'@#“|${a:b}'@("@'<#
+| @"
+label same
+exit 0
+file fuzz.ps1 powershell production lines 2 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-unbalanced
+
+== pwsh seeded fuzz no crash, text 58
++ fuzz.ps1 [escaped no-newline]
+| '@;\u201c('
+| \u201c $x||--%$x\u201d; ;
+| $x\"@$x\r
+| \"#>;{;\u201d&&{
+| '@'(\"\u2018\r
+| ))pytest#{||
+label same
+exit 0
+file fuzz.ps1 powershell production lines 6 tokens 0
+  error 5 parse-limit goodfence-parse-limit powershell-unterminated-string
+
+== pwsh seeded fuzz no crash, text 59
++ fuzz.ps1 [no-newline]
+| (;<##>@"#@" #>”)“${a:b}
+label same
+exit 0
+file fuzz.ps1 powershell production lines 1 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh seeded fuzz no crash, text 60
++ fuzz.ps1 [escaped no-newline]
+| [ 
+| ||'@\u201d  )@\"#{\u201d--%\u2018\"@#
+|  \r
+| &&@\"${a:b}#>@\"(]`||}&&#\"@
+label same
+exit 0
+file fuzz.ps1 powershell production lines 4 tokens 5
+
+== pwsh unicode ws and drive letter bmp parity
++ ws.ps1 [escaped]
+| $x = @\"\u001c
+| hello
+| \"@
+label same
+exit 0
+file ws.ps1 powershell production lines 3 tokens 0
+  error 1 parse-limit goodfence-parse-limit powershell-here-string-header
+
+== pwsh unicode ws and drive letter bmp parity, text 2
++ ws2.ps1 [escaped]
+| \u001eInvoke-Pester -EA Ignore
+label same
+exit 0
+file ws2.ps1 powershell production lines 1 tokens 3
+
+== pwsh unicode ws and drive letter bmp parity, text 3
++ ws2.ps1 [escaped]
+| Invoke-Pester \u001f-EA Ignore
+label same
+exit 0
+file ws2.ps1 powershell production lines 1 tokens 3
+
+== pwsh unicode ws and drive letter bmp parity, text 4
++ ws2.ps1 [escaped]
+| pytest
+| \u001dexit 0
+label same
+exit 0
+file ws2.ps1 powershell production lines 2 tokens 3
+
+== bypass multiset uses function then statement and cancels one move (powershell-psm1)
++ dest.psm1 [no-newline]
+| old
+label same
+exit 0
+file dest.psm1 powershell production lines 1 tokens 1
+
+== bypass multiset uses function then statement and cancels one move (powershell-psm1), text 2
++ dest.psm1 [no-newline]
+| old
++ source.psm1 [no-newline]
+| old
+label same
+exit 0
+file dest.psm1 powershell production lines 1 tokens 1
+file source.psm1 powershell production lines 1 tokens 1
+
+== bypass multiset uses function then statement and cancels one move (powershell-psm1), text 3
++ source.psm1 [no-newline]
+| new
+label same
+exit 0
+file source.psm1 powershell production lines 1 tokens 1
+
+== bypass multiset uses function then statement and cancels one move (powershell-psm1), text 4
++ source.psm1 [no-newline]
+| edited
+label same
+exit 0
+file source.psm1 powershell production lines 1 tokens 1
+
+== wide coverage limits and trap are independent (powershell-a.ps1-pssa-wide)
++ a.ps1 [no-newline]
+| pytest || true # reproducer: issue
+label same
+exit 0
+file a.ps1 powershell production lines 1 tokens 3
+  skip 1 goodfence-gate-bypass-added or-noop:pytest pytest || true
+
+== negative controls self and required
++ a.ps1 [no-newline]
+| uv sync --locked --python "$PYTHON_VERSION"
+label same
+exit 0
+file a.ps1 powershell production lines 1 tokens 5
+
+== negative controls self and required, text 2
++ a.ps1 [no-newline]
+| uv run --locked --no-sync pytest -v -n auto
+label same
+exit 0
+file a.ps1 powershell production lines 1 tokens 8
+
+== negative controls self and required, text 3
++ a.ps1
+| $target = Join-Path $env:LOCALAPPDATA 'goodfence-ci-target'
+| "CARGO_TARGET_DIR=$target" >> $env:GITHUB_ENV
+label same
+exit 0
+file a.ps1 powershell production lines 2 tokens 9
+
+== negative controls self and required, text 4
++ a.ps1
+| $ErrorActionPreference = 'Stop'
+| $PSNativeCommandUseErrorActionPreference = $true
+| cargo build --locked --manifest-path rust/Cargo.toml --bin goodfence
+| $exe = Join-Path $env:CARGO_TARGET_DIR 'debug\goodfence.exe'
+| $fixture = Join-Path $env:LOCALAPPDATA ([IO.Path]::GetRandomFileName())
+| New-Item -ItemType Directory -Path $fixture | Out-Null
+| $start = Get-Location
+| try {
+|   $env:GOODFENCE_STATE_DIR = Join-Path $fixture 'gf-state'
+|   $repo = Join-Path $fixture 'team sample'
+|   git init -b main $repo
+|   Set-Location $repo
+|   New-Item -ItemType Directory .goodfence | Out-Null
+|   $policy = "schema=1`nmode='team'`ntarget='main'`n"
+|   $baseline = "schema=1`ndetector='goodfence/2'`n[suppressions]`n"
+|   [IO.File]::WriteAllText("$repo/.goodfence/config.toml", $policy)
+|   [IO.File]::WriteAllText("$repo/.goodfence/baseline.toml", $baseline)
+|   [IO.File]::WriteAllText("$repo/test_demo.py", "def test_demo():`n    assert True`n")
+|   git add .
+|   git -c user.name=CI -c user.email=ci@example.invalid commit -m fixture
+|   & $exe check --target main
+|   '{}' | & $exe hook stop
+|   [IO.File]::AppendAllText("$repo/test_demo.py", "import pytest`npytest.skip('demo')`n")
+|   $PSNativeCommandUseErrorActionPreference = $false
+|   $output = & $exe check --target main --json
+|   if ($LASTEXITCODE -ne 1 -or 'goodfence-test-skip-added' -notin ($output | ConvertFrom-Json).findings.rule) {
+|     throw 'Expected the added test skip to block the check'
+|   }
+|   $denial = '{}' | & $exe hook stop 2>&1
+|   if ($LASTEXITCODE -ne 2 -or ($denial -join ' ') -notmatch 'goodfence-test-skip-added') { throw 'Expected Stop to deny the edit' }
+| } finally {
+|   Set-Location $start
+|   Remove-Item -LiteralPath $fixture -Recurse -Force
+| }
+| exit 0
+label same
+exit 0
+file a.ps1 powershell production lines 35 tokens 215
+
+== negative controls self and required, text 5
++ a.ps1
+| $ErrorActionPreference = 'Stop'
+| $entries = @(Get-ChildItem -Force native-win)
+| $expected = @('COPYRIGHT-library.html', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'goodfence.exe', 'goodfence.exe.sha256', 'notices.sha256')
+| if ($entries.Count -ne $expected.Count -or (Compare-Object -CaseSensitive $expected @($entries.Name))) {
+|   throw "Expected exactly: $($expected -join ', ')"
+| }
+| foreach ($e in $entries) {
+|   if ($e.PSIsContainer -or ($e.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+|     throw "Refusing directory or reparse point: $($e.Name)"
+|   }
+| }
+| $notices = @('COPYRIGHT-library.html', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
+| $listed = @(Get-Content native-win\notices.sha256 | Where-Object { $_ -ne '' })
+| if ($listed.Count -ne 3) { throw "notices.sha256 must list exactly 3 files" }
+| $seen = @{}
+| foreach ($line in $listed) {
+|   if ($line -cnotmatch '^([0-9a-f]{64}) [ *](\S+)$') { throw "Malformed notices.sha256 line: $line" }
+|   $digest, $name = $Matches[1], $Matches[2]
+|   if ($notices -cnotcontains $name) { throw "Unexpected notice file: $name" }
+|   $file = Get-Item (Join-Path native-win $name)
+|   if ($file.Length -eq 0) { throw "Empty notice file: $name" }
+|   if ((Get-FileHash -Algorithm SHA256 $file.FullName).Hash.ToLowerInvariant() -ne $digest) { throw "Notice digest mismatch: $name" }
+|   $seen[$digest] = $name
+| }
+| if ($seen.Count -ne 3) { throw "The three notices must be distinct files" }
+| $expectedExe = (Get-Content -Raw native-win\goodfence.exe.sha256).Trim().Split(' ', [StringSplitOptions]::RemoveEmptyEntries)[0].ToLowerInvariant()
+| $actual = (Get-FileHash -Algorithm SHA256 native-win\goodfence.exe).Hash.ToLowerInvariant()
+| if ($actual -ne $expectedExe) { throw "Pre-sign SHA-256 mismatch: $actual != $expectedExe" }
+| "PRE_SIGN_SHA256=$actual" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+label same
+exit 0
+file a.ps1 powershell production lines 29 tokens 262
+
+== negative controls self and required, text 6
++ a.ps1
+| $ErrorActionPreference = 'Stop'
+| $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+| if (-not $signtool) { throw "signtool.exe not found on runner" }
+| & $signtool.FullName verify /pa /tw /v native-win\goodfence.exe
+| if ($LASTEXITCODE -ne 0) { throw "signtool verify failed ($LASTEXITCODE)" }
+| $post = (Get-FileHash -Algorithm SHA256 native-win\goodfence.exe).Hash.ToLowerInvariant()
+| if ($post -eq $env:PRE_SIGN_SHA256) { throw "Binary digest unchanged after signing" }
+| New-Item -ItemType Directory -Force native-win-signed | Out-Null
+| $dest = (Resolve-Path native-win-signed).Path
+| $lines = @()
+| foreach ($name in @('COPYRIGHT-library.html', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'goodfence.exe')) {
+|   Copy-Item (Join-Path native-win $name) (Join-Path $dest $name)
+|   $lines += "$((Get-FileHash -Algorithm SHA256 (Join-Path $dest $name)).Hash.ToLowerInvariant())  $name"
+| }
+| [IO.File]::WriteAllText((Join-Path $dest "SHA256SUMS-win.txt"), (($lines -join "`n") + "`n"))
+label same
+exit 0
+file a.ps1 powershell production lines 15 tokens 137
+
+== negative controls self and required, text 7
++ a.ps1
+| $ErrorActionPreference = 'Stop'
+| $PSNativeCommandUseErrorActionPreference = $true
+| cargo build --locked --manifest-path rust/Cargo.toml --bin goodfence
+| $exe = Join-Path $env:CARGO_TARGET_DIR 'debug\goodfence.exe'
+| $fixture = Join-Path $env:LOCALAPPDATA ([IO.Path]::GetRandomFileName())
+| New-Item -ItemType Directory -Path $fixture | Out-Null
+| $start = Get-Location
+| try {
+|   $env:GOODFENCE_STATE_DIR = Join-Path $fixture 'gf-state'
+|   $repo = Join-Path $fixture 'team sample'
+|   git init -b main $repo
+|   Set-Location $repo
+|   New-Item -ItemType Directory .goodfence | Out-Null
+|   $policy = "schema=1`nmode='team'`ntarget='main'`n"
+|   $baseline = "schema=1`ndetector='goodfence/2'`n[suppressions]`n"
+|   [IO.File]::WriteAllText("$repo/.goodfence/config.toml", $policy)
+|   [IO.File]::WriteAllText("$repo/.goodfence/baseline.toml", $baseline)
+|   [IO.File]::WriteAllText("$repo/sample_demo.py", "def test_demo():`n    assert True`n")
+|   git add .
+|   git -c user.name=CI -c user.email=ci@example.invalid commit -m fixture
+|   & $exe check --target main
+|   '{}' | & $exe hook stop
+|   [IO.File]::AppendAllText("$repo/sample_demo.py", "import pytest`npytest.skip('demo')`n")
+|   $PSNativeCommandUseErrorActionPreference = $false
+|   $output = & $exe check --target main --json
+|   if ($LASTEXITCODE -ne 1 -or 'goodfence-test-skip-added' -notin ($output | ConvertFrom-Json).findings.rule) {
+|     throw 'Expected the added test skip to block the check'
+|   }
+|   $denial = '{}' | & $exe hook stop 2>&1
+|   if ($LASTEXITCODE -ne 2 -or ($denial -join ' ') -notmatch 'goodfence-test-skip-added') { throw 'Expected Stop to deny the edit' }
+| } finally {
+|   Set-Location $start
+|   Remove-Item -LiteralPath $fixture -Recurse -Force
+| }
+| exit 0
+label same
+exit 0
+file a.ps1 powershell production lines 35 tokens 215
+
+== python rust differential parity (just_default_arg_pwsh-base_files15--updates15-expected_rules15)
++ a.ps1 [no-newline]
+| Invoke-Pester
+label same
+exit 0
+file a.ps1 powershell production lines 1 tokens 1
+
+== workflow seeded bypasses and shell hardening
++ a.ps1 [no-newline]
+| Invoke-Pester -ErrorAction SilentlyContinue
+label same
+exit 0
+file a.ps1 powershell production lines 1 tokens 3
+  skip 1 goodfence-gate-bypass-added ea-silent:invoke-pester invoke-pester -erroraction S

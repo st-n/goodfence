@@ -1,0 +1,341 @@
+EditorApi.Tool? Find() { return null; }
+private EditorApi.Tool? Find() { return null; } C(int x) : base() { }
+EditorApi.Tool? Find() { return null; } C(int x) : base() { }
+EditorApi.Tool? P { get; set; } C(int x) : this() { }
+EditorApi.Tool? Find() { return null; } class D : Foo { }
+EditorApi.Tool? Find() { return null; } void H<T>() where T : Foo { }
+(EditorApi.Tool, int)? Find() { return null; } C(int x) : base() { }
+unsafe int this[int i] { get { EditorApi.S* p = null; return 1; } }
+unsafe int this[int i] { set { EditorApi.S* p = null; } }
+object F() => typeof(EditorApi.Tool).Bar(x);
+object F() => default(EditorApi.Tool).Bar(x);
+object F() => sizeof(EditorApi.Tool).Bar(x);
+object F() => (EditorApi.Group)from;
+object F() => (EditorApi.Group)select;
+object F() => (EditorApi.Group)where;
+object F() => (EditorApi.Group)orderby;
+object F() => (EditorApi.Group)group;
+object F() => (EditorApi.Group)by;
+object F() => (EditorApi.Group)into;
+object F() => (EditorApi.Group)join;
+object F() => (EditorApi.Group)on;
+object F() => (EditorApi.Group)equals;
+object F() => (EditorApi.Group)let;
+object F() => (EditorApi.Group)ascending;
+object F() => (EditorApi.Group)descending;
+delegate void D<T>(EditorApi.Group from);
+delegate void D<T>(EditorApi.Group select);
+delegate void D<T>(EditorApi.Group where);
+delegate void D<T>(EditorApi.Group orderby);
+delegate void D<T>(EditorApi.Group group);
+delegate void D<T>(EditorApi.Group by);
+delegate void D<T>(EditorApi.Group into);
+delegate void D<T>(EditorApi.Group join);
+delegate void D<T>(EditorApi.Group on);
+delegate void D<T>(EditorApi.Group equals);
+delegate void D<T>(EditorApi.Group let);
+delegate void D<T>(EditorApi.Group ascending);
+delegate void D<T>(EditorApi.Group descending);
+abstract void F<T>(EditorApi.Group from);
+abstract void F<T>(EditorApi.Group select);
+abstract void F<T>(EditorApi.Group where);
+abstract void F<T>(EditorApi.Group orderby);
+abstract void F<T>(EditorApi.Group group);
+abstract void F<T>(EditorApi.Group by);
+abstract void F<T>(EditorApi.Group into);
+abstract void F<T>(EditorApi.Group join);
+abstract void F<T>(EditorApi.Group on);
+abstract void F<T>(EditorApi.Group equals);
+abstract void F<T>(EditorApi.Group let);
+abstract void F<T>(EditorApi.Group ascending);
+abstract void F<T>(EditorApi.Group descending);
+abstract List<int> F(EditorApi.Group from);
+abstract List<int> F(EditorApi.Group select);
+abstract List<int> F(EditorApi.Group where);
+abstract List<int> F(EditorApi.Group orderby);
+abstract List<int> F(EditorApi.Group group);
+abstract List<int> F(EditorApi.Group by);
+abstract List<int> F(EditorApi.Group into);
+abstract List<int> F(EditorApi.Group join);
+abstract List<int> F(EditorApi.Group on);
+abstract List<int> F(EditorApi.Group equals);
+abstract List<int> F(EditorApi.Group let);
+abstract List<int> F(EditorApi.Group ascending);
+abstract List<int> F(EditorApi.Group descending);
+abstract List<T[]> F<U>(EditorApi.Group from);
+abstract List<T[]> F<U>(EditorApi.Group select);
+abstract List<T[]> F<U>(EditorApi.Group where);
+abstract List<T[]> F<U>(EditorApi.Group orderby);
+abstract List<T[]> F<U>(EditorApi.Group group);
+abstract List<T[]> F<U>(EditorApi.Group by);
+abstract List<T[]> F<U>(EditorApi.Group into);
+abstract List<T[]> F<U>(EditorApi.Group join);
+abstract List<T[]> F<U>(EditorApi.Group on);
+abstract List<T[]> F<U>(EditorApi.Group equals);
+abstract List<T[]> F<U>(EditorApi.Group let);
+abstract List<T[]> F<U>(EditorApi.Group ascending);
+abstract List<T[]> F<U>(EditorApi.Group descending);
+abstract T? F(EditorApi.Group from);
+abstract T? F(EditorApi.Group select);
+abstract T? F(EditorApi.Group where);
+abstract T? F(EditorApi.Group orderby);
+abstract T? F(EditorApi.Group group);
+abstract T? F(EditorApi.Group by);
+abstract T? F(EditorApi.Group into);
+abstract T? F(EditorApi.Group join);
+abstract T? F(EditorApi.Group on);
+abstract T? F(EditorApi.Group equals);
+abstract T? F(EditorApi.Group let);
+abstract T? F(EditorApi.Group ascending);
+abstract T? F(EditorApi.Group descending);
+abstract T[,] F(EditorApi.Group from);
+abstract T[,] F(EditorApi.Group select);
+abstract T[,] F(EditorApi.Group where);
+abstract T[,] F(EditorApi.Group orderby);
+abstract T[,] F(EditorApi.Group group);
+abstract T[,] F(EditorApi.Group by);
+abstract T[,] F(EditorApi.Group into);
+abstract T[,] F(EditorApi.Group join);
+abstract T[,] F(EditorApi.Group on);
+abstract T[,] F(EditorApi.Group equals);
+abstract T[,] F(EditorApi.Group let);
+abstract T[,] F(EditorApi.Group ascending);
+abstract T[,] F(EditorApi.Group descending);
+unsafe class D<T>(EditorApi.Group from);
+unsafe class D<T>(EditorApi.Group select);
+unsafe class D<T>(EditorApi.Group where);
+unsafe class D<T>(EditorApi.Group orderby);
+unsafe class D<T>(EditorApi.Group group);
+unsafe class D<T>(EditorApi.Group by);
+unsafe class D<T>(EditorApi.Group into);
+unsafe class D<T>(EditorApi.Group join);
+unsafe class D<T>(EditorApi.Group on);
+unsafe class D<T>(EditorApi.Group equals);
+unsafe class D<T>(EditorApi.Group let);
+unsafe class D<T>(EditorApi.Group ascending);
+unsafe class D<T>(EditorApi.Group descending);
+static extern int* F(EditorApi.Group from);
+static extern int* F(EditorApi.Group select);
+static extern int* F(EditorApi.Group where);
+static extern int* F(EditorApi.Group orderby);
+static extern int* F(EditorApi.Group group);
+static extern int* F(EditorApi.Group by);
+static extern int* F(EditorApi.Group into);
+static extern int* F(EditorApi.Group join);
+static extern int* F(EditorApi.Group on);
+static extern int* F(EditorApi.Group equals);
+static extern int* F(EditorApi.Group let);
+static extern int* F(EditorApi.Group ascending);
+static extern int* F(EditorApi.Group descending);
+static extern Native.S** F(EditorApi.Group from);
+static extern Native.S** F(EditorApi.Group select);
+static extern Native.S** F(EditorApi.Group where);
+static extern Native.S** F(EditorApi.Group orderby);
+static extern Native.S** F(EditorApi.Group group);
+static extern Native.S** F(EditorApi.Group by);
+static extern Native.S** F(EditorApi.Group into);
+static extern Native.S** F(EditorApi.Group join);
+static extern Native.S** F(EditorApi.Group on);
+static extern Native.S** F(EditorApi.Group equals);
+static extern Native.S** F(EditorApi.Group let);
+static extern Native.S** F(EditorApi.Group ascending);
+static extern Native.S** F(EditorApi.Group descending);
+(int, int) F(EditorApi.Group from);
+(int, int) F(EditorApi.Group select);
+(int, int) F(EditorApi.Group where);
+(int, int) F(EditorApi.Group orderby);
+(int, int) F(EditorApi.Group group);
+(int, int) F(EditorApi.Group by);
+(int, int) F(EditorApi.Group into);
+(int, int) F(EditorApi.Group join);
+(int, int) F(EditorApi.Group on);
+(int, int) F(EditorApi.Group equals);
+(int, int) F(EditorApi.Group let);
+(int, int) F(EditorApi.Group ascending);
+(int, int) F(EditorApi.Group descending);
+record D<T>(EditorApi.Group from);
+record D<T>(EditorApi.Group select);
+record D<T>(EditorApi.Group where);
+record D<T>(EditorApi.Group orderby);
+record D<T>(EditorApi.Group group);
+record D<T>(EditorApi.Group by);
+record D<T>(EditorApi.Group into);
+record D<T>(EditorApi.Group join);
+record D<T>(EditorApi.Group on);
+record D<T>(EditorApi.Group equals);
+record D<T>(EditorApi.Group let);
+record D<T>(EditorApi.Group ascending);
+record D<T>(EditorApi.Group descending);
+delegate void D<T>(EditorApi.S* p);
+abstract void F<T>(EditorApi.S* p);
+abstract List<int> F(EditorApi.S* p);
+abstract List<T[]> F<U>(EditorApi.S* p);
+abstract T? F(EditorApi.S* p);
+abstract T[,] F(EditorApi.S* p);
+unsafe class D<T>(EditorApi.S* p);
+static extern int* F(EditorApi.S* p);
+static extern Native.S** F(EditorApi.S* p);
+(int, int) F(EditorApi.S* p);
+List<int> EditorApi.ITool.P => null;
+List<int> EditorApi.ITool.this[int i] => null;
+int* EditorApi.ITool.P => null;
+int* EditorApi.ITool.this[int i] => null;
+int** EditorApi.ITool.P => null;
+int** EditorApi.ITool.this[int i] => null;
+(int, int) EditorApi.ITool.P => null;
+(int, int) EditorApi.ITool.this[int i] => null;
+object F() => x is Geo.Pair(EditorApi.Tool, _);
+object F() => x is Pair<int>(EditorApi.Tool, _);
+object F() => x is { P: Geo.Pair(EditorApi.Tool, _) };
+object F() => x is [.. EditorApi.Tool];
+object F() => x is [{ P: [.. EditorApi.Tool] }];
+object F() => x is Geo.Pair<int>([.. EditorApi.Tool], _);
+object F() => x is not (A or Geo.Pair(EditorApi.Tool, _));
+object F() => v switch { 1 => 0, Geo.Pair(EditorApi.Tool, _) when ok => 1 };
+object F() => v switch { 1 => 0, Pair<int>(EditorApi.Tool, _) when ok => 1 };
+object F() => v switch { 1 => 0, { P: Geo.Pair(EditorApi.Tool, _) } when ok => 1 };
+object F() => v switch { 1 => 0, [.. EditorApi.Tool] when ok => 1 };
+object F() => v switch { 1 => 0, [{ P: [.. EditorApi.Tool] }] when ok => 1 };
+object F() => v switch { 1 => 0, Geo.Pair<int>([.. EditorApi.Tool], _) when ok => 1 };
+object F() => v switch { 1 => 0, not (A or Geo.Pair(EditorApi.Tool, _)) when ok => 1 };
+void F() { switch (v) { case Geo.Pair(EditorApi.Tool, _): break; } }
+void F() { switch (v) { case Pair<int>(EditorApi.Tool, _): break; } }
+void F() { switch (v) { case { P: Geo.Pair(EditorApi.Tool, _) }: break; } }
+void F() { switch (v) { case [.. EditorApi.Tool]: break; } }
+void F() { switch (v) { case [{ P: [.. EditorApi.Tool] }]: break; } }
+void F() { switch (v) { case Geo.Pair<int>([.. EditorApi.Tool], _): break; } }
+void F() { switch (v) { case not (A or Geo.Pair(EditorApi.Tool, _)): break; } }
+object F() => (EditorApi.Tool)with;
+object F() => (EditorApi.Tool)other;
+object F() => (EditorApi.Tool)await Get();
+object F() => (EditorApi.Tool)nameof(value);
+object F() => (EditorApi.Tool)when;
+object F() => (EditorApi.Tool)!(flag);
+object F() => (EditorApi.Tool)!!(flag);
+object F() => Foo((from x in xs select x), (EditorApi.Tool)group);
+void F() { var q = from x in xs select x; var t = (EditorApi.Tool)select; }
+object F() => v switch { { P: [.. EditorApi.Tool] } => 1 };
+void F() { switch (v) { case [.. EditorApi.Tool] when ok: break; } }
+void F() { using (EditorApi.Tool x = Open()) {} }
+object F() => new EditorApi.Tool[3];
+object F() => stackalloc EditorApi.S[3];
+object F() => (EditorApi.Tool, int)[]? () => null;
+object F() => Foo<(int, EditorApi.Tool)[]>();
+object F() => Foo<Wrapper<EditorApi.Tool?>[]>();
+static extern EditorApi.S* F(EditorApi.Tool* p);
+static extern int* F(ref EditorApi.S* p);
+unsafe void ITool.F(EditorApi.S* p) {}
+[EditorApi.Attr] [A] void F() {}
+[EditorApi.Attr()] [A] void F() {}
+void F() { var f = [EditorApi.Attr] [A] () => null; }
+object F() => x switch { _ => EditorApi.Tool () => null };
+object F() => x switch { _ when (EditorApi.Tool)o == null => 1 };
+object F() => Foo(out Map<int, EditorApi.Tool> x);
+object F() => x is not (A or Geo.Pair(EditorApi.Tool, _)) && ok;
+void F() { try {} catch (EditorApi.ToolException) {} }
+void F() { (EditorApi.Tool, int) t = default; }
+void F() { (EditorApi.Tool, int) pair; }
+(EditorApi.Tool, int) F() => default;
+object F(object x) => ((EditorApi.Tool, int))x;
+void F() { (int, (bool, EditorApi.Tool))[] pairs; }
+object F(object x) => ((int, EditorApi.Tool)?)x;
+unsafe void F() { EditorApi.S* q = null; }
+unsafe EditorApi.S**[] F() => null;
+unsafe void F(void* p) { var q = (EditorApi.S*)p; }
+bool F(object v) => v is not EditorApi.Tool;
+bool F(object v) => v is int or EditorApi.Tool;
+bool F(object v) => v is object and EditorApi.Tool;
+int F(object v) => v switch { EditorApi.Tool => 1, _ => 0 };
+int F(object v) => v switch { null => 0, EditorApi.Tool => 1, _ => 2 };
+void F(object v) { switch (v) { case EditorApi.Tool: break; } }
+object F(object x) { return (EditorApi.Tool)x; }
+async Task F(object x) { await (EditorApi.Tool)x; }
+object F(bool x) => (EditorApi.Tool)!x;
+unsafe void F(EditorApi.S** p) {}
+unsafe void F(void* p) { var q = (EditorApi.S**)p; }
+object F(object x) => (EditorApi.Tool)x;
+object F(object x) => (EditorApi.Tool[])(x);
+object F(object x) => x as EditorApi.Tool;
+bool F(object x) => x is EditorApi.Tool;
+object F() => new EditorApi.Tool();
+object F() => typeof(EditorApi.Tool);
+object F() => default(EditorApi.Tool);
+int F() => sizeof(EditorApi.Tool);
+List<EditorApi.Tool> tools;
+EditorApi.Tool field;
+EditorApi.Tool? Property { get; set; }
+EditorApi.Tool[] F() => null;
+void F(EditorApi.Tool arg) {}
+class Child : EditorApi.Tool {}
+record Child<T>(T arg) : Base(arg), EditorApi.Tool;
+void F<T>() where T : class, EditorApi.Tool {}
+[EditorApi.Attr] void F() {}
+[Other, EditorApi.Attr()] void F() {}
+[return: EditorApi.Attr] object F() => null;
+[assembly: EditorApi.Attr] void F() {}
+void F((EditorApi.Tool, int) pair) {}
+void F() { Use(out (EditorApi.Tool, int) pair); }
+void F() { foreach ((EditorApi.Tool, int) pair in items) {} }
+void F() { fixed (EditorApi.S* p = data) {} }
+void F() { for (EditorApi.S* p = start; p != end; p++) {} }
+void F() { void G(EditorApi.S* p) {} }
+void F() { Use(out EditorApi.S* p); }
+void F() { EditorApi.S** p = null; }
+void F() { EditorApi.S*[] p; }
+unsafe EditorApi.S* F() => null;
+void F() { throw (EditorApi.ToolException)e; }
+void F() { yield return (EditorApi.Tool)x; }
+bool F() => !(EditorApi.Tool)x;
+bool F() => (EditorApi.Tool)!!flag;
+object F() => from x in xs select (EditorApi.Tool)x;
+object F() => from x in xs where (EditorApi.Tool)x != null select x;
+void F() { switch (v) { case object o when (EditorApi.Tool)o != null: break; } }
+bool F() => n > (EditorApi.Level)x;
+int F(object v) => v switch { EditorApi.Tool { } => 1 };
+void F() { switch (v) { case EditorApi.Tool { }: break; } }
+bool F(object v) => v is not (EditorApi.Tool);
+object F() => new (EditorApi.Tool, int)[n];
+object F() => typeof((EditorApi.Tool, int));
+object F() => default((EditorApi.Tool, int));
+object F() => x as (EditorApi.Tool, int)?;
+void F() { switch (v) { case 1: EditorApi.S* p = null; break; } }
+static extern void Native(EditorApi.S* p);
+abstract void G(EditorApi.S* p);
+delegate void D(EditorApi.S* p);
+C(EditorApi.S* p) : base() {}
+EditorApi.Tool this[int i] => null;
+[Obsolete] (EditorApi.Tool, int) G() => default;
+required (EditorApi.Tool, int) P { get; init; }
+void F() { var f = EditorApi.Tool () => null; }
+void F() { var f = (EditorApi.Tool, int) () => default; }
+void F() { var f = (EditorApi.S* p) => p; }
+void F() { var t = ((EditorApi.Tool, int), int) () => default; }
+object F() => from x in xs orderby (EditorApi.Tool)x select x;
+object F() => from x in xs group (EditorApi.Tool)x by x;
+object F() => v is (EditorApi.Tool or int);
+object F() => v switch { (EditorApi.Tool, _) => 0 };
+object F() => nameof(EditorApi.Tool);
+void F() { unknown EditorApi.Tool; }
+[assembly: EditorApi.Attr()] void F() {}
+object F() => new (EditorApi.Tool, int)();
+object F() => new (EditorApi.Tool, int)?[3];
+object F() => new Wrapper((EditorApi.Tool)x);
+void F() { var f = EditorApi.S* () => null; }
+void F() { var f = EditorApi.Tool? () => null; }
+void F() { var f = [EditorApi.Attr] () => null; }
+int this[EditorApi.S* p] => 0;
+int F(object v) => v switch { EditorApi.Tool(1) when flag => 1 };
+void F() { EditorApi.Tool item; }
+void F() { var x = (EditorApi.Tool)value; }
+void F() { EditorApi.S* p = &s; }
+async Task F() { await (EditorApi.Task)t; }
+void F() { var x = (EditorApi.Tool)(value); }
+void F() { var x = (EditorApi.Tool)!flag; }
+void F() { var x = (EditorApi.Tool)!!flag; }
+void F() { var x = (EditorApi.Tool)~bits; }
+object F() => from x in xs join y in ys on x equals (EditorApi.Tool)y select x;
+object F() => x is (EditorApi.Tool, int);
+object F() => x is not ((EditorApi.Tool, int), string);
+void F() { var x = new Container<EditorApi.Tool>(); }
+public void operator +=(int x) { } int* EditorApi.ITool.this[int i] { get { return null; } }
+public void operator -=(int x) { } int* EditorApi.ITool.this[int i] { get { return null; } }

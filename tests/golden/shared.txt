@@ -1,0 +1,55 @@
+# Texts that many cases use: `[shared <name>]` stands for the lines below the name.
++ big-function
+| def total(rows):
+|     result = 0
+|     result = result + rows[0] * 2 - len(rows) // 3
+|     result = result + rows[1] * 3 - len(rows) // 4
+|     result = result + rows[2] * 4 - len(rows) // 5
+|     result = result + rows[3] * 5 - len(rows) // 6
+|     result = result + rows[4] * 6 - len(rows) // 7
+|     result = result + rows[5] * 7 - len(rows) // 8
+|     result = result + rows[6] * 8 - len(rows) // 9
+|     result = result + rows[7] * 9 - len(rows) // 10
+|     result = result + rows[8] * 10 - len(rows) // 11
+|     result = result + rows[9] * 11 - len(rows) // 12
+|     result = result + rows[10] * 12 - len(rows) // 13
+|     result = result + rows[11] * 13 - len(rows) // 14
+|     result = result + rows[12] * 14 - len(rows) // 15
+|     result = result + rows[13] * 15 - len(rows) // 16
+|     result = result + rows[14] * 16 - len(rows) // 17
+|     result = result + rows[15] * 17 - len(rows) // 18
+|     return result
++ cargo-lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = ["dep"]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
++ variants
+| schema = 1
+| detector = "goodfence/2"
+|
+| # Signed intentional clone variants (must match protected target policy).
+| # [[variant]]
+| # tokens = 250
+| # members = ["src/a.py::fn_a", "src/b.py::fn_b"]
+| # reason = "intentional platform split"
+| # parity = "tests/test_parity.py"
+| # signed = "owner 2026-01-01"
++ waivers
+| schema = 1
+|
+| # Time-boxed waivers (hard-fail once expired; variant authority rules are non-waivable).
+| # [[waiver]]
+| # id = "W-001"
+| # rule = "goodfence-suppression-grown"
+| # symbol = "*"
+| # reason = "migration cleanup"
+| # expires = "2026-12-31"

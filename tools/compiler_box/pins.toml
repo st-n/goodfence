@@ -1,0 +1,105 @@
+# Every program that the box may start. `sha256`: the downloaded archive. `tree`: the unpacked folder, compared before each run.
+# `parts`: the only folders that are compared and that the box sees. Options: `flags` stand alone, `joined` carry their value,
+# `valued` take the next argument. No other option starts. Values and operands are paths below the corpus, or /dev/null.
+# `checked`: whose checksum the archive was compared with before its sha256 was written down.
+
+[tool.typescript]
+version = "5.9.3"
+url = "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz"
+sha256 = "10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3"
+checked = "maker: sha512 of the npm registry"
+tree = "9efe3dc974f171d8c65b46b13de23e1bcf9fcff00dda57f7362a67bb7e10f609"
+
+[tool.dotnet]
+version = "10.0.405"
+url = "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-x64.tar.gz"
+sha256 = "503f51433c556f1e9c7dacfd2f30d0c77fa4a4d0d9fb0d80859255a15f7fd56f"
+checked = "maker: sha512 of the release metadata"
+parts = ["dotnet", "host", "shared/Microsoft.NETCore.App", "sdk/10.0.405/Roslyn/bincore"]
+tree = "ead261328f35d799ac3373bda57ba92a20f2ebac2eafb14d3a74bfa4eca3b04c"
+
+[tool.dxc]
+version = "1.10.2611"
+url = "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/linux_dxc_2026_11_25.x86_x64.tar.gz"
+sha256 = "71ee050836a94a9086dd8dfae37c7aa82e7bec55743f4601c3c38d6fb648f005"
+checked = "sha256 that GitHub shows for the file, and two downloads; the maker publishes none"
+tree = "0527edbe0f59e5218db56576a36650b2acb0a3a89e50bb63240b0fec2f615e0f"
+
+[tool.godot]
+version = "4.8-stable"
+url = "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip"
+sha256 = "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893"
+checked = "maker: SHA512-SUMS.txt of the release"
+programs = ["Godot_v4.8-stable_linux.x86_64"]
+tree = "6c518f32ee1b33a0c150a9b092361cfc5d388e8f3cc619fbcccaf336736a0a1f"
+
+# Not downloaded: a copy of the program that lay on this computer, no maker's checksum.
+[tool.node]
+version = "26.14.0"
+checked = "nobody: local copy, own sha256"
+tree = "32e3354f87824cafd8658200615f762dd3589d17a796cc8c0433d16445cade0e"
+
+# Built in the box from our own sources, no network. They print the edges that the compiler itself does not print.
+[tool.csharp-edges]
+version = "1"
+checked = "own build: csc of dotnet 10.0.405, deterministic"
+tree = "86c2291c2efe3d9a95754fd51a9909c2f600a334941ce7c3eed9a4cc3004d5b3"
+
+[tool.godot-edges]
+version = "1"
+checked = "own scripts"
+tree = "c07de898c222c55533bbb7bfc7256f515be8b8ed07b7c4601cff3dc8cf0e2f2a"
+
+[tool.wgsl-edges]
+version = "naga_oil 0.23.0, naga 30.0.2"
+checked = "own build: rustc 1.99.1; the crates by the sha256 of crates.io in Cargo.lock"
+tree = "2401e08a19038029179b2584a62b9755a5f7dade3b6b9eff7bd5d02f4441b1e5"
+
+[entry.tsc]
+mounts = ["node", "typescript"]
+argv = ["/tools/node/node", "/tools/typescript/package/lib/tsc.js"]
+flags = ["--allowJs", "--explainFiles", "--listFiles", "--noEmit", "--skipLibCheck", "--traceResolution", "--version"]
+valued = ["-p", "--project", "--baseUrl", "--jsx", "--libReplacement", "--module", "--moduleResolution", "--target"]
+
+[entry.wgsl-edges]
+mounts = ["wgsl-edges"]
+argv = ["/tools/wgsl-edges/wgsl-edges"]
+
+# Never MSBuild: it runs the targets of the project. Roslyn alone loads no generator and no analyzer.
+[entry.csharp-edges]
+mounts = ["dotnet", "csharp-edges"]
+argv = ["/tools/dotnet/dotnet", "exec", "/tools/csharp-edges/edges.dll"]
+joined = ["-d:"]
+
+[entry.dxc]
+mounts = ["dxc"]
+argv = ["/tools/dxc/bin/dxc"]
+flags = ["-H", "-enable-16bit-types", "-spirv", "--version"]
+joined = ["-D", "-I"]
+valued = ["-D", "-E", "-Fo", "-HV", "-I", "-T"]
+
+# Never the project itself: autoloads, tool scripts and extensions would run.
+[entry.godot-edges]
+mounts = ["godot", "godot-edges"]
+argv = ["/bin/sh", "/tools/godot-edges/edges.sh"]
+
+[entry.clang]
+mounts = []
+argv = ["/usr/bin/clang", "-E", "-H"]
+flags = ["-E", "-H", "-ffreestanding", "-fno-exceptions", "-fno-rtti", "-fopenmp", "-fPIC", "-nostdinc", "-nostdinc++", "-pthread"]
+joined = ["-D", "-I", "-O", "-U", "-march=", "-std=", "--target="]
+valued = ["-D", "-I", "-U", "-idirafter", "-imacros", "-include", "-iquote", "-isystem", "-o", "-x"]
+[entry.clang.system]
+"/usr/lib/llvm-21/bin/clang" = "412bbe8c60571a1eb06f48fde89635033621caeb01a9b4ee76d46711bae8e932"
+"/usr/lib/llvm-21/lib/libclang-cpp.so.21.1" = "ff79833fd7e7707f3c715e9518f9edcec7371800ec22062c81d155fec3ad0daa"
+
+[entry.gcc]
+mounts = []
+argv = ["/usr/bin/gcc", "-E", "-H"]
+flags = ["-E", "-H", "-ffreestanding", "-fno-exceptions", "-fno-rtti", "-fopenmp", "-fPIC", "-nostdinc", "-nostdinc++", "-pthread"]
+joined = ["-D", "-I", "-O", "-U", "-march=", "-std="]
+valued = ["-D", "-I", "-U", "-idirafter", "-imacros", "-include", "-iquote", "-isystem", "-o", "-x"]
+[entry.gcc.system]
+"/usr/bin/x86_64-linux-gnu-gcc-15" = "b5f1b773a7c733738352000c92a077dc5852a1a2fc6d836b1e411be1e9ec5f88"
+"/usr/libexec/gcc/x86_64-linux-gnu/15/cc1" = "30510b346885152c4fce41d2b501751c95d3690b1c34eaa04ebb970e70eae620"
+"/usr/libexec/gcc/x86_64-linux-gnu/15/cc1plus" = "6f2b2c0e3fd32042eb2acace19a57fdb0b229d9c24cdd5e2cc100639c77e9ff0"

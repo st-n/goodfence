@@ -1,0 +1,3176 @@
+== activation requires owner review and rejects mixed (True)
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: topic
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
+-- HEAD topic
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: exit 0
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 lockfiles.cargo.enabled
+
+== activation requires owner review and rejects mixed (True), state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
+-- commit 3: topic
++ src/app.py
+| def run():
+|     return 2
+-- HEAD topic
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 lockfiles.cargo.enabled
+
+== activation requires owner review and rejects mixed (False)
+source: v0.18.0
+-- commit 1: main, topic
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- HEAD topic
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
+-- run check --json --target main --as-of 2026-12-13
+label same
+exit 0
+
+== activation requires owner review and rejects mixed (False), state 2
+source: v0.18.0
+-- commit 1: main, topic
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- HEAD topic
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ src/app.py
+| def run():
+|     return 2
+-- run check --json --target main --as-of 2026-12-13
+label same
+decided: a policy that is not looser may come together with code
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 0
+
+== dormant permission and path changes are loosenings
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: topic
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = false
+| paths = ["tools/Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ src/app.py
+| def run():
+|     return 3
+-- HEAD topic
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 lockfiles.cargo.allow_version_change
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 lockfiles.cargo.paths
+
+== stale branch uses protected tip without false mixed
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: stale-topic
++ src/app.py
+| def run():
+|     return 42
+-- commit 3 after 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
+-- HEAD stale-topic
+-- run check --json --target main --as-of 2026-12-13
+label same
+exit 0
+
+== stale branch uses protected tip without false mixed, state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: stale-topic
++ src/app.py
+| def run():
+|     return 42
+-- commit 3 after 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
+-- HEAD stale-topic
+-- worktree
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+|   "stable 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+-- run check --json --target main --as-of 2026-12-13
+label same
+exit 1
+HARD FAIL goodfence-lockfile-dep-added Cargo.lock:1 app@0.1.0 (path)
+
+== stale branch uses protected tip without false mixed, state 3
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: stale-topic
++ src/app.py
+| def run():
+|     return 42
+-- commit 3 after 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
+-- commit 4: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock", "tools/Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ tools/Cargo.lock [copy of Cargo.lock]
+-- HEAD stale-topic
+-- run check --json --target main --as-of 2026-12-13
+label same
+decided: only what the change adds to the target blocks, and what moved or was there is not new
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-lockfile-missing tools/Cargo.lock:1 Cargo.lock
+exit 0
+WARN goodfence-lockfile-missing tools/Cargo.lock:1 Cargo.lock
+
+== proposed grant blocked and tightening immediate
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: bump
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.1.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.1.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+-- HEAD bump
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+exit 0
+
+== proposed grant blocked and tightening immediate, state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.1.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.1.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+-- commit 3: bump
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.1.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.1.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+-- HEAD bump
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+exit 1
+HARD FAIL goodfence-lockfile-checksum-changed Cargo.lock:1 stable@1.0.0 (registry:c19b7c6f923b)
+
+== proposed grant blocked and tightening immediate, state 3
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: tighten
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.1.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.1.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+-- commit 3 after 1
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.1.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.1.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+-- commit 4: bump
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.1.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.1.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+-- HEAD tighten
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+exit 1
+HARD FAIL goodfence-lockfile-version-changed Cargo.lock:1 dep@1.1.0 (registry:c19b7c6f923b)
+
+== proposed grant blocked and tightening immediate, state 4
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: tighten
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.1.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.1.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+-- commit 3 after 1
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.1.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.1.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+-- commit 4: bump
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.1.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.1.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+-- commit 5 after 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
+-- commit 6: self-grant
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.1.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.1.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+-- HEAD self-grant
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-lockfile-version-changed Cargo.lock:1 dep@1.1.0 (registry:c19b7c6f923b)
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 lockfiles.cargo.allow_version_change
+
+== retirement and malformed proposed config
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 3
+| [[package]]
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: retire-ok
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD retire-ok
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: exit 0
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 lockfiles.cargo.enabled
+WARN goodfence-lockfile-malformed Cargo.lock:1 Cargo.lock
+
+== retirement and malformed proposed config, state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 3
+| [[package]]
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: retire-ok
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3 after 1: retire-delete
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+- Cargo.lock
+-- HEAD retire-delete
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-lockfile-missing Cargo.lock:1 Cargo.lock
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 lockfiles.cargo.enabled
+
+== retirement and malformed proposed config, state 3
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 3
+| [[package]]
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: retire-ok
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- commit 3 after 1: retire-delete
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+- Cargo.lock
+-- commit 4 after 1: bad-cfg
++ .goodfence/config.toml
+| schema = 2
+| [lockfiles.cargo]
+| unknown_key = true
+-- HEAD bad-cfg
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+decided: a policy that cannot be read is named as that, whatever is wrong in it
+# v0.18.0: HARD FAIL goodfence-baseline-invalid .goodfence/config.toml:1 .goodfence/config.toml
+# v0.18.0: HARD FAIL goodfence-lockfile-unsupported-version Cargo.lock:1 Cargo.lock
+exit 1
+HARD FAIL goodfence-policy-invalid .goodfence/config.toml:1 policy
+WARN goodfence-lockfile-malformed Cargo.lock:1 Cargo.lock
+
+== oversized lockfile excluded from generic reads
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: huge
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+~ ["", "#", 4195328, ""]
+-- HEAD huge
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+exit 1
+HARD FAIL goodfence-lockfile-limit Cargo.lock:1 Cargo.lock
+-- run check --json --target main --as-of 2026-12-13
+label same
+exit 1
+HARD FAIL goodfence-lockfile-limit Cargo.lock:1 Cargo.lock
+
+== valid changed lockfile excluded from generic patch and catches bare cr
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: changed
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.1.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.1.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 9
+-- HEAD changed
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+exit 0
+
+== valid changed lockfile excluded from generic patch and catches bare cr, state 2
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.1.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.1.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 9
+-- commit 3: changed
++ Cargo.lock [escaped]
+| version = 4
+|
+| [[package]]
+| name = \"app\"
+| version = \"0.1.0\"
+| dependencies = [
+|   \"dep 1.1.0\",
+| ]
+|
+| [[package]]
+| name = \"dep\"
+| version = \"1.1.0\"
+| source = \"registry+https://github.com/rust-lang/crates.io-index\"
+| checksum = \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"
+|
+| [[package]]
+| name = \"stable\"
+| version = \"1.0.0\"
+| source = \"registry+https://github.com/rust-lang/crates.io-index\"
+| checksum = \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"
+| # bare\rcomment
+-- HEAD changed
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+decided: judged by what the change adds to the target
+exit 1
+HARD FAIL goodfence-bare-cr Cargo.lock:1 Cargo.lock
+HARD FAIL goodfence-lockfile-malformed Cargo.lock:1 Cargo.lock
+
+== bootstrap cargo activation and rejection (True)
+source: v0.18.0
+-- commit 1: main
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: boot-ok
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
+-- HEAD boot-ok
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+exit 0
+
+== bootstrap cargo activation and rejection (True), state 2
+source: v0.18.0
+-- commit 1: main
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
+-- commit 3: boot-ok
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.1.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.1.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+-- HEAD boot-ok
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+decided: only what the change adds to the target blocks, and what moved or was there is not new
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-lockfile-version-changed Cargo.lock:1 dep@1.1.0 (registry:c19b7c6f923b)
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 0
+
+== bootstrap cargo activation and rejection (False)
+source: v0.18.0
+-- commit 1: boot-ok, main
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- HEAD boot-ok
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
+-- run check --json --target main --as-of 2026-12-13
+label same
+exit 0
+
+== bootstrap cargo activation and rejection (False), state 2
+source: v0.18.0
+-- commit 1: boot-ok, main
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- HEAD boot-ok
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.1.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.1.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+-- run check --json --target main --as-of 2026-12-13
+label same
+decided: only what the change adds to the target blocks, and what moved or was there is not new
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-lockfile-version-changed Cargo.lock:1 dep@1.1.0 (registry:c19b7c6f923b)
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 0
+
+== local team unverified target and mode flip refusal
+source: v0.18.0
+-- commit 1: main, topic
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- HEAD topic
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
+-- run check --json --as-of 2026-12-13
+label same
+# enabled team Cargo lockfile monitoring requires an independently anchored target (--target, team attachment, origin remote, or committed team policy)
+exit 2 (no protected target)
+
+== local team unverified target and mode flip refusal, state 2
+source: v0.18.0
+-- commit 1: flip, main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- HEAD flip
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+|   "stable 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+-- run check --json --target main --as-of 2026-12-13
+label todo: local-mode
+exit 1
+HARD FAIL goodfence-lockfile-dep-added Cargo.lock:1 app@0.1.0 (path)
+HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+
+== genuine local only mode pin authority and c99
+source: v0.18.0
+-- commit 1: main, work
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- HEAD work
+-- worktree
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.1.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.1.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+-- inside .git
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
+-- run check --json --target main --as-of 2026-12-13
+label same
+exit 0
+
+== genuine local only mode pin authority and c99, state 2
+source: v0.18.0
+-- commit 1: main, work
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- HEAD work
+-- worktree
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+|   "stable 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+-- inside .git
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
+-- run check --json --target main --as-of 2026-12-13
+label same
+exit 1
+HARD FAIL goodfence-lockfile-dep-added Cargo.lock:1 app@0.1.0 (path)
+
+== genuine local only mode pin authority and c99, state 3
+source: v0.18.0
+-- commit 1: main, work
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- HEAD work
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = true
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+|   "stable 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+-- inside .git
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = true
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
+-- run check --json --target main --as-of 2026-12-13
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-policy-drift .goodfence/config.toml:1 .goodfence/config.toml
+exit 1
+HARD FAIL goodfence-lockfile-dep-added Cargo.lock:1 app@0.1.0 (path)
+
+== genuine local only mode pin authority and c99, state 4
+source: v0.18.0
+-- commit 1: ign-branch
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: main
++ .gitignore
+| Cargo.lock
+- Cargo.lock
+-- HEAD ign-branch
+-- worktree
++ .gitignore
+| Cargo.lock
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+|   "stable 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+-- inside .git
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
+-- run check --json --target HEAD --as-of 2026-12-13
+label same
+exit 1
+HARD FAIL goodfence-lockfile-dep-added Cargo.lock:1 app@0.1.0 (path)
+
+== genuine local only mode pin authority and c99, state 5
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ src/app.py
+| def run():
+|     return 1
+-- HEAD main
+-- inside .git
+-- outside
++ accepted.toml
+| schema = 2
+| mode = "local"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
+-- run check --json --target main --as-of 2026-12-13
+label same
+decided: only what the change adds to the target blocks, and what moved or was there is not new
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-lockfile-missing Cargo.lock:1 Cargo.lock
+exit 0
+WARN goodfence-lockfile-missing Cargo.lock:1 Cargo.lock
+
+== equal malformed and multipath finding overflow
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
++ src/app.py
+| def run():
+|     return 1
+-- HEAD main
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+decided: only what the change adds to the target blocks, and what moved or was there is not new
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-lockfile-malformed Cargo.lock:1 Cargo.lock
+exit 0
+WARN goodfence-lockfile-malformed Cargo.lock:1 Cargo.lock
+
+== local retirement proof missing and unprovable directory
+source: v0.18.0
+-- commit 1: main, retire-missing
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ src/app.py
+| def run():
+|     return 1
+-- HEAD retire-missing
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --target main --as-of 2026-12-13
+label same
+decided: only what the change adds is told, and version 2 stores nothing that could be out of date
+exit 0
+WARN goodfence-lockfile-missing Cargo.lock:1 Cargo.lock
+
+== local retirement proof missing and unprovable directory, state 2
+source: v0.18.0
+-- commit 1: main, retire-dir
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock/child.txt
+| inside dir
++ src/app.py
+| def run():
+|     return 1
+-- HEAD retire-dir
+-- worktree
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- run check --json --target main --as-of 2026-12-13
+label same
+decided: only what the change adds to the target blocks, and what moved or was there is not new
+# v0.18.0: exit 1
+# v0.18.0: HARD FAIL goodfence-lockfile-malformed Cargo.lock:1 Cargo.lock
+exit 0
+WARN goodfence-lockfile-missing Cargo.lock:1 Cargo.lock
+
+== local retirement proof missing and unprovable directory, state 3
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock/child.txt
+| inside dir
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: retire-dir
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+-- HEAD retire-dir
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: exit 0
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 lockfiles.cargo.enabled
+WARN goodfence-lockfile-missing Cargo.lock:1 Cargo.lock
+
+== authority mutant kills
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: act-mix
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ src/app.py
+| def run():
+|     return 5
+-- HEAD act-mix
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+decided: a policy that may hide something waits for an owner, also alone, and the finding names the setting
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-policy-loosened .goodfence/config.toml:1 lockfiles.cargo.enabled
+
+== authority mutant kills, state 2
+source: v0.18.0
+-- commit 1
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: topic
++ src/app.py
+| def run():
+|     return 6
+-- commit 3 after 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
+-- HEAD topic
+-- run check --json --target main --as-of 2026-12-13
+label same
+exit 0
+
+== authority mutant kills, state 3
+source: v0.18.0
+-- commit 1: main
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: boot
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
+|
+| [lockfiles.cargo]
+| enabled = true
+| paths = ["Cargo.lock"]
+| allow_version_change = false
+| allow_new_packages = false
+| allow_source_change = false
+| allow_checksum_change = false
+| allow_dep_edge_add = false
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+|   "stable 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+-- HEAD boot
+-- run check --json --ci --target main --as-of 2026-12-13
+label same
+decided: the finding names what the change adds and where, not a stored number
+# v0.18.0: HARD FAIL goodfence-bootstrap-inconsistent .goodfence/baseline.toml:1 cycles
+# v0.18.0: HARD FAIL goodfence-bootstrap-inconsistent .goodfence/baseline.toml:1 suppressions
+# v0.18.0: HARD FAIL goodfence-policy-mixed .goodfence/config.toml:1 policy-diff
+exit 1
+HARD FAIL goodfence-lockfile-dep-added Cargo.lock:1 app@0.1.0 (path)
+
+== ci lease base mismatch
+source: v0.18.0
+-- commit 1: main
++ .goodfence/config.toml
+| schema = 2
+| mode = "team"
+| target = "main"
+| languages = "auto"
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| vendor_globs = []
+|
+| [size]
+| warn_lines = 1200
+| fail_lines = 2500
+|
+| [cycles]
+| gate = ["python", "rust", "jsts"]
++ Cargo.lock
+| version = 4
+|
+| [[package]]
+| name = "app"
+| version = "0.1.0"
+| dependencies = [
+|   "dep 1.0.0",
+| ]
+|
+| [[package]]
+| name = "dep"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+|
+| [[package]]
+| name = "stable"
+| version = "1.0.0"
+| source = "registry+https://github.com/rust-lang/crates.io-index"
+| checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
++ src/app.py
+| def run():
+|     return 1
+-- commit 2: topic
++ src/app.py
+| def run():
+|     return 2
+-- HEAD topic
+-- outside
++ leases/wrong_base.toml
+| schema = 1
+| base = "{commit-2}"
+| allow_globs = ["src/**"]
+-- run check --json --ci --target main --as-of 2026-12-13 --lease {T}/leases/wrong_base.toml
+label same
+exit 1
+HARD FAIL goodfence-lease-invalid .:1 task-scope

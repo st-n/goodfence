@@ -1,0 +1,1382 @@
+# Imports of gdshader that lead to a file, and the language itself opens the same one. Recorded from v0.18.0.
+# No case looks up the same thing as another one.
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["gdshader"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["gdshader"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+
+== relative path in gdshader, core from app
++ core/part.gdshaderinc
+| float part;
++ app/main.gdshader
+| shader_type spatial;
+| #include "../core/part.gdshaderinc"
+label same
+exit 0
+file app/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace app/main.gdshader core/part.gdshaderinc 2
+  edge all path core/part.gdshaderinc at 2 21 gd-include -
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== chain in gdshader, core from app
++ core/part.gdshaderinc
+| #include "next.gdshaderinc"
++ core/next.gdshaderinc
+| float part;
++ app/main.gdshader
+| shader_type spatial;
+| #include "../core/part.gdshaderinc"
+label same
+exit 0
+file app/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace app/main.gdshader core/part.gdshaderinc 2
+  edge all path core/part.gdshaderinc at 2 21 gd-include -
+file core/next.gdshaderinc gdshader production lines 1 tokens 3
+file core/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace core/part.gdshaderinc core/next.gdshaderinc 1
+  edge all path core/next.gdshaderinc at 1 0 gd-include -
+
+== relative path in gdshaderinc, core from app
++ core/part.gdshaderinc
+| float part;
++ app/main.gdshaderinc
+| #include "../core/part.gdshaderinc"
+label same
+exit 0
+file app/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace app/main.gdshaderinc core/part.gdshaderinc 1
+  edge all path core/part.gdshaderinc at 1 0 gd-include -
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== chain in gdshaderinc, core from app
++ core/part.gdshaderinc
+| #include "next.gdshaderinc"
++ core/next.gdshaderinc
+| float part;
++ app/main.gdshaderinc
+| #include "../core/part.gdshaderinc"
+label same
+exit 0
+file app/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace app/main.gdshaderinc core/part.gdshaderinc 1
+  edge all path core/part.gdshaderinc at 1 0 gd-include -
+file core/next.gdshaderinc gdshader production lines 1 tokens 3
+file core/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace core/part.gdshaderinc core/next.gdshaderinc 1
+  edge all path core/next.gdshaderinc at 1 0 gd-include -
+
+== relative path in gdshader, core from app/ui
++ core/part.gdshaderinc
+| float part;
++ app/ui/main.gdshader
+| shader_type spatial;
+| #include "../../core/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace app/ui/main.gdshader core/part.gdshaderinc 2
+  edge all path core/part.gdshaderinc at 2 21 gd-include -
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== absolute path in gdshader, core from app/ui
++ core/part.gdshaderinc
+| float part;
++ app/ui/main.gdshader
+| shader_type spatial;
+| #include "res://core/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace app/ui/main.gdshader core/part.gdshaderinc 2
+  edge all path core/part.gdshaderinc at 2 21 gd-include -
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== project folder in gdshader, core from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["gdshader"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["gdshader"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.gdshader]
+| project_root = "game"
++ game/core/part.gdshaderinc
+| float part;
++ game/app/ui/main.gdshader
+| shader_type spatial;
+| #include "res://core/part.gdshaderinc"
+label same
+exit 0
+file game/app/ui/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace game/app/ui/main.gdshader game/core/part.gdshaderinc 2
+  edge all path game/core/part.gdshaderinc at 2 21 gd-include -
+file game/core/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== chain in gdshader, core from app/ui
++ core/part.gdshaderinc
+| #include "next.gdshaderinc"
++ core/next.gdshaderinc
+| float part;
++ app/ui/main.gdshader
+| shader_type spatial;
+| #include "../../core/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace app/ui/main.gdshader core/part.gdshaderinc 2
+  edge all path core/part.gdshaderinc at 2 21 gd-include -
+file core/next.gdshaderinc gdshader production lines 1 tokens 3
+file core/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace core/part.gdshaderinc core/next.gdshaderinc 1
+  edge all path core/next.gdshaderinc at 1 0 gd-include -
+
+== relative path in gdshaderinc, core from app/ui
++ core/part.gdshaderinc
+| float part;
++ app/ui/main.gdshaderinc
+| #include "../../core/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace app/ui/main.gdshaderinc core/part.gdshaderinc 1
+  edge all path core/part.gdshaderinc at 1 0 gd-include -
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== absolute path in gdshaderinc, core from app/ui
++ core/part.gdshaderinc
+| float part;
++ app/ui/main.gdshaderinc
+| #include "res://core/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace app/ui/main.gdshaderinc core/part.gdshaderinc 1
+  edge all path core/part.gdshaderinc at 1 0 gd-include -
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== project folder in gdshaderinc, core from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["gdshader"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["gdshader"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.gdshader]
+| project_root = "game"
++ game/core/part.gdshaderinc
+| float part;
++ game/app/ui/main.gdshaderinc
+| #include "res://core/part.gdshaderinc"
+label same
+exit 0
+file game/app/ui/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace game/app/ui/main.gdshaderinc game/core/part.gdshaderinc 1
+  edge all path game/core/part.gdshaderinc at 1 0 gd-include -
+file game/core/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== chain in gdshaderinc, core from app/ui
++ core/part.gdshaderinc
+| #include "next.gdshaderinc"
++ core/next.gdshaderinc
+| float part;
++ app/ui/main.gdshaderinc
+| #include "../../core/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace app/ui/main.gdshaderinc core/part.gdshaderinc 1
+  edge all path core/part.gdshaderinc at 1 0 gd-include -
+file core/next.gdshaderinc gdshader production lines 1 tokens 3
+file core/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace core/part.gdshaderinc core/next.gdshaderinc 1
+  edge all path core/next.gdshaderinc at 1 0 gd-include -
+
+== relative path in gdshader, core from .
++ core/part.gdshaderinc
+| float part;
++ main.gdshader
+| shader_type spatial;
+| #include "core/part.gdshaderinc"
+label same
+exit 0
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace main.gdshader core/part.gdshaderinc 2
+  edge all path core/part.gdshaderinc at 2 21 gd-include -
+
+== absolute path in gdshader, core from .
++ core/part.gdshaderinc
+| float part;
++ main.gdshader
+| shader_type spatial;
+| #include "res://core/part.gdshaderinc"
+label same
+exit 0
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace main.gdshader core/part.gdshaderinc 2
+  edge all path core/part.gdshaderinc at 2 21 gd-include -
+
+== project folder in gdshader, core from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["gdshader"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["gdshader"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.gdshader]
+| project_root = "game"
++ game/core/part.gdshaderinc
+| float part;
++ game/main.gdshader
+| shader_type spatial;
+| #include "res://core/part.gdshaderinc"
+label same
+exit 0
+file game/core/part.gdshaderinc gdshader production lines 1 tokens 3
+file game/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace game/main.gdshader game/core/part.gdshaderinc 2
+  edge all path game/core/part.gdshaderinc at 2 21 gd-include -
+
+== chain in gdshader, core from .
++ core/part.gdshaderinc
+| #include "next.gdshaderinc"
++ core/next.gdshaderinc
+| float part;
++ main.gdshader
+| shader_type spatial;
+| #include "core/part.gdshaderinc"
+label same
+exit 0
+file core/next.gdshaderinc gdshader production lines 1 tokens 3
+file core/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace core/part.gdshaderinc core/next.gdshaderinc 1
+  edge all path core/next.gdshaderinc at 1 0 gd-include -
+file main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace main.gdshader core/part.gdshaderinc 2
+  edge all path core/part.gdshaderinc at 2 21 gd-include -
+
+== relative path in gdshaderinc, core from .
++ core/part.gdshaderinc
+| float part;
++ main.gdshaderinc
+| #include "core/part.gdshaderinc"
+label same
+exit 0
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace main.gdshaderinc core/part.gdshaderinc 1
+  edge all path core/part.gdshaderinc at 1 0 gd-include -
+
+== absolute path in gdshaderinc, core from .
++ core/part.gdshaderinc
+| float part;
++ main.gdshaderinc
+| #include "res://core/part.gdshaderinc"
+label same
+exit 0
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace main.gdshaderinc core/part.gdshaderinc 1
+  edge all path core/part.gdshaderinc at 1 0 gd-include -
+
+== project folder in gdshaderinc, core from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["gdshader"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["gdshader"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.gdshader]
+| project_root = "game"
++ game/core/part.gdshaderinc
+| float part;
++ game/main.gdshaderinc
+| #include "res://core/part.gdshaderinc"
+label same
+exit 0
+file game/core/part.gdshaderinc gdshader production lines 1 tokens 3
+file game/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace game/main.gdshaderinc game/core/part.gdshaderinc 1
+  edge all path game/core/part.gdshaderinc at 1 0 gd-include -
+
+== chain in gdshaderinc, core from .
++ core/part.gdshaderinc
+| #include "next.gdshaderinc"
++ core/next.gdshaderinc
+| float part;
++ main.gdshaderinc
+| #include "core/part.gdshaderinc"
+label same
+exit 0
+file core/next.gdshaderinc gdshader production lines 1 tokens 3
+file core/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace core/part.gdshaderinc core/next.gdshaderinc 1
+  edge all path core/next.gdshaderinc at 1 0 gd-include -
+file main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace main.gdshaderinc core/part.gdshaderinc 1
+  edge all path core/part.gdshaderinc at 1 0 gd-include -
+
+== relative path in gdshader, core/io from app
++ core/io/part.gdshaderinc
+| float part;
++ app/main.gdshader
+| shader_type spatial;
+| #include "../core/io/part.gdshaderinc"
+label same
+exit 0
+file app/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace app/main.gdshader core/io/part.gdshaderinc 2
+  edge all path core/io/part.gdshaderinc at 2 21 gd-include -
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== chain in gdshader, core/io from app
++ core/io/part.gdshaderinc
+| #include "next.gdshaderinc"
++ core/io/next.gdshaderinc
+| float part;
++ app/main.gdshader
+| shader_type spatial;
+| #include "../core/io/part.gdshaderinc"
+label same
+exit 0
+file app/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace app/main.gdshader core/io/part.gdshaderinc 2
+  edge all path core/io/part.gdshaderinc at 2 21 gd-include -
+file core/io/next.gdshaderinc gdshader production lines 1 tokens 3
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace core/io/part.gdshaderinc core/io/next.gdshaderinc 1
+  edge all path core/io/next.gdshaderinc at 1 0 gd-include -
+
+== relative path in gdshaderinc, core/io from app
++ core/io/part.gdshaderinc
+| float part;
++ app/main.gdshaderinc
+| #include "../core/io/part.gdshaderinc"
+label same
+exit 0
+file app/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace app/main.gdshaderinc core/io/part.gdshaderinc 1
+  edge all path core/io/part.gdshaderinc at 1 0 gd-include -
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== chain in gdshaderinc, core/io from app
++ core/io/part.gdshaderinc
+| #include "next.gdshaderinc"
++ core/io/next.gdshaderinc
+| float part;
++ app/main.gdshaderinc
+| #include "../core/io/part.gdshaderinc"
+label same
+exit 0
+file app/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace app/main.gdshaderinc core/io/part.gdshaderinc 1
+  edge all path core/io/part.gdshaderinc at 1 0 gd-include -
+file core/io/next.gdshaderinc gdshader production lines 1 tokens 3
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace core/io/part.gdshaderinc core/io/next.gdshaderinc 1
+  edge all path core/io/next.gdshaderinc at 1 0 gd-include -
+
+== relative path in gdshader, core/io from app/ui
++ core/io/part.gdshaderinc
+| float part;
++ app/ui/main.gdshader
+| shader_type spatial;
+| #include "../../core/io/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace app/ui/main.gdshader core/io/part.gdshaderinc 2
+  edge all path core/io/part.gdshaderinc at 2 21 gd-include -
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== absolute path in gdshader, core/io from app/ui
++ core/io/part.gdshaderinc
+| float part;
++ app/ui/main.gdshader
+| shader_type spatial;
+| #include "res://core/io/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace app/ui/main.gdshader core/io/part.gdshaderinc 2
+  edge all path core/io/part.gdshaderinc at 2 21 gd-include -
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== project folder in gdshader, core/io from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["gdshader"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["gdshader"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.gdshader]
+| project_root = "game"
++ game/core/io/part.gdshaderinc
+| float part;
++ game/app/ui/main.gdshader
+| shader_type spatial;
+| #include "res://core/io/part.gdshaderinc"
+label same
+exit 0
+file game/app/ui/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace game/app/ui/main.gdshader game/core/io/part.gdshaderinc 2
+  edge all path game/core/io/part.gdshaderinc at 2 21 gd-include -
+file game/core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== chain in gdshader, core/io from app/ui
++ core/io/part.gdshaderinc
+| #include "next.gdshaderinc"
++ core/io/next.gdshaderinc
+| float part;
++ app/ui/main.gdshader
+| shader_type spatial;
+| #include "../../core/io/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace app/ui/main.gdshader core/io/part.gdshaderinc 2
+  edge all path core/io/part.gdshaderinc at 2 21 gd-include -
+file core/io/next.gdshaderinc gdshader production lines 1 tokens 3
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace core/io/part.gdshaderinc core/io/next.gdshaderinc 1
+  edge all path core/io/next.gdshaderinc at 1 0 gd-include -
+
+== relative path in gdshaderinc, core/io from app/ui
++ core/io/part.gdshaderinc
+| float part;
++ app/ui/main.gdshaderinc
+| #include "../../core/io/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace app/ui/main.gdshaderinc core/io/part.gdshaderinc 1
+  edge all path core/io/part.gdshaderinc at 1 0 gd-include -
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== absolute path in gdshaderinc, core/io from app/ui
++ core/io/part.gdshaderinc
+| float part;
++ app/ui/main.gdshaderinc
+| #include "res://core/io/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace app/ui/main.gdshaderinc core/io/part.gdshaderinc 1
+  edge all path core/io/part.gdshaderinc at 1 0 gd-include -
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== project folder in gdshaderinc, core/io from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["gdshader"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["gdshader"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.gdshader]
+| project_root = "game"
++ game/core/io/part.gdshaderinc
+| float part;
++ game/app/ui/main.gdshaderinc
+| #include "res://core/io/part.gdshaderinc"
+label same
+exit 0
+file game/app/ui/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace game/app/ui/main.gdshaderinc game/core/io/part.gdshaderinc 1
+  edge all path game/core/io/part.gdshaderinc at 1 0 gd-include -
+file game/core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== chain in gdshaderinc, core/io from app/ui
++ core/io/part.gdshaderinc
+| #include "next.gdshaderinc"
++ core/io/next.gdshaderinc
+| float part;
++ app/ui/main.gdshaderinc
+| #include "../../core/io/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace app/ui/main.gdshaderinc core/io/part.gdshaderinc 1
+  edge all path core/io/part.gdshaderinc at 1 0 gd-include -
+file core/io/next.gdshaderinc gdshader production lines 1 tokens 3
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace core/io/part.gdshaderinc core/io/next.gdshaderinc 1
+  edge all path core/io/next.gdshaderinc at 1 0 gd-include -
+
+== relative path in gdshader, core/io from .
++ core/io/part.gdshaderinc
+| float part;
++ main.gdshader
+| shader_type spatial;
+| #include "core/io/part.gdshaderinc"
+label same
+exit 0
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace main.gdshader core/io/part.gdshaderinc 2
+  edge all path core/io/part.gdshaderinc at 2 21 gd-include -
+
+== absolute path in gdshader, core/io from .
++ core/io/part.gdshaderinc
+| float part;
++ main.gdshader
+| shader_type spatial;
+| #include "res://core/io/part.gdshaderinc"
+label same
+exit 0
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace main.gdshader core/io/part.gdshaderinc 2
+  edge all path core/io/part.gdshaderinc at 2 21 gd-include -
+
+== project folder in gdshader, core/io from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["gdshader"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["gdshader"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.gdshader]
+| project_root = "game"
++ game/core/io/part.gdshaderinc
+| float part;
++ game/main.gdshader
+| shader_type spatial;
+| #include "res://core/io/part.gdshaderinc"
+label same
+exit 0
+file game/core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+file game/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace game/main.gdshader game/core/io/part.gdshaderinc 2
+  edge all path game/core/io/part.gdshaderinc at 2 21 gd-include -
+
+== chain in gdshader, core/io from .
++ core/io/part.gdshaderinc
+| #include "next.gdshaderinc"
++ core/io/next.gdshaderinc
+| float part;
++ main.gdshader
+| shader_type spatial;
+| #include "core/io/part.gdshaderinc"
+label same
+exit 0
+file core/io/next.gdshaderinc gdshader production lines 1 tokens 3
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace core/io/part.gdshaderinc core/io/next.gdshaderinc 1
+  edge all path core/io/next.gdshaderinc at 1 0 gd-include -
+file main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace main.gdshader core/io/part.gdshaderinc 2
+  edge all path core/io/part.gdshaderinc at 2 21 gd-include -
+
+== relative path in gdshaderinc, core/io from .
++ core/io/part.gdshaderinc
+| float part;
++ main.gdshaderinc
+| #include "core/io/part.gdshaderinc"
+label same
+exit 0
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace main.gdshaderinc core/io/part.gdshaderinc 1
+  edge all path core/io/part.gdshaderinc at 1 0 gd-include -
+
+== absolute path in gdshaderinc, core/io from .
++ core/io/part.gdshaderinc
+| float part;
++ main.gdshaderinc
+| #include "res://core/io/part.gdshaderinc"
+label same
+exit 0
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace main.gdshaderinc core/io/part.gdshaderinc 1
+  edge all path core/io/part.gdshaderinc at 1 0 gd-include -
+
+== project folder in gdshaderinc, core/io from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["gdshader"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["gdshader"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.gdshader]
+| project_root = "game"
++ game/core/io/part.gdshaderinc
+| float part;
++ game/main.gdshaderinc
+| #include "res://core/io/part.gdshaderinc"
+label same
+exit 0
+file game/core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+file game/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace game/main.gdshaderinc game/core/io/part.gdshaderinc 1
+  edge all path game/core/io/part.gdshaderinc at 1 0 gd-include -
+
+== chain in gdshaderinc, core/io from .
++ core/io/part.gdshaderinc
+| #include "next.gdshaderinc"
++ core/io/next.gdshaderinc
+| float part;
++ main.gdshaderinc
+| #include "core/io/part.gdshaderinc"
+label same
+exit 0
+file core/io/next.gdshaderinc gdshader production lines 1 tokens 3
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace core/io/part.gdshaderinc core/io/next.gdshaderinc 1
+  edge all path core/io/next.gdshaderinc at 1 0 gd-include -
+file main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace main.gdshaderinc core/io/part.gdshaderinc 1
+  edge all path core/io/part.gdshaderinc at 1 0 gd-include -
+
+== relative path in gdshader, lib/deep/er from app
++ lib/deep/er/part.gdshaderinc
+| float part;
++ app/main.gdshader
+| shader_type spatial;
+| #include "../lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file app/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace app/main.gdshader lib/deep/er/part.gdshaderinc 2
+  edge all path lib/deep/er/part.gdshaderinc at 2 21 gd-include -
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== chain in gdshader, lib/deep/er from app
++ lib/deep/er/part.gdshaderinc
+| #include "next.gdshaderinc"
++ lib/deep/er/next.gdshaderinc
+| float part;
++ app/main.gdshader
+| shader_type spatial;
+| #include "../lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file app/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace app/main.gdshader lib/deep/er/part.gdshaderinc 2
+  edge all path lib/deep/er/part.gdshaderinc at 2 21 gd-include -
+file lib/deep/er/next.gdshaderinc gdshader production lines 1 tokens 3
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace lib/deep/er/part.gdshaderinc lib/deep/er/next.gdshaderinc 1
+  edge all path lib/deep/er/next.gdshaderinc at 1 0 gd-include -
+
+== relative path in gdshaderinc, lib/deep/er from app
++ lib/deep/er/part.gdshaderinc
+| float part;
++ app/main.gdshaderinc
+| #include "../lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file app/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace app/main.gdshaderinc lib/deep/er/part.gdshaderinc 1
+  edge all path lib/deep/er/part.gdshaderinc at 1 0 gd-include -
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== chain in gdshaderinc, lib/deep/er from app
++ lib/deep/er/part.gdshaderinc
+| #include "next.gdshaderinc"
++ lib/deep/er/next.gdshaderinc
+| float part;
++ app/main.gdshaderinc
+| #include "../lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file app/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace app/main.gdshaderinc lib/deep/er/part.gdshaderinc 1
+  edge all path lib/deep/er/part.gdshaderinc at 1 0 gd-include -
+file lib/deep/er/next.gdshaderinc gdshader production lines 1 tokens 3
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace lib/deep/er/part.gdshaderinc lib/deep/er/next.gdshaderinc 1
+  edge all path lib/deep/er/next.gdshaderinc at 1 0 gd-include -
+
+== relative path in gdshader, lib/deep/er from app/ui
++ lib/deep/er/part.gdshaderinc
+| float part;
++ app/ui/main.gdshader
+| shader_type spatial;
+| #include "../../lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace app/ui/main.gdshader lib/deep/er/part.gdshaderinc 2
+  edge all path lib/deep/er/part.gdshaderinc at 2 21 gd-include -
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== absolute path in gdshader, lib/deep/er from app/ui
++ lib/deep/er/part.gdshaderinc
+| float part;
++ app/ui/main.gdshader
+| shader_type spatial;
+| #include "res://lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace app/ui/main.gdshader lib/deep/er/part.gdshaderinc 2
+  edge all path lib/deep/er/part.gdshaderinc at 2 21 gd-include -
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== project folder in gdshader, lib/deep/er from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["gdshader"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["gdshader"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.gdshader]
+| project_root = "game"
++ game/lib/deep/er/part.gdshaderinc
+| float part;
++ game/app/ui/main.gdshader
+| shader_type spatial;
+| #include "res://lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file game/app/ui/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace game/app/ui/main.gdshader game/lib/deep/er/part.gdshaderinc 2
+  edge all path game/lib/deep/er/part.gdshaderinc at 2 21 gd-include -
+file game/lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== chain in gdshader, lib/deep/er from app/ui
++ lib/deep/er/part.gdshaderinc
+| #include "next.gdshaderinc"
++ lib/deep/er/next.gdshaderinc
+| float part;
++ app/ui/main.gdshader
+| shader_type spatial;
+| #include "../../lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace app/ui/main.gdshader lib/deep/er/part.gdshaderinc 2
+  edge all path lib/deep/er/part.gdshaderinc at 2 21 gd-include -
+file lib/deep/er/next.gdshaderinc gdshader production lines 1 tokens 3
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace lib/deep/er/part.gdshaderinc lib/deep/er/next.gdshaderinc 1
+  edge all path lib/deep/er/next.gdshaderinc at 1 0 gd-include -
+
+== relative path in gdshaderinc, lib/deep/er from app/ui
++ lib/deep/er/part.gdshaderinc
+| float part;
++ app/ui/main.gdshaderinc
+| #include "../../lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace app/ui/main.gdshaderinc lib/deep/er/part.gdshaderinc 1
+  edge all path lib/deep/er/part.gdshaderinc at 1 0 gd-include -
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== absolute path in gdshaderinc, lib/deep/er from app/ui
++ lib/deep/er/part.gdshaderinc
+| float part;
++ app/ui/main.gdshaderinc
+| #include "res://lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace app/ui/main.gdshaderinc lib/deep/er/part.gdshaderinc 1
+  edge all path lib/deep/er/part.gdshaderinc at 1 0 gd-include -
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== project folder in gdshaderinc, lib/deep/er from app/ui
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["gdshader"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["gdshader"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.gdshader]
+| project_root = "game"
++ game/lib/deep/er/part.gdshaderinc
+| float part;
++ game/app/ui/main.gdshaderinc
+| #include "res://lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file game/app/ui/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace game/app/ui/main.gdshaderinc game/lib/deep/er/part.gdshaderinc 1
+  edge all path game/lib/deep/er/part.gdshaderinc at 1 0 gd-include -
+file game/lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== chain in gdshaderinc, lib/deep/er from app/ui
++ lib/deep/er/part.gdshaderinc
+| #include "next.gdshaderinc"
++ lib/deep/er/next.gdshaderinc
+| float part;
++ app/ui/main.gdshaderinc
+| #include "../../lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file app/ui/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace app/ui/main.gdshaderinc lib/deep/er/part.gdshaderinc 1
+  edge all path lib/deep/er/part.gdshaderinc at 1 0 gd-include -
+file lib/deep/er/next.gdshaderinc gdshader production lines 1 tokens 3
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace lib/deep/er/part.gdshaderinc lib/deep/er/next.gdshaderinc 1
+  edge all path lib/deep/er/next.gdshaderinc at 1 0 gd-include -
+
+== relative path in gdshader, lib/deep/er from .
++ lib/deep/er/part.gdshaderinc
+| float part;
++ main.gdshader
+| shader_type spatial;
+| #include "lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace main.gdshader lib/deep/er/part.gdshaderinc 2
+  edge all path lib/deep/er/part.gdshaderinc at 2 21 gd-include -
+
+== absolute path in gdshader, lib/deep/er from .
++ lib/deep/er/part.gdshaderinc
+| float part;
++ main.gdshader
+| shader_type spatial;
+| #include "res://lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace main.gdshader lib/deep/er/part.gdshaderinc 2
+  edge all path lib/deep/er/part.gdshaderinc at 2 21 gd-include -
+
+== project folder in gdshader, lib/deep/er from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["gdshader"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["gdshader"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.gdshader]
+| project_root = "game"
++ game/lib/deep/er/part.gdshaderinc
+| float part;
++ game/main.gdshader
+| shader_type spatial;
+| #include "res://lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file game/lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+file game/main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace game/main.gdshader game/lib/deep/er/part.gdshaderinc 2
+  edge all path game/lib/deep/er/part.gdshaderinc at 2 21 gd-include -
+
+== chain in gdshader, lib/deep/er from .
++ lib/deep/er/part.gdshaderinc
+| #include "next.gdshaderinc"
++ lib/deep/er/next.gdshaderinc
+| float part;
++ main.gdshader
+| shader_type spatial;
+| #include "lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file lib/deep/er/next.gdshaderinc gdshader production lines 1 tokens 3
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace lib/deep/er/part.gdshaderinc lib/deep/er/next.gdshaderinc 1
+  edge all path lib/deep/er/next.gdshaderinc at 1 0 gd-include -
+file main.gdshader gdshader production lines 2 tokens 3
+  import graph gdshader:workspace main.gdshader lib/deep/er/part.gdshaderinc 2
+  edge all path lib/deep/er/part.gdshaderinc at 2 21 gd-include -
+
+== relative path in gdshaderinc, lib/deep/er from .
++ lib/deep/er/part.gdshaderinc
+| float part;
++ main.gdshaderinc
+| #include "lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace main.gdshaderinc lib/deep/er/part.gdshaderinc 1
+  edge all path lib/deep/er/part.gdshaderinc at 1 0 gd-include -
+
+== absolute path in gdshaderinc, lib/deep/er from .
++ lib/deep/er/part.gdshaderinc
+| float part;
++ main.gdshaderinc
+| #include "res://lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace main.gdshaderinc lib/deep/er/part.gdshaderinc 1
+  edge all path lib/deep/er/part.gdshaderinc at 1 0 gd-include -
+
+== project folder in gdshaderinc, lib/deep/er from .
++ .goodfence/config.toml
+| schema = 2
+| exclude_dirs = [".git", "target", "build", "dist", "out", "third_party", "vendor", "node_modules", ".venv", "venv", "__pycache__", ".next", ".build", ".gradle", "Pods", "DerivedData", "obj", "external"]
+| generated_globs = ["**/*.pb.h", "**/*.pb.cc", "**/*_pb2.py", "**/*.g.cs", "**/*.min.js", "**/build/generated/**"]
+| mode = "team"
+| languages = ["gdshader"]
+| [[layers.forbid]]
+| id = "all"
+| langs = ["gdshader"]
+| from = ["**"]
+| to = ["**"]
+| reason = "Shows every import."
+| [layers.gdshader]
+| project_root = "game"
++ game/lib/deep/er/part.gdshaderinc
+| float part;
++ game/main.gdshaderinc
+| #include "res://lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file game/lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+file game/main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace game/main.gdshaderinc game/lib/deep/er/part.gdshaderinc 1
+  edge all path game/lib/deep/er/part.gdshaderinc at 1 0 gd-include -
+
+== chain in gdshaderinc, lib/deep/er from .
++ lib/deep/er/part.gdshaderinc
+| #include "next.gdshaderinc"
++ lib/deep/er/next.gdshaderinc
+| float part;
++ main.gdshaderinc
+| #include "lib/deep/er/part.gdshaderinc"
+label same
+exit 0
+file lib/deep/er/next.gdshaderinc gdshader production lines 1 tokens 3
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace lib/deep/er/part.gdshaderinc lib/deep/er/next.gdshaderinc 1
+  edge all path lib/deep/er/next.gdshaderinc at 1 0 gd-include -
+file main.gdshaderinc gdshader production lines 1 tokens 0
+  import graph gdshader:workspace main.gdshaderinc lib/deep/er/part.gdshaderinc 1
+  edge all path lib/deep/er/part.gdshaderinc at 1 0 gd-include -
+
+== guard that holds in gdshader, core from app/ui
++ core/part.gdshaderinc
+| float part;
++ app/ui/main.gdshader
+| shader_type spatial;
+| #define A
+| #ifdef A
+| #include "../../core/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file app/ui/main.gdshader gdshader production lines 5 tokens 3
+  import graph gdshader:workspace app/ui/main.gdshader core/part.gdshaderinc 4
+  edge all path core/part.gdshaderinc at 4 40 gd-include -
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== guard ifndef in gdshader, core from app/ui
++ core/part.gdshaderinc
+| float part;
++ app/ui/main.gdshader
+| shader_type spatial;
+| #ifndef A
+| #include "../../core/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file app/ui/main.gdshader gdshader production lines 4 tokens 3
+  import graph gdshader:workspace app/ui/main.gdshader core/part.gdshaderinc 3
+  edge all path core/part.gdshaderinc at 3 31 gd-include -
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== guard that holds in gdshaderinc, core from app/ui
++ core/part.gdshaderinc
+| float part;
++ app/ui/main.gdshaderinc
+| #define A
+| #ifdef A
+| #include "../../core/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file app/ui/main.gdshaderinc gdshader production lines 4 tokens 0
+  import graph gdshader:workspace app/ui/main.gdshaderinc core/part.gdshaderinc 3
+  edge all path core/part.gdshaderinc at 3 19 gd-include -
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== guard ifndef in gdshaderinc, core from app/ui
++ core/part.gdshaderinc
+| float part;
++ app/ui/main.gdshaderinc
+| #ifndef A
+| #include "../../core/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file app/ui/main.gdshaderinc gdshader production lines 3 tokens 0
+  import graph gdshader:workspace app/ui/main.gdshaderinc core/part.gdshaderinc 2
+  edge all path core/part.gdshaderinc at 2 10 gd-include -
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== guard that holds in gdshader, core from .
++ core/part.gdshaderinc
+| float part;
++ main.gdshader
+| shader_type spatial;
+| #define A
+| #ifdef A
+| #include "core/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshader gdshader production lines 5 tokens 3
+  import graph gdshader:workspace main.gdshader core/part.gdshaderinc 4
+  edge all path core/part.gdshaderinc at 4 40 gd-include -
+
+== guard ifndef in gdshader, core from .
++ core/part.gdshaderinc
+| float part;
++ main.gdshader
+| shader_type spatial;
+| #ifndef A
+| #include "core/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshader gdshader production lines 4 tokens 3
+  import graph gdshader:workspace main.gdshader core/part.gdshaderinc 3
+  edge all path core/part.gdshaderinc at 3 31 gd-include -
+
+== guard that holds in gdshaderinc, core from .
++ core/part.gdshaderinc
+| float part;
++ main.gdshaderinc
+| #define A
+| #ifdef A
+| #include "core/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshaderinc gdshader production lines 4 tokens 0
+  import graph gdshader:workspace main.gdshaderinc core/part.gdshaderinc 3
+  edge all path core/part.gdshaderinc at 3 19 gd-include -
+
+== guard ifndef in gdshaderinc, core from .
++ core/part.gdshaderinc
+| float part;
++ main.gdshaderinc
+| #ifndef A
+| #include "core/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file core/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshaderinc gdshader production lines 3 tokens 0
+  import graph gdshader:workspace main.gdshaderinc core/part.gdshaderinc 2
+  edge all path core/part.gdshaderinc at 2 10 gd-include -
+
+== guard that holds in gdshader, core/io from app/ui
++ core/io/part.gdshaderinc
+| float part;
++ app/ui/main.gdshader
+| shader_type spatial;
+| #define A
+| #ifdef A
+| #include "../../core/io/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file app/ui/main.gdshader gdshader production lines 5 tokens 3
+  import graph gdshader:workspace app/ui/main.gdshader core/io/part.gdshaderinc 4
+  edge all path core/io/part.gdshaderinc at 4 40 gd-include -
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== guard ifndef in gdshader, core/io from app/ui
++ core/io/part.gdshaderinc
+| float part;
++ app/ui/main.gdshader
+| shader_type spatial;
+| #ifndef A
+| #include "../../core/io/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file app/ui/main.gdshader gdshader production lines 4 tokens 3
+  import graph gdshader:workspace app/ui/main.gdshader core/io/part.gdshaderinc 3
+  edge all path core/io/part.gdshaderinc at 3 31 gd-include -
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== guard that holds in gdshaderinc, core/io from app/ui
++ core/io/part.gdshaderinc
+| float part;
++ app/ui/main.gdshaderinc
+| #define A
+| #ifdef A
+| #include "../../core/io/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file app/ui/main.gdshaderinc gdshader production lines 4 tokens 0
+  import graph gdshader:workspace app/ui/main.gdshaderinc core/io/part.gdshaderinc 3
+  edge all path core/io/part.gdshaderinc at 3 19 gd-include -
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== guard ifndef in gdshaderinc, core/io from app/ui
++ core/io/part.gdshaderinc
+| float part;
++ app/ui/main.gdshaderinc
+| #ifndef A
+| #include "../../core/io/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file app/ui/main.gdshaderinc gdshader production lines 3 tokens 0
+  import graph gdshader:workspace app/ui/main.gdshaderinc core/io/part.gdshaderinc 2
+  edge all path core/io/part.gdshaderinc at 2 10 gd-include -
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== guard that holds in gdshader, core/io from .
++ core/io/part.gdshaderinc
+| float part;
++ main.gdshader
+| shader_type spatial;
+| #define A
+| #ifdef A
+| #include "core/io/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshader gdshader production lines 5 tokens 3
+  import graph gdshader:workspace main.gdshader core/io/part.gdshaderinc 4
+  edge all path core/io/part.gdshaderinc at 4 40 gd-include -
+
+== guard ifndef in gdshader, core/io from .
++ core/io/part.gdshaderinc
+| float part;
++ main.gdshader
+| shader_type spatial;
+| #ifndef A
+| #include "core/io/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshader gdshader production lines 4 tokens 3
+  import graph gdshader:workspace main.gdshader core/io/part.gdshaderinc 3
+  edge all path core/io/part.gdshaderinc at 3 31 gd-include -
+
+== guard that holds in gdshaderinc, core/io from .
++ core/io/part.gdshaderinc
+| float part;
++ main.gdshaderinc
+| #define A
+| #ifdef A
+| #include "core/io/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshaderinc gdshader production lines 4 tokens 0
+  import graph gdshader:workspace main.gdshaderinc core/io/part.gdshaderinc 3
+  edge all path core/io/part.gdshaderinc at 3 19 gd-include -
+
+== guard ifndef in gdshaderinc, core/io from .
++ core/io/part.gdshaderinc
+| float part;
++ main.gdshaderinc
+| #ifndef A
+| #include "core/io/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file core/io/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshaderinc gdshader production lines 3 tokens 0
+  import graph gdshader:workspace main.gdshaderinc core/io/part.gdshaderinc 2
+  edge all path core/io/part.gdshaderinc at 2 10 gd-include -
+
+== guard that holds in gdshader, lib/deep/er from app/ui
++ lib/deep/er/part.gdshaderinc
+| float part;
++ app/ui/main.gdshader
+| shader_type spatial;
+| #define A
+| #ifdef A
+| #include "../../lib/deep/er/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file app/ui/main.gdshader gdshader production lines 5 tokens 3
+  import graph gdshader:workspace app/ui/main.gdshader lib/deep/er/part.gdshaderinc 4
+  edge all path lib/deep/er/part.gdshaderinc at 4 40 gd-include -
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== guard ifndef in gdshader, lib/deep/er from app/ui
++ lib/deep/er/part.gdshaderinc
+| float part;
++ app/ui/main.gdshader
+| shader_type spatial;
+| #ifndef A
+| #include "../../lib/deep/er/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file app/ui/main.gdshader gdshader production lines 4 tokens 3
+  import graph gdshader:workspace app/ui/main.gdshader lib/deep/er/part.gdshaderinc 3
+  edge all path lib/deep/er/part.gdshaderinc at 3 31 gd-include -
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== guard that holds in gdshaderinc, lib/deep/er from app/ui
++ lib/deep/er/part.gdshaderinc
+| float part;
++ app/ui/main.gdshaderinc
+| #define A
+| #ifdef A
+| #include "../../lib/deep/er/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file app/ui/main.gdshaderinc gdshader production lines 4 tokens 0
+  import graph gdshader:workspace app/ui/main.gdshaderinc lib/deep/er/part.gdshaderinc 3
+  edge all path lib/deep/er/part.gdshaderinc at 3 19 gd-include -
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== guard ifndef in gdshaderinc, lib/deep/er from app/ui
++ lib/deep/er/part.gdshaderinc
+| float part;
++ app/ui/main.gdshaderinc
+| #ifndef A
+| #include "../../lib/deep/er/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file app/ui/main.gdshaderinc gdshader production lines 3 tokens 0
+  import graph gdshader:workspace app/ui/main.gdshaderinc lib/deep/er/part.gdshaderinc 2
+  edge all path lib/deep/er/part.gdshaderinc at 2 10 gd-include -
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+
+== guard that holds in gdshader, lib/deep/er from .
++ lib/deep/er/part.gdshaderinc
+| float part;
++ main.gdshader
+| shader_type spatial;
+| #define A
+| #ifdef A
+| #include "lib/deep/er/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshader gdshader production lines 5 tokens 3
+  import graph gdshader:workspace main.gdshader lib/deep/er/part.gdshaderinc 4
+  edge all path lib/deep/er/part.gdshaderinc at 4 40 gd-include -
+
+== guard ifndef in gdshader, lib/deep/er from .
++ lib/deep/er/part.gdshaderinc
+| float part;
++ main.gdshader
+| shader_type spatial;
+| #ifndef A
+| #include "lib/deep/er/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshader gdshader production lines 4 tokens 3
+  import graph gdshader:workspace main.gdshader lib/deep/er/part.gdshaderinc 3
+  edge all path lib/deep/er/part.gdshaderinc at 3 31 gd-include -
+
+== guard that holds in gdshaderinc, lib/deep/er from .
++ lib/deep/er/part.gdshaderinc
+| float part;
++ main.gdshaderinc
+| #define A
+| #ifdef A
+| #include "lib/deep/er/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshaderinc gdshader production lines 4 tokens 0
+  import graph gdshader:workspace main.gdshaderinc lib/deep/er/part.gdshaderinc 3
+  edge all path lib/deep/er/part.gdshaderinc at 3 19 gd-include -
+
+== guard ifndef in gdshaderinc, lib/deep/er from .
++ lib/deep/er/part.gdshaderinc
+| float part;
++ main.gdshaderinc
+| #ifndef A
+| #include "lib/deep/er/part.gdshaderinc"
+| #endif
+label same
+exit 0
+file lib/deep/er/part.gdshaderinc gdshader production lines 1 tokens 3
+file main.gdshaderinc gdshader production lines 3 tokens 0
+  import graph gdshader:workspace main.gdshaderinc lib/deep/er/part.gdshaderinc 2
+  edge all path lib/deep/er/part.gdshaderinc at 2 10 gd-include -
