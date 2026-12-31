@@ -52,7 +52,7 @@ from goodfence.layer_match import (
 )
 from goodfence.model import (
     Finding, LayerCandidate, LayerEdgeRecord, LayerInputError, LayerKey, LayerMeasurement,
-    LayerRef, LayerRule, LayerRuleReport, LayerSink, LayerSite, Roles,
+    LayerRef, LayerRule, LayerRuleReport, LayerSink, LayerSite, Roles, utc_today,
 )
 
 MAX_MANIFEST_BYTES = 1024**2
@@ -718,7 +718,7 @@ def evaluate_layers(
         ))
     if errors:
         coverage.clear()
-    today = date.fromisoformat(as_of) if as_of is not None else date.today()
+    today = date.fromisoformat(as_of) if as_of is not None else utc_today()
     allowed = set()
     for key, (wid, expiry, index) in sorted(coverage.items()):
         anchor = f"{index}\x00{wid}"

@@ -1,6 +1,6 @@
 # Qualification Foundation — `goodfence v0.18.0` (§11)
 
-> **Scope note:** This plan was frozen before the scope of `v0.18.0` was reduced, and its text is kept as it was. Only `K10`, `K12`, `K13` and the blocking `native-differential` job from `K9` apply to `v0.18.0`. What the other gates and the outcome and cut lists describe is not in this release.
+> **Scope note:** This plan was frozen before the scope of `v0.18.0` was reduced, and its text is kept as it was, with one exception: in `K12`, here and in `clopper_pearson.py`, 0.19.2 replaced the name of the Windows computer by a description. Only `K10`, `K12`, `K13` and the blocking `native-differential` job from `K9` apply to `v0.18.0`. What the other gates and the outcome and cut lists describe is not in this release.
 
 Pre-registered corpora, labelling protocol, statistical bounds calculator, and locked critical mutation fixture for `goodfence v0.18.0`, frozen on baseline `3f9ead0` (`v0.17.0`) before any `v0.18.0` detector runs.
 
@@ -60,7 +60,7 @@ Bounds below are exact one-sided 95% Clopper–Pearson upper limits computed by 
 | `K9` | Parity | `0` divergences in `facts/2` and findings across all corpora and generated cases; cold/warm/disabled-cache identical; `native-differential` blocking, green on 5 consecutive `main` runs, and red on the planted mismatch. | — | Blocker. |
 | `K10` | Latency vs immutable `v0.17.0` | Native warm `check` p95 `Δ <= +35 ms` on `goodfence` and `voxel-engine`; `<= +5 ms` when no test/gate file changed; Python p95 `Δ <= +120 ms`; ledger update `<= 10 ms` p95; clean-check fast path adds one `stat`. | — | Optimise or flag off. |
 | `K11` | Custody | Candidate-only ack row ignored in every channel; 4-document pin validates unchanged when `acks.toml` is absent; ledger, salt, and session state pass private-file failpoints on Linux (incl. UPG), macOS, and Windows; `v0.17` binary reading a `v0.18` session file does not block indefinitely. | — | Blocker for the affected feature. |
-| `K12` | GF0171 (Windows) | `T0–T5` pass; `0` spurious failures on hosted Windows and in `10,000` trials on `stadia-win`; `T4` still expires. | `0.030%` (`0/10000`) | GF0171 stays open; release not blocked. |
+| `K12` | GF0171 (Windows) | `T0–T5` pass; `0` spurious failures on hosted Windows and in `10,000` trials on a Windows 11 Pro workstation; `T4` still expires. | `0.030%` (`0/10000`) | GF0171 stays open; release not blocked. |
 | `K13` | Option B (`review` ablation) | Pack golden digests and exit `3` preserved; forbidden-import test passes (`urllib.parse` allowed); both `export/INVENTORY.txt` sections updated. | — | `04b` held; `04a` stays. |
 | `K14` | *(retired)* | Line-packing moved to `v0.18.1`; kill bar re-registered there. | — | — |
 | `K15` | Dogfood (`voxel-engine`, 14 days on RC) | Hook-channel fix rate `>= 60%` of closed episodes; expired `<= 25%`; running `goodfence`'s own test suite with metrics enabled leaves `ledger.json` and `closed.json` byte-identical. | reported | `impact` v2 reverts to counts + channel split. |

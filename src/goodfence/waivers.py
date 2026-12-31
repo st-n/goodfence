@@ -9,7 +9,7 @@ from typing import Any
 
 from goodfence.agent.prepush_refs import load_toml
 from goodfence.layer_config import LAYER_ALL_RULE_IDS, LAYER_RULE_INTEGRITY, LAYER_RULE_STALE, parse_layer_waivers
-from goodfence.model import Finding, LayerKey, LayerRule
+from goodfence.model import Finding, LayerKey, LayerRule, utc_today
 
 WAIVERS_REL = ".goodfence/waivers.toml"
 
@@ -221,7 +221,7 @@ def apply_waivers_tracked(
     exact = {}
     if layer_rules and any(w.rule in LAYER_ALL_RULE_IDS for w in active_waivers):
         coverage, errors = parse_layer_waivers(layer_rules, layer_edges, active_waivers)
-        today = as_of or datetime.date.today()
+        today = as_of or utc_today()
         if not errors:
             exact = {
                 (active_waivers[pos].rule, key.canonical_json()): active_waivers[pos]

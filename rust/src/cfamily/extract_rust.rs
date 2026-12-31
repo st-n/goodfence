@@ -219,8 +219,7 @@ pub(crate) fn extract_rust_functions(toks: &[Tok], src: &str) -> Vec<RawFunc> {
                     *cnt += 1;
                     let sym = if *cnt > 1 { format!("{base}#{cnt}") } else { base };
                     let stmts: Vec<StmtFact> = split_rust_stmts(body, src)
-                        .into_iter()
-                        .map(|seg| statement_fact(&seg, FamilyKind::Rust, src))
+                        .map(|seg| statement_fact(seg, FamilyKind::Rust, src))
                         .collect();
                     out.push(RawFunc { symbol: sym, line: toks[i].line, body_tokens: body.len() as u32, stmts });
                     i = cc + 1;
@@ -605,6 +604,9 @@ struct Scope<'a> {
 /// `stringify!` can be a macro of the project.
 pub(crate) fn matcher_tokens(toks: &[Tok], ends: &[isize], src: &str) -> Vec<bool> {
     let mut quoted = vec![false; toks.len()];
+    if !src.contains("macro_rules") {
+        return quoted;
+    }
     let mut called_until = 0;
     for (i, &end) in ends.iter().enumerate() {
         if end < 0 || quoted[i] || i < called_until {
@@ -649,6 +651,9 @@ fn quote_matchers(
 fn macro_regions(toks: &[Tok], ends: &[isize], src: &str) -> (Vec<bool>, Vec<bool>) {
     let mut quoted = vec![false; toks.len()];
     let mut expanded = vec![false; toks.len()];
+    if !src.contains("stringify") && !src.contains("macro_rules") {
+        return (quoted, expanded);
+    }
     let is_renamed = toks.windows(2).any(|pair| rust_ident(pair[0], src) == "stringify" && pair[1].raw(src) != "!");
     for (i, &end) in ends.iter().enumerate() {
         if end < 0 || quoted[i] {
@@ -667,6 +672,9 @@ fn macro_regions(toks: &[Tok], ends: &[isize], src: &str) -> (Vec<bool>, Vec<boo
 /// The tokens that say nothing to the layer rules: also the arguments of a `stringify!` that is a macro of the file.
 fn hidden_from_layers(toks: &[Tok], ends: &[isize], quoted: &[bool], src: &str) -> Vec<bool> {
     let mut hidden = quoted.to_vec();
+    if !src.contains("stringify") {
+        return hidden;
+    }
     for (i, call) in toks.windows(3).enumerate() {
         if ends[i + 2] >= 0 && call[1].raw(src) == "!" && rust_ident(call[0], src) == "stringify" {
             hidden[i + 2..=ends[i + 2] as usize].fill(true);

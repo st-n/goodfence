@@ -166,10 +166,11 @@ fn normalize_text(raw: &[u8], family: FamilyKind) -> Result<(String, &'static st
         let norm = if had_cr { s.replace("\r\n", "\n").replace('\r', "\n") } else { s.to_owned() };
         return Ok((norm, mode));
     }
-    let valid_utf8 = std::str::from_utf8(raw).is_ok();
+    let decoded = std::str::from_utf8(raw);
+    let valid_utf8 = decoded.is_ok();
     let had_bom = raw.starts_with(b"\xEF\xBB\xBF");
     let had_cr = raw.contains(&b'\r');
-    let text = String::from_utf8_lossy(raw);
+    let text = decoded.map_or_else(|_| String::from_utf8_lossy(raw), std::borrow::Cow::Borrowed);
     let mode = if valid_utf8 && !had_bom && !had_cr {
         "utf8-lf"
     } else if valid_utf8 {
@@ -196,6 +197,13 @@ pub fn extract_cfamily(src: &PaddedSource<'_>) -> FenceResult<FileFacts> {
 }
 
 pub(crate) fn extract_bound(src: &PaddedSource<'_>) -> FenceResult<FileFacts> {
+    extract_with_rust_tokens(src, |_, _| {})
+}
+
+pub(crate) fn extract_with_rust_tokens(
+    src: &PaddedSource<'_>,
+    inspect: impl FnOnce(&[Tok], &str),
+) -> FenceResult<FileFacts> {
     let Some(family) = family_of(src.dialect) else {
         return Err(FenceError::new(
             ErrorKind::UnsupportedOnPlatform,
@@ -227,7 +235,16 @@ pub(crate) fn extract_bound(src: &PaddedSource<'_>) -> FenceResult<FileFacts> {
         });
     }
 
-    let skips = scan_skips(src.data, src.dialect);
+    // Rust skips require an ignore identifier, even inside cfg_attr or as r#ignore.
+    // The reader also reports bare carriage returns independently of attributes.
+    let skips = if family == FamilyKind::Rust
+        && !src.data.contains(&b'\r')
+        && memchr::memmem::find(src.data, b"ignore").is_none()
+    {
+        Vec::new()
+    } else {
+        scan_skips(src.data, src.dialect)
+    };
 
     let (norm_str, decode_mode) = match normalize_text(src.data, family) {
         Ok(v) => v,
@@ -299,6 +316,7 @@ pub(crate) fn extract_bound(src: &PaddedSource<'_>) -> FenceResult<FileFacts> {
         FamilyKind::Rust => {
             let all_toks = lex_rust(&padded);
             let code: Vec<Tok> = all_toks.into_iter().filter(|t| t.kind != TokKind::Comment).collect();
+            inspect(&code, text);
             let prod = if is_test { Vec::new() } else { rust_production_tokens(&code, text) };
             token_count = prod.len() as u32;
             raw_funcs = extract_rust_functions(&prod, text);

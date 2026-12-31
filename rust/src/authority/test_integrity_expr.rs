@@ -249,20 +249,47 @@ fn step_depth(raw: &str, depth: usize) -> usize {
     }
 }
 
-pub(super) fn strip_outer_parens<'b, 'a>(mut s: &'b [TView<'a>]) -> &'b [TView<'a>] {
-    while s.len() >= 2 && s[0].raw == "(" && s[s.len() - 1].raw == ")" {
-        let mut depth = 0usize;
-        let mut wraps = true;
-        for t in &s[..s.len() - 1] {
-            depth = step_depth(t.raw, depth);
-            if depth == 0 {
-                wraps = false;
-                break;
-            }
-        }
-        if wraps { s = &s[1..s.len() - 1]; } else { break; }
+#[cfg(test)]
+thread_local! {
+    static PAREN_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn paren_token<'a>(t: &TView<'a>) -> &'a str {
+    #[cfg(test)]
+    PAREN_READS.with(|reads| reads.set(reads.get() + 1));
+    t.raw
+}
+
+pub(super) fn strip_outer_parens<'b, 'a>(s: &'b [TView<'a>]) -> &'b [TView<'a>] {
+    let mut middle = s;
+    while let [first, inner @ .., last] = middle
+        && paren_token(first) == "("
+        && paren_token(last) == ")"
+    {
+        middle = inner;
     }
-    s
+    let pairs = (s.len() - middle.len()) / 2;
+    if pairs == 0 {
+        return s;
+    }
+
+    // A layer encloses the expression only if the depth never falls below it
+    // in the middle. For example, the middle of ((a)+(b)) dips to one.
+    let mut depth = pairs;
+    let mut layers = pairs;
+    for token in middle {
+        depth = step_depth(paren_token(token), depth);
+        if depth == 0 {
+            return s;
+        }
+        layers = layers.min(depth);
+    }
+    // Extra closes would reach zero before the final token. Extra opens are
+    // tolerated because we only test for an early close.
+    if depth < pairs {
+        return s;
+    }
+    &s[layers..s.len() - layers]
 }
 
 fn has_top_op(toks: &[TView<'_>], ops: &[&str], track_angles: bool) -> bool {
@@ -1029,4 +1056,44 @@ pub(super) fn filter_cfamily_code(
     let src = pt.as_str();
     let ends = bracket_closes(code.iter().map(|t| t.raw(src)));
     (code, ends)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nested_rust_assertions_take_linear_token_reads() {
+        let reads = [500, 2000, 8000].map(|depth| {
+            let arg = format!("{}x{}", "(".repeat(depth), ")".repeat(depth));
+            let src = format!("#[test] fn t(){{ assert!(x == 1); assert!({arg}); }}");
+            PAREN_READS.set(0);
+            let facts = crate::authority::test_integrity::analyze_bytes("tests/test_f.rs", src.as_bytes(), LangDialect::Rust);
+            assert_eq!(facts.assert_calls, 2);
+            assert!(facts.gutted.is_empty());
+            PAREN_READS.get()
+        });
+        assert!(reads[0] >= 1000 && reads.windows(2).all(|w| w[1] <= 4 * w[0]), "{reads:?}");
+    }
+
+    #[test]
+    fn only_pairs_enclosing_the_whole_expression_are_removed() {
+        for (expr, expected) in [
+            ("()", ""),
+            ("(((a)+(b)))", "(a)+(b)"),
+            ("([a]{b})", "[a]{b}"),
+            ("((a]x(b))", "(a]x(b)"),
+            ("((x)))", "((x)))"),
+            ("(((x))", "(x"),
+        ] {
+            let tokens: Vec<_> = expr.as_bytes().chunks(1).map(|byte| TView {
+                raw: std::str::from_utf8(byte).unwrap(),
+                is_ident: false,
+                is_lit: false,
+                indent: None,
+            }).collect();
+            let actual: String = strip_outer_parens(&tokens).iter().map(|t| t.raw).collect();
+            assert_eq!(actual, expected, "{expr}");
+        }
+    }
 }

@@ -443,7 +443,8 @@ def test_l43_l68_l70_l87_l88_quiescence_security_and_limits(tmp_path: Path, monk
     assert e_err.value.reason == "git-limit"
 
     # Also verify LeaseSession catches subprocess timeout as goodfence-lease-invalid(timeout)
-    with LeaseSession(str(repo), str(lease_p), deadline=time.monotonic() - 1.0) as expired:
+    monkeypatch.setattr(lease_git, "LEASE_DEADLINE_SECONDS", -1.0)
+    with LeaseSession(str(repo), str(lease_p)) as expired:
         assert expired.invalid_reason == "timeout"
         assert [i.actual for i in check_lease(expired).issues] == ["timeout"]
     assert lease_git.MAX_CONCURRENT_GIT == 4

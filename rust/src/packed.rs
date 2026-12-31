@@ -46,11 +46,13 @@ impl Tokens {
 
 impl<T: AsRef<str>> FromIterator<T> for Tokens {
     fn from_iter<I: IntoIterator<Item = T>>(tokens: I) -> Self {
-        let mut bytes = Vec::new();
+        // Most normalized tokens are one-byte placeholders or operators.
+        let tokens = tokens.into_iter();
+        let mut bytes = Vec::with_capacity(tokens.size_hint().0 * (LENGTH + 1));
         for token in tokens {
             let token = token.as_ref();
-            bytes.extend((token.len() as u32).to_le_bytes());
-            bytes.extend(token.as_bytes());
+            bytes.extend_from_slice(&(token.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(token.as_bytes());
         }
         Self(bytes.into())
     }

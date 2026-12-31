@@ -360,12 +360,15 @@ def _workflow_is_ci_triggered(doc: YamlNode) -> bool:
     if on_node is None or on_node.kind == "null":
         return False
     if on_node.kind == "scalar":
-        triggers = [t] if (t := on_node.scalar.strip().lower()) else []
+        triggers = [on_node.scalar.strip()]
     elif on_node.kind == "seq":
-        triggers = [t for it in on_node.items if it.kind == "scalar" and (t := it.scalar.strip().lower())]
+        triggers = [it.scalar.strip() for it in on_node.items if it.kind == "scalar"]
     else:
-        triggers = [t for k, _, _ in on_node.entries if (t := k.strip().lower())]
-    return bool(triggers) and not all(t in _MANUAL_ONLY_TRIGGERS for t in triggers)
+        triggers = [k.strip() for k, _, _ in on_node.entries]
+    # GitHub knows no event with a capital letter, and it refuses the whole file for a name that it does not know.
+    if any("A" <= c <= "Z" for t in triggers for c in t):
+        return False
+    return any(t and t not in _MANUAL_ONLY_TRIGGERS for t in triggers)
 
 
 def _check_uses(node: YamlNode, limits: list[ParseLimit]) -> None:

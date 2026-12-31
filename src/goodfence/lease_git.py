@@ -609,14 +609,13 @@ def _capture_worktree(exe: str, admin: RepoAdmin, flags: list[str], drv_env: dic
             if not defer_oid:
                 raise
             idx_err = exc
+    base_oid = base_spec
     outs = _run_git_batch(specs, deadline, while_waiting=_overlap)
     if defer_oid:
         base_oid, width = _parse_oid_rev_parse(*outs[3], admin, "oid", base_spec)
         _need(width // 2 == guess_len, "invalid-base", "inconsistent base OID width")
         if idx_err is not None:
             raise idx_err
-    else:
-        base_oid = base_spec
     staged = _decode_diff(*outs[2])
     tracked = _decode_diff(*outs[1], raw_numstat=True)
     _need(outs[0][0] == 0, "git-failure", "Git untracked listing failed")
@@ -636,21 +635,21 @@ class LeaseSession:
 
     __slots__ = (
         "toplevel", "lease", "base_oid", "invalid_reason", "invalid_detail", "output", "comparison",
-        "_admin", "_nongit_root", "_lease_fd", "_lease_meta", "_git_ctx", "_deadline", "_closed",
+        "_admin", "_nongit_root", "_lease_fd", "_lease_meta", "_git_ctx", "_deadline", "_time_left", "_closed",
     )
 
     def __init__(self, repo: str | os.PathLike[str], lease_path: str | os.PathLike[str], *,
-                 output_path: str | os.PathLike[str] | None = None, deadline: float | None = None,
-                 defer_resolve: bool = False) -> None:
+                 output_path: str | os.PathLike[str] | None = None, defer_resolve: bool = False) -> None:
         self.toplevel = self.lease = self.base_oid = self.invalid_reason = self.output = self.comparison = None
         self.invalid_detail, self._admin, self._nongit_root, self._lease_meta, self._git_ctx = "", None, None, None, None
         self._lease_fd, self._closed = -1, False
-        self._deadline = (time.monotonic() + LEASE_DEADLINE_SECONDS) if deadline is None else deadline
+        self._deadline = time.monotonic() + LEASE_DEADLINE_SECONDS
         try:
             self._initialize(os.fspath(repo), lease_path, output_path, defer_resolve=defer_resolve)
         except BaseException:
             self.close()
             raise
+        self._time_left = self._deadline - time.monotonic()
 
     def _boundaries(self):
         if self._admin is not None:
@@ -760,6 +759,7 @@ def check_lease(session: LeaseSession, *, expected_base: str | None = None,
     if not (session.lease and session._admin and session._git_ctx):
         return invalid_lease_result("invalid-base", "lease session is incomplete")
     exe, flags, drv_env, excludes, amb_sigs, width = session._git_ctx
+    session._deadline = time.monotonic() + session._time_left  # What the caller did since it opened the session is not lease work.
     try:
         if session.base_oid is None and (candidate_tree is not None or expected_base is not None or comparison is not None):
             session.base_oid, width = _resolve_base_and_identity(exe, session._admin, flags, session.lease.base, session._deadline)
@@ -856,7 +856,6 @@ def _format_lease_output(result: LeaseResult, *, as_json: bool) -> str:
 
 def run_lease_check(argv: list[str]) -> int:
     """Standalone `goodfence lease-check` entrypoint (§3.1, §5.5)."""
-    deadline = time.monotonic() + LEASE_DEADLINE_SECONDS
     try:
         lease_path, root_path, as_json, show_help = _parse_lease_args(argv)
     except ValueError as exc:
@@ -866,7 +865,7 @@ def run_lease_check(argv: list[str]) -> int:
         if show_help:
             sys.stdout.write(_USAGE)
             return 0
-        with LeaseSession(os.getcwd() if root_path is None else root_path, lease_path or "", deadline=deadline, defer_resolve=True) as session:
+        with LeaseSession(os.getcwd() if root_path is None else root_path, lease_path or "", defer_resolve=True) as session:
             result = check_lease(session)
         sys.stdout.write(_format_lease_output(result, as_json=as_json))
         return 1 if result.issues else 0

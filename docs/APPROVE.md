@@ -36,7 +36,7 @@ For an owner's comment, the workflow puts a second mark named `goodfence` on the
 
 ## Set it up
 
-Approval by pull request comment requires `schema = 2` and an `owners` list on the target branch. If you are upgrading from 0.18.0, [update goodfence everywhere](../README.md#update) and run `goodfence migrate --write` first.
+Approval by pull request comment requires `schema = 2` and an `owners` list on the target branch. If your policy has `schema = 1`, [update goodfence everywhere](../README.md#update) and run `goodfence migrate --write` first.
 
 1. Name the owners by their GitHub logins at the top of `.goodfence/config.toml`, before the first table.
 

@@ -5,9 +5,15 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
 import json
 from types import MappingProxyType
 from typing import NamedTuple, Protocol
+
+
+def utc_today() -> date:
+    """The day on which a waiver is judged. It is the same on every machine and in the native program."""
+    return datetime.now(timezone.utc).date()
 
 
 @dataclass(frozen=True, slots=True)

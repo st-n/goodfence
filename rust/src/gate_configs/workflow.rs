@@ -542,35 +542,17 @@ fn workflow_is_ci_triggered(doc: &YamlNode) -> bool {
     let Some(on_node) = doc.get("on") else {
         return false;
     };
-    let mut triggers: Vec<String> = Vec::new();
-    match &on_node.kind {
-        YamlKind::Scalar { value, .. } => {
-            let t = value.py_trim().to_ascii_lowercase();
-            if !t.is_empty() {
-                triggers.push(t);
-            }
-        }
-        YamlKind::Seq(items) => {
-            for it in items {
-                if let Some(v) = it.as_str() {
-                    let t = v.py_trim().to_ascii_lowercase();
-                    if !t.is_empty() {
-                        triggers.push(t);
-                    }
-                }
-            }
-        }
-        YamlKind::Map(entries) => {
-            for (k, _, _) in entries {
-                let t = k.py_trim().to_ascii_lowercase();
-                if !t.is_empty() {
-                    triggers.push(t);
-                }
-            }
-        }
+    let triggers: Vec<&str> = match &on_node.kind {
+        YamlKind::Scalar { value, .. } => vec![value.py_trim()],
+        YamlKind::Seq(items) => items.iter().filter_map(YamlNode::as_str).map(PyText::py_trim).collect(),
+        YamlKind::Map(entries) => entries.iter().map(|(key, _, _)| key.py_trim()).collect(),
         YamlKind::Null => return false,
+    };
+    // GitHub knows no event with a capital letter, and it refuses the whole file for a name that it does not know.
+    if triggers.iter().any(|t| t.contains(|c: char| c.is_ascii_uppercase())) {
+        return false;
     }
-    !triggers.is_empty() && !triggers.iter().all(|t| MANUAL_ONLY_TRIGGERS.contains(&t.as_str()))
+    triggers.iter().any(|t| !t.is_empty() && !MANUAL_ONLY_TRIGGERS.contains(t))
 }
 
 pub(super) struct WorkflowStep {

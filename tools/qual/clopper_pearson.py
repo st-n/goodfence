@@ -24,7 +24,7 @@ KILLBAR_LIMITS: tuple[tuple[str, int, int, str], ...] = (
     ("K7_fp", 2, 400, "CI reach mixed-change FP commits (<= 2 / >= 400)"),
     ("K7_miss", 1, 60, "CI reach seeded narrowing misses (<= 1 / 60)"),
     ("K8", 2, 200, "Shadow-file policy-mixed FP commits per filename (<= 2 / >= 200)"),
-    ("K12", 0, 10000, "GF0171 stadia-win spurious failures (0 / 10000)"),
+    ("K12", 0, 10000, "GF0171 Windows workstation spurious failures (0 / 10000)"),
 )
 
 _FPMIN = 1e-300

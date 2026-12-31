@@ -73,18 +73,22 @@ impl Checked {
 }
 
 pub(super) fn extract(source: &PaddedSource<'_>) -> FenceResult<FileFacts> {
+    let mut tests = None;
     let mut f = if source.dialect == D::Python2 {
         let mut py = crate::python::extract_python_v2(source)?;
         crate::python::active::bind_python(source.data, &mut py);
         py
     } else {
-        crate::cfamily::extract::extract_bound(source)?
+        crate::cfamily::extract::extract_with_rust_tokens(source, |code, text| {
+            // A lone CR, for example, is normalized differently by the two readers.
+            if text.as_bytes() == source.data && !source.raw_path.ends_with("/Cargo.toml") && source.raw_path != "Cargo.toml" {
+                tests = Some(authority::test_integrity_scan::rust_tests(code, text));
+            }
+        })?
     };
-    f.test_integrity = crate::authority::test_integrity::analyze_bytes(
-        source.raw_path,
-        source.data,
-        source.dialect,
-    );
+    f.test_integrity = tests.unwrap_or_else(|| {
+        authority::test_integrity::analyze_bytes(source.raw_path, source.data, source.dialect)
+    });
     Ok(f)
 }
 pub(super) fn workers(count: Option<usize>) -> FenceResult<rayon::ThreadPool> {
@@ -1287,6 +1291,27 @@ pub(crate) fn dispatch_with_cache_policy(argv: &[String], no_cache: bool) -> Fen
         return Ok(0);
     }
     Err(invalid("expected check or facts --jsonl"))
+}
+
+#[test]
+fn rust_extraction_agrees_with_the_independent_skip_and_test_readers() {
+    let path = "tests/attributes.rs";
+    for raw in [
+        b"#[tokio::test] fn t() { assert!(x); }".as_slice(),
+        b"#[test] #[cfg_attr(test, r#ignore)] fn t() { assert!(x); }",
+        b"macro_rules! m { (#[ignore] fn example()) => {} }",
+        b"fn f() { r#stringify!(#[test] fn t() { assert!(true); }); }",
+        b"// comment\r#[test] fn t() { assert!(true); }",
+        b"#[test]\r\nfn t() { assert!(x); }",
+        b"// \xff\n#[test] fn t() { assert!(x); }",
+    ] {
+        let mut buf = raw.to_vec();
+        let source = PaddedSource::from_vec(path, D::Rust, FileRole::Test, &mut buf);
+        let facts = extract(&source).unwrap();
+        assert_eq!(facts.test_integrity, authority::test_integrity::analyze_bytes(path, raw, D::Rust));
+        let skips = crate::cfamily::brace_replay::scan_skips(raw, D::Rust);
+        assert_eq!(facts.directives, skips);
+    }
 }
 
 #[cfg(test)]

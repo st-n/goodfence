@@ -18,13 +18,16 @@ const SIGMA: [[usize; 16]; 10] = [
     [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
 ];
 
+#[inline(always)]
 fn mix(v: &mut [u32; 16], [a, b, c, d]: [usize; 4], x: u32, y: u32) {
-    for (m, r, s) in [(x, 16, 12), (y, 8, 7)] {
-        v[a] = v[a].wrapping_add(v[b]).wrapping_add(m);
-        v[d] = (v[d] ^ v[a]).rotate_right(r);
-        v[c] = v[c].wrapping_add(v[d]);
-        v[b] = (v[b] ^ v[c]).rotate_right(s);
-    }
+    v[a] = v[a].wrapping_add(v[b]).wrapping_add(x);
+    v[d] = (v[d] ^ v[a]).rotate_right(16);
+    v[c] = v[c].wrapping_add(v[d]);
+    v[b] = (v[b] ^ v[c]).rotate_right(12);
+    v[a] = v[a].wrapping_add(v[b]).wrapping_add(y);
+    v[d] = (v[d] ^ v[a]).rotate_right(8);
+    v[c] = v[c].wrapping_add(v[d]);
+    v[b] = (v[b] ^ v[c]).rotate_right(7);
 }
 
 /// The digest of `N` bytes, at most 32.
@@ -45,13 +48,19 @@ pub(crate) fn blake2s<const N: usize>(input: &[u8]) -> [u8; N] {
         if end == input.len() {
             v[14] = !v[14];
         }
-        let words = block.as_chunks::<4>().0;
-        for order in SIGMA {
-            for i in 0..8 {
-                let lanes = std::array::from_fn(|j| j * 4 + (i + j * (i / 4)) % 4);
-                let word = |k: usize| u32::from_le_bytes(words[order[k]]);
-                mix(&mut v, lanes, word(i * 2), word(i * 2 + 1));
-            }
+        let words: [u32; 16] = std::array::from_fn(|i| u32::from_le_bytes(block.as_chunks::<4>().0[i]));
+        for order in &SIGMA {
+            // The four columns and then the four diagonals of RFC 7693 §3.3.
+            // Fixed indices let the compiler keep the lanes in registers.
+            let word = |k: usize| words[order[k]];
+            mix(&mut v, [0, 4, 8, 12], word(0), word(1));
+            mix(&mut v, [1, 5, 9, 13], word(2), word(3));
+            mix(&mut v, [2, 6, 10, 14], word(4), word(5));
+            mix(&mut v, [3, 7, 11, 15], word(6), word(7));
+            mix(&mut v, [0, 5, 10, 15], word(8), word(9));
+            mix(&mut v, [1, 6, 11, 12], word(10), word(11));
+            mix(&mut v, [2, 7, 8, 13], word(12), word(13));
+            mix(&mut v, [3, 4, 9, 14], word(14), word(15));
         }
         for i in 0..8 {
             h[i] ^= v[i] ^ v[i + 8];
@@ -59,5 +68,21 @@ pub(crate) fn blake2s<const N: usize>(input: &[u8]) -> [u8; N] {
         if end == input.len() {
             return std::array::from_fn(|i| h[i / 4].to_le_bytes()[i % 4]);
         }
+    }
+}
+
+#[test]
+fn family_and_statement_digests_at_block_boundaries() {
+    // hashlib.blake2s(bytes(range(n)), digest_size=4 or 8).hexdigest()
+    let input: Vec<u8> = (0..129).collect();
+    for (len, family, statement) in [
+        (0, 0x36e9d246, 0xef2a8b78dd80da9c),
+        (64, 0x7f39702a, 0xcca16c7e0ba1553d),
+        (65, 0x08ccf82a, 0x21f7eb3a445c8e92),
+        (128, 0xbe020488, 0x48f021896f099170),
+        (129, 0x0380107f, 0x82c3c37215bb205a),
+    ] {
+        assert_eq!(u32::from_be_bytes(blake2s(&input[..len])), family);
+        assert_eq!(u64::from_be_bytes(blake2s(&input[..len])), statement);
     }
 }
