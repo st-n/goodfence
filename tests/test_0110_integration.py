@@ -10,11 +10,12 @@ from pathlib import Path
 import stat
 import subprocess
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
 
-from goodfence import cli, cli_full, policy, policy_changes, sarif
+from goodfence import cli, cli_full, lease_git, policy, policy_changes, sarif
 from goodfence.agent import hook, safeio
 from goodfence.baseline import BASELINE_REL, WAIVERS_REL, format_baseline_toml
 from goodfence.config import CONFIG_REL, format_config
@@ -135,6 +136,31 @@ def test_x16_bootstrap_suppresses_success_notice_on_lease_failure(tmp_path):
     assert out.fatal_error is None
     assert any(f.rule == "goodfence-lease-out-of-scope" for f in out.findings)
     assert not any(n.startswith("[BOOTSTRAP]") for n in out.notices)
+
+
+@pytest.mark.parametrize("owner,slow,expected", [
+    pytest.param(policy, "compute_prospective_merge_tree", "goodfence-lease-out-of-scope", id="merge-of-the-policy-check"),
+    pytest.param(lease_git, "_spawn_child", "goodfence-lease-invalid", id="git-of-the-lease"),
+])
+def test_lease_deadline_counts_only_the_work_of_the_lease(tmp_path, monkeypatch, owner, slow, expected):
+    """On a busy machine the merge before the lease check can take longer than the lease may."""
+    repo, base = _setup_repo(tmp_path)
+    lease = _write_lease(_ext_dir(tmp_path), base, ["src/**"])
+    git_run(repo, "checkout", "-b", "outside")
+    (repo / "notes.txt").write_text("x\n", encoding="utf-8")
+    git_commit_all(repo, "a file outside the lease")
+    passed = [0.0]
+    monkeypatch.setattr(lease_git, "time", SimpleNamespace(monotonic=lambda: time.monotonic() + passed[0], sleep=time.sleep))
+    real = getattr(owner, slow)
+
+    def takes_long(*args, **kwargs):
+        passed[0] += 2 * lease_git.LEASE_DEADLINE_SECONDS
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(owner, slow, takes_long)
+    out = policy.evaluate_policy_check(repo, None, target_ref="main", ci_mode=True, as_of=TODAY, lease_path=str(lease))
+    assert out.fatal_error is None
+    assert {f.rule for f in out.findings if f.rule in LEASE_RULES} == {expected}
 
 
 def test_x17_x18_x19_early_returns_preserve_independent_findings(tmp_path):
