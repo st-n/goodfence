@@ -618,14 +618,22 @@ def test_a_system_without_a_program_gets_a_sentence_and_no_older_engine(tmp_path
 
 def test_the_packages_describe_themselves_and_hold_no_engine(tmp_path, make_release):
     *built, source = _build(tmp_path, make_release)
-    readme = (REPO_ROOT / "README.md").read_bytes()
+    readme, tagged = (REPO_ROOT / "README.md").read_text(encoding="utf-8"), f"](https://github.com/st-n/goodfence/blob/v{VERSION}/"
+
+    def describes(metadata):
+        """The README word for word, but each link to a file of the repository leads to that file at the tag."""
+        text = metadata.decode().split("\n\n", 1)[1]
+        links = re.findall(r"\]\(([^)\s]+)\)", text)
+        assert f"{tagged}docs/HOOKS.md)" in text and all(link.startswith(("https://", "#")) for link in links), links
+        return text.replace(tagged, "](") == readme
+
     for wheel in built:
         with zipfile.ZipFile(wheel) as zf:
             assert [n for n in zf.namelist() if n.endswith(".py")] == ["goodfence.py"]
-            assert zf.read(f"goodfence-{VERSION}.dist-info/METADATA").endswith(readme)
+            assert describes(zf.read(f"goodfence-{VERSION}.dist-info/METADATA"))
     with tarfile.open(source) as archive:
         packed = {m.name.partition("/")[2]: archive.extractfile(m).read() for m in archive if m.isfile()}
-    assert set(packed) == {"LICENSE", "PKG-INFO", "no_program.py", "pyproject.toml"} and packed["PKG-INFO"].endswith(readme)
+    assert set(packed) == {"LICENSE", "PKG-INFO", "no_program.py", "pyproject.toml"} and describes(packed["PKG-INFO"])
 
 
 # The way of the files through release.yml: each job starts in an empty folder and gets only what its downloads name.

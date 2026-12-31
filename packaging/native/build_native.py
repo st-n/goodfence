@@ -447,15 +447,22 @@ def _format_wheel_record(entries: dict[str, bytes], record_path: str) -> bytes:
     return buf.getvalue().encode("utf-8")
 
 
+def package_description(version: str, readme: str) -> str:
+    """The README for PyPI, where a link to a file of the repository leads nowhere: it names the file at the tag instead."""
+    parts = re.split(r"(^```.*?^```$)", readme, flags=re.M | re.S)  # code stands at the odd places and stays as it is
+    parts[::2] = [re.sub(r"(?<=\]\()(?![a-z][a-z0-9+.-]*:|[#/])(?=[^)\s])", f"https://github.com/st-n/goodfence/blob/v{version}/", part) for part in parts[::2]]
+    return "".join(parts)
+
+
 def package_metadata(version: str, license_files: Sequence[str]) -> bytes:
     """Return the core metadata that PyPI shows, from pyproject.toml and the README."""
-    root = TEMPLATE_DIR.parents[1]
+    root, version = TEMPLATE_DIR.parents[1], cargo_version_to_pep440(version)
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    lines = ["Metadata-Version: 2.4", "Name: goodfence", f"Version: {cargo_version_to_pep440(version)}", f"Summary: {project['description']}",
+    lines = ["Metadata-Version: 2.4", "Name: goodfence", f"Version: {version}", f"Summary: {project['description']}",
              *(f"Project-URL: {name}, {url}" for name, url in project["urls"].items()), f"License-Expression: {project['license']}",
              *(f"License-File: {name}" for name in license_files), f"Keywords: {','.join(project['keywords'])}",
              *(f"Classifier: {name}" for name in project["classifiers"]), f"Requires-Python: {project['requires-python']}",
-             "Description-Content-Type: text/markdown", "", (root / "README.md").read_text(encoding="utf-8")]
+             "Description-Content-Type: text/markdown", "", package_description(version, (root / "README.md").read_text(encoding="utf-8"))]
     return "\n".join(lines).encode("utf-8")
 
 
