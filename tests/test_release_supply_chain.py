@@ -56,6 +56,10 @@ WRITE_GRANTS = {("release.yml", "sign-windows", "id-token"),
                 ("release.yml", "publish-release", "contents"), ("release.yml", "publish-pypi", "id-token"),
                 *(( name, job, "id-token") for name, job in SCOREBOARD.items())}
 TAG_PUSH = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
+# Jobs that hold a credential also ask who started this attempt: a rerun by anybody but the owner skips them. Until the
+# workflow says so, the old form passes too, but only if none of these jobs has the new one.
+OWNER_ONLY = "github.triggering_actor" in (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
+OWNER_PUSH = TAG_PUSH + (" && github.triggering_actor == github.repository_owner" if OWNER_ONLY else "")
 BUILD_GUARD = ("${{ !cancelled() && (github.event_name == 'workflow_dispatch' || "
                "needs.verify-tag.result == 'success') }}")
 RELEASE_GUARDS = {
@@ -63,16 +67,16 @@ RELEASE_GUARDS = {
     "ci": ("github.event_name == 'push' && github.ref_type == 'tag'", "verify-tag"),
     "build": (BUILD_GUARD, "verify-tag"),
     **{job: (BUILD_GUARD, "verify-tag") for job in NATIVE_BUILDS},
-    "sign-windows": (TAG_PUSH, "[build-native-win-x64, ci]"),
+    "sign-windows": (OWNER_PUSH, "[build-native-win-x64, ci]"),
     "package-win-zip": (TAG_PUSH, "sign-windows"),
     "verify-native": (TAG_PUSH, "[build-native-linux-x64, build-native-linux-arm64, build-native-macos-arm64, package-win-zip]"),
-    "attest": (TAG_PUSH, "[build, ci, build-native-linux-x64, build-native-linux-arm64, build-native-macos-arm64, package-win-zip, verify-native]"),
-    "publish-release": (TAG_PUSH, "[attest, verify-native]"),
-    "publish-pypi": (TAG_PUSH, "[publish-release]"),
+    "attest": (OWNER_PUSH, "[build, ci, build-native-linux-x64, build-native-linux-arm64, build-native-macos-arm64, package-win-zip, verify-native]"),
+    "publish-release": (OWNER_PUSH, "[attest, verify-native]"),
+    "publish-pypi": (OWNER_PUSH, "[publish-release]"),
 }
 if NATIVE_PACKAGES:
     RELEASE_PERMISSIONS["try-packages"] = {"contents": "read"}
-    RELEASE_GUARDS |= {"try-packages": (TAG_PUSH, "verify-native"), "attest": (TAG_PUSH, RELEASE_GUARDS["attest"][1][:-1] + ", try-packages]")}
+    RELEASE_GUARDS |= {"try-packages": (TAG_PUSH, "verify-native"), "attest": (OWNER_PUSH, RELEASE_GUARDS["attest"][1][:-1] + ", try-packages]")}
 # D3: only the Windows signing job runs in the `release` environment; PyPI publishing has its own `pypi` environment.
 RELEASE_ENV_JOBS = {"sign-windows"}
 PYPI_ENVIRONMENT = {"name": "pypi", "url": "https://pypi.org/p/goodfence"}
@@ -256,7 +260,7 @@ def _lint_ci(doc: dict) -> list[str]:
 
 
 def _texts() -> dict[str, str]:
-    return {p.name: p.read_text(encoding="utf-8") for p in sorted(WORKFLOWS.glob("*.yml"))}
+    return {p.name: p.read_text(encoding="utf-8") for p in sorted(WORKFLOWS.iterdir()) if p.suffix in (".yml", ".yaml")}
 
 
 def _step(name: str, job: str, title: str) -> dict:
@@ -371,9 +375,9 @@ NEGATIVE_CONTROLS = {
     "contents-write-on-sign-windows": ("release.yml", "      contents: read\n      id-token: write\n    steps:\n      - name: Download unsigned",
                                        "      contents: write\n      id-token: write\n    steps:\n      - name: Download unsigned",
                                        "sign-windows: permission contents: write"),
-    "dispatch-reaches-attest": ("release.yml", f"    needs: {ATTEST_NEEDS}\n    if: {TAG_PUSH}",
+    "dispatch-reaches-attest": ("release.yml", f"    needs: {ATTEST_NEEDS}\n    if: {OWNER_PUSH}",
                                 f"    needs: {ATTEST_NEEDS}\n    if: startsWith(github.ref, 'refs/tags/v')", "attest: if/needs"),
-    "dispatch-reaches-sign-windows": ("release.yml", f"    needs: [build-native-win-x64, ci]\n    if: {TAG_PUSH}",
+    "dispatch-reaches-sign-windows": ("release.yml", f"    needs: [build-native-win-x64, ci]\n    if: {OWNER_PUSH}",
                                       "    needs: [build-native-win-x64, ci]\n    if: startsWith(github.ref, 'refs/tags/v')", "sign-windows: if/needs"),
     "checkout-in-sign-windows": ("release.yml", "      id-token: write\n    steps:\n      - name: Download unsigned",
                                  "      id-token: write\n    steps:\n      - name: Checkout\n        uses: " + CHECKOUT
@@ -421,6 +425,9 @@ NEGATIVE_CONTROLS = {
     "write-all-in-scoreboard": ("scoreboard.yml", "\npermissions: {}\n", "\npermissions: write-all\n", "top-level permissions"),
     "attest-without-verified-programs": ("release.yml", "package-win-zip, verify-native", "package-win-zip", "attest: if/needs"),
     "duplicate-permissions-key": ("release.yml", BUILD_PERMS, BUILD_PERMS + "    permissions: write-all\n", "duplicate key"),
+    **{f"any-actor-reaches-{job}": ("release.yml", f"    needs: {RELEASE_GUARDS[job][1]}\n    if: {OWNER_PUSH}\n",
+                                    f"    needs: {RELEASE_GUARDS[job][1]}\n    if: {TAG_PUSH}\n", f"{job}: if/needs")
+       for job in ("sign-windows", "attest", "publish-release", "publish-pypi") if OWNER_ONLY},
     "write-all-in-ci": ("ci.yml", "permissions:\n  contents: read\n", "permissions: write-all\n", "top-level permissions"),
 }
 
