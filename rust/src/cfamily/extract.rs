@@ -166,10 +166,11 @@ fn normalize_text(raw: &[u8], family: FamilyKind) -> Result<(String, &'static st
         let norm = if had_cr { s.replace("\r\n", "\n").replace('\r', "\n") } else { s.to_owned() };
         return Ok((norm, mode));
     }
-    let valid_utf8 = std::str::from_utf8(raw).is_ok();
+    let decoded = std::str::from_utf8(raw);
+    let valid_utf8 = decoded.is_ok();
     let had_bom = raw.starts_with(b"\xEF\xBB\xBF");
     let had_cr = raw.contains(&b'\r');
-    let text = String::from_utf8_lossy(raw);
+    let text = decoded.map_or_else(|_| String::from_utf8_lossy(raw), std::borrow::Cow::Borrowed);
     let mode = if valid_utf8 && !had_bom && !had_cr {
         "utf8-lf"
     } else if valid_utf8 {
