@@ -474,7 +474,8 @@ pub(crate) fn in_tree(ctx: Ctx<'_>, sources: &Sources, offsets: &Offsets) -> Fen
             }
         }
         let sites = offsets.get(p);
-        let shared = !native && !rules.is_empty();
+        // Cargo needs source offsets only for Rust layer references, never for the module graph.
+        let shared = if f.dialect == D::Rust { rust_layers } else { !native && !rules.is_empty() };
         let src = if sites.is_none() && shared && !f.imports.is_empty() {
             String::from_utf8_lossy(sources.get(p).map_or(&[], Vec::as_slice))
                 .replace("\r\n", "\n")
