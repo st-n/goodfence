@@ -2,6 +2,28 @@
 
 All notable changes to `goodfence` are documented in this file.
 
+## [0.19.2] - 2026-12-31
+
+This release repairs one fault in the program and two in the Python engine, makes the check cheaper and renews the documentation. The Python engine is only in the source repository. No package or program of 0.19 contains it.
+
+### Fixed
+
+- **Workflows:** an event name with a capital letter, such as `on: Push`, starts nothing at GitHub. Both engines counted it as a trigger. If required commands run only in such a workflow, `goodfence-ci-required-missing` now fires.
+- **Python engine only, waivers:** a waiver ends with the day in UTC, as in the program. Before, the two disagreed for some hours on its last day.
+- **Python engine only, leases:** the time limit of two seconds counts only the work on the lease. On a busy computer, a change outside the lease was reported as `goodfence-lease-invalid`.
+
+### Faster
+
+- **`check --ci` needs about a fifth fewer processor instructions than 0.19.1.** This was measured on the repository of goodfence, on Linux with two threads. There, 0.19.1 had needed about a quarter more than 0.18.0, and this wins most of it back. These speed changes alter no finding.
+- **Rust tests with deeply nested parentheses** no longer take time that grows with the square of the depth.
+
+### Changed
+
+- **The README is shorter and describes what goodfence does today.** It begins with `goodfence init`, which writes nothing, and stops before the first check of the local trial, because a person has to accept its policy. Homebrew is no longer named as a way to install: its package is still an old version. The downloads without a package manager are now in the [security policy](SECURITY.md#download-the-program-without-a-package-manager).
+- **Agent instruction files.** The README shows how `protected_globs` keeps edits to `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` in pull requests of their own.
+- **Threat model.** It now says what happens at a [symbolic link](docs/THREAT_MODEL.md#host-custody), and names a miss: a change that loosens the file behind a linked `clippy.toml` or `tsconfig.json` passes with a warning.
+- **Benchmarks.** The [report](docs/BENCHMARK.md) begins with what a check costs in 0.19. The two sides of its noise rows were swapped; that is corrected. Pages and result files describe two of our computers in general words. No measured number changed.
+
 ## [0.19.1] - 2026-12-30
 
 *(First published `0.19.x` release; supersedes the unpublished `v0.19.0` tag after macOS CI timing and sharding fixes.)*
@@ -294,7 +316,7 @@ Three commands keep their name and do something else:
 - TypeScript analysis preserves runtime loads after parenthesized return types and assertion predicates. Worktree checks also reduce repeated directory opens and diff-skip analysis.
 - The scanner recognizes C++20 imports after conditional macro calls and reports incomplete declarations that cross mutually exclusive branches. It also reports ambiguous multiline comments and raw strings in `#warning`, `#error` and `#pragma mark`. The v0.9.0 wheel passed 4,062 tests on each CPython version from 3.11 through 3.14. Separate `clang -std=c++20 -c -MMD` regressions check module imports and includes that trigger `-Wunicode-whitespace`.
 - With the final v0.9.0 scanner (`15b6f1440315`), the Clang 21.1.8 oracle completed 2,040/2,254 contexts across 64/66 repositories. It recorded 0 missed active preprocessor sites and 0 wrong owners among eligible comparisons. The archive lacks a count of eligible ownership comparisons.
-- On the configured Django, Vue and Ruff trees, warm local checks were 3.87×–5.93× faster than v0.8.0 on the same AMD Ryzen AI MAX+ 395. Cold `--ci` times fell by 15.3%–56.0%. See the [benchmark report](docs/BENCHMARK.md) for wheel hashes, scopes and output comparisons.
+- On the configured Django, Vue and Ruff trees, warm local checks were 3.87×–5.93× faster than v0.8.0 on the same 16-core / 32-thread Linux x86_64 workstation. Cold `--ci` times fell by 15.3%–56.0%. See the [benchmark report](docs/BENCHMARK.md) for wheel hashes, scopes and output comparisons.
 
 ## [0.8.0]
 

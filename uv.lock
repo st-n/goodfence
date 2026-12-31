@@ -22,7 +22,7 @@ wheels = [
 
 [[package]]
 name = "goodfence"
-version = "0.19.1"
+version = "0.19.2"
 source = { editable = "." }
 
 [package.dev-dependencies]

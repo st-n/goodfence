@@ -98,7 +98,10 @@ def test_readme_quickstart(scenario, tmp_path, monkeypatch):
     blocks = re.findall(rf"^```bash gf:run={scenario}\n(.*?)^```$", readme, re.M | re.S)
     target = ["--target", "origin/main"]
     if scenario == "trial":
-        assert blocks == ["goodfence attach . --target origin/main\ngoodfence check --target origin/main\n"]
+        # Two blocks, so that nobody pastes past the step between them, which only a person at a terminal can do.
+        assert blocks == ["goodfence attach . --target origin/main\n", "goodfence check --target origin/main\n"]
+        between = readme.split(blocks[0], 1)[1].split("```bash gf:run=trial\n", 1)[0]
+        assert "**Now run `goodfence accept` at a terminal.**" in between
         assert main(["attach", ".", *target]) == 0
         assert main(["check", *target]) == 0
         assert not git_run(repo, "status", "--porcelain").stdout

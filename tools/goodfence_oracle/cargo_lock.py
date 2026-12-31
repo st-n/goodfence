@@ -25,7 +25,7 @@ from goodfence.lockfile_cargo import CargoInputError, compare_cargo_locks, key_o
 from goodfence.lockfile_config import CargoLockPolicy
 
 FIXTURES = Path(__file__).with_name("fixtures") / "cargo_lock"
-REFERENCE = Path("/home/stin/dev/voxel-engine/Cargo.lock")
+REFERENCE = ROOT.parent / "voxel-engine/Cargo.lock"  # a clone beside this one
 CARGO = ["cargo", "+1.99.1"]
 METADATA = ["metadata", "--format-version", "1", "--locked", "--offline"]
 GIT_URL = "file:///goodfence-cargo-oracle/shared"

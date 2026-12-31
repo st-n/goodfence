@@ -24,7 +24,7 @@ from . import engine_trace as trace
 
 MANIFEST = Path(__file__).with_name("engine_fixtures.json")
 MANIFEST_DIGEST = "5bc193427761bf5d7a46727cee1578d626e7a0baa34183f7cf330638fc9e941f"
-DEFAULT_CORPUS = Path("/home/stin/dev/voxel-engine/crates/backend_wgpu/shaders")
+DEFAULT_CORPUS = Path(__file__).resolve().parents[3] / "voxel-engine/crates/backend_wgpu/shaders"  # a clone beside this one
 REASONS = {"inactive-arm", "independent-seed", "ancestor-search", "conditional-arm"}
 LANGUAGES = {"wgsl", "hlsl", "gdshader", "csharp"}
 

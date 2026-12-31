@@ -1,22 +1,45 @@
 # Benchmarks
 
-The latest suite is that of v0.19.0. Earlier releases are kept in the archive at the end because their engines, hosts and workloads differ and are not directly comparable.
+The current suite measured a release candidate of 0.19.0 and was not repeated for later 0.19 releases. Evaluations of earlier versions stand in the archive at the end. Their engines, hosts and workloads differ, so do not compare the numbers.
 
-## Latest benchmark suite (v0.19.0)
+## Current suite (0.19)
+
+### What a check costs
+
+<!-- bench:speed-now -->
+Linux: AMD Ryzen 9 9950X3D 16-Core Processor, 32 processors, goodfence 0.19.0 (candidate), 11.8 MiB, SHA-256 `74552f58afd9862683037cf8eb3f12e60b032996ba11a36d671f76573a1b592c`, 2026-12-26.
+
+Windows: 6-core / 12-thread Windows 11 Pro x86_64 workstation, 12 processors, goodfence 0.19.0 (candidate), 10.1 MiB, SHA-256 `707372ed27189e3f11ff6e6ee45dc6f82919db762eb98de9d93ec2ba791a55da`, 2026-12-26. Windows Search paused.
+
+Median of 30 runs in milliseconds, in brackets the time that 95 of 100 runs stay within. Peak memory in MiB: the median peak of the largest process in each of the four usual kinds of run, and of these four the largest.
+
+| System | Project | First run | Repeated run | `--ci` | Stop hook | `--ci`, two threads, four processors | Peak memory |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Linux | goodfence | 280 (284) | 130 (132) | 212 (219) | 207 (207) | 413 (415) | 97 |
+| Linux | voxel-engine | 838 (850) | 467 (470) | 699 (704) | 575 (585) | 1,284 (1,288) | 293 |
+| Linux | home-assistant | 2,177 (2,209) | 1,478 (1,507) | 1,849 (1,870) | 2,021 (2,052) | 3,875 (3,887) | 726 |
+| Linux | generated | 1,067 (1,080) | 970 (983) | 750 (763) | 1,338 (1,350) | 976 (980) | 284 |
+| Windows | goodfence | 759 (805) | 431 (475) | 689 (771) | 733 (779) | 1,120 (1,161) | 91 |
+| Windows | voxel-engine | 2,288 (2,575) | 1,419 (1,456) | 2,101 (2,361) | 1,738 (1,777) | not measured | 312 |
+| Windows | home-assistant | 7,227 (7,333) | 5,085 (5,176) | 6,890 (7,200) | 6,388 (6,461) | not measured | 762 |
+| Windows | generated | 4,861 (5,039) | 3,977 (4,135) | 3,774 (3,848) | 4,405 (4,603) | not measured | 307 |
+
+`voxel-engine` is our game engine and not public. `generated` is a made-up project of 50,000 small Python files. No benefit for coding agents has been proven. Mac was not measured.
+<!-- bench:end -->
 
 ### How it was measured
 
 - **Programs:** 0.18.0 as shipped against 0.19.0. The new one is the release candidate, built before its version number was raised: asked for its version, that build still says 0.18.0.
 - **Projects:** Goodfence itself, our game engine (`voxel-engine`, not public), Home Assistant and a generated project of small Python files. Each was copied without its earlier history and given one change with a planted suppression that both programs have to report.
 - **Runs:** the two programs take turns. A row counts only if every run ends with the expected exit code and answer and the computer is quiet. One extra row runs the new program against itself to show the noise.
-- **Computers:** one Linux and one Windows computer, both ours. Mac was not measured.
+- **Computers:** one Linux and one Windows workstation for the speed runs, and a second Linux workstation for the comparison with other tools. All are ours. Mac was not measured.
 - **Windows search:** the Windows search service kept that computer busy, so a script paused it for the Windows run and starts it again afterwards. A run counts only on a quiet computer.
 - **Second pass:** the eight Linux rows of the Stop hook and one Windows row were measured a second time, because the test had run into Goodfence's own limit of 32 stops in a row. All other rows are from the first pass.
 - **Left out:** on Windows, the rows on four processors were measured only on Goodfence itself, to save time.
 
-The sealed result files are in [`bench/results/0.19.0/`](../bench/results/0.19.0/). They hold the answers of the programs only as counts. The measuring program is not part of this repository.
+The sealed result files are in [`bench/results/0.19.0/`](../bench/results/0.19.0/). They hold the answers of the programs only as counts. In two of them, a general description replaced the name of the processor after the run, and the file was sealed again. The field `changed` says so. No measured row was changed. To check a seal, load the file, take out `seal`, write the rest with Python's `json.dumps(rest, sort_keys=True)` and compare the SHA-256 of that text in UTF-8. The measuring program is not part of this repository.
 
-### Old and new
+### Compared with the previous release
 
 <!-- bench:speed -->
 #### Linux
@@ -64,13 +87,13 @@ Median of 30 runs. Times in milliseconds, in brackets the time that 95 of 100 ru
 | generated | `--ci` | two threads, four processors | 1,146 (1,153) | 976 (980) | -15 % | -11 % | 215 → 275 | 3 → 3; 1.3 → 1.3 | valid |
 | generated | Stop hook | default | 1,348 (1,369) | 1,338 (1,350) | -1 % | +5 % | 214 → 278 | 5 → 5; 1.0 → 1.0 | valid |
 | generated | Stop hook | four processors | 1,348 (1,367) | 1,337 (1,341) | -1 % | +6 % | 214 → 279 | 4 → 5; 1.0 → 1.0 | valid |
-| generated (noise: new against itself) | first run | default | 1,069 (1,083) | 1,070 (1,078) | +0 % | +0 % | 284 → 284 | 9 → 9; 1.4 → 1.4 | valid |
+| generated (noise: new against itself) | first run | default | 1,070 (1,078) | 1,069 (1,083) | -0 % | -0 % | 284 → 284 | 9 → 9; 1.4 → 1.4 | valid |
 
 Plus means that the new version is slower or needs more, minus that it is faster or needs less. "generated" is a made-up project of 50,000 small Python files with one short function each.
 
 #### Windows
 
-Intel64 Family 6 Model 85 Stepping 4, GenuineIntel, 12 processors, Windows 10.0.22621, 2026-12-26. Kept busy by other programs: 0.02 processors before, 0.0 after. Windows Search paused. 20 rows come from the run that began 2026-12-26 16:57 UTC, 1 was measured again, 12 were not measured.
+6-core / 12-thread Windows 11 Pro x86_64 workstation, 12 processors, Windows 10.0.22621, 2026-12-26. Kept busy by other programs: 0.02 processors before, 0.0 after. Windows Search paused. 20 rows come from the run that began 2026-12-26 16:57 UTC, 1 was measured again, 12 were not measured.
 
 | Program | Version | Size | SHA-256 |
 | --- | --- | --- | --- |
@@ -113,7 +136,7 @@ Median of 30 runs. Times in milliseconds, in brackets the time that 95 of 100 ru
 | generated | `--ci` | two threads, four processors | — | — | — | — | — | — | not measured: left out to save time |
 | generated | Stop hook | default | 4,255 (4,572) | 4,405 (4,603) | +4 % | not measured | 233 → 305 | ? → ?; 0.8 → 0.8 | valid |
 | generated | Stop hook | four processors | — | — | — | — | — | — | not measured: left out to save time |
-| generated (noise: new against itself) | first run | default | 4,910 (5,013) | 4,878 (4,962) | -1 % | not measured | 296 → 296 | ? → ?; 0.7 → 0.7 | valid |
+| generated (noise: new against itself) | first run | default | 4,878 (4,962) | 4,910 (5,013) | +1 % | not measured | 296 → 296 | ? → ?; 0.7 → 0.7 | valid |
 
 Plus means that the new version is slower or needs more, minus that it is faster or needs less. "generated" is a made-up project of 50,000 small Python files with one short function each.
 
@@ -129,7 +152,7 @@ No benefit for coding agents has been proven. The first check without a cache ca
 The project is tiny, about 50 files with fewer than 2,000 lines, so these times say little about a real one. Seven of the 15 planted faults (file size, suppressions, the cycle in Rust) are asked only of Goodfence.
 
 <!-- bench:compete -->
-AMD RYZEN AI MAX+ 395 w/ Radeon 8060S, on 16 of its 32 processors, Linux 7.0.0-56-generic, 2026-12-26. Kept busy by other programs: 0.43 processors before, 0.19 after.
+16-core / 32-thread Linux x86_64 workstation, on 16 of its 32 processors, Linux 7.0.0-56-generic, 2026-12-26. Kept busy by other programs: 0.43 processors before, 0.19 after.
 
 The makers of Goodfence made the project and planted 15 faults in it. Each tool is asked only for the faults that its settings cover. Goodfence looks at the change and compares it with the target branch, the others at the whole tree. The order says nothing about rank.
 
@@ -169,11 +192,9 @@ This historical archive groups five empirical evaluations from earlier releases 
 <!-- gf:hosts -->
 | Role | OS and kernel | CPU and filesystem | Security / power setting |
 |---|---|---|---|
-| Linux reference host | Linux `7.0.0-48-generic` (`x86_64`) | AMD RYZEN AI MAX+ 395, ext4 | `performance` governor, boost enabled, no background agents |
+| Linux reference host | Linux `7.0.0-48-generic` (`x86_64`) | 16-core / 32-thread x86_64 workstation, ext4 | `performance` governor, boost enabled, no background agents |
 | Windows host | Windows 11 Pro `22H2` (`22621.4317`, `x86_64`; registry `ProductName` reports `Windows 10 Pro`) | NTFS | Balanced plan, Windows Defender real-time protection and cloud reporting on, no exclusions |
 <!-- gf:hosts end -->
-
-*Note: `v0.14.0+` began shipping the attested `linux-x64`, `linux-arm64`, and `macos-arm64` native archives alongside the Python wheel; no separate sealed benchmark suite was published for `v0.14.x–v0.18.x`.*
 
 Both the Linux and Windows host runs passed all pre- and post-run checks with no void runs. In the `v0.13.0` suite below, Linux timings measured the source-built native Rust binary (prior to the `v0.14.0` Unix native archive shipments; no Python-wheel timings were published in `v0.13.0`). The baseline binary is an unreleased internal native build rather than a published release. Where v0.13.0 is slower than that internal baseline (local warm `check` on goodfence and the generated large repository), those numbers appear alongside the speedups; the Windows Mark-of-the-Web first launch (`--version`) has no baseline comparison and is reported on its own below.
 
@@ -334,7 +355,7 @@ Your numbers will depend on repository size, file layout, disk speed and active 
 
 *Not comparable to v0.13.0: measured the Python wheel only, before the native engine and script analyzers.*
 
-Measured on the Linux reference host (**AMD Ryzen AI MAX+ 395**, Linux `7.0.0-48-generic`, 32 logical CPUs, Git `2.53.0`) against an isolated virtual environment (`CPython 3.14.10`) with the installed v0.11.0 wheel (SHA-256 `b794c6521e8861bf78cc65d7a4287f71d338ae7569c16292211c9de8b008a983`, built with `SOURCE_DATE_EPOCH=1797193260` and `.github/release/build-constraints.txt`).
+Measured on the Linux reference host (16-core / 32-thread x86_64 workstation, Linux `7.0.0-48-generic`, 32 logical CPUs, Git `2.53.0`) against an isolated virtual environment (`CPython 3.14.10`) with the installed v0.11.0 wheel (SHA-256 `b794c6521e8861bf78cc65d7a4287f71d338ae7569c16292211c9de8b008a983`, built with `SOURCE_DATE_EPOCH=1797193260` and `.github/release/build-constraints.txt`).
 
 ### Fresh-process `goodfence lease-check` latency
 
@@ -395,7 +416,7 @@ Run with `tools/goodfence_oracle/cargo_lock.py` under `CPython 3.14.10` and `car
 
 On the configured Ruff tree, the first local check of a nine-file PR took **1.72 s** with the base cache restored. The corresponding cold CI check took **4.306 s**. CI always scans the prospective merge without reusing local results.
 
-The same-host comparison used an **AMD Ryzen AI MAX+ 395**, Linux x86_64, CPython 3.14.10 and `taskset -c 0-7,16-23` for both versions. The timed v0.9.0 wheel (SHA-256 `315f8cc02004bbf489572563cc9d022d56996e2bc0c28a4fd62e9d6960d7d48c`) contains the runtime sources at `cdab187`. The separate wheel check below covers later scanner changes.
+The same-host comparison used one 16-core / 32-thread Linux x86_64 workstation, CPython 3.14.10 and `taskset -c 0-7,16-23` for both versions. The timed v0.9.0 wheel (SHA-256 `315f8cc02004bbf489572563cc9d022d56996e2bc0c28a4fd62e9d6960d7d48c`) contains the runtime sources at `cdab187`. The separate wheel check below covers later scanner changes.
 
 ### What the PRs changed
 
@@ -500,11 +521,11 @@ Django had three hard failures for two planted changes. The clone produced one f
 
 ### Standalone polyglot fixture
 
-The same AMD Ryzen AI MAX+ 395 ran fixture `43fc1d5b7fe2`. The timed v0.9.0 wheel caught 15/15 planted cases and flagged none on the single clean control. Its warm median was **113.2 ms** over ten trials (maximum 116.5 ms), with a 120.3 ms median over three fresh copies and 36.6 MiB peak RSS. Only goodfence and `cargo-deny` ran. The other specialists were unavailable and the harness still expected v0.8.0, so this is a standalone measurement.
+The same workstation ran fixture `43fc1d5b7fe2`. The timed v0.9.0 wheel caught 15/15 planted cases and flagged none on the single clean control. Its warm median was **113.2 ms** over ten trials (maximum 116.5 ms), with a 120.3 ms median over three fresh copies and 36.6 MiB peak RSS. Only goodfence and `cargo-deny` ran. The other specialists were unavailable and the harness still expected v0.8.0, so this is a standalone measurement.
 
 ### v0.9.0 C/C++ throughput
 
-The uncached `scan_repository` benchmark used the verified wheel above (scanner SHA-256 prefix `15b6f1440315`) on the AMD Ryzen AI MAX+ 395 with `taskset -c 0-7,16-23`. Each mode had one warm-up and five measured runs in fresh CPython 3.14.10 processes. Times are medians and memory is the highest peak RSS. The harness counted physical lines before timing. Each pair contains a six-line header and a source file with two includes and either 48 or 248 four-line functions. Each function returns its integer argument plus a constant, with each brace on its own line.
+The uncached `scan_repository` benchmark used the verified wheel above (scanner SHA-256 prefix `15b6f1440315`) on the same workstation with `taskset -c 0-7,16-23`. Each mode had one warm-up and five measured runs in fresh CPython 3.14.10 processes. Times are medians and memory is the highest peak RSS. The harness counted physical lines before timing. Each pair contains a six-line header and a source file with two includes and either 48 or 248 four-line functions. Each function returns its integer argument plus a constant, with each brace on its own line.
 
 | Fixture | Structural only | Active layers | Active / structural time | Active peak RSS |
 |---|---:|---:|---:|---:|

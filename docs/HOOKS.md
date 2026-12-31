@@ -375,7 +375,7 @@ If your home folder is itself a Git repository, `hook stop` and `doctor --instal
 
 ## Windows setup
 
-Start with the [Windows download and verification steps](../README.md#windows). Create the team policy once with `goodfence.exe init`: it shows what it would do, `goodfence.exe init --apply` writes the files, and then it prints the next steps. Commit the files and merge them. Before that, the hook checks nothing and does not say so.
+[Install goodfence](../README.md#windows) first. Create the team policy once with `goodfence.exe init`: it shows what it would do, `goodfence.exe init --apply` writes the files, and then it prints the next steps. Commit the files and merge them. Before that, the hook checks nothing and does not say so.
 
 Use a private local directory; safe Unicode paths are supported. With `--shell`, choose the shell the host uses to start the hook. For example, `goodfence.exe hook stop-config --host codex --shell pwsh` prints the PowerShell 7 configuration. If a path is rejected, move the verified files to a suitable directory, confirm the executable path, and regenerate the entry. Test a Stop event before relying on it.
 
