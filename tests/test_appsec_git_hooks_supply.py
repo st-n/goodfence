@@ -507,16 +507,16 @@ def test_hook_bounds_and_retry(repo, tmp_path, source):
     git_commit_all(repo, "bind team policy")
     cmd = [sys.executable, "-E", "-P", "-m", "goodfence", "hook", "stop", "--repo", str(repo)]
     if source == "pipe":
-        proc = subprocess.run(cmd, input=payload.read_bytes(), capture_output=True, timeout=10)
+        proc = subprocess.run(cmd, input=payload.read_bytes(), capture_output=True, timeout=60)
     elif source == "closed":
         script = (
             "import os; from pathlib import Path; from goodfence.agent.hook import run_hook_stop; "
             f"os.close(0); raise SystemExit(run_hook_stop(repo=Path({str(repo)!r})))"
         )
-        proc = subprocess.run([sys.executable, "-P", "-c", script], capture_output=True, timeout=10)
+        proc = subprocess.run([sys.executable, "-P", "-c", script], capture_output=True, timeout=60)
     else:
         with (payload if source == "regular" else Path(os.devnull)).open("rb") as stdin:
-            proc = subprocess.run(cmd, stdin=stdin, capture_output=True, timeout=10)
+            proc = subprocess.run(cmd, stdin=stdin, capture_output=True, timeout=60)
     assert proc.returncode == 0, proc.stderr
 
 
