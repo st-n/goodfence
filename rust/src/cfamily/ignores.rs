@@ -581,7 +581,7 @@ impl Behind {
 /// Keeps in `own` which tokens the ignores consist of.
 fn rust_attributes(code: &[Tok], src: &str, out: &mut Vec<IgnoreFact>, own: &mut Vec<(usize, usize)>) {
     let ends = delim_ends(code, src);
-    let around = around(&ends);
+    let enclosing = std::cell::LazyCell::new(|| around(&ends));
     let quoted = matcher_tokens(code, &ends, src);
     let mut depth = 0usize;
     // The attributes of one item, whose end is the same for all of them.
@@ -592,12 +592,12 @@ fn rust_attributes(code: &[Tok], src: &str, out: &mut Vec<IgnoreFact>, own: &mut
             "}" => depth = depth.saturating_sub(1),
             _ => {}
         }
-        if quoted[i] {
+        if quoted[i] || tok.raw(src) != "#" {
             continue;
         }
         let inner = code.get(i + 1).is_some_and(|t| t.raw(src) == "!");
         let open = i + 1 + usize::from(inner);
-        if tok.raw(src) != "#" || code.get(open).is_none_or(|t| t.raw(src) != "[") {
+        if code.get(open).is_none_or(|t| t.raw(src) != "[") {
             continue;
         }
         let Ok(close) = usize::try_from(ends[open]) else { continue };
@@ -621,8 +621,8 @@ fn rust_attributes(code: &[Tok], src: &str, out: &mut Vec<IgnoreFact>, own: &mut
                 if !codes.is_empty() {
                     let over = code.get(next).map_or(item[0].line, |t| t.line);
                     // Inside of its braces it holds for all of them.
-                    let end = match around[i] {
-                        Some(open) if inner => code[ends[open] as usize].line + 1,
+                    let end = match inner.then(|| enclosing[i]).flatten() {
+                        Some(open) => code[ends[open] as usize].line + 1,
                         _ => match last {
                             Some((from, end)) if from == next => end,
                             _ => {
