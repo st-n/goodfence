@@ -607,11 +607,19 @@ fn analyze_rust(raw: &[u8]) -> TestIntegrityFacts {
     let pt = PaddedText::from_string(String::from_utf8_lossy(raw).into_owned());
     let src = pt.as_str();
     let toks: Vec<Tok> = lex_rust(&pt).into_iter().filter(|t| t.kind != TokKind::Comment && t.kind != TokKind::Eof).collect();
-    let views = to_views(&toks, src);
-    let ends = delim_ends(&toks, src);
+    rust_tests(&toks, src)
+}
+
+pub(crate) fn rust_tests(toks: &[Tok], src: &str) -> TestIntegrityFacts {
+    // Every test attribute contains this literal, including raw and qualified names.
+    if !src.contains("test") {
+        return TestIntegrityFacts::default();
+    }
+    let views = to_views(toks, src);
+    let ends = delim_ends(toks, src);
     let mut heads = Walks::default();
     let n = toks.len();
-    let quoted = quoted_tokens(&toks, &ends, src);
+    let quoted = quoted_tokens(toks, &ends, src);
     let mut acc = Acc::default();
     let (mut pending_test, mut pending_ignore, mut pending_panic, mut pending_dead_cfg, mut i) =
         (false, Skip::No, false, false, 0usize);
@@ -620,8 +628,8 @@ fn analyze_rust(raw: &[u8]) -> TestIntegrityFacts {
     // An inner attribute at the top holds for the whole file.
     let mut top = 0;
     while top + 2 < n && toks[top].raw(src) == "#" && toks[top + 1].raw(src) == "!" && toks[top + 2].raw(src) == "[" {
-        let close = match_delim(&toks, top + 2, src);
-        if is_never_cfg(safe_slice(&toks, top + 3, close), src) {
+        let close = match_delim(toks, top + 2, src);
+        if is_never_cfg(safe_slice(toks, top + 3, close), src) {
             dead_until = n;
         }
         top = close.saturating_add(1);
@@ -633,8 +641,8 @@ fn analyze_rust(raw: &[u8]) -> TestIntegrityFacts {
             continue;
         }
         if toks[i].raw(src) == "#" && i + 1 < n && toks[i + 1].raw(src) == "[" {
-            let cb = delim_close(&toks, i + 1, &ends);
-            let (t, ig, sp, dc) = rust_attr_info(safe_slice(&toks, i + 2, cb), src);
+            let cb = delim_close(toks, i + 1, &ends);
+            let (t, ig, sp, dc) = rust_attr_info(safe_slice(toks, i + 2, cb), src);
             pending_test |= t;
             pending_ignore = acc.mark(pending_ignore, ig, toks[i].line);
             pending_panic |= sp;
@@ -644,7 +652,7 @@ fn analyze_rust(raw: &[u8]) -> TestIntegrityFacts {
         }
         if pending_dead_cfg && i + 2 < n && toks[i].raw(src) == "mod" && toks[i + 2].raw(src) == "{" {
             (pending_test, pending_ignore, pending_panic, pending_dead_cfg) = (false, Skip::No, false, false);
-            dead_until = dead_until.max(delim_close(&toks, i + 2, &ends));
+            dead_until = dead_until.max(delim_close(toks, i + 2, &ends));
             i += 3;
             continue;
         }
@@ -653,7 +661,7 @@ fn analyze_rust(raw: &[u8]) -> TestIntegrityFacts {
             && matches!(canon_ident(toks[i].raw(src), LangDialect::Rust).as_ref(), "pub" | "async" | "unsafe" | "const" | "extern")
         {
             i = if toks[i].raw(src) == "pub" && i + 1 < n && toks[i + 1].raw(src) == "(" {
-                delim_close(&toks, i + 1, &ends) + 1
+                delim_close(toks, i + 1, &ends) + 1
             } else {
                 i + 1
             };
@@ -668,16 +676,16 @@ fn analyze_rust(raw: &[u8]) -> TestIntegrityFacts {
             let fn_line = toks[i].line;
             let (j, _) = heads.end(i + 2, n, |j| match toks[j].raw(src) {
                 "{" | ";" => Step::Stop,
-                "(" | "[" => Step::Next(delim_close(&toks, j, &ends) + 1),
+                "(" | "[" => Step::Next(delim_close(toks, j, &ends) + 1),
                 _ => Step::Next(j + 1),
             });
             if j < n && toks[j].raw(src) == "{" {
-                let cb = delim_close(&toks, j, &ends);
+                let cb = delim_close(toks, j, &ends);
                 let body = safe_slice(&views, j + 1, cb);
                 let inspected = if pending_dead_cfg {
                     (0, vec![make_hit(&fn_name, "dead-guard", fn_line, "#[cfg(any())]")])
                 } else {
-                    inspect_rust_body(&fn_name, fn_line, safe_slice(&toks, j + 1, cb), body, src, pending_panic)
+                    inspect_rust_body(&fn_name, fn_line, safe_slice(toks, j + 1, cb), body, src, pending_panic)
                 };
                 if i < dead_until {
                     acc.list(&fn_name, fn_line, body, &inspected, Skip::Mute);
@@ -694,7 +702,7 @@ fn analyze_rust(raw: &[u8]) -> TestIntegrityFacts {
         }
         i += 1;
     }
-    acc.name_helpers(&toks, &ends, src, |body| inspect_rust_body("", 0, body, &to_views(body, src), src, false).0);
+    acc.name_helpers(toks, &ends, src, |body| inspect_rust_body("", 0, body, &to_views(body, src), src, false).0);
     acc.finish()
 }
 

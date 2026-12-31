@@ -73,18 +73,22 @@ impl Checked {
 }
 
 pub(super) fn extract(source: &PaddedSource<'_>) -> FenceResult<FileFacts> {
+    let mut tests = None;
     let mut f = if source.dialect == D::Python2 {
         let mut py = crate::python::extract_python_v2(source)?;
         crate::python::active::bind_python(source.data, &mut py);
         py
     } else {
-        crate::cfamily::extract::extract_bound(source)?
+        crate::cfamily::extract::extract_with_rust_tokens(source, |code, text| {
+            // A lone CR, for example, is normalized differently by the two readers.
+            if text.as_bytes() == source.data && !source.raw_path.ends_with("/Cargo.toml") && source.raw_path != "Cargo.toml" {
+                tests = Some(authority::test_integrity_scan::rust_tests(code, text));
+            }
+        })?
     };
-    f.test_integrity = crate::authority::test_integrity::analyze_bytes(
-        source.raw_path,
-        source.data,
-        source.dialect,
-    );
+    f.test_integrity = tests.unwrap_or_else(|| {
+        authority::test_integrity::analyze_bytes(source.raw_path, source.data, source.dialect)
+    });
     Ok(f)
 }
 pub(super) fn workers(count: Option<usize>) -> FenceResult<rayon::ThreadPool> {

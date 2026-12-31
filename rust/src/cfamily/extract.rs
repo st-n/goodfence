@@ -196,6 +196,13 @@ pub fn extract_cfamily(src: &PaddedSource<'_>) -> FenceResult<FileFacts> {
 }
 
 pub(crate) fn extract_bound(src: &PaddedSource<'_>) -> FenceResult<FileFacts> {
+    extract_with_rust_tokens(src, |_, _| {})
+}
+
+pub(crate) fn extract_with_rust_tokens(
+    src: &PaddedSource<'_>,
+    inspect: impl FnOnce(&[Tok], &str),
+) -> FenceResult<FileFacts> {
     let Some(family) = family_of(src.dialect) else {
         return Err(FenceError::new(
             ErrorKind::UnsupportedOnPlatform,
@@ -299,6 +306,7 @@ pub(crate) fn extract_bound(src: &PaddedSource<'_>) -> FenceResult<FileFacts> {
         FamilyKind::Rust => {
             let all_toks = lex_rust(&padded);
             let code: Vec<Tok> = all_toks.into_iter().filter(|t| t.kind != TokKind::Comment).collect();
+            inspect(&code, text);
             let prod = if is_test { Vec::new() } else { rust_production_tokens(&code, text) };
             token_count = prod.len() as u32;
             raw_funcs = extract_rust_functions(&prod, text);
