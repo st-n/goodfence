@@ -491,6 +491,17 @@ def test_a_report_in_an_xml_version_that_does_not_exist(tmp_path, shared_native_
     assert all("goodfence-test-unexecuted" in r[1] for r in runs if r[0]), runs
 
 
+@pytest.mark.parametrize("on,found", [
+    ("push", []), ("[workflow_dispatch, push]", []), ("Push", ["goodfence-ci-required-missing"]),
+    ("[push, Pull_Request]", ["goodfence-ci-required-missing"]), ("{Pull_Request: {branches: [main]}}", ["goodfence-ci-required-missing"]),
+    ("Workflow_Dispatch", ["goodfence-ci-required-missing"]),
+])
+def test_both_take_an_event_only_in_the_case_that_github_knows(tmp_path, shared_native_cli, on, found):
+    workflow = f"on: {on}\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pytest\n"
+    policy_repo(tmp_path / "repo", 'schema = 1\n[ci]\nrequired_commands = ["pytest"]\n', {".github/workflows/ci.yml": workflow})
+    assert verdicts(shared_native_cli, tmp_path / "repo") == (int(bool(found)), found)
+
+
 @pytest.mark.parametrize("zone", ["UTC0", "EAST-24", "WEST24"], ids=["utc", "local-tomorrow", "local-yesterday"])
 @pytest.mark.parametrize("left,found", [(0, []), (-1, ["goodfence-waiver-expired"])], ids=["last-day", "day-after"])
 def test_both_end_a_waiver_with_the_day_in_utc(tmp_path, monkeypatch, shared_native_cli, zone, left, found):

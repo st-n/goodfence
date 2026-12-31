@@ -44,6 +44,10 @@ jobs:
 """
 
 
+# GitHub refuses the whole file for the name of an event that it does not know, and it compares the case.
+WRONG_CASE_EVENTS = ("Push", "[Pull_Request]", "[push, PULL_REQUEST]", "\n  Push:\n    branches: [main]", "Workflow_Dispatch")
+
+
 def _rules(findings: list[Finding]) -> set[str]:
     return {f.rule for f in findings}
 
@@ -290,6 +294,7 @@ def test_negative_controls_self_dogfood_and_required(tmp_path: Path) -> None:
         "on: [push]\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pytest --version\n",
         "on: [push]\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pytest --collect-only\n",
         "on: [workflow_dispatch]\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pytest\n",
+        *(f"on: {on}\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pytest\n" for on in WRONG_CASE_EVENTS),
     ):
         f_fake, _ = evaluate_gate_configs({}, {".github/workflows/ci.yml": fake_wf.encode()}, set(), GoodfenceConfig(ci=CiConfig(required_commands=("pytest",))))
         assert [(x.rule, x.symbol) for x in f_fake] == [(RULE_REQUIRED, "ci-required:pytest")], fake_wf
