@@ -235,7 +235,16 @@ pub(crate) fn extract_with_rust_tokens(
         });
     }
 
-    let skips = scan_skips(src.data, src.dialect);
+    // Rust skips require an ignore identifier, even inside cfg_attr or as r#ignore.
+    // The reader also reports bare carriage returns independently of attributes.
+    let skips = if family == FamilyKind::Rust
+        && !src.data.contains(&b'\r')
+        && memchr::memmem::find(src.data, b"ignore").is_none()
+    {
+        Vec::new()
+    } else {
+        scan_skips(src.data, src.dialect)
+    };
 
     let (norm_str, decode_mode) = match normalize_text(src.data, family) {
         Ok(v) => v,

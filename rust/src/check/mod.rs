@@ -1293,6 +1293,27 @@ pub(crate) fn dispatch_with_cache_policy(argv: &[String], no_cache: bool) -> Fen
     Err(invalid("expected check or facts --jsonl"))
 }
 
+#[test]
+fn rust_extraction_agrees_with_the_independent_skip_and_test_readers() {
+    let path = "tests/attributes.rs";
+    for raw in [
+        b"#[tokio::test] fn t() { assert!(x); }".as_slice(),
+        b"#[test] #[cfg_attr(test, r#ignore)] fn t() { assert!(x); }",
+        b"macro_rules! m { (#[ignore] fn example()) => {} }",
+        b"fn f() { r#stringify!(#[test] fn t() { assert!(true); }); }",
+        b"// comment\r#[test] fn t() { assert!(true); }",
+        b"#[test]\r\nfn t() { assert!(x); }",
+        b"// \xff\n#[test] fn t() { assert!(x); }",
+    ] {
+        let mut buf = raw.to_vec();
+        let source = PaddedSource::from_vec(path, D::Rust, FileRole::Test, &mut buf);
+        let facts = extract(&source).unwrap();
+        assert_eq!(facts.test_integrity, authority::test_integrity::analyze_bytes(path, raw, D::Rust));
+        let skips = crate::cfamily::brace_replay::scan_skips(raw, D::Rust);
+        assert_eq!(facts.directives, skips);
+    }
+}
+
 #[cfg(test)]
 #[path = "../../../tests/ng/C/native.rs"]
 mod native;
