@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import datetime as dt
 import importlib.metadata
 import importlib.resources
 from pathlib import Path
@@ -19,6 +18,7 @@ from goodfence.git_io import (
     read_git_file, resolve_commit, resolve_merge_base, resolve_target_ref, run_git, shallow_status,
 )
 from goodfence.sarif import safe_display_text
+from goodfence.layer_config import utc_today
 from goodfence.ratchet import load_and_check_waivers
 
 
@@ -136,7 +136,7 @@ def run_doctor(
                 if wav_path.is_file():
                     active, w_findings = load_and_check_waivers(
                         wav_path.read_text(encoding="utf-8"),
-                        as_of=dt.date.today(),
+                        as_of=utc_today(),
                     )
                     expired = [f for f in w_findings if f.rule == "goodfence-waiver-expired"]
                     if expired:

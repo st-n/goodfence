@@ -44,6 +44,7 @@ from goodfence.layer_config import (
     is_layer_path,
     layer_finding_rule,
     parse_layer_waivers,
+    utc_today,
 )
 from goodfence.layer_match import (
     ENGINE_LANGS, EngineBudget, EngineContext, _could_match_below, _cpp_results, _engine_results,
@@ -718,7 +719,7 @@ def evaluate_layers(
         ))
     if errors:
         coverage.clear()
-    today = date.fromisoformat(as_of) if as_of is not None else date.today()
+    today = date.fromisoformat(as_of) if as_of is not None else utc_today()
     allowed = set()
     for key, (wid, expiry, index) in sorted(coverage.items()):
         anchor = f"{index}\x00{wid}"

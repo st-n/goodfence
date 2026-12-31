@@ -26,7 +26,7 @@ from goodfence.git_records import Comparison
 from goodfence.langs._unity_index import role_losses, unity_index
 from goodfence.langs.python import track_python_tokenization
 from goodfence.langs.registry import LANG_REGISTRY, scan_files, scan_repository
-from goodfence.layer_config import LAYER_RULE_INTEGRITY, compact_json, derived_protected_globs
+from goodfence.layer_config import LAYER_RULE_INTEGRITY, compact_json, derived_protected_globs, utc_today
 from goodfence.layers import LayerInputReadError, LayerSnapshot, engine_context
 from goodfence.lockfile_config import CargoLockPolicy
 from goodfence.model import (
@@ -395,7 +395,7 @@ def evaluate_commit(repo: Path, base: str, candidate: str, pinned: PolicyBundle 
     """Run CI on immutable, already planned trees in a private object view."""
     state = FeatureState(enforce_junit=False)
     result = _evaluate_ci(
-        repo=repo, cli_langs=None, target_ref=base, today=datetime.date.today(),
+        repo=repo, cli_langs=None, target_ref=base, today=utc_today(),
         apply_rename_map=True, state=state, candidate_tree=candidate, pinned=pinned, policy_loader=loader,
     )
     return _finalize_outcome(result, state)
@@ -411,7 +411,7 @@ def evaluate_policy_check(
     apply_rename_map: bool = True, lease_path: str | None = None, lease_session: Any = None, junit_path: str | None = None,
 ) -> PolicyCheckOutcome:
     """Executes full Policy Authority v2 evaluation for both `--ci` and local/team CLI checks."""
-    today = as_of or datetime.date.today()
+    today = as_of or utc_today()
     if not repo.exists() or not repo.is_dir():
         return _fatal("repository root does not exist or is not a directory")
     repo, state, sess_err = open_feature_state(repo, lease_path, lease_session)

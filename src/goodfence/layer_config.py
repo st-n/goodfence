@@ -6,7 +6,7 @@ import json
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import date
+from datetime import date, datetime, timezone
 
 from goodfence.config_values import (
     CONFIG_REL, SchemaError, CppLayerConfig, CppSearch, SHADER_LANGS, SCRIPT_LANGS, matches_any_glob, toml_str,
@@ -411,6 +411,11 @@ def _bundle_key_error(key: LayerKey, rules: Mapping[str, LayerRule]) -> str | No
     if (key.kind == "path" and not rule.to_globs) or (key.kind == "external" and not rule.to_external):
         return f"destination kind {key.kind!r} is incompatible with rule {key.rule!r}"
     return None
+
+
+def utc_today() -> date:
+    """The day on which a waiver is judged. It is the same on every machine and in the native program."""
+    return datetime.now(timezone.utc).date()
 
 
 def parse_layer_waivers(

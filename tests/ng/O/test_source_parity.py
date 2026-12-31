@@ -2,6 +2,7 @@
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+import datetime
 from difflib import SequenceMatcher
 import json
 import os
@@ -16,7 +17,7 @@ import pytest
 
 from goodfence.clones import detect_clones
 from goodfence.langs.registry import scan_files
-from tests._kit import both, edge_differences, git_init_and_commit, git_run, policy_repo
+from tests._kit import both, edge_differences, git_init_and_commit, git_run, policy_repo, verdicts
 from tests.ng.F.cfamily_cases import EDGE_CONFIG, EDGE_TEXTS, random_edge_cases
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -488,3 +489,21 @@ def test_a_report_in_an_xml_version_that_does_not_exist(tmp_path, shared_native_
     runs = both(shared_native_cli, tmp_path / "repo", "check", "--target", "main", "--json", "--root", ".", "--junit", "j.xml")
     assert [r[0] for r in runs] == [old, 1], runs
     assert all("goodfence-test-unexecuted" in r[1] for r in runs if r[0]), runs
+
+
+@pytest.mark.parametrize("zone", ["UTC0", "EAST-24", "WEST24"], ids=["utc", "local-tomorrow", "local-yesterday"])
+@pytest.mark.parametrize("left,found", [(0, []), (-1, ["goodfence-waiver-expired"])], ids=["last-day", "day-after"])
+def test_both_end_a_waiver_with_the_day_in_utc(tmp_path, monkeypatch, shared_native_cli, zone, left, found):
+    """The zones are a whole day away, so the local date is another one at every hour."""
+    monkeypatch.setenv("TZ", zone)
+
+    def seen(name):
+        today = datetime.datetime.now(datetime.timezone.utc).date()
+        ends = today + datetime.timedelta(days=left)
+        waiver = f'[[waiver]]\nid = "w"\nrule = "goodfence-clone-new"\nreason = "r"\nexpires = "{ends}"\n'
+        policy_repo(tmp_path / name, "schema = 1\n", {".goodfence/waivers.toml": waiver})
+        result = verdicts(shared_native_cli, tmp_path / name)
+        return result if today == datetime.datetime.now(datetime.timezone.utc).date() else None
+
+    # Midnight in UTC can pass during one run, but not during two.
+    assert (seen("repo") or seen("again")) == (int(bool(found)), found)
