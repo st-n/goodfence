@@ -96,36 +96,27 @@ pub(crate) fn split_brace_stmts(body: &[Tok], lang: FamilyKind, split_on_newline
         .collect()
 }
 
-pub(crate) fn split_rust_stmts(body: &[Tok], src: &str) -> Vec<Vec<Tok>> {
-    let mut segs: Vec<Vec<Tok>> = Vec::new();
-    let mut cur: Vec<Tok> = Vec::new();
-    let mut pd: usize = 0;
-    let mut bstack: Vec<usize> = Vec::new();
-    for &tok in body {
-        let r = tok.raw(src);
-        cur.push(tok);
-        match r {
-            "(" | "[" => pd += 1,
-            ")" | "]" => pd = pd.saturating_sub(1),
+pub(crate) fn split_rust_stmts<'a>(body: &'a [Tok], src: &'a str) -> impl Iterator<Item = &'a [Tok]> {
+    let mut depth = 0usize;
+    let mut stack = Vec::new();
+    body.split_inclusive(move |tok| {
+        match tok.raw(src) {
+            "(" | "[" => depth += 1,
+            ")" | "]" => depth = depth.saturating_sub(1),
             "{" => {
-                bstack.push(pd);
-                pd = 0;
-                segs.push(std::mem::take(&mut cur));
+                stack.push(depth);
+                depth = 0;
+                return true;
             }
             "}" => {
-                pd = bstack.pop().unwrap_or(0);
-                segs.push(std::mem::take(&mut cur));
+                depth = stack.pop().unwrap_or(0);
+                return true;
             }
-            ";" if pd == 0 => {
-                segs.push(std::mem::take(&mut cur));
-            }
+            ";" => return depth == 0,
             _ => {}
         }
-    }
-    if !cur.is_empty() {
-        segs.push(cur);
-    }
-    segs.into_iter()
+        false
+    })
         .filter(|seg| {
             seg.len() >= 6
                 && !is_decl_kw(FamilyKind::Rust, seg[0].raw(src))
@@ -134,7 +125,6 @@ pub(crate) fn split_rust_stmts(body: &[Tok], src: &str) -> Vec<Vec<Tok>> {
                     && (!is_ctrl_kw(FamilyKind::Rust, seg[0].raw(src))
                         || seg.iter().any(|t| t.raw(src) == "fn")))
         })
-        .collect()
 }
 
 #[inline]

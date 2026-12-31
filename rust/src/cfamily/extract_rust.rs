@@ -219,8 +219,7 @@ pub(crate) fn extract_rust_functions(toks: &[Tok], src: &str) -> Vec<RawFunc> {
                     *cnt += 1;
                     let sym = if *cnt > 1 { format!("{base}#{cnt}") } else { base };
                     let stmts: Vec<StmtFact> = split_rust_stmts(body, src)
-                        .into_iter()
-                        .map(|seg| statement_fact(&seg, FamilyKind::Rust, src))
+                        .map(|seg| statement_fact(seg, FamilyKind::Rust, src))
                         .collect();
                     out.push(RawFunc { symbol: sym, line: toks[i].line, body_tokens: body.len() as u32, stmts });
                     i = cc + 1;
