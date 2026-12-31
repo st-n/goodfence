@@ -44,7 +44,6 @@ from goodfence.layer_config import (
     is_layer_path,
     layer_finding_rule,
     parse_layer_waivers,
-    utc_today,
 )
 from goodfence.layer_match import (
     ENGINE_LANGS, EngineBudget, EngineContext, _could_match_below, _cpp_results, _engine_results,
@@ -53,7 +52,7 @@ from goodfence.layer_match import (
 )
 from goodfence.model import (
     Finding, LayerCandidate, LayerEdgeRecord, LayerInputError, LayerKey, LayerMeasurement,
-    LayerRef, LayerRule, LayerRuleReport, LayerSink, LayerSite, Roles,
+    LayerRef, LayerRule, LayerRuleReport, LayerSink, LayerSite, Roles, utc_today,
 )
 
 MAX_MANIFEST_BYTES = 1024**2

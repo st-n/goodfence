@@ -26,11 +26,11 @@ from goodfence.git_records import Comparison
 from goodfence.langs._unity_index import role_losses, unity_index
 from goodfence.langs.python import track_python_tokenization
 from goodfence.langs.registry import LANG_REGISTRY, scan_files, scan_repository
-from goodfence.layer_config import LAYER_RULE_INTEGRITY, compact_json, derived_protected_globs, utc_today
+from goodfence.layer_config import LAYER_RULE_INTEGRITY, compact_json, derived_protected_globs
 from goodfence.layers import LayerInputReadError, LayerSnapshot, engine_context
 from goodfence.lockfile_config import CargoLockPolicy
 from goodfence.model import (
-    Finding, LayerKey, ScanSnapshot, UnityIndex, _dedupe_findings as _dedupe_findings,
+    Finding, LayerKey, ScanSnapshot, UnityIndex, _dedupe_findings as _dedupe_findings, utc_today,
 )
 from goodfence.policy_changes import (
     CargoPlan as CargoPlan,

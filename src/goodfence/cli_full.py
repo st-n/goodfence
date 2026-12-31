@@ -50,9 +50,9 @@ from goodfence.git_io import (
 )
 from goodfence.layer_config import (
     LAYER_ALL_RULE_IDS, format_layer_edges, parse_layer_waivers,
-    utc_today, validate_layer_bundle,
+    validate_layer_bundle,
 )
-from goodfence.model import LayerKey, ScanSnapshot
+from goodfence.model import LayerKey, ScanSnapshot, utc_today
 from goodfence.policy import (
     evaluate_policy_check,
     load_policy_from_worktree,
@@ -512,7 +512,8 @@ def cmd_report(repo: Path, cli_langs: str | None, *, as_json: bool = False, laye
             _verify_policy_snapshot(repo, pins)
             edges = _layer_edges(bundle)
             waived, _ = parse_layer_waivers(cfg.layer_rules, edges, bundle.waivers_raw)
-            active = {key for key, (_, expiry, _) in waived.items() if expiry >= utc_today()}
+            today = utc_today()
+            active = {key for key, (_, expiry, _) in waived.items() if expiry >= today}
             layers = _layer_report(snap.layers, edges, active)
     return _emit_report(snap, families, cycles, bundle.detector, as_json=as_json, layers=layers)
 

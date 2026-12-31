@@ -639,12 +639,11 @@ class LeaseSession:
     )
 
     def __init__(self, repo: str | os.PathLike[str], lease_path: str | os.PathLike[str], *,
-                 output_path: str | os.PathLike[str] | None = None, deadline: float | None = None,
-                 defer_resolve: bool = False) -> None:
+                 output_path: str | os.PathLike[str] | None = None, defer_resolve: bool = False) -> None:
         self.toplevel = self.lease = self.base_oid = self.invalid_reason = self.output = self.comparison = None
         self.invalid_detail, self._admin, self._nongit_root, self._lease_meta, self._git_ctx = "", None, None, None, None
         self._lease_fd, self._closed = -1, False
-        self._deadline = (time.monotonic() + LEASE_DEADLINE_SECONDS) if deadline is None else deadline
+        self._deadline = time.monotonic() + LEASE_DEADLINE_SECONDS
         try:
             self._initialize(os.fspath(repo), lease_path, output_path, defer_resolve=defer_resolve)
         except BaseException:

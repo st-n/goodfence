@@ -8,8 +8,8 @@ import datetime
 from typing import Any
 
 from goodfence.agent.prepush_refs import load_toml
-from goodfence.layer_config import LAYER_ALL_RULE_IDS, LAYER_RULE_INTEGRITY, LAYER_RULE_STALE, parse_layer_waivers, utc_today
-from goodfence.model import Finding, LayerKey, LayerRule
+from goodfence.layer_config import LAYER_ALL_RULE_IDS, LAYER_RULE_INTEGRITY, LAYER_RULE_STALE, parse_layer_waivers
+from goodfence.model import Finding, LayerKey, LayerRule, utc_today
 
 WAIVERS_REL = ".goodfence/waivers.toml"
 

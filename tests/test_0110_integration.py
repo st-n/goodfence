@@ -138,11 +138,13 @@ def test_x16_bootstrap_suppresses_success_notice_on_lease_failure(tmp_path):
     assert not any(n.startswith("[BOOTSTRAP]") for n in out.notices)
 
 
-@pytest.mark.parametrize("owner,slow,expected", [
-    pytest.param(policy, "compute_prospective_merge_tree", "goodfence-lease-out-of-scope", id="merge-of-the-policy-check"),
-    pytest.param(lease_git, "_spawn_child", "goodfence-lease-invalid", id="git-of-the-lease"),
+@pytest.mark.parametrize("owner,slow,only,expected", [
+    pytest.param(policy, "compute_prospective_merge_tree", (), "goodfence-lease-out-of-scope", id="merge-of-the-policy-check"),
+    pytest.param(lease_git, "_spawn_child", ("rev-parse",), "goodfence-lease-invalid", id="opening-the-session"),
+    pytest.param(lease_git, "_spawn_child", ("ls-tree",), "goodfence-lease-invalid", id="checking-the-lease"),
+    pytest.param(lease_git, "_spawn_child", ("rev-parse", "ls-tree"), "goodfence-lease-invalid", id="both-together"),
 ])
-def test_lease_deadline_counts_only_the_work_of_the_lease(tmp_path, monkeypatch, owner, slow, expected):
+def test_lease_deadline_counts_only_the_work_of_the_lease(tmp_path, monkeypatch, owner, slow, only, expected):
     """On a busy machine the merge before the lease check can take longer than the lease may."""
     repo, base = _setup_repo(tmp_path)
     lease = _write_lease(_ext_dir(tmp_path), base, ["src/**"])
@@ -154,7 +156,9 @@ def test_lease_deadline_counts_only_the_work_of_the_lease(tmp_path, monkeypatch,
     real = getattr(owner, slow)
 
     def takes_long(*args, **kwargs):
-        passed[0] += 2 * lease_git.LEASE_DEADLINE_SECONDS
+        if not only or set(only) & set(args[0]):
+            # Two steps that are each within the limit are over it together.
+            passed[0] += (2.4 / max(1, len(only) ** 2)) * lease_git.LEASE_DEADLINE_SECONDS
         return real(*args, **kwargs)
 
     monkeypatch.setattr(owner, slow, takes_long)

@@ -15,6 +15,7 @@ from xml.etree import ElementTree
 
 import pytest
 
+import goodfence
 from goodfence.clones import detect_clones
 from goodfence.langs.registry import scan_files
 from tests._kit import both, edge_differences, git_init_and_commit, git_run, policy_repo, verdicts
@@ -518,3 +519,10 @@ def test_both_end_a_waiver_with_the_day_in_utc(tmp_path, monkeypatch, shared_nat
 
     # Midnight in UTC can pass during one run, but not during two.
     assert (seen("repo") or seen("again")) == (int(bool(found)), found)
+
+
+def test_no_python_source_asks_for_the_local_date():
+    """`doctor`, the layer report and the layer waivers read the date too."""
+    sources = list(Path(goodfence.__file__).parent.rglob("*.py"))
+    assert len(sources) > 50
+    assert [p.name for p in sources if re.search(r"\bdate\.today\(|\bnow\(\)", p.read_text(encoding="utf-8"))] == []
