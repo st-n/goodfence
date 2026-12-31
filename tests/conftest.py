@@ -193,8 +193,9 @@ def built_dist(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
     """Build wheel+sdist once. Declared tripwire exception: the `uv build` child may fetch hatchling."""
     dist_dir = tmp_path_factory.mktemp("dist")
     env = {**os.environ, **({"UV_OFFLINE": "1"} if os.environ.get("GOODFENCE_TEST_OFFLINE") == "1" else {})}
-    subprocess.run(["uv", "build", "--out-dir", str(dist_dir)], cwd=str(Path(__file__).resolve().parent.parent),
-                   check=True, capture_output=True, text=True, env=env)
+    done = subprocess.run(["uv", "build", "--out-dir", str(dist_dir)], cwd=str(Path(__file__).resolve().parent.parent),
+                          capture_output=True, text=True, env=env)
+    assert done.returncode == 0, f"uv build ended with exit code {done.returncode}:\n{done.stderr}"
     wheels, sdists = sorted(dist_dir.glob("*.whl")), sorted(dist_dir.glob("*.tar.gz"))
     assert (len(wheels), len(sdists)) == (1, 1), f"Expected 1 wheel + 1 sdist, got {wheels + sdists}"
     return wheels[0], sdists[0]
