@@ -761,6 +761,37 @@ def _native(name: str):
     return module
 
 
+def test_every_windows_program_is_linked_by_the_same_checked_llvm_mingw():
+    """The release that the build script names, compared with its digest before it is unpacked; and the tests use the released target."""
+    native, texts = _native("build_native"), _texts()
+    triple, docs = native.RELEASE_TARGETS["win-x64"], {name: parse_workflow(texts[name]) for name in ("release.yml", "ci.yml", "trials.yml")}
+    pins = {(doc["env"]["LLVM_MINGW"].strip('"'), doc["env"]["LLVM_MINGW_SHA256"]) for doc in docs.values()}
+    assert len(pins) == 1 and next(iter(pins))[0] == native.LLVM_MINGW
+    installs = []
+    for name, job in (("release.yml", "build-native-win-x64"), ("ci.yml", "windows-native"), ("trials.yml", "native")):
+        script = _step(name, job, "Install llvm-mingw by digest")["run"].strip().split("\n")
+        installs.append(script[:7])
+        # What only this target needs stands in its step: the rows of other targets test what they tested before.
+        extra = [line for line in script[7:] if not line.startswith("#")]
+        assert extra == ([] if name == "release.yml" else [
+            'echo "CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"',
+            'echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"'])
+        assert texts[name].count("GNULLVM_RUSTFLAGS") == texts[name].count("CARGO_PROFILE_DEV_DEBUG") == (name != "release.yml")
+    assert installs[0] == installs[1] == installs[2]
+    fetch, verify, unpack, linker = installs[0][-4:]
+    assert fetch.startswith("curl --proto '=https' ") and verify == 'echo "$LLVM_MINGW_SHA256  llvm-mingw.zip" | sha256sum -c --strict -'
+    assert unpack == "7z x -y -bso0 -bsp0 llvm-mingw.zip"  # the list of the runner image names 7-Zip, and no unzip
+    variable = f"CARGO_TARGET_{triple.upper().replace('-', '_')}_LINKER"
+    assert linker == f'echo "{variable}=$(cygpath -m "$PWD/$name/bin/x86_64-w64-mingw32-clang.exe")" >> "$GITHUB_ENV"'
+    assert not any("mingw" in line for text in texts.values() for line in text.split("\n") if "PATH=" in line or "GITHUB_PATH" in line)
+    assert f"--target {triple}" in _step("release.yml", "build-native-win-x64", "Double-build reproducible Windows native binary")["run"]
+    job = docs["ci.yml"]["jobs"]["windows-native"]
+    assert {row["os"]: row["target"] for row in job["strategy"]["matrix"]["include"]} == {
+        "windows-2025": triple, "windows-latest": "x86_64-pc-windows-msvc"}
+    cargo = [line for s in job["steps"] for line in s.get("run", "").split("\n") if re.match(r"\s*cargo ", line)]
+    assert len(cargo) == 3 and all(re.search(r"--target (\"\$RUST_TARGET\"|\$env:RUST_TARGET) ", line) for line in cargo)
+
+
 def test_the_component_list_names_the_runtime_libraries_of_each_program(tmp_path, monkeypatch):
     sbom, native = _native("native_sbom"), _native("build_native")
     (tmp_path / "rust").mkdir()
