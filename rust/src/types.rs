@@ -78,6 +78,9 @@ pub enum ErrorKind {
 /// The code of the refusal of something that belongs to another user.
 pub(crate) const OTHER_OWNER: &str = "goodfence-root-owner";
 
+/// The code of a refusal by the system: this user has no right to open or to look up something.
+pub(crate) const NO_ACCESS: &str = "goodfence-io-access";
+
 #[derive(Clone, Debug)]
 pub struct FenceError {
     pub kind: ErrorKind,

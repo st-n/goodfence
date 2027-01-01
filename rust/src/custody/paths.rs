@@ -246,6 +246,12 @@ pub(crate) fn follow(path: &Path) -> std::io::Result<(PathBuf, Vec<Step>)> {
     Ok((real, steps))
 }
 
+/// What to say if missing rights end the way to `path`. The last folder that can be seen is the one that nobody may pass.
+pub(crate) fn closed_way(path: &Path, e: &std::io::Error) -> String {
+    let closed = path.ancestors().skip(1).find(|dir| dir.symlink_metadata().is_ok()).unwrap_or(path);
+    format!("goodfence may not open `{}`: {e}", closed.display())
+}
+
 /// Whether a link stands on the way, except one that the system keeps in its top folder, as macOS does with `/var`.
 pub(crate) fn has_link(path: &Path) -> bool {
     follow(path).is_ok_and(|(_, steps)| steps.iter().any(|step| step.target.is_some() && step.folder.parent().is_some()))

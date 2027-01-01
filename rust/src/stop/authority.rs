@@ -82,8 +82,14 @@ pub(crate) struct AttachedRepo {
 }
 pub(crate) enum RepoInspection { NotGitRepo, Unattached, Attached(Box<AttachedRepo>) }
 
-fn discovery_error(e: std::io::Error) -> FenceError {
-    err(ErrorKind::IoRefusal, "goodfence-discover", e.to_string())
+/// The codes of a search for the repository that could not go on. Then nobody knows whether goodfence is in use.
+const SEARCH_ENDED: [&str; 2] = ["goodfence-discover", "goodfence-discover-access"];
+
+fn discovery_error(path: &Path, e: std::io::Error) -> FenceError {
+    if cfg!(not(unix)) || e.kind() != std::io::ErrorKind::PermissionDenied {
+        return err(ErrorKind::IoRefusal, SEARCH_ENDED[0], e.to_string());
+    }
+    err(ErrorKind::IoRefusal, SEARCH_ENDED[1], custody::paths::closed_way(path, &e))
 }
 
 /// Check the supplied path and, if different, the ancestry it resolves to.
@@ -95,11 +101,11 @@ pub fn discover_git_toplevel(probe: &Path) -> FenceResult<Option<PathBuf>> {
 /// With `Owner::Trusted`, also a checkout of somebody else is found. Whoever opens it then decides about its owner.
 pub(crate) fn discover_checkout(probe: &Path, owner: Owner) -> FenceResult<Option<PathBuf>> {
     git::admin::local(probe)?;
-    let abs = std::path::absolute(probe).map_err(discovery_error)?;
+    let abs = std::path::absolute(probe).map_err(|e| discovery_error(probe, e))?;
     // A trailing slash would make lstat follow a final directory symlink.
     #[cfg(unix)]
     let abs = crate::sys::behind_system_link(abs.components().collect())?;
-    let start = if abs.symlink_metadata().map_err(discovery_error)?.is_file() {
+    let start = if abs.symlink_metadata().map_err(|e| discovery_error(&abs, e))?.is_file() {
         abs.parent().unwrap_or(&abs)
     } else {
         &abs
@@ -107,10 +113,10 @@ pub(crate) fn discover_checkout(probe: &Path, owner: Owner) -> FenceResult<Optio
     let lexical = discover_ancestors(start, owner);
     #[cfg(unix)]
     {
-        let real = start.canonicalize().map_err(discovery_error)?;
+        let real = start.canonicalize().map_err(|e| discovery_error(start, e))?;
         if real != start {
             let resolved = discover_ancestors(&real, owner)?;
-            let candidate = lexical?.map(std::fs::canonicalize).transpose().map_err(discovery_error)?;
+            let candidate = lexical?.map(std::fs::canonicalize).transpose().map_err(|e| discovery_error(start, e))?;
             if candidate != resolved {
                 return Err(err(ErrorKind::CustodyEscape, "goodfence-discover-alias", "inconsistent Git ancestry"));
             }
@@ -126,7 +132,7 @@ use crate::custody::state::is_trusted as trusted;
 
 /// The folder around this one with a policy that lies in no repository of its own: the repository is gone, or `.git` is.
 pub(super) fn orphan_policy(probe: &Path) -> FenceResult<Option<PathBuf>> {
-    let start = probe.canonicalize().map_err(discovery_error)?;
+    let start = probe.canonicalize().map_err(|e| discovery_error(probe, e))?;
     let in_git = |dir: &Path| dir.join(".git").symlink_metadata().is_ok();
     let nearest = start.ancestors().find(|dir| holds_policy(dir) || in_git(dir));
     Ok(nearest.filter(|dir| !in_git(dir)).map(Path::to_path_buf))
@@ -149,7 +155,7 @@ fn owned_repository(dir: &Path) -> FenceResult<bool> {
     let st = match marker.symlink_metadata() {
         Ok(st) => st,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(discovery_error(e)),
+        Err(e) => return Err(discovery_error(&marker, e)),
     };
     if !trusted(&st) { return Ok(false); }
     if st.is_dir() {
@@ -158,7 +164,7 @@ fn owned_repository(dir: &Path) -> FenceResult<bool> {
             match marker.join(part).symlink_metadata() {
                 Ok(_) => return Ok(true),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(discovery_error(e)),
+                Err(e) => return Err(discovery_error(&marker.join(part), e)),
             }
         }
         return Ok(false);
@@ -205,7 +211,7 @@ fn discover_ancestors(start: &Path, owner: Owner) -> FenceResult<Option<PathBuf>
             Ok(_) if !git::belonging::is_top(dir) => {}
             Ok(_) => nearest = Some(dir.to_path_buf()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(discovery_error(e)),
+            Err(e) => return Err(discovery_error(&dir.join(".git"), e)),
         }
     }
     Ok(nearest)
@@ -537,7 +543,7 @@ pub(super) fn inspect_and_snapshot(probe: &Path, report: impl FnOnce(&[String]))
     let says_so = |dir: &Path| git::belonging::has_traces(dir) || git::belonging::is_top(dir) && !matches!(inspect_used(dir, |_| {}), Ok(None));
     let is_used = || [std::path::absolute(probe), probe.canonicalize()].iter().flatten().any(|path| path.ancestors().any(says_so));
     let mut next = match discover_git_toplevel(probe) {
-        Err(e) if e.code != "goodfence-discover" && !is_used() => None,
+        Err(e) if !SEARCH_ENDED.contains(&e.code) && !is_used() => None,
         found => found?,
     };
     let mut answer = RepoInspection::NotGitRepo;

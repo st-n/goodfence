@@ -203,7 +203,7 @@ fn execute(argv: &[String]) -> FenceResult<String> {
     let left_out = law::config(&[(FILES[0].to_owned(), config.clone().into_bytes())].into())?;
     let includes = |path: &str| left_out.as_ref().is_none_or(|config| config.includes(path));
     let commit = fresh::commit(&repo.root, &includes, "init").map_err(|e| match e.kind {
-        ErrorKind::ConcurrentChurn => invalid("the repository changed while it was read; run the same command again"),
+        ErrorKind::ConcurrentChurn if e.code != crate::types::NO_ACCESS => invalid("the repository changed while it was read; run the same command again"),
         _ => e,
     })?;
     let open: Vec<&str> = commit.changed.iter().map(String::as_str).filter(|p| !repo::is_policy_file(p) && !publish::is_aside(p)).collect();

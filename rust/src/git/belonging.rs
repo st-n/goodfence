@@ -51,16 +51,22 @@ pub(super) fn path_in(text: &str) -> &str {
 
 /// The Git folders of a checkout: its own, and the common one of a linked worktree. Nothing is checked.
 pub(crate) fn git_folders(checkout: &Path) -> Vec<PathBuf> {
-    let text = |path: PathBuf| std::fs::read_to_string(path).ok().map(|text| PathBuf::from(path_in(&text)));
+    find_git_folders(checkout).0
+}
+
+/// The same, and the error of the last file that could have named another one. Most often that file is not there.
+pub(crate) fn find_git_folders(checkout: &Path) -> (Vec<PathBuf>, std::io::Result<()>) {
+    let mut last = Ok(());
+    let mut text = |path: &Path| std::fs::read_to_string(path).map_err(|e| last = Err(e)).ok();
     let marker = checkout.join(".git");
     let own = if marker.is_file() {
-        let Ok(line) = std::fs::read_to_string(&marker) else { return Vec::new() };
+        let Some(line) = text(&marker) else { return (Vec::new(), last) };
         checkout.join(path_in(line.strip_prefix("gitdir: ").unwrap_or_default()))
     } else {
         marker
     };
-    let common = text(own.join("commondir")).map(|to| own.join(to));
-    std::iter::once(own).chain(common).collect()
+    let common = text(&own.join("commondir")).map(|to| own.join(path_in(&to)));
+    (std::iter::once(own).chain(common).collect(), last)
 }
 
 /// Whether the Git folder of `inner` lies in that of `outer`. If one of them cannot be found, nothing shows that the two

@@ -436,6 +436,25 @@ fn a_refusal_names_both_users_and_the_way_out() {
     }
 }
 
+/// The owner of a folder above can put another checkout in its place, also where nobody else may list that folder.
+#[test]
+fn a_folder_of_somebody_else_above_the_checkout_is_refused_by_its_owner() {
+    let world = World::new(&[".."], false);
+    let above = world.repo.root.parent().unwrap().to_owned();
+    let answers = [0o755, 0o311].map(|mode| {
+        fs::set_permissions(&above, fs::Permissions::from_mode(mode)).unwrap();
+        let check = world.goodfence(&["check"]);
+        let stop = world.run(env!("CARGO_BIN_EXE_goodfence"), &["hook", "stop", "--host", "claude-code"], "{\"session_id\":\"s\"}");
+        fs::set_permissions(&above, fs::Permissions::from_mode(0o755)).unwrap();
+        [check, stop]
+    });
+    for (code, said) in answers.iter().flatten() {
+        assert!(said.contains(&format!("`{}` belongs to user 4242, who can replace everything below it", above.display())) && !said.contains("chown"), "{code} {said}");
+    }
+    assert_eq!(answers[0], answers[1]);
+    assert_eq!((answers[0][0].0, answers[0][1].1.contains("this work was NOT checked: other users")), (2, true), "{answers:?}");
+}
+
 /// What writes into the checkout, or judges it while somebody works there, does not ask Git.
 #[test]
 fn what_writes_or_judges_the_work_is_as_strict_as_before() {
@@ -523,4 +542,35 @@ fn a_git_of_the_project_brings_no_settings_of_the_machine() {
     world.env = vec![("GIT_CONFIG_NOSYSTEM", "0".into()), ("PATH", path)];
     let (code, said) = world.goodfence(READERS[0]);
     assert!(code == 2 && said.contains("belongs to user 4242"), "{code} {said}");
+}
+
+/// The agent is above the repository. Groups and access lists can open a folder of somebody else, so its owner says
+/// nothing. Only what this user may not pass cannot hold their work, such as the data of a service.
+#[test]
+fn a_folder_of_somebody_else_counts_by_what_this_user_may_do_there() {
+    let mut world = World::new(&["src"], true);
+    world.repo.write("src/test_b.py", "def test_b():\n    assert 1 + 1 == 2\n");
+    world.repo.write("src/.gitignore", "*.log\n");
+    world.repo.commit("shared");
+    let (top, above) = (world.repo.root.clone(), world.repo.root.parent().unwrap().to_owned());
+    let mode = |path: &str, bits| fs::set_permissions(top.join(path), fs::Permissions::from_mode(bits)).unwrap();
+    world.at = above.clone();
+    let mut wrong = Vec::new();
+    for (i, (folder, rules, edits, is_told)) in [
+        (0o770, 0o644, false, false), (0o770, 0o644, true, true), (0o770, 0, true, true), (0o330, 0o644, true, true), (0, 0o644, false, false),
+    ].into_iter().enumerate() {
+        mode("src/.gitignore", rules);
+        mode("src", folder);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let log = above.join(format!("log{i}.jsonl"));
+        fs::write(&log, "{}\n").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        if edits { fs::write(top.join("src/test_b.py"), format!("import pytest\n@pytest.mark.skip\ndef test_b():\n    assert {i} + 1 == 2\n")).unwrap(); }
+        let message = format!("{{\"session_id\":\"s{i}\",\"cwd\":{above:?},\"transcript_path\":{log:?}}}");
+        let (code, said) = world.run(env!("CARGO_BIN_EXE_goodfence"), &["hook", "stop", "--host", "claude-code"], &message);
+        mode("src", 0o755);
+        mode("src/.gitignore", 0o644);
+        if code != 0 || said.contains("goodfence stop hook: ") != is_told || said.is_empty() == is_told { wrong.push(format!("{folder:o} {rules:o} {edits}: {code} {said}")); }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

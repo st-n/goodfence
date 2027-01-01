@@ -25,7 +25,7 @@ const EXISTING: &[(&str, &str, usize)] = &[
     ("git/admin.rs", "fs::read", 1),
     ("git/admin.rs", "lstat_posix", 1),
     ("git/against_git.rs", "fs::read", 6),
-    ("git/belonging.rs", "fs::read", 3),
+    ("git/belonging.rs", "fs::read", 2),
     ("git/belonging.rs", "lstat_posix", 1),
     ("git/status.rs", "fs::read", 1),
     ("git/status.rs", "File::open", 1),
