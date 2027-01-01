@@ -15,13 +15,17 @@ use crate::supervisor::parse_strict_json;
 use crate::types::FenceResult;
 use gix_attributes::glob::pattern::Case;
 use serde_json::Value;
+use std::collections::VecDeque;
 use std::fs::Metadata;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Time is what ends a search: a folder with a hundred projects holds more than any count that looked generous once. Of
 /// the time that is left, this part is for looking, so that what was found can still be checked.
 const SEARCH_PART: u32 = 3;
+/// A large folder would cost that much at every stop, and more hardly finds more.
+const SEARCH_LIMIT: Duration = Duration::from_secs(5);
 /// Only the folders still to be opened take memory. This many take about a hundred megabytes.
 const MAX_WAITING: usize = 500_000;
 
@@ -60,8 +64,8 @@ pub(super) fn judge(
         return Judged { outcome: clean, place: here };
     }
     let (mut repositories, mut open) = (Vec::new(), Vec::new());
-    let looking = search_until(Instant::now(), deadline);
-    for folder in &all {
+    let looking = search_end(Instant::now(), deadline);
+    for (i, folder) in all.iter().enumerate() {
         let late = Instant::now() >= deadline; // Then no more looking: a file system that hangs would cost the answer.
         let found = if late {
             vec![folder.clone()]
@@ -73,7 +77,7 @@ pub(super) fn judge(
                 Err(_) => vec![folder.clone()], // The gate says why.
                 Ok(_) if given => Vec::new(),
                 Ok(_) if let Ok(Some(orphan)) = orphan_policy(folder) => vec![orphan],
-                Ok(_) => search(folder, began, looking, MAX_WAITING).unwrap_or_else(|(found, why)| {
+                Ok(_) => search(folder, began, own_part(Instant::now(), looking, all.len() - i), MAX_WAITING).unwrap_or_else(|(found, why)| {
                     open.push((Cause::Folders, folder.clone(), format!(
                         "not every folder below {} was looked at: {why}; start the agent in the repository", shown(folder)
                     )));
@@ -145,8 +149,14 @@ fn with_place(mut outcome: StopOutcome, repository: &Path, open: &[(Cause, PathB
 }
 
 /// When all searches of one Stop end.
-fn search_until(now: Instant, deadline: Instant) -> Instant {
-    now + deadline.saturating_duration_since(now) / SEARCH_PART
+fn search_end(now: Instant, deadline: Instant) -> Instant {
+    now + (deadline.saturating_duration_since(now) / SEARCH_PART).min(SEARCH_LIMIT)
+}
+
+/// When the search of one start folder ends. Each of those that are `left` gets the same part of the time that the ones
+/// before it did not need, so that a large folder hides no small one beside it.
+fn own_part(now: Instant, end: Instant, left: usize) -> Instant {
+    now + end.saturating_duration_since(now) / u32::try_from(left).unwrap_or(u32::MAX)
 }
 
 type Found = Vec<PathBuf>;
@@ -154,52 +164,93 @@ type Found = Vec<PathBuf>;
 /// The goodfence repositories below a folder. Nearest first, so that a large folder of data hides none beside it. Left out
 /// are links, hidden folders, folders of other users, and the names that a policy leaves out unless it says otherwise.
 /// The error holds what was found before the search ended early. No more than `room` folders wait to be opened.
-fn search(top: &Path, began: Option<SystemTime>, deadline: Instant, room: usize) -> Result<Found, (Found, &'static str)> {
+fn search(top: &Path, began: Option<SystemTime>, deadline: Instant, room: usize) -> Result<Found, (Found, String)> {
     let skipped = Config::default();
-    let (mut found, mut level) = (Vec::new(), vec![top.to_path_buf()]);
-    let (mut is_start, mut closed) = (true, false);
-    while !level.is_empty() {
-        for dir in std::mem::take(&mut level) {
+    let (mut found, mut waiting) = (Vec::new(), VecDeque::from([top.to_path_buf()]));
+    let mut closed = None::<PathBuf>;
+    while let Some(dir) = waiting.pop_front() {
+        if Instant::now() >= deadline {
+            return Err((found, "no time was left".into()));
+        }
+        let list = std::fs::read_dir(&dir);
+        let own = match dir.symlink_metadata() {
+            Ok(meta) => Some(meta).filter(is_own),
+            Err(e) => {
+                closed = closed.or_else(|| hides_work(&e, &dir).then(|| dir.clone()));
+                None
+            }
+        };
+        if own.as_ref().is_some_and(|meta| may_hold_work(meta, list.is_ok(), began)) {
+            closed.get_or_insert_with(|| dir.clone());
+        }
+        let Ok(list) = list else { continue };
+        let (mut below, mut marked) = (Vec::new(), false);
+        for entry in list {
+            // One folder alone can hold millions of files.
             if Instant::now() >= deadline {
-                return Err((found, "no time was left"));
+                return Err((found, "no time was left".into()));
             }
-            let is_own = || dir.symlink_metadata().ok().filter(is_own);
-            let Ok(list) = std::fs::read_dir(&dir) else {
-                // Nobody could work in it without opening it, and that changes the folder.
-                closed |= is_own().is_some_and(|meta| began.is_none_or(|began| is_newer(&meta, began)));
-                continue;
+            let Ok(entry) = entry else {
+                closed.get_or_insert_with(|| dir.clone());
+                break;
             };
-            let (mut below, mut marked) = (Vec::new(), false);
-            for entry in list {
-                // One folder alone can hold millions of files.
-                if Instant::now() >= deadline {
-                    return Err((found, "no time was left"));
+            let name = entry.file_name();
+            marked |= name == ".git";
+            let is_dir = entry.file_type().map(|kind| kind.is_dir()).unwrap_or_else(|e| {
+                closed = closed.take().or_else(|| hides_work(&e, &entry.path()).then(|| entry.path()));
+                false
+            });
+            if is_dir && name.to_str().is_none_or(|name| !name.starts_with('.') && !skipped.excludes_dir(name)) {
+                if waiting.len() + below.len() >= room {
+                    return Err((found, "there are too many".into()));
                 }
-                let Ok(entry) = entry else { closed = true; break };
-                let name = entry.file_name();
-                marked |= name == ".git";
-                if entry.file_type().is_ok_and(|kind| kind.is_dir())
-                    && name.to_str().is_none_or(|name| !name.starts_with('.') && !skipped.excludes_dir(name))
-                {
-                    if level.len() + below.len() >= room {
-                        return Err((found, "there are too many"));
-                    }
-                    below.push(entry.path());
-                }
-            }
-            // A policy in no repository at all is what is left when somebody deletes `.git`. In another one it is an example.
-            let left_over = || holds_policy(&dir) && !dir.ancestors().any(|above| above.join(".git").symlink_metadata().is_ok());
-            let used = || if marked { belonging::is_top(&dir) && !matches!(inspect_used(&dir, |_| {}), Ok(None)) } else { left_over() };
-            if !std::mem::take(&mut is_start) && is_own().is_some() && used() {
-                found.push(dir);
-            } else {
-                // Each file system lists in an order of its own, and the first findings are the answer.
-                below.sort();
-                level.append(&mut below);
+                below.push(entry.path());
             }
         }
+        // A policy in no repository at all is what is left when somebody deletes `.git`. In another one it is an example.
+        let left_over = || holds_policy(&dir) && !dir.ancestors().any(|above| above.join(".git").symlink_metadata().is_ok());
+        let used = || if marked { belonging::is_top(&dir) && !matches!(inspect_used(&dir, |_| {}), Ok(None)) } else { left_over() };
+        if dir != top && own.is_some() && used() {
+            found.push(dir);
+        } else {
+            // Each file system lists in an order of its own, and the first findings are the answer.
+            below.sort();
+            waiting.extend(below);
+        }
     }
-    if closed { Err((found, "one of them cannot be opened")) } else { Ok(found) }
+    match closed {
+        Some(dir) => Err((found, format!("{} cannot be opened", shown(&dir)))),
+        None => Ok(found),
+    }
+}
+
+/// Whether this conversation can have worked below a folder of this user that is not open to it. Work below a folder that
+/// may be passed does not change the folder. Without that right, somebody has to open it first, and that changes it.
+fn may_hold_work(meta: &Metadata, is_listed: bool, began: Option<SystemTime>) -> bool {
+    let may_pass = may_pass(meta);
+    !(is_listed && (may_pass || cfg!(not(unix)))) && (may_pass || began.is_none_or(|began| is_newer(meta, began)))
+}
+
+/// Whether an error about an entry hides work. One that is gone hides none. Without a right, the folder above it was
+/// judged already, or it belongs to somebody else.
+fn hides_work(e: &io::Error, entry: &Path) -> bool {
+    let is_ours = || entry.parent().is_some_and(|above| above.symlink_metadata().is_ok_and(|meta| is_own(&meta) && may_pass(&meta)));
+    cfg!(unix) && match e.kind() {
+        io::ErrorKind::NotFound => false,
+        io::ErrorKind::PermissionDenied => is_ours(),
+        _ => true,
+    }
+}
+
+/// Whether the owner may open a name in this folder, without the right to list it. Windows is not asked.
+fn may_pass(meta: &Metadata) -> bool {
+    #[cfg(unix)]
+    return std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o100 != 0;
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        false
+    }
 }
 
 #[cfg(unix)]
@@ -297,20 +348,36 @@ fn open_work(top: &Path) -> FenceResult<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
+    /// The repository that is nearest lies beside folders that the search does not reach any more.
     #[test]
-    fn a_search_that_ends_early_says_so_and_leaves_time_for_the_check() {
-        let top = std::env::temp_dir().canonicalize().unwrap().join(format!("gf-search-time-{}", std::process::id()));
-        for folder in ["a/b", "a/c", "d"] {
+    fn a_search_that_ends_early_says_so_and_keeps_what_it_found() {
+        let top = std::env::temp_dir().canonicalize().unwrap().join(format!("gf-search-ends-{}", std::process::id()));
+        for folder in ["a/.goodfence", "a/.git/objects", "a/.git/refs", "b/1", "b/2", "b/3", "c"] {
             std::fs::create_dir_all(top.join(folder)).unwrap();
         }
+        std::fs::write(top.join("a/.git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::write(top.join("a").join(FILES[0]), "schema = 2\n").unwrap();
         let now = Instant::now();
         let later = now + Duration::from_secs(60);
-        let answers = [(now, 2), (later, 1), (later, 2)].map(|(until, room)| search(&top, None, until, room));
+        // While `b` is read, `c` waits too: with the three folders in `b` that makes four.
+        let answers = [(now, 4), (later, 3), (later, 4)].map(|(until, room)| search(&top, None, until, room));
         std::fs::remove_dir_all(&top).unwrap();
-        assert_eq!(answers, [Err((Vec::new(), "no time was left")), Err((Vec::new(), "there are too many")), Ok(Vec::new())]);
-        assert_eq!(search_until(now, now + Duration::from_secs(18)), now + Duration::from_secs(6));
-        assert_eq!(search_until(now, now), now);
+        let found = vec![top.join("a")];
+        assert_eq!(answers, [
+            Err((Vec::new(), "no time was left".to_owned())), Err((found.clone(), "there are too many".to_owned())), Ok(found),
+        ]);
+    }
+
+    #[test]
+    fn every_start_folder_gets_its_part_of_the_time_and_what_others_left() {
+        let now = Instant::now();
+        let after = |ms| now + Duration::from_millis(ms);
+        assert_eq!([30_000, 19_000, 9_000, 0].map(|left| search_end(now, after(left))), [5_000, 5_000, 3_000, 0].map(after));
+        // A large folder before two small ones: it ends after its third, and the small ones hardly need theirs.
+        assert_eq!(own_part(now, after(3_000), 3), after(1_000));
+        assert_eq!(own_part(after(1_000), after(3_000), 2), after(2_000));
+        assert_eq!(own_part(after(1_010), after(3_000), 1), after(3_000));
+        assert_eq!(own_part(after(3_001), after(3_000), 1), after(3_001));
     }
 }

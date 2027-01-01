@@ -175,7 +175,7 @@ const ROWS: &[Row] = &[
         state: "mkdir ../kept closed && mv .git .goodfence ../kept && chmod 0 closed",
         what: "goodfence could not look into every folder below the one that the agent was started in",
         step: "start the agent in the repository that it works on",
-        detail: "not every folder below @ was looked at: one of them cannot be opened; start the agent in the repository",
+        detail: "not every folder below @ was looked at: @/closed cannot be opened; start the agent in the repository",
         tries: &[], mend: "chmod 755 closed && mv ../kept/.git ../kept/.goodfence .",
     },
     Row {

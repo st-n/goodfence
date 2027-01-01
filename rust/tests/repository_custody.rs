@@ -569,12 +569,28 @@ fn what_the_search_did_not_see_is_an_answer() {
     let closed = |mode| fs::set_permissions(place.path("closed"), fs::Permissions::from_mode(mode)).unwrap();
     fs::create_dir_all(place.path("closed/x")).unwrap();
     closed(0);
-    halted("b", &[], "cannot be opened");
+    halted("b", &[], &format!("{} cannot be opened", place.path("closed").display()));
     // A conversation cannot have worked in what was closed before it began.
     std::thread::sleep(std::time::Duration::from_millis(30));
     place.write("talk/log.jsonl", "{}\n");
-    assert_eq!(place.hook("claude-code", ".", &say("c", ",\"transcript_path\":\"@/talk/log.jsonl\"")).0, "");
+    let later = |id: &str| place.hook("claude-code", ".", &say(id, ",\"transcript_path\":\"@/talk/log.jsonl\"")).0;
+    assert_eq!(later("c"), "");
     closed(0o700);
+    // Whoever may pass through a folder can work below it, and that does not change the folder.
+    place.another("closed/x/inner");
+    for (mode, id, is_told) in [(0o311, "pass", true), (0o600, "list", false), (0o700, "open", false)] {
+        closed(mode);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        fs::remove_file(place.path("talk/log.jsonl")).unwrap();
+        place.write("talk/log.jsonl", "{}\n");
+        let answer = later(id);
+        assert_eq!(answer.contains(&format!("{} cannot be opened", place.path("closed").display())), is_told, "{mode:o}: {answer}");
+        assert!(is_told || answer.is_empty(), "{mode:o}: {answer}");
+    }
+    closed(0o600);
+    halted("new", &[], "/closed cannot be opened");
+    closed(0o700);
+    fs::remove_dir_all(place.path("closed/x/inner")).unwrap();
 
     // The time can end in the first check already, or later in the search. Both say that nothing was checked.
     let (answer, _) = place.hook_with("claude-code", ".", &say("d", ""), &["--deadline-ms", "1"]);
