@@ -431,6 +431,19 @@ fn a_branch_that_cannot_be_read_is_a_refusal() {
     let _ = head;
 }
 
+/// Running the same command again, which helps after a change, gives no rights.
+#[cfg(unix)]
+#[test]
+fn a_folder_without_the_right_to_open_it_is_named() {
+    use std::os::unix::fs::PermissionsExt;
+    let repo = unattached();
+    let mode = |bits| fs::set_permissions(repo.root.join("tests"), fs::Permissions::from_mode(bits)).unwrap();
+    mode(0o600);
+    let out = text(&repo.goodfence(&["init"]).stderr);
+    mode(0o755);
+    assert!(out.contains("goodfence may not open `") && out.contains("/tests`"), "{out}");
+}
+
 #[test]
 fn a_failed_write_leaves_nothing_and_the_same_command_works_again() {
     let repo = unattached();
