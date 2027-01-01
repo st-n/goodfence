@@ -30,8 +30,12 @@ RELEASE_TARGETS = {
     "linux-x64": "x86_64-unknown-linux-gnu",
     "linux-arm64": "aarch64-unknown-linux-gnu",
     "macos-arm64": "aarch64-apple-darwin",
-    "win-x64": "x86_64-pc-windows-msvc",
+    # Linked by llvm-mingw, because Visual Studio would make the program need, or contain, Microsoft's C runtime.
+    "win-x64": "x86_64-pc-windows-gnullvm",
 }
+# The release of github.com/mstorsjo/llvm-mingw that release.yml installs. Its MinGW-w64 and libunwind become part of goodfence.exe:
+# before you take another one, compare the licenses with docs/THIRD_PARTY_NOTICES.md.
+LLVM_MINGW = "20261215"
 _PEP440_PRERELEASE_RE = re.compile(r"^([0-9]+(?:\.[0-9]+)*)-([A-Za-z0-9]+)\.?([0-9]+)?$")
 _SEMVER_NUMS_RE = re.compile(r"^([0-9]+)\.([0-9]+)\.([0-9]+)(?:[^0-9]*([0-9]+))?")
 _FORBIDDEN_RELEASE_FEATURES = frozenset({"failpoints", "windows-soak"})
@@ -203,6 +207,18 @@ def _binary_filename(target_triple: str) -> str:
     return "goodfence.exe" if "windows" in target_triple.lower() else "goodfence"
 
 
+def _mingw_linker(target_triple: str) -> str:
+    """Return the path of llvm-mingw's linker from Cargo's own variable, which the workflows set too.
+
+    It finds its other parts beside itself. So nothing of its folder, which has many programs, has to be in PATH."""
+    setting = f"CARGO_TARGET_{target_triple.upper().replace('-', '_')}_LINKER"
+    linker = os.environ.get(setting, "")
+    if not os.path.isabs(linker) or not os.path.isfile(linker):
+        raise FileNotFoundError(f"{setting}={linker or '(not set)'}: unpack llvm-mingw {LLVM_MINGW} (UCRT) from https://github.com/mstorsjo/llvm-mingw/"
+                                f"releases and set this variable to the absolute path of its {target_triple.partition('-')[0]}-w64-mingw32-clang")
+    return linker
+
+
 def build_single_native(
     rust_src_dir: Path,
     work_root: Path,
@@ -214,6 +230,8 @@ def build_single_native(
     offline: bool = False,
 ) -> Path:
     """Copy `rust/` to a clean root and compile via Cargo with `--remap-path-prefix` (never setting RUSTFLAGS)."""
+    resolved_target = target_triple or host_target_triple()
+    linker = _mingw_linker(resolved_target) if resolved_target.lower().endswith("-windows-gnullvm") else None
     rust_abs = rust_src_dir.resolve()
     if not (rust_abs / "Cargo.toml").is_file() or not (rust_abs / "Cargo.lock").is_file():
         raise FileNotFoundError(f"expected Cargo.toml and Cargo.lock under {rust_abs}")
@@ -236,14 +254,18 @@ def build_single_native(
         f"--remap-path-prefix={staged_rust}=/goodfence-src",
         f"--remap-path-prefix={target_dir}=/goodfence-target",
     ]
-    resolved_target = target_triple or host_target_triple()
     if "windows" in resolved_target.lower() and "msvc" in resolved_target.lower():
         remaps.extend(["-C", "link-arg=/BREPRO"])
+    elif linker:
+        # Without crt-static the program needs libunwind.dll; without the other flag it contains the time of the build.
+        remaps.extend(["-C", "link-arg=-Wl,--no-insert-timestamp", "-C", "target-feature=+crt-static"])
     elif "darwin" in resolved_target.lower():
         remaps.extend(["-C", f"link-arg=-Wl,-oso_prefix,{staged_rust.as_posix()}/"])
 
     # A test feature that somebody adds to `default` must not reach a release.
     cmd = ["cargo", "build", "--locked", "--no-default-features", "--config", f"build.rustflags={_toml_str_array(remaps)}"]
+    if linker:  # stronger than a linker in Cargo's settings
+        cmd.extend(["--config", f"target.{resolved_target}.linker={json.dumps(linker)}"])
     if release:
         cmd.append("--release")
     if target_triple:

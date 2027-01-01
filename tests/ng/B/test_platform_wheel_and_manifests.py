@@ -610,3 +610,45 @@ def test_pyproject_classifiers_state_the_supported_operating_systems():
     classifiers = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["classifiers"]
     assert [c for c in classifiers if c.startswith("Operating System")] == [
         "Operating System :: MacOS", "Operating System :: Microsoft :: Windows", "Operating System :: POSIX :: Linux"]
+
+
+def _mingw_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, linker: str) -> list[list[str]]:
+    """Start the Windows build with this linker in Cargo's variable, and return the calls of Cargo."""
+    triple, calls = _bn.RELEASE_TARGETS["win-x64"], []
+
+    def fake_run(cmd, *, cwd, **_):
+        calls.append(list(cmd))
+        out = Path(cwd) / "target" / triple / "release" / "goodfence.exe"
+        out.parent.mkdir(parents=True)
+        out.write_bytes(b"MZ")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(_bn.subprocess, "check_output", lambda *a, **k: "/fake-sysroot\n")
+    monkeypatch.setattr(_bn.subprocess, "run", fake_run)
+    monkeypatch.setenv("CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER", linker)
+    _bn.build_single_native(REPO_ROOT / "rust", tmp_path / "work", target_triple=triple)
+    return calls
+
+
+def test_the_windows_release_is_linked_by_llvm_mingw_without_foreign_dlls_or_dates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import tomllib
+
+    linker = tmp_path / "x86_64-w64-mingw32-clang"
+    linker.write_bytes(b"")
+    (call,) = _mingw_build(tmp_path, monkeypatch, str(linker))
+    settings = [value for option, value in zip(call, call[1:]) if option == "--config"]
+    (setting,) = (s for s in settings if s.startswith("target."))
+    assert tomllib.loads(setting) == {"target": {"x86_64-pc-windows-gnullvm": {"linker": str(linker)}}}
+    flags = json.loads(next(s for s in settings if s.startswith("build.rustflags=")).split("=", 1)[1])
+    after_c = [value for option, value in zip(flags, flags[1:]) if option == "-C"]
+    assert after_c == ["link-arg=-Wl,--no-insert-timestamp", "target-feature=+crt-static"]
+
+
+@pytest.mark.parametrize("linker", ["", "x86_64-w64-mingw32-clang", "{folder}/missing/x86_64-w64-mingw32-clang"])
+def test_the_windows_release_build_without_the_path_of_llvm_mingw_says_what_to_do(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, linker: str) -> None:
+    (tmp_path / "x86_64-w64-mingw32-clang").write_bytes(b"")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", str(tmp_path))  # a name alone does not count, even if it can be found
+    with pytest.raises(FileNotFoundError, match=rf"_GNULLVM_LINKER=.*: unpack llvm-mingw {_bn.LLVM_MINGW} .* absolute path"):
+        _mingw_build(tmp_path, monkeypatch, linker.format(folder=tmp_path))
+    assert not (tmp_path / "work").exists()

@@ -5,7 +5,7 @@ import argparse, glob, hashlib, io, os, re, subprocess, tarfile, tomllib
 from pathlib import Path
 
 ALLOW = ("Apache-2.0", "MIT", "Zlib", "BSD-3-Clause", "Unicode-3.0")   # preference order; must equal rust/deny.toml
-TARGETS = {"win": "x86_64-pc-windows-msvc", "linux": "x86_64-unknown-linux-gnu", "mac": "aarch64-apple-darwin"}
+TARGETS = {"win": "x86_64-pc-windows-gnullvm", "linux": "x86_64-unknown-linux-gnu", "mac": "aarch64-apple-darwin"}
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 LEGAL = re.compile(r"(?:licen[cs]es?/[^/]+|(?:licen[cs]e|unlicense|copying|copyright|notice|authors)[^/]*)", re.I)
 BODY = {"Apache-2.0": ("apache license", "version 2.0"), "Zlib": ("provided 'as-is'", "altered source versions"),
