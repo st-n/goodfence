@@ -2,6 +2,12 @@
 
 All notable changes to `goodfence` are documented in this file.
 
+## [Unreleased]
+
+### Documentation
+
+- **Windows:** the README, the hook guide and the security policy say that `goodfence.exe` needs Microsoft's Visual C++ runtime, and what to do if it is missing.
+
 ## [0.19.2] - 2026-12-31
 
 This release repairs one fault in the program and two in the Python engine, makes the check cheaper and renews the documentation. The Python engine is only in the source repository. No package or program of 0.19 contains it.
