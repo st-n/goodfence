@@ -384,7 +384,7 @@ pub(crate) fn dispatch_pre_push(args: &[String], deadline: Instant) -> i32 {
         Ok(Ok(rc)) if Instant::now() < deadline => return rc,
         Ok(Err(e)) if matches!(e.code, "goodfence-pre-push" | crate::git::OBJECT_MISSING | crate::authority::NEWER) => stop::safe_display_text(&e.message),
         _ if Instant::now() >= deadline => "deadline exceeded".into(),
-        Ok(Err(e)) if e.kind == ErrorKind::ConcurrentChurn => "the repository changed while it was read; push again".into(),
+        Ok(Err(e)) if e.kind == ErrorKind::ConcurrentChurn && e.code != crate::types::NO_ACCESS => "the repository changed while it was read; push again".into(),
         Ok(Err(e)) => stop::safe_display_text(&e.to_string()),
         _ => "internal error; run `goodfence check --ci --target <branch>` to see more".into(),
     };

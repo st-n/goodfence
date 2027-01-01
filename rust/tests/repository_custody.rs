@@ -604,6 +604,26 @@ fn what_the_search_did_not_see_is_an_answer() {
     closed(0o700);
 }
 
+/// Nobody can tell there whether goodfence is in use. What is open and shows no trace of it stays quiet.
+#[test]
+fn a_denied_way_to_the_repository_is_told() {
+    let place = Place::with_team("origin/main");
+    place.write("group/plain/notes.md", "x\n");
+    place.git(".", &["init", "-q", "group/strange"]);
+    for (closed, at, mode, is_told) in [
+        ("r", "r", 0o600, true), ("r", "r", 0, true), ("group", "group/plain", 0o600, true), ("group/plain", "group/plain", 0, true),
+        ("group/plain", "group/plain", 0o300, false), ("group/strange", "group/strange", 0o300, false),
+        ("group/strange/.git", "group/strange", 0o600, false), ("group/strange/.git", "group/strange", 0, false),
+    ] {
+        fs::set_permissions(place.path(closed), fs::Permissions::from_mode(mode)).unwrap();
+        let (answer, log) = place.hook_with("claude-code", ".", "{\"session_id\":\"s\"}", &["--root", at]);
+        fs::set_permissions(place.path(closed), fs::Permissions::from_mode(0o700)).unwrap();
+        let named = format!("goodfence may not open `{}", place.path(closed).display());
+        assert_eq!(answer.contains("goodfence has no right to open") && answer.contains(&named), is_told, "{closed} {mode:o}: {answer}{log}");
+        assert!(is_told || answer.is_empty() && log.is_empty(), "{closed} {mode:o}: {answer}{log}");
+    }
+}
+
 #[test]
 fn a_deleted_repository_hides_nothing_wherever_the_agent_is() {
     let place = Place::with_team("origin/main");

@@ -242,7 +242,43 @@ fn a_repository_below_a_folder_that_cannot_be_listed_is_checked() {
     for [check, stop, _] in open {
         assert!(check.starts_with("Some(2)") && check.contains("everybody can change") && stop.contains("NOT checked"), "{check}\n{stop}");
     }
+    // The group may write, and nobody can read there who else may.
+    repo.root = above.join("repo");
+    fs::create_dir(above.join("state")).unwrap();
+    fs::set_permissions(&above, fs::Permissions::from_mode(0o331)).unwrap();
+    let shared = said(&repo.stop());
+    fs::set_permissions(&above, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(shared.contains("group-writable on ") && shared.contains("access list could not be read"), "{shared}");
     assert_eq!(passed, listed);
     assert_eq!(only_passed, listed);
     assert_eq!(open_unlisted, open);
+}
+
+/// A call that succeeds may change `errno`, and the C library of some systems does it when it gives or takes memory.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_reason_of_a_refusal_survives_the_memory_that_its_text_needs() {
+    const MEMORY: &str = "#include <errno.h>\n#include <stddef.h>\n\
+        extern void *__libc_malloc(size_t); extern void __libc_free(void *);\n\
+        void *malloc(size_t n) { void *p = __libc_malloc(n); if (p) errno = EAGAIN; return p; }\n\
+        void free(void *p) { __libc_free(p); errno = EAGAIN; }\n";
+    let repo = repo(RULE);
+    let above = repo.root.parent().unwrap().to_owned();
+    fs::write(above.join("memory.c"), MEMORY).unwrap();
+    let library = above.join("memory.so");
+    let built = Command::new("cc").args(["-shared", "-fPIC", "-o"]).arg(&library).arg(above.join("memory.c")).status().unwrap();
+    assert!(built.success());
+    let check = || said(&repo.goodfence_with(&["check"], "LD_PRELOAD", library.to_str().unwrap()));
+    repo.write("core/h/b.py", "import app.x\n");
+    fs::set_permissions(&above, fs::Permissions::from_mode(0o711)).unwrap();
+    let listed = check();
+    fs::set_permissions(&above, fs::Permissions::from_mode(0o311)).unwrap();
+    let passed = check();
+    fs::set_permissions(&above, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(listed.starts_with("Some(1)"), "{listed}");
+    assert_eq!(passed, listed);
+    mode(&repo, ".git/refs", 0);
+    let refused = check();
+    mode(&repo, ".git/refs", 0o755);
+    assert!(refused.contains("goodfence-io-access") && refused.contains(".git/refs`: Permission denied"), "{refused}");
 }

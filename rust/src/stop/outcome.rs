@@ -198,7 +198,7 @@ impl Cause {
             "stop-timeout" => Self::Deadline,
             "policy-churn" => Self::Busy,
             "checker-error" | "git-owner" => Self::Refused,
-            "io-access" => Self::Access,
+            "io-access" | "discover-access" => Self::Access,
             "policy-newer" => Self::Update,
             "policy-target" | "git-ref" | "git-head" | "target-missing" | "target-ambiguous" => Self::Target,
             _ if any(&["payload-", "stdin-"]) => Self::Payload,

@@ -43,7 +43,7 @@ impl Dir {
         self.pass_raw_dir(Permit(()), name.as_bytes())
     }
 
-    /// Windows asks for no right to list a folder on the way.
+    /// Windows needs the right to list each folder on the way too, as before.
     #[cfg(windows)]
     pub(crate) fn passed_child_dir(&self, name: &str) -> FenceResult<Self> { self.open_child_dir(name) }
 
@@ -387,6 +387,13 @@ impl Dir {
         verify_owner(self.at_open().0, self.path())
     }
 
+    /// Nobody can read the access list through a handle that only passes, so the group counts as one of strangers.
+    fn unread_list(&self, e: FenceError) -> FenceError {
+        if !self.is_passage() { return e; }
+        let message = format!("{}. Its access list could not be read, because you may not list it: `chmod u+r` by its owner helps", e.message);
+        FenceError { message, ..e }
+    }
+
     pub(crate) fn own_closed(&self) -> FenceResult<()> {
         let (uid, mode) = self.at_open();
         verify_owner(uid, self.path())?;
@@ -526,7 +533,7 @@ impl Custody {
                                 verify_owner(uid, child.path())?;
                             }
                             if (matches!(kind, Walk::Checkout) || self.written()) && !is_sticky_temp_mode(mode) && mode & 0o020 != 0 {
-                                group(child.path(), &child.rights()?, true)?;
+                                group(child.path(), &child.rights()?, true).map_err(|e| child.unread_list(e))?;
                             }
                         }
                     }
