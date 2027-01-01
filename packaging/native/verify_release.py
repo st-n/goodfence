@@ -4,9 +4,9 @@
 A release has a fixed list: these file names and no others, one line per file in the checksum lists that the build jobs
 wrote, and in each archive one program and three notices. An archive must be, byte for byte, what our packer writes for
 its contents; so nothing can lie beside them, and there is no list of tricks to look for. Each program must be a 64-bit
-program for its system, carry the version of the release, contain no failpoints and no private paths, and on Windows be
-signed by the publisher. The signature can only be judged on Windows, so the check fails elsewhere unless it is given a
-verifier.
+program for its system, carry the version of the release, and contain no failpoints and no private paths. On Windows it
+must also name only DLLs that Windows brings, have the protections that our linkers set, and be signed by the publisher.
+The signature can only be judged on Windows, so the check fails elsewhere unless it is given a verifier.
 
 With --program it checks one program that a build job has just made. On Windows that one is not signed yet.
 """
@@ -27,6 +27,14 @@ from pathlib import Path
 from typing import Sequence
 
 MAX_BYTES = 64 << 20
+# The DLLs that the program uses, and that every supported Windows brings. Add one only if both are true. The names with `crt`
+# are the C library that is part of Windows since version 10.
+WINDOWS_DLLS = frozenset({
+    "advapi32.dll", "bcryptprimitives.dll", "kernel32.dll", "ntdll.dll", "api-ms-win-core-synch-l1-2-0.dll",
+    "api-ms-win-crt-convert-l1-1-0.dll", "api-ms-win-crt-environment-l1-1-0.dll", "api-ms-win-crt-filesystem-l1-1-0.dll",
+    "api-ms-win-crt-heap-l1-1-0.dll", "api-ms-win-crt-locale-l1-1-0.dll", "api-ms-win-crt-math-l1-1-0.dll",
+    "api-ms-win-crt-private-l1-1-0.dll", "api-ms-win-crt-runtime-l1-1-0.dll", "api-ms-win-crt-stdio-l1-1-0.dll",
+    "api-ms-win-crt-string-l1-1-0.dll"})
 _GZIP_HEAD = b"\x1f\x8b\x08\0\0\0\0\0\x02\xff"  # no name, no date
 
 
@@ -181,6 +189,84 @@ def _is_program(data: bytes, platform: str) -> bool:
     return len(head) == 26 and head[23] & 0x20 == 0 and head[22] & 2 == 2 and head[24:] == b"\x0b\2"
 
 
+class WindowsImage:
+    """A 64-bit Windows program, read at the addresses that it has in memory. ValueError if the file does not hold what is asked for."""
+
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+        self.pe = self.number(60)
+        first = self.pe + 24 + self.number(self.pe + 20, "<H")
+        # of each section: size in memory, address, size in the file, place in the file, flags
+        self.sections = [tuple(self.number(at + field) for field in (8, 12, 16, 20, 36))
+                         for at in range(first, first + 40 * self.number(self.pe + 6, "<H"), 40)]
+
+    def number(self, at: int, form: str = "<I") -> int:
+        try:
+            return struct.unpack_from(form, self.data, at)[0]
+        except struct.error as exc:
+            raise ValueError(f"cut off at byte {len(self.data)}") from exc
+
+    def span(self, address: int) -> tuple[int, int]:
+        """Where the file holds this address, and where that section ends. Neighbors in memory can lie apart in the file."""
+        for in_memory, start, in_file, raw, _ in self.sections:
+            size = min(in_memory, in_file)
+            if start <= address < start + size:
+                if raw + size > len(self.data):
+                    raise ValueError(f"cut off at byte {len(self.data)}")
+                return raw + address - start, raw + size
+        raise ValueError(f"address {address:#x} is in no section of the file")
+
+    def directory(self, index: int) -> tuple[int, int]:
+        """The address and the size of one of the lists that the header names, or zeros."""
+        at = self.pe + 24 + 112 + 8 * index
+        return (self.number(at), self.number(at + 4)) if index < self.number(self.pe + 24 + 108) else (0, 0)
+
+    def needed_dlls(self) -> list[str]:
+        """The DLLs that the program itself names, for its start and for later (delay-loaded)."""
+        found: set[str] = set()
+        for index, entry_size, name_at in ((1, 20, 12), (13, 32, 4)):
+            entry = self.directory(index)[0]
+            while entry:
+                at, end = self.span(entry + name_at)
+                if at + 4 > end:
+                    raise ValueError(f"address {entry + name_at:#x}: a section ends inside an entry")
+                if not (name := self.number(at)):
+                    break
+                start, end = self.span(name)
+                if (stop := self.data.find(b"\0", start, end)) < 0:
+                    raise ValueError(f"address {name:#x}: a section ends inside a name")
+                found.add(self.data[start:stop].decode("ascii").lower())
+                entry += entry_size
+        return sorted(found)
+
+    def missing_hardening(self) -> list[str]:
+        """The protections of Windows that the program does without. Our linkers set all of them without being asked."""
+        flags = self.number(self.pe + 24 + 70, "<H")
+        missing = [name for bit, name in ((0x20, "HIGH_ENTROPY_VA"), (0x40, "DYNAMIC_BASE"), (0x100, "NX_COMPAT")) if not flags & bit]
+        address, size = self.directory(5)
+        if self.number(self.pe + 22, "<H") & 1 or not size or self.span(address)[0] + size > self.span(address)[1]:
+            missing.append("relocations, without which Windows cannot move the program")
+        if any(section[4] & 0xA0000000 == 0xA0000000 for section in self.sections):
+            missing.append("sections that are never both writable and executable")
+        return missing
+
+
+def _windows_faults(data: bytes, known: frozenset[str]) -> list[dict[str, str]]:
+    try:
+        image = WindowsImage(data)
+        dlls, missing = image.needed_dlls(), image.missing_hardening()
+    except ValueError as exc:
+        return [{"kind": "unreadable-program", "detail": f"its DLLs or its protections are unreadable: {exc}"}]
+    faults = [{"kind": "no-hardening", "detail": f"lacks {name}"} for name in missing]
+    if not dlls:
+        faults.append({"kind": "foreign-dll", "detail": "names no DLL at all"})
+    if unknown := [name for name in dlls if name not in known]:
+        faults.append({"kind": "foreign-dll", "detail": f"needs {', '.join(unknown)}. VCRUNTIME140.dll comes from Microsoft's linker and "
+                       "libunwind.dll from a build without crt-static: use build_native.py. Any other: if every supported Windows brings it, "
+                       "add it to WINDOWS_DLLS in verify_release.py"})
+    return faults
+
+
 def find_faults(program: Program, version: str, verify_sign_cmd: Sequence[str] | None = None, *, signed: bool = True) -> list[str]:
     """Return what is wrong with one program. `signed` asks a Windows program for the publisher's signature."""
     native = load("verify_native")
@@ -194,6 +280,9 @@ def find_faults(program: Program, version: str, verify_sign_cmd: Sequence[str] |
             expected_subject=native.PUBLISHER if signed else None)
     if not _is_program(program.data, program.platform):
         faults.append({"kind": "invalid-binary", "detail": f"not a 64-bit program for {program.platform}"})
+    if program.platform.startswith("win"):
+        # trials.yml reads the published 0.19.2, which Microsoft's linker made. It is signed; a new build of that number is not.
+        faults += _windows_faults(program.data, WINDOWS_DLLS | {"vcruntime140.dll"} if signed and version == "0.19.2" else WINDOWS_DLLS)
     found = native.versions_in(program.data)
     if found != [version]:
         faults.append({"kind": "wrong-version", "detail": f"program carries version {', '.join(found) or 'unknown'}, expected {version}"})
@@ -214,7 +303,8 @@ def accept_build(path: Path, platform: str, sha256: str, version: str) -> None:
     program = Program(platform, load("build_native").RELEASE_TARGETS[platform], path.name, _read(path), {})
     if program.sha256 != sha256:
         raise Refused(f"{path.name}: SHA-256 {program.sha256} is not the expected {sha256}")
-    if faults := find_faults(program, version, signed=False):
+    faults = find_faults(program, version, signed=False)
+    if faults:
         raise Refused("; ".join(faults))
 
 
