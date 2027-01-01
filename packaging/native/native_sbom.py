@@ -3,7 +3,7 @@
 
 Every package of rust/Cargo.lock is listed with the checksum that Cargo enforces. `goodfence:linked-into` names the
 programs that contain it; a package without it only takes part in the build, or belongs to a system we do not ship.
-The output depends on the lock file, the crate archives, the toolchain and SOURCE_DATE_EPOCH, not on the programs:
+The output depends on the lock file, the crate archives, the toolchains and SOURCE_DATE_EPOCH, not on the programs:
 the attestation of the release binds this list to their digests.
 """
 from __future__ import annotations
@@ -47,8 +47,21 @@ def _library(name: str, version: str, license_expression: str, platforms: list[s
     return row
 
 
+def _windows_runtimes(platforms: list[str], release: str) -> list[dict]:
+    """The libraries of llvm-mingw that the linker puts into the Windows program. Their version is the one of llvm-mingw."""
+    rows = []
+    for name, licenses, what in (
+            ("mingw-w64-runtime", [{"license": {"id": "ZPL-2.1"}}, {"license": {"name": "gdtoa notice of Lucent Technologies"}}], "start of the program and C functions"),
+            ("libunwind", [{"expression": "Apache-2.0 WITH LLVM-exception"}], "stack unwinder of LLVM")):
+        purl = f"pkg:github/mstorsjo/llvm-mingw@{release}#{name}"
+        rows.append({**_library(name, release, "", platforms), "purl": purl, "bom-ref": purl, "licenses": licenses,
+                     "description": f"{what}, linked from llvm-mingw {release}"})
+    return rows
+
+
 def build(root: Path, cache: list[str], source_date_epoch: str | None) -> dict:
-    notices, targets = _load("gen_notices"), _load("build_native").RELEASE_TARGETS
+    notices, native = _load("gen_notices"), _load("build_native")
+    targets = native.RELEASE_TARGETS
     if source_date_epoch is None or not re.fullmatch(r"[0-9]{1,12}", source_date_epoch):
         notices.stop("SOURCE_DATE_EPOCH must be set to a non-negative integer")
     raw = (root / "rust/Cargo.lock").read_bytes()
@@ -69,7 +82,11 @@ def build(root: Path, cache: list[str], source_date_epoch: str | None) -> dict:
     compiler = _compiler()
     std = {**_library("std", compiler, "MIT OR Apache-2.0", list(targets)), "purl": f"pkg:generic/rust-std@{compiler}",
            "bom-ref": f"pkg:generic/rust-std@{compiler}", "description": "Rust standard library, linked by the compiler"}
-    parts = [std, *libraries]
+    # It has a license of its own. COPYRIGHT-library.html does not mention it, docs/THIRD_PARTY_NOTICES.md does.
+    builtins = {**_library("compiler_builtins", compiler, "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)", list(targets)),
+                "purl": f"pkg:generic/rust-compiler_builtins@{compiler}", "bom-ref": f"pkg:generic/rust-compiler_builtins@{compiler}",
+                "description": "Arithmetic and other helpers that the Rust compiler calls, a part of its toolchain"}
+    parts = [std, builtins, *_windows_runtimes([p for p in targets if p.startswith("win")], native.LLVM_MINGW), *libraries]
     return {
         "bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
         "serialNumber": f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, f'{REPO_URL}/native-sbom/{version}/{hashlib.sha256(raw).hexdigest()}')}",

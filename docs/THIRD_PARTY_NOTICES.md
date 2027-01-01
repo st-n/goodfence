@@ -6,9 +6,9 @@ goodfence is licensed under Apache-2.0; see [LICENSE](https://github.com/st-n/go
 
 | Download | Third-party code inside |
 |---|---|
-| Four platform wheels, Linux and macOS archives, and the Windows ZIP | Each includes the compiled native program for its platform, `LICENSE`, `THIRD_PARTY_NOTICES.md` for the crates below and `COPYRIGHT-library.html` for the Rust standard library. |
+| Four platform wheels, Linux and macOS archives, and the Windows ZIP | Each includes the compiled native program for its platform, `LICENSE`, `THIRD_PARTY_NOTICES.md` for the code below and `COPYRIGHT-library.html` for the Rust standard library. Each program also contains parts of [compiler_builtins](#runtime-libraries-in-the-programs). |
 | PyPI source distribution | No binary or bundled third-party code. |
-| `goodfence.exe` | The crates marked `win` in the table below, and the Rust standard library. The library's notices are in `COPYRIGHT-library.html`, next to the program. |
+| `goodfence.exe` | The crates marked `win` in the table below, the Rust standard library, and parts of [runtime libraries](#runtime-libraries-in-the-programs). The notices of the Rust library are in `COPYRIGHT-library.html`, next to the program. |
 
 ## Algorithms goodfence uses
 
@@ -55,6 +55,141 @@ Git object, index and pack formats; Unicode normalization ([UAX #15](https://www
 > [OASIS takes no position regarding the validity or scope of any intellectual property or other rights that might be claimed to pertain to the implementation or use of the technology described in this OASIS Standards Final Deliverable or the extent to which any license under such rights might or might not be available; neither does it represent that it has made any effort to identify any such rights. Information on OASIS' procedures with respect to rights in any document or deliverable produced by an OASIS Technical Committee can be found on the OASIS website. Copies of claims of rights made available for publication and any assurances of licenses to be made available, or the result of an attempt made to obtain a general license or permission for the use of such proprietary rights by implementers or users of this OASIS Standards Final Deliverable, can be obtained from the OASIS TC Administrator. OASIS makes no representation that any information or list of intellectual property rights will at any time be complete, or that any claims in such list are, in fact, Essential Claims.]
 >
 > The name "OASIS" is a trademark of OASIS, the owner and developer of this document, and should be used only to refer to the organization and its official outputs. OASIS welcomes reference to, and implementation and use of, documents, while reserving the right to enforce its marks against misleading uses. Please see https://www.oasis-open.org/policies-guidelines/trademark/ for above guidance.
+
+## Runtime libraries in the programs
+
+Every program, on Linux, macOS and Windows, contains a few functions of **compiler_builtins**, a part of the Rust toolchain that `COPYRIGHT-library.html` does not mention: for example the division of 128-bit numbers. It is under MIT and Apache-2.0 with the LLVM exceptions, and a part of it comes from LLVM's compiler-rt. Its notice and the exceptions are below.
+
+After version 0.19.2, `goodfence.exe` is linked with [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) 20261215 and also contains small parts of two of its libraries. The Linux and macOS programs contain neither of these two. Up to 0.19.2, `goodfence.exe` contained neither and needed Microsoft's Visual C++ runtime.
+
+- **MinGW-w64 runtime:** the code that starts the program, and the C functions that Windows does not bring. Most of these files are in the public domain. Copyright and license notices apply to the rest: the first one below to the runtime as a whole, the second one to gdtoa, which writes numbers as text.
+- **LLVM libunwind:** the code that walks back through the calls of a program. It is under Apache-2.0 with the LLVM exceptions below.
+
+The text of Apache-2.0 is in `LICENSE`, next to the program.
+
+<details><summary>compiler_builtins: MIT license and origin</summary>
+
+    MIT License
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+    * compiler-builtins is derived from LLVM's compiler-rt (https://llvm.org/).
+      Work derived from compiler-rt prior to 2019-01-19 is usable under the MIT
+      license, with the following copyright:
+
+          Copyright (c) 2009-2016 by the contributors listed in CREDITS.TXT
+
+      The relevant CREDITS.TXT is located at
+      https://github.com/llvm/llvm-project/blob/main/compiler-rt/CREDITS.TXT.
+
+    * Work derived from compiler-rt after 2019-01-19 is usable under the
+      Apache-2.0 license with the LLVM exception.
+
+</details>
+
+<details><summary>MinGW-w64 runtime: overall copyright notice (Zope Public License 2.1)</summary>
+
+    Copyright (c) 2009, 2010, 2011, 2012, 2013 by the mingw-w64 project
+
+    This license has been certified as open source. It has also been designated
+    as GPL compatible by the Free Software Foundation (FSF).
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are met:
+
+       1. Redistributions in source code must retain the accompanying copyright
+          notice, this list of conditions, and the following disclaimer.
+       2. Redistributions in binary form must reproduce the accompanying
+          copyright notice, this list of conditions, and the following disclaimer
+          in the documentation and/or other materials provided with the
+          distribution.
+       3. Names of the copyright holders must not be used to endorse or promote
+          products derived from this software without prior written permission
+          from the copyright holders.
+       4. The right to distribute this software or to use it for any purpose does
+          not give you the right to use Servicemarks (sm) or Trademarks (tm) of
+          the copyright holders.  Use of them is covered by separate agreement
+          with the copyright holders.
+       5. If any files are modified, you must cause the modified files to carry
+          prominent notices stating that you changed the files and the date of
+          any change.
+
+    Disclaimer
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS ``AS IS'' AND ANY EXPRESSED
+    OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+    OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO
+    EVENT SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY DIRECT, INDIRECT,
+    INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,
+    OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+    LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+    NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE,
+    EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+</details>
+
+<details><summary>MinGW-w64 runtime: gdtoa</summary>
+
+    The author of this software is David M. Gay.
+
+    Copyright (C) 1997, 1998, 1999, 2000, 2001 by Lucent Technologies
+    All Rights Reserved
+
+    Permission to use, copy, modify, and distribute this software and
+    its documentation for any purpose and without fee is hereby
+    granted, provided that the above copyright notice appear in all
+    copies and that both that the copyright notice and this
+    permission notice and warranty disclaimer appear in supporting
+    documentation, and that the name of Lucent or any of its entities
+    not be used in advertising or publicity pertaining to
+    distribution of the software without specific, written prior
+    permission.
+
+    LUCENT DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE,
+    INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS.
+    IN NO EVENT SHALL LUCENT OR ANY OF ITS ENTITIES BE LIABLE FOR ANY
+    SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+    WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
+    IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+    ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+    THIS SOFTWARE.
+
+</details>
+
+<details><summary>compiler_builtins and LLVM libunwind: LLVM Exceptions to the Apache 2.0 License</summary>
+
+    As an exception, if, as a result of your compiling your source code, portions
+    of this Software are embedded into an Object form of such source code, you
+    may redistribute such embedded portions in such Object form without complying
+    with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+
+    In addition, if you combine or link compiled forms of this Software with
+    software that is licensed under the GPLv2 ("Combined Software") and if a
+    court of competent jurisdiction determines that the patent provision (Section
+    3), the indemnity provision (Section 9) or other Section of the License
+    conflicts with the conditions of the GPLv2, you may retroactively and
+    prospectively choose to deem waived or otherwise exclude such Section(s) of
+    the License, but only in their entirety and only with respect to the Combined
+    Software.
+
+</details>
 
 ## Rust crates
 

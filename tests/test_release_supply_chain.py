@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -750,6 +752,45 @@ def test_notices_list_exactly_the_locked_crates():
     locked = sorted((p["name"], p["version"]) for p in tomllib.loads(raw.decode())["package"] if "source" in p)
     assert sorted(re.findall(r"^\| ([\w-]+) \| (\d[\w.+-]*) \|", text, re.M)) == locked
     assert f"gf:cargo-lock-sha256 {hashlib.sha256(raw).hexdigest()}" in text
+
+
+def _native(name: str):
+    spec = importlib.util.spec_from_file_location(f"_supply_{name}", ROOT / "packaging" / "native" / f"{name}.py")
+    sys.modules[spec.name] = module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_component_list_names_the_runtime_libraries_of_each_program(tmp_path, monkeypatch):
+    sbom, native = _native("native_sbom"), _native("build_native")
+    (tmp_path / "rust").mkdir()
+    (tmp_path / "rust" / "Cargo.lock").write_text('[[package]]\nname = "goodfence-native"\nversion = "0.12.0"\n')
+    no_crates = SimpleNamespace(linked=lambda manifest, targets: {})
+    monkeypatch.setattr(sbom, "_load", {"gen_notices": no_crates, "build_native": native}.get)
+    monkeypatch.setattr(sbom, "_compiler", lambda: "1.99.1")
+    found = sbom.build(tmp_path, [], "1700000000")
+    std, builtins, *runtimes = found["components"]
+    for part in std, builtins:
+        assert part["version"] == "1.99.1" and [p["value"] for p in part["properties"]] == list(native.RELEASE_TARGETS)
+    assert builtins["name"] == "compiler_builtins" and "LLVM-exception" in builtins["licenses"][0]["expression"]
+    assert builtins["bom-ref"] in found["dependencies"][0]["dependsOn"]
+    assert [(c["name"], c["version"], c["licenses"][0]) for c in runtimes] == [
+        ("mingw-w64-runtime", native.LLVM_MINGW, {"license": {"id": "ZPL-2.1"}}),
+        ("libunwind", native.LLVM_MINGW, {"expression": "Apache-2.0 WITH LLVM-exception"})]
+    assert all([p["value"] for p in c["properties"]] == ["win-x64"] for c in runtimes)
+    assert {c["bom-ref"] for c in runtimes} < set(found["dependencies"][0]["dependsOn"])
+
+
+def test_the_notices_carry_the_texts_of_the_runtime_libraries_outside_the_generated_part():
+    """gen_notices.py knows only crates, and replaces everything between its marks."""
+    by_hand = (ROOT / "docs" / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8").split("<!-- gf:notices begin -->")[0]
+    section = by_hand.split("\n## Runtime libraries in the programs\n")[1].split("\n## ")[0]
+    assert f"[llvm-mingw](https://github.com/mstorsjo/llvm-mingw) {_native('build_native').LLVM_MINGW} " in section
+    for text in ("Copyright (c) 2009, 2010, 2011, 2012, 2013 by the mingw-w64 project", "Redistributions in binary form must reproduce the accompanying",
+                 "Copyright (C) 1997, 1998, 1999, 2000, 2001 by Lucent Technologies", "LUCENT DISCLAIMS ALL WARRANTIES",
+                 "Copyright (c) 2009-2016 by the contributors listed in CREDITS.TXT", "The above copyright notice and this permission notice shall be included in all",
+                 "As an exception, if, as a result of your compiling your source code, portions"):
+        assert section.count(text) == 1, text
 
 
 def test_release_notes_extraction_selects_only_the_tagged_section(tmp_path):
