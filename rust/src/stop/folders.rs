@@ -51,8 +51,9 @@ pub(super) fn judge(
 ) -> Judged {
     let here = real(folders.first().unwrap_or(&args.root));
     let mut all = vec![here.clone()];
-    // The app may still name a folder that is gone, such as a removed worktree.
-    for folder in folders.iter().skip(1).filter(|folder| !given && folder.is_dir()).map(|folder| real(folder)) {
+    // The app may still name a folder that is gone, such as a removed worktree. In a closed one the gate says so.
+    let is_there = |folder: &PathBuf| folder.metadata().map_or_else(|e| !is_gone(&e), |meta| meta.is_dir());
+    for folder in folders.iter().skip(1).filter(|folder| !given && is_there(folder)).map(|folder| real(folder)) {
         if !all.contains(&folder) {
             all.push(folder);
         }
@@ -170,7 +171,7 @@ fn search(top: &Path, began: Option<SystemTime>, deadline: Instant, room: usize)
     let mut closed = None::<PathBuf>;
     while let Some(dir) = waiting.pop_front() {
         if Instant::now() >= deadline {
-            return Err((found, "no time was left".into()));
+            return Err(cut_short(found, closed, "no time was left"));
         }
         let list = std::fs::read_dir(&dir);
         let own = match dir.symlink_metadata() {
@@ -188,7 +189,7 @@ fn search(top: &Path, began: Option<SystemTime>, deadline: Instant, room: usize)
         for entry in list {
             // One folder alone can hold millions of files.
             if Instant::now() >= deadline {
-                return Err((found, "no time was left".into()));
+                return Err(cut_short(found, closed, "no time was left"));
             }
             let Ok(entry) = entry else {
                 closed.get_or_insert_with(|| dir.clone());
@@ -202,7 +203,7 @@ fn search(top: &Path, began: Option<SystemTime>, deadline: Instant, room: usize)
             });
             if is_dir && name.to_str().is_none_or(|name| !name.starts_with('.') && !skipped.excludes_dir(name)) {
                 if waiting.len() + below.len() >= room {
-                    return Err((found, "there are too many".into()));
+                    return Err(cut_short(found, closed, "there are too many"));
                 }
                 below.push(entry.path());
             }
@@ -224,6 +225,17 @@ fn search(top: &Path, began: Option<SystemTime>, deadline: Instant, room: usize)
     }
 }
 
+/// What a search found before it ended early, and why it ended. A closed folder before that is a fault of its own.
+fn cut_short(found: Found, closed: Option<PathBuf>, why: &str) -> (Found, String) {
+    let closed = closed.map(|dir| format!(", and {} cannot be opened", shown(&dir))).unwrap_or_default();
+    (found, format!("{why}{closed}"))
+}
+
+/// Only then nothing is there. After any other error nobody knows.
+fn is_gone(e: &io::Error) -> bool {
+    matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
+}
+
 /// Whether this conversation can have worked below a folder of this user that is not open to it. Work below a folder that
 /// may be passed does not change the folder. Without that right, somebody has to open it first, and that changes it.
 fn may_hold_work(meta: &Metadata, is_listed: bool, began: Option<SystemTime>) -> bool {
@@ -235,11 +247,7 @@ fn may_hold_work(meta: &Metadata, is_listed: bool, began: Option<SystemTime>) ->
 /// judged already, or it belongs to somebody else.
 fn hides_work(e: &io::Error, entry: &Path) -> bool {
     let is_ours = || entry.parent().is_some_and(|above| above.symlink_metadata().is_ok_and(|meta| is_own(&meta) && may_pass(&meta)));
-    cfg!(unix) && match e.kind() {
-        io::ErrorKind::NotFound => false,
-        io::ErrorKind::PermissionDenied => is_ours(),
-        _ => true,
-    }
+    cfg!(unix) && !is_gone(e) && (e.kind() != io::ErrorKind::PermissionDenied || is_ours())
 }
 
 /// Whether the owner may open a name in this folder, without the right to list it. Windows is not asked.
@@ -280,15 +288,16 @@ fn is_newer(meta: &Metadata, since: SystemTime) -> bool {
 fn changed(top: &Path, began: Option<SystemTime>, deadline: Instant) -> bool {
     let Some(began) = began else { return open_work(top).unwrap_or(true) };
     let newer = |path: PathBuf| path.symlink_metadata().is_ok_and(|meta| is_newer(&meta, began));
+    let in_git = |file: PathBuf| file.symlink_metadata().map_or_else(|e| !is_gone(&e), |meta| is_newer(&meta, began));
     // Git may be broken here. Then nothing counts as tracked or ignored.
     let admin = Admin::open_unvetted(top).ok();
     // A commit, a checkout or a reset. A fetch, `git status` and another worktree of the repository do not write here.
     let folders = belonging::git_folders(top);
-    if folders.first().is_some_and(|git| ["HEAD", "logs/HEAD", "reftable/tables.list"].iter().any(|file| newer(git.join(file)))) {
+    if folders.first().is_some_and(|git| ["HEAD", "logs/HEAD", "reftable/tables.list"].iter().any(|file| in_git(git.join(file)))) {
         return true;
     }
     // A new branch writes the settings too. They only matter if the check now refuses them.
-    if admin.as_ref().is_none_or(|a| a.vet().is_err()) && folders.iter().any(|git| newer(git.join("config"))) {
+    if admin.as_ref().is_none_or(|a| a.vet().is_err()) && folders.iter().any(|git| in_git(git.join("config"))) {
         return true;
     }
     let tracked = admin.as_ref().and_then(|a| Index::load(&a.git, a.cfg.hash, true).ok()).map(|index| index.files).unwrap_or_default();
@@ -308,8 +317,13 @@ fn changed(top: &Path, began: Option<SystemTime>, deadline: Instant) -> bool {
         if let Ok(bytes) = std::fs::read(dir.join(".gitignore")) {
             let _ = add_ignores(&mut ignores, &bytes, &format!("{prefix}.gitignore"), Some(Path::new("")));
         }
-        // This user could not work in a folder that they cannot open.
-        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let Ok(list) = std::fs::read_dir(&dir) else {
+            if dir.symlink_metadata().is_ok_and(|meta| is_own(&meta) && may_hold_work(&meta, false, Some(began))) {
+                return true;
+            }
+            continue;
+        };
+        for entry in list.flatten() {
             let name = entry.file_name();
             let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
             let path = format!("{prefix}{}{}", git::shown(name.as_encoded_bytes()), if is_dir { "/" } else { "" });
@@ -367,6 +381,20 @@ mod tests {
         assert_eq!(answers, [
             Err((Vec::new(), "no time was left".to_owned())), Err((found.clone(), "there are too many".to_owned())), Ok(found),
         ]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_search_that_ends_early_still_names_the_closed_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let top = std::env::temp_dir().canonicalize().unwrap().join(format!("gf-search-closed-{}", std::process::id()));
+        for folder in ["a", "b/1", "b/2", "b/3"] { std::fs::create_dir_all(top.join(folder)).unwrap(); }
+        let closed = |mode| std::fs::set_permissions(top.join("a"), std::fs::Permissions::from_mode(mode)).unwrap();
+        closed(0);
+        let answer = search(&top, None, Instant::now() + Duration::from_secs(60), 2);
+        closed(0o700);
+        std::fs::remove_dir_all(&top).unwrap();
+        assert_eq!(answer, Err((Vec::new(), format!("there are too many, and {} cannot be opened", top.join("a").display()))));
     }
 
     #[test]

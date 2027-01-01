@@ -89,9 +89,7 @@ fn discovery_error(path: &Path, e: std::io::Error) -> FenceError {
     if cfg!(not(unix)) || e.kind() != std::io::ErrorKind::PermissionDenied {
         return err(ErrorKind::IoRefusal, SEARCH_ENDED[0], e.to_string());
     }
-    // The last folder on the way that can be seen is the one that nobody may pass.
-    let closed = path.ancestors().skip(1).find(|dir| dir.symlink_metadata().is_ok()).unwrap_or(path);
-    err(ErrorKind::IoRefusal, SEARCH_ENDED[1], format!("goodfence may not open `{}`: {e}", closed.display()))
+    err(ErrorKind::IoRefusal, SEARCH_ENDED[1], custody::paths::closed_way(path, &e))
 }
 
 /// Check the supplied path and, if different, the ancestry it resolves to.

@@ -449,6 +449,9 @@ fn led_to(way: &Path, file: &str, repair: &str) -> Result<PathBuf> {
             "{file} leads to `{}`, and a folder on this way does not exist: {repair}",
             crate::stop::display::safe_display_text(&way.display().to_string()),
         )),
+        std::io::ErrorKind::PermissionDenied => {
+            FenceError::new(ErrorKind::IoRefusal, crate::types::NO_ACCESS, custody::paths::closed_way(way, &e))
+        }
         _ => config_error(),
     })
 }
