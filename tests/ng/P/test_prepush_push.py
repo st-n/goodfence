@@ -58,8 +58,8 @@ def write(root, path, text):
     dest.write_text(text)
 
 
-def git(repo, *args):
-    return subprocess.check_output(["git", *args], cwd=repo, text=True, stderr=subprocess.PIPE).strip()
+def git(repo, *args):  # Git's housekeeping can outlive a commit and change what `snapshot` compares.
+    return subprocess.check_output(["git", "-c", "maintenance.auto=false", *args], cwd=repo, text=True, stderr=subprocess.PIPE).strip()
 
 
 def commit(repo, text=None):
