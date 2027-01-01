@@ -21,7 +21,7 @@ mod admission;
 #[cfg(unix)]
 pub(crate) use unix::{
     atomic_write_by_umask, atomic_write_checked_with, atomic_write_like, atomic_write_mode, atomic_write_profile_with,
-    PosixStatInfo, current_euid, lstat_posix,
+    PosixStatInfo, can_pass, current_euid, lstat_posix,
     verify_private_file_handle, verify_private_leaf, verify_private_state_dir,
 };
 #[cfg(unix)]

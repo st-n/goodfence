@@ -340,44 +340,37 @@ fn is_touched(top: &Path, began: SystemTime, deadline: Instant) -> io::Result<bo
             return Ok(true);
         }
         // Nobody could work in a folder that they may not pass, and to open it changes it.
-        if cfg!(unix) && !may_pass(&meta) {
+        #[cfg(unix)]
+        if look(crate::sys::can_pass(&dir))? == Some(false) {
             continue;
         }
-        let mut is_touched_here = || -> io::Result<bool> {
-            if let Some(bytes) = look(std::fs::read(dir.join(".gitignore")))? {
-                add_ignores(&mut ignores, &bytes, &format!("{prefix}.gitignore"), Some(Path::new(""))).map_err(io::Error::other)?;
-            }
-            for entry in look(std::fs::read_dir(&dir))?.into_iter().flatten() {
-                let entry = entry?;
-                let name = entry.file_name();
-                if name == ".git" {
-                    // A commit, a checkout or a reset, also in a submodule. A fetch, `git status` and another worktree of the
-                    // repository do not write here.
-                    if git_folders(&dir)?.first().is_some_and(|git| any_newer(git, &["HEAD", "logs/HEAD", "reftable/tables.list"])) {
-                        return Ok(true);
-                    }
-                    continue;
-                }
-                let Some(kind) = look(entry.file_type())? else { continue };
-                let path = format!("{prefix}{}{}", git::shown(name.as_encoded_bytes()), if kind.is_dir() { "/" } else { "" });
-                if index.as_ref().is_some_and(|index| {
-                    !index.files.range(path.clone()..).next().is_some_and(|(next, _)| next.starts_with(&path))
-                        && matches_ignore(&ignores, path.trim_end_matches('/'), kind.is_dir(), case)
-                }) {
-                    continue;
-                }
-                if kind.is_dir() {
-                    pending.push((entry.path(), path));
-                } else if newer(entry.path())? {
+        if let Some(bytes) = look(std::fs::read(dir.join(".gitignore")))? {
+            add_ignores(&mut ignores, &bytes, &format!("{prefix}.gitignore"), Some(Path::new(""))).map_err(io::Error::other)?;
+        }
+        for entry in look(std::fs::read_dir(&dir))?.into_iter().flatten() {
+            let entry = entry?;
+            let name = entry.file_name();
+            if name == ".git" {
+                // A commit, a checkout or a reset, also in a submodule. A fetch, `git status` and another worktree of the
+                // repository do not write here.
+                if git_folders(&dir)?.first().is_some_and(|git| any_newer(git, &["HEAD", "logs/HEAD", "reftable/tables.list"])) {
                     return Ok(true);
                 }
+                continue;
             }
-            Ok(false)
-        };
-        match is_touched_here() {
-            Ok(false) => {}
-            Err(_) if !is_own(&meta) => {} // This user could not work in the folder of somebody else either.
-            answer => return answer,
+            let Some(kind) = look(entry.file_type())? else { continue };
+            let path = format!("{prefix}{}{}", git::shown(name.as_encoded_bytes()), if kind.is_dir() { "/" } else { "" });
+            if index.as_ref().is_some_and(|index| {
+                !index.files.range(path.clone()..).next().is_some_and(|(next, _)| next.starts_with(&path))
+                    && matches_ignore(&ignores, path.trim_end_matches('/'), kind.is_dir(), case)
+            }) {
+                continue;
+            }
+            if kind.is_dir() {
+                pending.push((entry.path(), path));
+            } else if newer(entry.path())? {
+                return Ok(true);
+            }
         }
     }
     Ok(false)

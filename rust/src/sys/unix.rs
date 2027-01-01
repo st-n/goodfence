@@ -76,6 +76,14 @@ pub(super) fn fstat_fd(fd: RawFd) -> FenceResult<libc::stat> {
     Ok(st)
 }
 pub(crate) fn current_euid() -> u32 { unsafe { libc::geteuid() } }
+/// Whether this user may open a name in the folder. The system answers, so groups and access lists count.
+pub(crate) fn can_pass(folder: &Path) -> io::Result<bool> {
+    let c = CString::new(folder.as_os_str().as_bytes())?;
+    match done(unsafe { libc::faccessat(libc::AT_FDCWD, c.as_ptr(), libc::X_OK, libc::AT_EACCESS) }) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(false),
+        answer => answer.map(|_| true),
+    }
+}
 pub(crate) fn lstat_posix(path: &Path) -> FenceResult<PosixStatInfo> {
     let (c, mut st) = (cstr(path.as_os_str().as_bytes())?, unsafe { std::mem::zeroed::<libc::stat>() });
     done(unsafe { libc::lstat(c.as_ptr(), &mut st) }).map_err(|e| refusal(&e, path, ErrorKind::IoRefusal, "goodfence-lstat"))?;
