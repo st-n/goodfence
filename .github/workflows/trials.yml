@@ -20,6 +20,10 @@ env:
     grep -Fx "release: $RUST_VERSION" "$RUNNER_TEMP/rustc-vV.txt"
     grep -Fx "commit-hash: $RUST_COMMIT" "$RUNNER_TEMP/rustc-vV.txt"
     echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
+  # llvm-mingw links goodfence.exe, because Visual Studio would make it need, or contain, Microsoft's runtime. The digest is the one of
+  # the file llvm-mingw-<release>-ucrt-x86_64.zip. packaging/native/build_native.py names the same release.
+  LLVM_MINGW: "20261215"
+  LLVM_MINGW_SHA256: 3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797
 
 jobs:
   native:
@@ -40,7 +44,7 @@ jobs:
           # What most people on Windows have. Known fault: the program takes converted line ends for changes.
           - name: Windows line ends
             os: windows-2025
-            target: x86_64-pc-windows-msvc
+            target: x86_64-pc-windows-gnullvm
             autocrlf: "true"
           # Not released yet.
           - name: Alpine x64
@@ -78,6 +82,20 @@ jobs:
       - name: Install and verify the release toolchain
         shell: bash
         run: bash -c "$GF_RUST_SH" _ --target "$RUST_TARGET"
+      - name: Install llvm-mingw by digest
+        if: contains(matrix.target, 'gnullvm')
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          name="llvm-mingw-$LLVM_MINGW-ucrt-x86_64"
+          curl --proto '=https' --tlsv1.2 -fsSLo llvm-mingw.zip "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW/$name.zip"
+          echo "$LLVM_MINGW_SHA256  llvm-mingw.zip" | sha256sum -c --strict -
+          7z x -y -bso0 -bsp0 llvm-mingw.zip
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=$(cygpath -m "$PWD/$name/bin/x86_64-w64-mingw32-clang.exe")" >> "$GITHUB_ENV"
+          # Both as in ci.yml, where the reasons stand.
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+          echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"
       # One Linux test counts system calls, and strace is not part of the runner image.
       - name: Install strace
         if: runner.os == 'Linux'
