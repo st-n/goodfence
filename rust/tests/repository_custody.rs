@@ -644,10 +644,11 @@ fn a_denied_way_to_the_repository_is_told() {
 #[test]
 fn a_closed_folder_that_the_message_names_is_told() {
     let place = Place::with_team("origin/main");
+    // The conversation is older than the work.
+    place.write("talk/log.jsonl", "{}\n");
     place.another("group/r");
     place.write("group/r/test_z.py", SKIP);
     place.write("plain/notes.md", "x\n");
-    place.write("talk/log.jsonl", "{}\n");
     let closed = |mode| fs::set_permissions(place.path("group"), fs::Permissions::from_mode(mode)).unwrap();
     for (host, folders) in [
         ("claude-code", "\"session_id\":\"ID\",\"cwd\":\"SECOND\""), ("codex", "\"session_id\":\"ID\",\"cwd\":\"SECOND\""),
@@ -674,40 +675,112 @@ fn a_closed_folder_that_the_message_names_is_told() {
     }
 }
 
-/// The agent is above the repository, and its conversation began after the folder was closed or before.
-#[test]
-fn what_is_closed_in_a_repository_below_counts_as_changed() {
+/// Two repositories with a finding each, and the agent above them in a conversation that changed nothing. Its log begins
+/// with `later`, so the finding comes up only if the hook does not take the repository for unchanged.
+fn old_work_below() -> (Place, impl Fn(&Place, &str) -> String) {
     let place = Place::with_team("origin/main");
+    place.another("lib");
+    place.git("r", &["submodule", "--quiet", "add", "../lib", "sub"]);
     place.write("r/x/deep/b.py", "x = 1\n");
-    place.commit("r", "deep");
+    place.write("r/x/.gitignore", "!kept.log\n");
+    place.write("r/.gitignore", "*.log\n");
+    place.commit("r", "more");
     place.git("r", &["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    let mode = |at: &str, mode| fs::set_permissions(place.path(at), fs::Permissions::from_mode(mode)).unwrap();
-    let pause = || std::thread::sleep(std::time::Duration::from_millis(30));
-    let hook = |id: &str| place.hook("claude-code", ".", &format!("{{\"session_id\":\"{id}\",\"cwd\":\"@\",\"transcript_path\":\"@/{id}.jsonl\"}}")).0;
-    for (bits, is_told) in [(0o311, true), (0, false)] {
-        mode("r/x", bits);
-        pause();
-        let id = format!("x{bits}");
-        place.write(&format!("{id}.jsonl"), "{}\n");
-        if is_told { fs::write(place.path("r/x/deep/b.py"), "x = 2\n").unwrap(); }
-        let answer = hook(&id);
-        mode("r/x", 0o700);
-        assert_eq!(answer.contains("goodfence-entry-unreadable"), is_told, "{bits:o}: {answer}");
-        assert!(is_told || answer.is_empty(), "{bits:o}: {answer}");
-    }
-    // What is committed then is older than the conversation, and only Git's own folder tells of the commit.
-    place.git("r", &["checkout", "-q", "-b", "work"]);
+    place.git("r", &["worktree", "add", "-q", "-b", "topic", "../wt"]);
     place.write("r/test_z.py", SKIP);
-    place.git("r", &["add", "-A"]);
-    pause();
-    place.write("commit.jsonl", "{}\n");
-    pause();
-    place.git("r", &["commit", "-q", "-m", "work"]);
-    mode("r/.git", 0o600);
-    let answer = hook("commit");
-    mode("r/.git", 0o700);
-    let named = format!("goodfence may not open `{}", place.path("r/.git").display());
-    assert!(answer.contains("NOT checked") && answer.contains(&named), "{answer}");
+    place.write("wt/test_z.py", SKIP);
+    place.git("wt", &["add", "-A"]);
+    let later = |place: &Place, id: &str| {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        place.write(&format!("talk/{id}.jsonl"), "{}\n");
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let message = format!("{{\"session_id\":\"{id}\",\"cwd\":\"@\",\"transcript_path\":\"@/talk/{id}.jsonl\"}}");
+        let (answer, log) = place.hook("claude-code", ".", &message);
+        answer + &log
+    };
+    (place, later)
+}
+
+#[test]
+fn what_cannot_be_read_in_a_repository_below_counts_as_changed() {
+    let (place, later) = old_work_below();
+    let mode = |at: &str, bits| fs::set_permissions(place.path(at), fs::Permissions::from_mode(bits)).unwrap();
+    let mut silent = Vec::new();
+    for (i, (at, bits)) in [
+        ("wt/.git", 0), ("r/.git/worktrees/wt/commondir", 0), ("r/.git/worktrees/wt/logs", 0), ("r/.git/worktrees/wt/index", 0),
+        ("r/.git/worktrees/wt", 0o600), ("r/.git/worktrees", 0), ("r/.git", 0), ("r/.git", 0o600), ("r/.git/logs", 0o600), ("r/.git/index", 0),
+        ("r/.git/config", 0), ("r/.git/info", 0), ("r/.gitignore", 0), ("r/x/.gitignore", 0), ("r/x", 0o311), ("r/x/deep", 0o311),
+        ("r/sub", 0o311), ("r/sub/.git", 0), ("r/.git/modules/sub", 0), ("r/.git/modules/sub/logs", 0),
+    ].into_iter().enumerate() {
+        let was = place.path(at).metadata().unwrap().permissions();
+        mode(at, bits);
+        if later(&place, &format!("closed{i}")).is_empty() { silent.push(format!("{at} {bits:o}")); }
+        fs::set_permissions(place.path(at), was).unwrap();
+        assert_eq!(later(&place, &format!("open{i}")), "", "{at}");
+    }
+    assert!(silent.is_empty(), "{silent:?}");
+}
+
+#[test]
+fn what_is_gone_or_was_closed_before_is_unchanged() {
+    let (place, later) = old_work_below();
+    let quiet = |id: &str| assert_eq!(later(&place, id), "", "{id}");
+    for bits in [0, 0o600] {
+        fs::set_permissions(place.path("r/x"), fs::Permissions::from_mode(bits)).unwrap();
+        quiet(&format!("x{bits}"));
+    }
+    fs::set_permissions(place.path("r/x"), fs::Permissions::from_mode(0o700)).unwrap();
+    place.git("r", &["submodule", "--quiet", "deinit", "-f", "sub"]);
+    quiet("deinit");
+    fs::rename(place.path("wt"), place.path(".away")).unwrap();
+    quiet("removed");
+    // Without a commit there is no index either, and no file has a line in the log.
+    place.git(".", &["init", "-q", "-b", "main", "fresh"]);
+    place.policy("fresh", "origin/main");
+    place.write("fresh/test_z.py", SKIP);
+    quiet("fresh");
+    // Broken Git data is as old as the rest.
+    for (file, text) in [("index", "?"), ("config", "?"), ("HEAD", "?"), ("logs/HEAD", "")] {
+        place.write(&format!("r/.git/{file}"), text);
+        quiet(&format!("broken-{}", file.replace('/', "-")));
+    }
+    for gone in ["index", "logs", "config", "HEAD", "refs", "objects"] {
+        let path = place.path("r/.git").join(gone);
+        if path.is_dir() { fs::remove_dir_all(path).unwrap() } else { fs::remove_file(path).unwrap() }
+        quiet(&format!("gone-{gone}"));
+    }
+    place.write("r/new.py", "x = 1\n");
+    place.write("talk/old.jsonl", "{}\n");
+    fs::write(place.path("r/new.py"), "x = 2\n").unwrap();
+    let (answer, _) = place.hook("claude-code", ".", "{\"session_id\":\"old\",\"cwd\":\"@\",\"transcript_path\":\"@/talk/old.jsonl\"}");
+    assert!(answer.contains("NOT checked"), "{answer}");
+}
+
+/// What is committed then is older than the conversation, and only Git's own folder tells of the commit.
+#[test]
+fn a_commit_is_not_hidden_by_what_is_closed_after_it() {
+    for (repo, closed) in [("wt", "wt/.git"), ("r", "r/.git"), ("r/sub", "r/sub/.git")] {
+        let (place, _) = old_work_below();
+        place.git("r", &["checkout", "-q", "-b", "work"]);
+        place.write("r/sub/test_z.py", SKIP);
+        place.git(repo, &["add", "-A"]);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        place.write("talk/log.jsonl", "{}\n");
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        place.git(repo, &["commit", "-q", "-m", "work"]);
+        for (host, key) in [("claude-code", "session_id"), ("codex", "session_id"), ("antigravity", "conversationId"), ("cursor", "conversation_id")] {
+            let folder = if host == "cursor" { "\"loop_count\":0,\"workspace_roots\":[\"@\"]" } else { "\"cwd\":\"@\"" };
+            let said = |id: &str, bits| {
+                fs::set_permissions(place.path(closed), fs::Permissions::from_mode(bits)).unwrap();
+                let (answer, log) = place.hook(host, ".", &format!("{{\"{key}\":\"{id}\",{folder},\"transcript_path\":\"@/talk/log.jsonl\"}}"));
+                answer + &log
+            };
+            let (told, open) = (said("closed", 0), said("open", 0o700));
+            let named = format!("goodfence may not open `{}", place.path(closed).display());
+            assert!(told.contains("NOT checked") && told.contains(&named), "{host} {closed}: {told}");
+            assert!(open.contains(RULE), "{host} {closed}: {open}");
+        }
+    }
 }
 
 #[test]

@@ -12,7 +12,7 @@ use crate::check::target;
 use crate::git::{self, admin::{Admin, Ancestry, ORIGIN_HEAD}, belonging, index::Index, pack::Database, status::{add_ignores, matches_ignore}};
 use crate::resolvers::Sources;
 use crate::supervisor::parse_strict_json;
-use crate::types::FenceResult;
+use crate::types::{FenceResult, NO_ACCESS};
 use gix_attributes::glob::pattern::Case;
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -283,62 +283,104 @@ fn is_newer(meta: &Metadata, since: SystemTime) -> bool {
     meta.modified().is_ok_and(|time| time >= since)
 }
 
-/// Whether this conversation can have changed the repository. Without a start, all open work counts. No answer in time
-/// counts as a change: the check then has no time either, and says so.
+/// What a look found. Nothing there is an answer too. After any other error nobody can say that nothing changed.
+fn look<T>(found: io::Result<T>) -> io::Result<Option<T>> {
+    match found {
+        Err(e) if is_gone(&e) => Ok(None),
+        found => found.map(Some),
+    }
+}
+
+/// The same for what Git keeps. Damaged data was read, and then it counts as missing.
+fn look_in_git<T>(found: FenceResult<T>) -> io::Result<Option<T>> {
+    match found {
+        Err(e) if e.code == NO_ACCESS => Err(io::ErrorKind::PermissionDenied.into()),
+        found => Ok(found.ok()),
+    }
+}
+
+/// The Git folders of a checkout, if everything that names them can be read.
+fn git_folders(checkout: &Path) -> io::Result<Vec<PathBuf>> {
+    let (folders, last) = belonging::find_git_folders(checkout);
+    look(last).map(|_| folders)
+}
+
+/// Whether this conversation can have changed the repository. Without a start, all open work counts. "Unchanged" has to be
+/// proven: an error or no answer in time counts as a change, and the check then says what is wrong.
 fn changed(top: &Path, began: Option<SystemTime>, deadline: Instant) -> bool {
-    let Some(began) = began else { return open_work(top).unwrap_or(true) };
-    let newer = |path: PathBuf| path.symlink_metadata().is_ok_and(|meta| is_newer(&meta, began));
-    let in_git = |file: PathBuf| file.symlink_metadata().map_or_else(|e| !is_gone(&e), |meta| is_newer(&meta, began));
-    // Git may be broken here. Then nothing counts as tracked or ignored.
-    let admin = Admin::open_unvetted(top).ok();
-    // A commit, a checkout or a reset. A fetch, `git status` and another worktree of the repository do not write here.
-    let folders = belonging::git_folders(top);
-    if folders.first().is_some_and(|git| ["HEAD", "logs/HEAD", "reftable/tables.list"].iter().any(|file| in_git(git.join(file)))) {
-        return true;
+    match began {
+        Some(began) => is_touched(top, began, deadline).unwrap_or(true),
+        None => open_work(top).unwrap_or(true),
     }
+}
+
+fn is_touched(top: &Path, began: SystemTime, deadline: Instant) -> io::Result<bool> {
+    let newer = |path: PathBuf| look(path.symlink_metadata()).map(|found| found.is_some_and(|meta| is_newer(&meta, began)));
+    let any_newer = |git: &PathBuf, files: &[&str]| files.iter().any(|file| newer(git.join(file)).unwrap_or(true));
+    let admin = look_in_git(Admin::open_unvetted(top))?;
     // A new branch writes the settings too. They only matter if the check now refuses them.
-    if admin.as_ref().is_none_or(|a| a.vet().is_err()) && folders.iter().any(|git| in_git(git.join("config"))) {
-        return true;
+    if admin.as_ref().is_none_or(|a| a.vet().is_err()) && git_folders(top)?.iter().any(|git| any_newer(git, &["config"])) {
+        return Ok(true);
     }
-    let tracked = admin.as_ref().and_then(|a| Index::load(&a.git, a.cfg.hash, true).ok()).map(|index| index.files).unwrap_or_default();
+    // Without the index nobody knows what Git tracks. Then no file counts as ignored, and all of them are looked at.
+    let index = admin.as_ref().map(|a| look_in_git(Index::load(&a.git, a.cfg.hash, true))).transpose()?.flatten();
     let mut ignores = gix_ignore::Search::default();
     if let Some(admin) = &admin {
+        // The rules of the user come first, so without them only more files are looked at.
         for rules in [&git::user::ignored(admin), &admin.excludes] {
-            let _ = add_ignores(&mut ignores, rules, "exclude", None);
+            add_ignores(&mut ignores, rules, "exclude", None).map_err(io::Error::other)?;
         }
     }
     let case = if admin.is_some_and(|a| a.cfg.case_fold) { Case::Fold } else { Case::Sensitive };
     let mut pending = vec![(top.to_path_buf(), String::new())];
     while let Some((dir, prefix)) = pending.pop() {
+        let Some(meta) = look(dir.symlink_metadata())? else { continue };
         // A folder changes with every name in it, so this finds what was deleted too.
-        if Instant::now() >= deadline || newer(dir.clone()) {
-            return true;
+        if Instant::now() >= deadline || is_newer(&meta, began) {
+            return Ok(true);
         }
-        if let Ok(bytes) = std::fs::read(dir.join(".gitignore")) {
-            let _ = add_ignores(&mut ignores, &bytes, &format!("{prefix}.gitignore"), Some(Path::new("")));
-        }
-        let Ok(list) = std::fs::read_dir(&dir) else {
-            if dir.symlink_metadata().is_ok_and(|meta| is_own(&meta) && may_hold_work(&meta, false, Some(began))) {
-                return true;
-            }
+        // Nobody could work in a folder that they may not pass, and to open it changes it.
+        if cfg!(unix) && !may_pass(&meta) {
             continue;
+        }
+        let mut is_touched_here = || -> io::Result<bool> {
+            if let Some(bytes) = look(std::fs::read(dir.join(".gitignore")))? {
+                add_ignores(&mut ignores, &bytes, &format!("{prefix}.gitignore"), Some(Path::new(""))).map_err(io::Error::other)?;
+            }
+            for entry in look(std::fs::read_dir(&dir))?.into_iter().flatten() {
+                let entry = entry?;
+                let name = entry.file_name();
+                if name == ".git" {
+                    // A commit, a checkout or a reset, also in a submodule. A fetch, `git status` and another worktree of the
+                    // repository do not write here.
+                    if git_folders(&dir)?.first().is_some_and(|git| any_newer(git, &["HEAD", "logs/HEAD", "reftable/tables.list"])) {
+                        return Ok(true);
+                    }
+                    continue;
+                }
+                let Some(kind) = look(entry.file_type())? else { continue };
+                let path = format!("{prefix}{}{}", git::shown(name.as_encoded_bytes()), if kind.is_dir() { "/" } else { "" });
+                if index.as_ref().is_some_and(|index| {
+                    !index.files.range(path.clone()..).next().is_some_and(|(next, _)| next.starts_with(&path))
+                        && matches_ignore(&ignores, path.trim_end_matches('/'), kind.is_dir(), case)
+                }) {
+                    continue;
+                }
+                if kind.is_dir() {
+                    pending.push((entry.path(), path));
+                } else if newer(entry.path())? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
         };
-        for entry in list.flatten() {
-            let name = entry.file_name();
-            let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
-            let path = format!("{prefix}{}{}", git::shown(name.as_encoded_bytes()), if is_dir { "/" } else { "" });
-            let ignored = || matches_ignore(&ignores, path.trim_end_matches('/'), is_dir, case);
-            if name == ".git" || (!tracked.range(path.clone()..).next().is_some_and(|(next, _)| next.starts_with(&path)) && ignored()) {
-                continue;
-            }
-            if is_dir {
-                pending.push((entry.path(), path));
-            } else if newer(entry.path()) {
-                return true;
-            }
+        match is_touched_here() {
+            Ok(false) => {}
+            Err(_) if !is_own(&meta) => {} // This user could not work in the folder of somebody else either.
+            answer => return answer,
         }
     }
-    false
+    Ok(false)
 }
 
 /// Whether there is work that the protected branch does not hold.
