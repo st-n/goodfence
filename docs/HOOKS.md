@@ -267,7 +267,7 @@ Local Git settings that can run programs or read other files, such as `diff.exte
 
 A link to a folder is the folder. The search goes to any depth. It passes over links, hidden folders, folders of other users, and the names that `exclude_dirs` has by default in version 1, such as `node_modules` and `build`.
 
-**What the hook could not look at is an answer, too.** The search ends after 20,000 folders or 200,000 entries, or when the time is up. The hook then says so, and also names a folder that it cannot open. Start the agent in the repository to avoid this, or name one with `--root`. The answer always names the repository.
+**What the hook could not look at is an answer, too.** The search takes at most a third of the time that the hook has left, so that it can still check what it found. That is about six seconds. It also ends when 500,000 folders wait to be opened. The hook then says so, and also names a folder that it cannot open. Start the agent in the repository to avoid this, or name one with `--root`. The answer always names the repository.
 
 Git leaves out the files of a repository inside your repository, so an agent could work there unseen. Both the Stop hook and `goodfence check` name such a folder as `goodfence-entry-unreadable`. The owner decides: move it, ignore it or make it a submodule. Folders without files, declared submodules, other worktrees of your repository, and whatever your policy, `.gitignore` or your own Git ignore file leaves out are fine.
 

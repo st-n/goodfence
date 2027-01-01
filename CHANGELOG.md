@@ -8,6 +8,7 @@ All notable changes to `goodfence` are documented in this file.
 
 - **Repositories below a folder that you may pass through but not list** are checked now on Linux and macOS. An example is a parent folder with mode `0711`. Before, `check` ended with `Permission denied`, and the Stop hook let the agent go and called the Git data damaged. The owner and the mode of such a folder count as before: one that belongs to another user, except root, is still refused, and the message now names that folder and no longer advises to take it over with `chown`.
 - **Missing rights are named.** If goodfence may not open a folder or file on Linux or macOS, the message names it under the new code `goodfence-io-access`. The Stop hook reports missing rights, not damaged Git data or a change during the check.
+- **Stop hook, large folders:** an agent that starts above its repositories is no longer told that its work was not checked because there are more than 20,000 folders or 200,000 files. The search for repositories now ends by time, after at most a third of what the hook has left. If that is not enough, the hook still says so.
 
 ### Documentation
 

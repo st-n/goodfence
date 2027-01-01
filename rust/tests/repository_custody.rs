@@ -591,11 +591,17 @@ fn what_the_search_did_not_see_is_an_answer() {
     for i in 0..20_050 {
         fs::create_dir_all(place.path(&format!("data/{i}"))).unwrap();
     }
-    halted("e", &[], "too many");
-    // What is near is found all the same, and the answer names both.
-    place.write("r/test_z.py", SKIP);
+    // So many folders are an ordinary folder of projects. 0.19.2 gave up there.
+    assert_eq!(place.hook("claude-code", ".", &say("e", "")).0, "");
+    place.another("data/20049/last");
+    place.write("data/20049/last/test_z.py", SKIP);
     let (answer, _) = place.hook("claude-code", ".", &say("f", ""));
-    assert!(answer.contains(RULE) && answer.contains("too many"), "{answer}");
+    assert!(answer.contains(RULE) && answer.contains("/data/20049/last") && !answer.contains("was looked at"), "{answer}");
+    // What is open is found all the same, and the answer names both.
+    closed(0);
+    let (answer, _) = place.hook("claude-code", ".", &say("g", ""));
+    assert!(answer.contains(RULE) && answer.contains("cannot be opened"), "{answer}");
+    closed(0o700);
 }
 
 #[test]

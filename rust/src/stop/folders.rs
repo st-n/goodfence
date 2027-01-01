@@ -19,9 +19,11 @@ use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
 
-/// Room for a folder with a hundred projects. Reading that many takes about a tenth of a second.
-const MAX_FOLDERS: usize = 20_000;
-const MAX_ENTRIES: usize = 200_000;
+/// Time is what ends a search: a folder with a hundred projects holds more than any count that looked generous once. Of
+/// the time that is left, this part is for looking, so that what was found can still be checked.
+const SEARCH_PART: u32 = 3;
+/// Only the folders still to be opened take memory. This many take about a hundred megabytes.
+const MAX_WAITING: usize = 500_000;
 
 /// When the conversation began, if the message says so.
 pub(super) fn began(raw: &[u8]) -> Option<SystemTime> {
@@ -58,6 +60,7 @@ pub(super) fn judge(
         return Judged { outcome: clean, place: here };
     }
     let (mut repositories, mut open) = (Vec::new(), Vec::new());
+    let looking = search_until(Instant::now(), deadline);
     for folder in &all {
         let late = Instant::now() >= deadline; // Then no more looking: a file system that hangs would cost the answer.
         let found = if late {
@@ -70,7 +73,7 @@ pub(super) fn judge(
                 Err(_) => vec![folder.clone()], // The gate says why.
                 Ok(_) if given => Vec::new(),
                 Ok(_) if let Ok(Some(orphan)) = orphan_policy(folder) => vec![orphan],
-                Ok(_) => search(folder, began, deadline).unwrap_or_else(|(found, why)| {
+                Ok(_) => search(folder, began, looking, MAX_WAITING).unwrap_or_else(|(found, why)| {
                     open.push((Cause::Folders, folder.clone(), format!(
                         "not every folder below {} was looked at: {why}; start the agent in the repository", shown(folder)
                     )));
@@ -141,21 +144,22 @@ fn with_place(mut outcome: StopOutcome, repository: &Path, open: &[(Cause, PathB
     outcome
 }
 
+/// When all searches of one Stop end.
+fn search_until(now: Instant, deadline: Instant) -> Instant {
+    now + deadline.saturating_duration_since(now) / SEARCH_PART
+}
+
 type Found = Vec<PathBuf>;
 
 /// The goodfence repositories below a folder. Nearest first, so that a large folder of data hides none beside it. Left out
 /// are links, hidden folders, folders of other users, and the names that a policy leaves out unless it says otherwise.
-/// The error holds what was found before the search ended early.
-fn search(top: &Path, began: Option<SystemTime>, deadline: Instant) -> Result<Found, (Found, &'static str)> {
+/// The error holds what was found before the search ended early. No more than `room` folders wait to be opened.
+fn search(top: &Path, began: Option<SystemTime>, deadline: Instant, room: usize) -> Result<Found, (Found, &'static str)> {
     let skipped = Config::default();
     let (mut found, mut level) = (Vec::new(), vec![top.to_path_buf()]);
-    let (mut folders, mut entries, mut closed) = (0, 0, false);
+    let (mut is_start, mut closed) = (true, false);
     while !level.is_empty() {
         for dir in std::mem::take(&mut level) {
-            folders += 1;
-            if folders > MAX_FOLDERS || entries > MAX_ENTRIES {
-                return Err((found, "there are too many"));
-            }
             if Instant::now() >= deadline {
                 return Err((found, "no time was left"));
             }
@@ -167,20 +171,26 @@ fn search(top: &Path, began: Option<SystemTime>, deadline: Instant) -> Result<Fo
             };
             let (mut below, mut marked) = (Vec::new(), false);
             for entry in list {
-                entries += 1;
+                // One folder alone can hold millions of files.
+                if Instant::now() >= deadline {
+                    return Err((found, "no time was left"));
+                }
                 let Ok(entry) = entry else { closed = true; break };
                 let name = entry.file_name();
                 marked |= name == ".git";
                 if entry.file_type().is_ok_and(|kind| kind.is_dir())
                     && name.to_str().is_none_or(|name| !name.starts_with('.') && !skipped.excludes_dir(name))
                 {
+                    if level.len() + below.len() >= room {
+                        return Err((found, "there are too many"));
+                    }
                     below.push(entry.path());
                 }
             }
             // A policy in no repository at all is what is left when somebody deletes `.git`. In another one it is an example.
             let left_over = || holds_policy(&dir) && !dir.ancestors().any(|above| above.join(".git").symlink_metadata().is_ok());
             let used = || if marked { belonging::is_top(&dir) && !matches!(inspect_used(&dir, |_| {}), Ok(None)) } else { left_over() };
-            if folders > 1 && is_own().is_some() && used() {
+            if !std::mem::take(&mut is_start) && is_own().is_some() && used() {
                 found.push(dir);
             } else {
                 // Each file system lists in an order of its own, and the first findings are the answer.
@@ -282,4 +292,25 @@ fn open_work(top: &Path) -> FenceResult<bool> {
     let Some(target) = admin.try_resolve(&target)? else { return Ok(true) };
     let target = database.batch().peel(target.oid)?;
     Ok(Ancestry::new(&database, target).bases(head)? != [head])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_search_that_ends_early_says_so_and_leaves_time_for_the_check() {
+        let top = std::env::temp_dir().canonicalize().unwrap().join(format!("gf-search-time-{}", std::process::id()));
+        for folder in ["a/b", "a/c", "d"] {
+            std::fs::create_dir_all(top.join(folder)).unwrap();
+        }
+        let now = Instant::now();
+        let later = now + Duration::from_secs(60);
+        let answers = [(now, 2), (later, 1), (later, 2)].map(|(until, room)| search(&top, None, until, room));
+        std::fs::remove_dir_all(&top).unwrap();
+        assert_eq!(answers, [Err((Vec::new(), "no time was left")), Err((Vec::new(), "there are too many")), Ok(Vec::new())]);
+        assert_eq!(search_until(now, now + Duration::from_secs(18)), now + Duration::from_secs(6));
+        assert_eq!(search_until(now, now), now);
+    }
 }
