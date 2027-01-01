@@ -94,9 +94,9 @@ For `check`, exit code `0` means that nothing blocks (warnings or an owner notic
 
 ### Windows
 
-You need Windows x64, Git for Windows and Microsoft's Visual C++ runtime. The commands above install the same signed `goodfence.exe` that the release page offers. Without uv or pipx, use the [PowerShell download](SECURITY.md#windows-download), which checks the checksum and the publisher's signature before it installs. For hooks, see [Windows setup](docs/HOOKS.md#windows-setup).
+You need Windows x64 and Git for Windows. The commands above install the same signed `goodfence.exe` that the release page offers. Without uv or pipx, use the [PowerShell download](SECURITY.md#windows-download), which checks the checksum and the publisher's signature before it installs. For hooks, see [Windows setup](docs/HOOKS.md#windows-setup).
 
-Many computers have the runtime already. To find out, install goodfence and run `goodfence --version`. It must print a version. If it prints nothing, or Windows reports that `VCRUNTIME140.dll` was not found, install [the runtime for x64](https://aka.ms/vc14/vc_redist.x64.exe) from Microsoft, which needs administrator rights. Do this before you rely on a hook: without the runtime goodfence cannot start, and an agent app may then go on unchecked.
+Version 0.19.2 and older also need Microsoft's Visual C++ runtime, which many computers have already. Later versions do not. If `goodfence --version` prints nothing, or Windows reports that `VCRUNTIME140.dll` was not found, install [the runtime for x64](https://aka.ms/vc14/vc_redist.x64.exe), which needs administrator rights. Do this before you rely on a hook: if goodfence cannot start, an agent app may go on unchecked.
 
 ```powershell gf:winrun
 goodfence.exe check --ci --target origin/main
@@ -104,7 +104,7 @@ goodfence.exe check --ci --target origin/main
 
 ### Systems
 
-There are programs for Linux x64 and ARM64 with glibc 2.28 or later, macOS 13 or later on Apple silicon, and Windows x64. There is none yet for musl (Alpine), Windows on ARM (the x64 program under emulation is untested) or macOS on Intel. There, uv and pipx say so and install nothing.
+There are programs for Linux x64 and ARM64 with glibc 2.28 or later, macOS 13 or later on Apple silicon, and Windows x64 (Windows 10 version 1703, Windows Server 2019, or later). There is none yet for musl (Alpine), Windows on ARM (the x64 program under emulation is untested) or macOS on Intel. There, uv and pipx say so and install nothing.
 
 ### Verify before you install
 

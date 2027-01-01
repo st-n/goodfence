@@ -17,7 +17,11 @@ Report it privately through [GitHub Security Advisories](https://github.com/st-n
 
 ### Windows download
 
-You need Windows x64 and [Microsoft's Visual C++ runtime for x64](https://aka.ms/vc14/vc_redist.x64.exe), which many computers have already. Python, the GitHub CLI and a GitHub account are not needed. Paste this into PowerShell. It downloads the program, checks it, and puts it into a folder of your own:
+You need Windows x64, in one of the [supported versions](README.md#systems). Python, the GitHub CLI and a GitHub account are not needed.
+
+Version 0.19.2, which the block installs, also needs Microsoft's Visual C++ runtime. Many computers have it already. If yours does not, install [the runtime for x64](https://aka.ms/vc14/vc_redist.x64.exe) first, which needs administrator rights. Later versions do not need it.
+
+Paste this into PowerShell. It downloads the program, checks it, and puts it into a folder of your own:
 
 ```powershell gf:norun=needs-published-release
 & {
@@ -60,7 +64,7 @@ You need Windows x64 and [Microsoft's Visual C++ runtime for x64](https://aka.ms
 }
 ```
 
-If the block stops with `This is another version:` and names none, or Windows reports that `VCRUNTIME140.dll` was not found, the runtime is missing. Install it with the link above, which needs administrator rights, and run the block again.
+If the block stops with `This is another version:` and names none, or Windows reports that `VCRUNTIME140.dll` was not found, the runtime named above is missing. Install it and run the block again.
 
 The signature shows who published the program. The checksum alone shows only that the download is complete, because the list comes from the same page. [More checks](#windows).
 
