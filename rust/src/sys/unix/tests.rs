@@ -162,3 +162,14 @@ fn a_file_of_somebody_else_is_not_replaced_by_one_of_ours() {
     let refused = keep_access(&SafeDirHandle::open_root(&etc).unwrap(), "passwd", new.as_raw_fd()).unwrap_err();
     assert!(refused.message.contains("the new `passwd` could not keep the owner, the group") && refused.message.ends_with("so the old one stays"), "{refused}");
 }
+
+#[test]
+fn only_a_missing_right_says_that_a_folder_cannot_be_passed() {
+    let folder = Folder::new();
+    assert!(can_pass(&folder.0).unwrap());
+    assert!(!passes(Err(io::Error::from_raw_os_error(libc::EACCES))).unwrap());
+    for other in [libc::EPERM, libc::EIO, libc::ENOENT] {
+        let error = passes(Err(io::Error::from_raw_os_error(other))).unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(other));
+    }
+}

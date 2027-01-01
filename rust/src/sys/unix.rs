@@ -79,8 +79,12 @@ pub(crate) fn current_euid() -> u32 { unsafe { libc::geteuid() } }
 /// Whether this user may open a name in the folder. The system answers, so groups and access lists count.
 pub(crate) fn can_pass(folder: &Path) -> io::Result<bool> {
     let c = CString::new(folder.as_os_str().as_bytes())?;
-    match done(unsafe { libc::faccessat(libc::AT_FDCWD, c.as_ptr(), libc::X_OK, libc::AT_EACCESS) }) {
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(false),
+    passes(done(unsafe { libc::faccessat(libc::AT_FDCWD, c.as_ptr(), libc::X_OK, libc::AT_EACCESS) }))
+}
+/// Only EACCES is a no. Some containers refuse the question itself with EPERM, which Rust calls by the same name.
+fn passes(answer: io::Result<libc::c_int>) -> io::Result<bool> {
+    match answer {
+        Err(e) if e.raw_os_error() == Some(libc::EACCES) => Ok(false),
         answer => answer.map(|_| true),
     }
 }
