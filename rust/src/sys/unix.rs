@@ -1,7 +1,7 @@
 use super::budget::WriteBudget;
 use crate::custody::{metadata, paths};
 use crate::custody::metadata::Permit;
-use crate::types::{CanonicalRootKey, DirEntryMeta, EntryKind, ErrorKind, FenceError, FenceResult, FileIdentity};
+use crate::types::{CanonicalRootKey, DirEntryMeta, EntryKind, ErrorKind, FenceError, FenceResult, FileIdentity, NO_ACCESS};
 use std::ffi::{CStr, CString, OsStr};
 use std::io;
 use std::os::unix::{ffi::OsStrExt, io::RawFd};
@@ -13,7 +13,11 @@ pub(crate) struct PosixStatInfo {
     /// The rights of the group can be those of others too, whom an access list names.
     pub has_list: bool,
 }
-pub struct SafeDirHandle { pub(super) fd: RawFd, path: PathBuf, opened: (u32, u32) }
+pub struct SafeDirHandle {
+    pub(super) fd: RawFd, path: PathBuf, opened: (u32, u32),
+    /// This user may not list the folder. The handle only leads to the names in it.
+    is_passage: bool,
+}
 pub struct SafeFileHandle { pub(super) fd: RawFd }
 
 impl Drop for SafeDirHandle { fn drop(&mut self) { unsafe { libc::close(self.fd); } } }
@@ -24,14 +28,25 @@ fn last_e(c: &'static str) -> FenceError { fe(ErrorKind::IoRefusal, c, io::Error
 fn cstr(b: &[u8]) -> FenceResult<CString> {
     CString::new(b).map_err(|_| fe(ErrorKind::UnsafePathName, "goodfence-nul-path", "NUL in path"))
 }
-fn open_err(op: &str) -> FenceError {
+/// If the last call failed for lack of rights. It is a fault of its own: nothing is damaged, and nothing changed.
+fn no_access(path: &Path) -> Option<FenceError> {
+    let e = io::Error::last_os_error();
+    (e.kind() == io::ErrorKind::PermissionDenied)
+        .then(|| fe(ErrorKind::IoRefusal, NO_ACCESS, format!("goodfence may not open `{}`: {e}", path.display())))
+}
+fn open_err(op: &str, path: &Path) -> FenceError {
     let e = io::Error::last_os_error();
     if e.raw_os_error() == Some(libc::ELOOP) {
         fe(ErrorKind::CustodyEscape, "goodfence-nofollow-escape", format!("{op}: symlink"))
     } else {
-        fe(ErrorKind::IoRefusal, "goodfence-io-open", format!("{op}: {e}"))
+        no_access(path).unwrap_or_else(|| fe(ErrorKind::IoRefusal, "goodfence-io-open", format!("{op}: {e}")))
     }
 }
+/// Opens a folder that this user may search but not list. `fstat` still tells its owner and mode.
+#[cfg(target_os = "linux")]
+const PASSAGE: libc::c_int = libc::O_PATH;
+#[cfg(target_os = "macos")]
+const PASSAGE: libc::c_int = libc::O_SEARCH;
 // macOS has a signed dev_t and narrower mode_t than Linux.
 #[cfg(target_os = "macos")]
 fn device(dev: libc::dev_t) -> u64 { dev as u64 }
@@ -57,7 +72,9 @@ pub(super) fn fstat_fd(fd: RawFd) -> FenceResult<libc::stat> {
 pub(crate) fn current_euid() -> u32 { unsafe { libc::geteuid() } }
 pub(crate) fn lstat_posix(path: &Path) -> FenceResult<PosixStatInfo> {
     let (c, mut st) = (cstr(path.as_os_str().as_bytes())?, unsafe { std::mem::zeroed::<libc::stat>() });
-    if unsafe { libc::lstat(c.as_ptr(), &mut st) } != 0 { return Err(last_e("goodfence-lstat")); }
+    if unsafe { libc::lstat(c.as_ptr(), &mut st) } != 0 {
+        return Err(no_access(path).unwrap_or_else(|| last_e("goodfence-lstat")));
+    }
     Ok(posix_info(&st, Some(&c), -1))
 }
 /// What `st` says about the file at `path` or, without one, about the open file `fd`.
@@ -90,7 +107,7 @@ impl SafeDirHandle {
     pub(crate) fn at_open(&self) -> (u32, u32) { self.opened }
 
     fn from_fd(fd: RawFd, path: PathBuf) -> FenceResult<(Self, libc::stat)> {
-        let mut dir = Self { fd, path, opened: (0, 0) };
+        let mut dir = Self { fd, path, opened: (0, 0), is_passage: false };
         let st = fstat_fd(fd)?;
         if stat_parts(&st).0 != EntryKind::Dir {
             return Err(fe(ErrorKind::CustodyEscape, "goodfence-child-not-dir", "not a dir"));
@@ -108,7 +125,7 @@ impl SafeDirHandle {
         let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
         let fd = unsafe { libc::open(c.as_ptr(), flags) };
         if fd < 0 {
-            let err = open_err("open_root");
+            let err = open_err("open_root", path);
             if err.kind != ErrorKind::CustodyEscape && lstat_posix(path).is_ok_and(|s| (s.mode & 0o170_000) == 0o120_000) {
                 return Err(fe(ErrorKind::CustodyEscape, "goodfence-nofollow-escape", "open_root: symlink"));
             }
@@ -131,7 +148,7 @@ impl SafeDirHandle {
     pub(crate) fn reopen(&self) -> FenceResult<Self> {
         let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC;
         let fd = unsafe { libc::openat(self.fd, c".".as_ptr(), flags) };
-        if fd < 0 { return Err(last_e("goodfence-reopen")); }
+        if fd < 0 { return Err(no_access(&self.path).unwrap_or_else(|| last_e("goodfence-reopen"))); }
         Self::from_fd(fd, self.path.clone()).map(|(dir, _)| dir)
     }
     /// Non-blocking exclusive `flock` on the directory descriptor (the lock Python takes in `safeio._flock`).
@@ -167,6 +184,7 @@ impl SafeDirHandle {
         if unsafe { libc::fstatat(self.fd, c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
             let e = io::Error::last_os_error();
             if e.kind() == io::ErrorKind::NotFound { return Ok(None); }
+            if let Some(refusal) = no_access(&self.path.join(name)) { return Err(refusal); }
             return Err(fe(ErrorKind::ConcurrentChurn, "goodfence-fstatat", e.to_string()));
         }
         let (kind, identity) = stat_parts(&st);
@@ -183,13 +201,29 @@ impl SafeDirHandle {
     }
     /// For a name that was read from the disk and need not be UTF-8.
     pub(crate) fn open_raw_dir(&self, _: Permit, name: &[u8]) -> FenceResult<Self> {
+        self.open_dir_at(name, libc::O_RDONLY)
+    }
+    /// The same for a folder on the way to another one. This user may have the right to search it, but not to list it.
+    pub(crate) fn pass_raw_dir(&self, permit: Permit, name: &[u8]) -> FenceResult<Self> {
+        match self.open_raw_dir(permit, name) {
+            Err(e) if e.code == NO_ACCESS => {
+                let mut dir = self.open_dir_at(name, PASSAGE)?;
+                dir.is_passage = true;
+                Ok(dir)
+            }
+            other => other,
+        }
+    }
+    /// The end of a way has to be a folder that this user may list.
+    pub(crate) fn listed(self) -> FenceResult<Self> { if self.is_passage { self.reopen() } else { Ok(self) } }
+    fn open_dir_at(&self, name: &[u8], access: libc::c_int) -> FenceResult<Self> {
         if matches!(name, b"" | b"." | b"..") || name.contains(&b'/') {
             return Err(fe(ErrorKind::UnsafePathName, "goodfence-unsafe-component", "not the name of one folder"));
         }
-        let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        let flags = access | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
         let fd = unsafe { libc::openat(self.fd, cstr(name)?.as_ptr(), flags) };
         if fd < 0 {
-            let err = open_err("open_child_dir");
+            let err = open_err("open_child_dir", &self.path.join(OsStr::from_bytes(name)));
             if err.kind != ErrorKind::CustodyEscape && str::from_utf8(name).is_ok_and(|name| self.stat_child(name).is_ok_and(|m| m.kind == EntryKind::Symlink)) {
                 return Err(fe(ErrorKind::CustodyEscape, "goodfence-nofollow-escape", "open_child_dir: symlink"));
             }
@@ -205,7 +239,7 @@ impl SafeDirHandle {
         crate::failpoints::hit(&format!("open_file:{name}"));
         let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
         let fd = unsafe { libc::openat(self.fd, cstr(name.as_bytes())?.as_ptr(), flags) };
-        if fd < 0 { return Err(open_err("open_child_file")); }
+        if fd < 0 { return Err(open_err("open_child_file", &self.path.join(name))); }
         let h = SafeFileHandle { fd };
         let st = fstat_fd(h.fd)?;
         let (kind, id) = stat_parts(&st);
@@ -257,6 +291,7 @@ impl SafeDirHandle {
         for raw_name in self.read_dir_names()? {
             let mut st = unsafe { std::mem::zeroed::<libc::stat>() };
             if unsafe { libc::fstatat(self.fd, cstr(&raw_name)?.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+                if let Some(refusal) = no_access(&self.path) { return Err(refusal); }
                 return Err(fe(ErrorKind::ConcurrentChurn, "goodfence-enum-stat", io::Error::last_os_error().to_string()));
             }
             let (kind, identity) = stat_parts(&st);

@@ -207,3 +207,42 @@ fn a_submodule_names_what_nobody_can_read_there() {
     let checked = text(&repo.goodfence(&["check"]).stdout);
     assert!(checked.contains("goodfence-entry-unreadable lib/b.py:1 "), "{checked}");
 }
+
+/// As a home folder on a shared computer: everybody may pass through, and only its owner may list it. The state folder and
+/// the other checkouts lie below it too.
+#[test]
+fn a_repository_below_a_folder_that_cannot_be_listed_is_checked() {
+    let mut repo = repo(RULE);
+    let above = repo.root.parent().unwrap().to_owned();
+    repo.git(&["worktree", "add", "-q", "-b", "side", "../side"]);
+    std::os::unix::fs::symlink("repo", above.join("way")).unwrap();
+    for path in ["repo", "repo/.git", "side"] {
+        fs::set_permissions(above.join(path), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    repo.write("core/h/b.py", "import app.x\n");
+    fs::copy(repo.root.join("core/h/b.py"), above.join("side/core/h/b.py")).unwrap();
+    let mut answers = Vec::new();
+    // The rights of such a folder count as those of any other: in the last one everybody can change the names.
+    for rights in [0o755, 0o311, 0o111, 0o777, 0o333] {
+        // Each time the conversation is a new one.
+        fs::create_dir(above.join("state")).unwrap();
+        fs::set_permissions(above.join("state"), fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(&above, fs::Permissions::from_mode(rights)).unwrap();
+        answers.push(["repo", "side", "way"].map(|name| {
+            repo.root = above.join(name);
+            [repo.goodfence(&["check"]), repo.stop(), repo.goodfence(&["doctor", "--install"])].map(|out| said(&out))
+        }));
+        fs::set_permissions(&above, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::remove_dir_all(above.join("state")).unwrap();
+    }
+    let [listed, passed, only_passed, open, open_unlisted] = &answers[..] else { unreachable!() };
+    for [check, stop, _] in listed {
+        assert!(check.starts_with("Some(1)") && check.contains("core/h/b.py") && stop.contains("core/h/b.py"), "{check}\n{stop}");
+    }
+    for [check, stop, _] in open {
+        assert!(check.starts_with("Some(2)") && check.contains("everybody can change") && stop.contains("NOT checked"), "{check}\n{stop}");
+    }
+    assert_eq!(passed, listed);
+    assert_eq!(only_passed, listed);
+    assert_eq!(open_unlisted, open);
+}

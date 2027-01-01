@@ -4,6 +4,11 @@ All notable changes to `goodfence` are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Repositories below a folder that you may pass through but not list** are checked now on Linux and macOS. An example is a parent folder with mode `0711`. Before, `check` ended with `Permission denied`, and the Stop hook let the agent go and called the Git data damaged. The owner and the mode of such a folder count as before: one that belongs to another user, except root, is still refused, and the message now names that folder and no longer advises to take it over with `chown`.
+- **Missing rights are named.** If goodfence may not open a folder or file on Linux or macOS, the message names it under the new code `goodfence-io-access`. The Stop hook reports missing rights, not damaged Git data or a change during the check.
+
 ### Documentation
 
 - **Windows:** the README, the hook guide and the security policy say that `goodfence.exe` needs Microsoft's Visual C++ runtime, and what to do if it is missing.

@@ -45,7 +45,10 @@ fn child(parent: &SafeDirHandle, name: &str, create: bool) -> FenceResult<SafeDi
              GOODFENCE_STATE_DIR to a folder elsewhere", parent.path().display()
         )));
     }
-    if create { parent.ensure_child_dir(name) } else { parent.open_child_dir(name) }
+    match parent.passed_child_dir(name) {
+        Err(_) if create => parent.ensure_child_dir(name),
+        other => other,
+    }
 }
 
 #[cfg(unix)]
@@ -163,12 +166,12 @@ impl SafeDirHandle {
 
     pub(crate) fn create_private_child(&self, name: &str) -> FenceResult<Self> {
         paths::validate_single_component(name)?;
-        private(child(self, name, true)?)
+        private(child(self, name, true)?.listed()?)
     }
     /// Open an existing owner-private child directory. Nothing is created.
     pub(crate) fn open_private_child(&self, name: &str) -> FenceResult<Self> {
         paths::validate_single_component(name)?;
-        private(child(self, name, false)?)
+        private(child(self, name, false)?.listed()?)
     }
 }
 
@@ -210,13 +213,13 @@ fn bind_private_dir(path: &Path, create: bool) -> FenceResult<SafeDirHandle> {
 /// A profile may be redirected. Require a local, reparse-free chain without
 /// imposing the more restrictive state-directory DACL on client settings.
 pub(crate) fn open_profile_dir(path: &Path) -> FenceResult<SafeDirHandle> {
-    bind_dir(path, SafeDirHandle::open_child_dir)
+    bind_dir(path, SafeDirHandle::passed_child_dir)
 }
 
 /// The same, and `judge` is asked about each folder once it is open: another user can show one folder to whoever asks for
 /// a path, and another one to whoever opens it.
 pub(crate) fn open_judged_dir(path: &Path, judge: impl Fn(&SafeDirHandle) -> FenceResult<()>) -> FenceResult<SafeDirHandle> {
-    let dir = bind_dir(path, |dir, name| judge(dir).and_then(|()| dir.open_child_dir(name)))?;
+    let dir = bind_dir(path, |dir, name| judge(dir).and_then(|()| dir.passed_child_dir(name)))?;
     judge(&dir).map(|()| dir)
 }
 
@@ -256,7 +259,7 @@ fn bind_dir(path: &Path, descend: impl Fn(&SafeDirHandle, &str) -> FenceResult<S
         paths::validate_single_component(name)?;
         dir = descend(&dir, name)?;
     }
-    Ok(dir)
+    dir.listed()
 }
 
 /// Advisory exclusive lock over one private state directory, released on drop. Unix locks the directory

@@ -85,12 +85,18 @@ impl Cause {
             ),
             Self::Access => (
                 "access",
-                "other users can write to this folder or to one above it, or goodfence may not read it",
+                if cfg!(windows) {
+                    "other users can write to this folder or to one above it, or goodfence may not read it"
+                } else {
+                    "other users can write to this folder, a folder above it belongs to one of them or can be changed by them, or \
+                     goodfence has no right to open a folder or file that it needs"
+                },
                 if cfg!(windows) {
                     "`icacls` with the name of the folder shows the rights; a folder below your user folder has the right ones, \
                      one made directly on the drive has not"
                 } else {
-                    "`ls -ld . .git ..` shows the rights; `chmod go-w . .git` takes them from other users"
+                    "`goodfence check` names the folder or file; `ls -ld . .git ..` shows who may do what, and `chmod go-w . .git` takes the \
+                     right to write from other users"
                 },
             ),
             Self::Folders => (
@@ -192,6 +198,7 @@ impl Cause {
             "stop-timeout" => Self::Deadline,
             "policy-churn" => Self::Busy,
             "checker-error" | "git-owner" => Self::Refused,
+            "io-access" => Self::Access,
             "policy-newer" => Self::Update,
             "policy-target" | "git-ref" | "git-head" | "target-missing" | "target-ambiguous" => Self::Target,
             _ if any(&["payload-", "stdin-"]) => Self::Payload,

@@ -436,6 +436,25 @@ fn a_refusal_names_both_users_and_the_way_out() {
     }
 }
 
+/// The owner of a folder above can put another checkout in its place, also where nobody else may list that folder.
+#[test]
+fn a_folder_of_somebody_else_above_the_checkout_is_refused_by_its_owner() {
+    let world = World::new(&[".."], false);
+    let above = world.repo.root.parent().unwrap().to_owned();
+    let answers = [0o755, 0o311].map(|mode| {
+        fs::set_permissions(&above, fs::Permissions::from_mode(mode)).unwrap();
+        let check = world.goodfence(&["check"]);
+        let stop = world.run(env!("CARGO_BIN_EXE_goodfence"), &["hook", "stop", "--host", "claude-code"], "{\"session_id\":\"s\"}");
+        fs::set_permissions(&above, fs::Permissions::from_mode(0o755)).unwrap();
+        [check, stop]
+    });
+    for (code, said) in answers.iter().flatten() {
+        assert!(said.contains(&format!("`{}` belongs to user 4242, who can replace everything below it", above.display())) && !said.contains("chown"), "{code} {said}");
+    }
+    assert_eq!(answers[0], answers[1]);
+    assert_eq!((answers[0][0].0, answers[0][1].1.contains("this work was NOT checked: other users")), (2, true), "{answers:?}");
+}
+
 /// What writes into the checkout, or judges it while somebody works there, does not ask Git.
 #[test]
 fn what_writes_or_judges_the_work_is_as_strict_as_before() {

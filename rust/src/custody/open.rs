@@ -34,6 +34,21 @@ impl Dir {
     pub(crate) fn listed_folder(&self, name: &[u8]) -> FenceResult<Self> {
         self.open_raw_dir(Permit(()), name)
     }
+
+    /// A folder on the way to another one, which this user may have to pass without listing it. Its owner and its mode
+    /// count as those of any other. Nothing can be listed through it: `listed` ends the way.
+    #[cfg(unix)]
+    pub(crate) fn passed_child_dir(&self, name: &str) -> FenceResult<Self> {
+        super::paths::validate_single_component(name)?;
+        self.pass_raw_dir(Permit(()), name.as_bytes())
+    }
+
+    /// Windows asks for no right to list a folder on the way.
+    #[cfg(windows)]
+    pub(crate) fn passed_child_dir(&self, name: &str) -> FenceResult<Self> { self.open_child_dir(name) }
+
+    #[cfg(windows)]
+    pub(crate) fn listed(self) -> FenceResult<Self> { Ok(self) }
 }
 
 /// An anchor can have search-only ancestors. When Git decides ownership, admission follows separately.
@@ -300,6 +315,19 @@ pub(crate) fn verify_owner(uid: u32, path: &Path) -> FenceResult<()> {
     Err(FenceError::new(ErrorKind::UnsafeAcl, crate::types::OTHER_OWNER, message))
 }
 
+/// To take over a folder above the project, such as the home folder of somebody else, is no way out.
+#[cfg(unix)]
+fn above(e: FenceError, uid: u32, path: &Path) -> FenceError {
+    if e.code != crate::types::OTHER_OWNER { return e; }
+    let us = crate::sys::current_euid();
+    let message = format!(
+        "`{}` belongs to user {uid}, who can replace everything below it, and goodfence runs as user {us}. \
+         Work in a folder where each one above belongs to user {us} or to the system",
+        path.display()
+    );
+    FenceError { message, ..e }
+}
+
 #[cfg(unix)]
 pub(crate) fn check_posix_bits(path: &Path, st: &crate::sys::PosixStatInfo, repo: Option<&Path>) -> FenceResult<()> {
     if st.mode & 0o170_000 != 0o120_000 {
@@ -482,29 +510,33 @@ impl Custody {
                 }
                 if target.is_absolute() { stack.truncate(1); }
             } else {
-                let child = dir.listed_folder(name.as_os_str().as_bytes())?;
+                let child = dir.pass_raw_dir(Permit(()), name.as_os_str().as_bytes())?;
                 let (uid, mode) = child.at_open();
-                match kind {
-                    Walk::Settings => {
-                        if !trusted_home_ancestor_bits(uid, mode, crate::sys::current_euid()) {
-                            verify_owner(uid, child.path())?;
-                            not_public(mode, child.path())?;
+                let judge = || -> FenceResult<()> {
+                    match kind {
+                        Walk::Settings => {
+                            if !trusted_home_ancestor_bits(uid, mode, crate::sys::current_euid()) {
+                                verify_owner(uid, child.path())?;
+                                not_public(mode, child.path())?;
+                            }
+                        }
+                        Walk::Way | Walk::Checkout => {
+                            child.trusted()?;
+                            if is_sticky_temp_mode(mode) && self.written() {
+                                verify_owner(uid, child.path())?;
+                            }
+                            if (matches!(kind, Walk::Checkout) || self.written()) && !is_sticky_temp_mode(mode) && mode & 0o020 != 0 {
+                                group(child.path(), &child.rights()?, true)?;
+                            }
                         }
                     }
-                    Walk::Way | Walk::Checkout => {
-                        child.trusted()?;
-                        if is_sticky_temp_mode(mode) && self.written() {
-                            verify_owner(uid, child.path())?;
-                        }
-                        if (matches!(kind, Walk::Checkout) || self.written()) && !is_sticky_temp_mode(mode) && mode & 0o020 != 0 {
-                            group(child.path(), &child.rights()?, true)?;
-                        }
-                    }
-                }
+                    Ok(())
+                };
+                judge().map_err(|e| if child.path() == real { e } else { above(e, uid, child.path()) })?;
                 stack.push(child);
             }
         }
-        let dir = stack.pop().filter(|dir| dir.path() == real).ok_or_else(churn)?;
+        let dir = stack.pop().filter(|dir| dir.path() == real).ok_or_else(churn)?.listed()?;
         if matches!(kind, Walk::Settings) {
             not_public(dir.at_open().1, dir.path())?;
         }

@@ -68,8 +68,8 @@ const NO_POLICY: (&str, &str) = (
     "`git log --oneline --all -- .goodfence` shows whether and where it is committed; the owner commits it and merges it into the protected branch",
 );
 const ACCESS: (&str, &str) = (
-    "other users can write to this folder or to one above it, or goodfence may not read it",
-    "`ls -ld . .git ..` shows the rights; `chmod go-w . .git` takes them from other users",
+    "other users can write to this folder, a folder above it belongs to one of them or can be changed by them, or goodfence has no right to open a folder or file that it needs",
+    "`goodfence check` names the folder or file; `ls -ld . .git ..` shows who may do what, and `chmod go-w . .git` takes the right to write from other users",
 );
 const LATE: (&str, &str) = ("the check did not finish in time", "`goodfence check` runs without a time limit");
 const FINDS: (&str, i32, &str) = ("goodfence check", 1, "goodfence-test-skip-added");
@@ -159,6 +159,16 @@ const ROWS: &[Row] = &[
         cause: "access", fault: Fault::Repository, state: "chmod 777 .git", lead: NOT_CHECKED,
         what: ACCESS.0, step: ACCESS.1, detail: "everybody can change `@/.git`: run `chmod o-w @/.git`",
         tries: &[("ls -ld . .git ..", 0, "drwxrwxrwx"), ("chmod go-w . .git", 0, "")], mend: "true",
+    },
+    Row {
+        cause: "access", fault: Fault::Repository, state: "chmod 0 .git/refs", lead: NOT_CHECKED,
+        what: ACCESS.0, step: ACCESS.1, detail: "goodfence may not open `@/.git/refs`: Permission denied (os error 13)",
+        tries: &[("goodfence check", 2, "goodfence may not open `"), ("ls -ld . .git ..", 0, "drwxr-xr-x")], mend: "chmod 755 .git/refs",
+    },
+    Row {
+        cause: "access", fault: Fault::Repository, state: "chmod 600 .git", lead: NOT_CHECKED,
+        what: ACCESS.0, step: ACCESS.1, detail: "goodfence may not open `@/.git/objects`: Permission denied (os error 13)",
+        tries: &[("goodfence check", 2, "goodfence may not open `"), ("ls -ld . .git ..", 0, "drw-------")], mend: "chmod 755 .git",
     },
     Row {
         cause: "folders", fault: Fault::Repository, lead: NOT_CHECKED,

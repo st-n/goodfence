@@ -50,6 +50,8 @@ impl<T> About for Result<T> {
     fn about(self, what: impl FnOnce() -> String, way: &str) -> Self {
         self.map_err(|e| {
             let message = match e.message.as_str() {
+                // It names the very file or folder, and no other way helps than the right to open it.
+                _ if e.code == crate::types::NO_ACCESS => return e,
                 CHANGED => format!("{} changed during the check: run it again", what()),
                 INVALID | UNSUPPORTED => format!("cannot read {}: {way}", what()),
                 old if old.starts_with(HELD) => format!("cannot read {}: {old}", what()),

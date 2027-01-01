@@ -83,7 +83,8 @@ pub(crate) struct AttachedRepo {
 pub(crate) enum RepoInspection { NotGitRepo, Unattached, Attached(Box<AttachedRepo>) }
 
 fn discovery_error(e: std::io::Error) -> FenceError {
-    err(ErrorKind::IoRefusal, "goodfence-discover", e.to_string())
+    let is_refused = cfg!(unix) && e.kind() == std::io::ErrorKind::PermissionDenied;
+    err(ErrorKind::IoRefusal, if is_refused { crate::types::NO_ACCESS } else { "goodfence-discover" }, e.to_string())
 }
 
 /// Check the supplied path and, if different, the ancestry it resolves to.
