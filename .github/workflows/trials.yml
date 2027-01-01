@@ -156,9 +156,9 @@ jobs:
       run:
         shell: bash
     env:
-      PUBLISHED: "0.17.0"
-      SUMS_NATIVE_SHA256: 9ce22d34f0a969050123ead005b25cb9d53d5471f127f14af410772796ea4611
-      SUMS_WIN_SHA256: e7dccd7510e98c4f9daf39f90e36f9e61ba7b6161daa86a6c83151972dc060c3
+      PUBLISHED: "0.19.2"
+      SUMS_NATIVE_SHA256: 2f7c7bc99479454f4e00532fbe1aba79639f729a27b6525dfb0c09ed0c8cdcb9
+      SUMS_WIN_SHA256: 65ea935f2e5504815c07e10be71c49d86fa77b175378a8ae164d5420369b0289
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
