@@ -44,6 +44,32 @@ release = wheels.release
 native = release.load("verify_native")
 
 
+def _windows_header(dlls: list[str], delayed: list[str] = [], tables: int = 16, address: int = 0x2000, room: int | None = None, cut: int | None = None,
+                    kind: int = 0x22, flags: int = 0x8160, relocations: int = 12, text: int = 0x60000020) -> bytes:
+    """The start of a Windows program. Its second section, at `address` and with `room`, holds its two lists of DLLs.
+
+    `cut`: what follows this many bytes of the second section is a third one, next to it in memory and elsewhere in the file."""
+    lists = {1: (20, 12, dlls), 13: (32, 4, delayed)}
+    body = bytearray(sum(size * (len(names) + 1) for size, _, names in lists.values()))
+    folders, entry = bytearray(16 * 8), 0
+    struct.pack_into("<2I", folders, 5 * 8, 0x1000, relocations)
+    for index, (size, name_at, names) in lists.items():
+        if names:
+            struct.pack_into("<2I", folders, index * 8, 0x2000 + entry, size * (len(names) + 1))
+        for name in names:
+            struct.pack_into("<I", body, entry + name_at, 0x2000 + len(body))
+            body += name.encode("ascii") + b"\0"
+            entry += size
+        entry += size
+    first, rest = bytes(body[:cut]), b"" if cut is None else bytes(body[cut:])
+    optional = struct.pack("<H68xH36xI", 0x20B, flags, tables) + folders + bytes(8)
+    head = (b"MZ" + bytes(58) + struct.pack("<I", 128)).ljust(128, b"\0") + b"PE\0\0" + struct.pack("<2H3I2H", 0x8664, 3, 0, 0, 0, len(optional), kind)
+    sections = [(b".text", 0x100, 0x1000, 0x100, 0x200, text), (b".rdata", len(first), address, len(first) if room is None else room, 0x300, 0x40000040),
+                (b".more", len(rest), address + len(first), len(rest), 0x380 + len(first), 0x40000040)]
+    start = (head + optional + b"".join(struct.pack("<8s4I12xI", *section) for section in sections)).ljust(0x300, b"\0")
+    return start + first + (bytes(0x80) + rest if rest else b"")
+
+
 def _program(system: str, version: str = VERSION) -> bytes:
     """The header of a 64-bit program for the system, and the text that names the version."""
     if system.startswith("linux"):
@@ -51,7 +77,7 @@ def _program(system: str, version: str = VERSION) -> bytes:
     elif system == "macos-arm64":
         header = struct.pack("<4I", 0xFEEDFACF, 0x0100000C, 0, 2) + bytes(48)
     else:
-        header = b"MZ" + bytes(58) + struct.pack("<I", 64) + b"PE\0\0" + struct.pack("<2H3I3H", 0x8664, 0, 0, 0, 0, 240, 0x22, 0x20B)
+        header = _windows_header(["KERNEL32.dll"])
     return header + f"goodfence {version}\nsha256 ".encode()
 
 
@@ -130,8 +156,8 @@ PLANTED = {
     "32-bit Mach-O": ({"macos-arm64": {"goodfence": b"\xce" + _MACHO[1:]}}, "not a 64-bit program"),
     "Mach-O for several processors": ({"macos-arm64": {"goodfence": b"\xca\xfe\xba\xbe\0\0\0\1" + _MACHO[8:]}}, "not a 64-bit program"),
     "Mach-O library": ({"macos-arm64": {"goodfence": _MACHO[:12] + b"\6" + _MACHO[13:]}}, "not a 64-bit program"),
-    "Windows library": ({"win-x64": {"goodfence.exe": _PE[:87] + b"\x20" + _PE[88:]}}, "not a 64-bit program"),
-    "32-bit Windows program": ({"win-x64": {"goodfence.exe": _PE[:88] + b"\x0b\1" + _PE[90:]}}, "not a 64-bit program"),
+    "Windows library": ({"win-x64": {"goodfence.exe": _PE[:151] + b"\x20" + _PE[152:]}}, "not a 64-bit program"),
+    "32-bit Windows program": ({"win-x64": {"goodfence.exe": _PE[:152] + b"\x0b\1" + _PE[154:]}}, "not a 64-bit program"),
     "other version": ({"macos-arm64": {"goodfence": _program("macos-arm64", "0.11.0")}}, "wrong-version"),
     "no version": ({"linux-x64": {"goodfence": _ELF[:64]}}, "wrong-version"),
     "failpoints": ({"linux-x64": {"goodfence": _ELF + b"GOODFENCE_FAILPOINT"}}, "failpoint-string"),
@@ -326,6 +352,71 @@ def test_a_build_job_checks_its_unsigned_program(tmp_path, make_release, platfor
         return
     with pytest.raises(release.Refused, match=expected):
         release.accept_build(*arguments)
+
+
+@pytest.mark.parametrize("header, fault", [
+    (_windows_header(["KERNEL32.dll", "ntdll.dll", "api-ms-win-core-synch-l1-2-0.dll", "api-ms-win-crt-heap-l1-1-0.dll"], ["ADVAPI32.dll"]), None),
+    (_windows_header(["KERNEL32.dll", "VCRUNTIME140.dll"]), r"needs vcruntime140\.dll\."),
+    (_windows_header(["KERNEL32.dll", "libunwind.dll"]), r"needs libunwind\.dll\."),
+    (_windows_header(["KERNEL32.dll", "api-ms-win-crt-conio-l1-1-0.dll"]), r"needs api-ms-win-crt-conio-l1-1-0\.dll\."),
+    (_windows_header(["KERNEL32.dll"], ["USERENV.dll", "MSVCP140.dll"]), r"needs msvcp140\.dll, userenv\.dll\..*add it to WINDOWS_DLLS"),
+    (_windows_header(["KERNEL32.dll", "api-ms-win-core-other-l1-1-0.dll"]), r"needs api-ms-win-core-other-l1-1-0\.dll\."),
+    (_windows_header([]), "names no DLL at all"),
+    (_windows_header(["KERNEL32.dll"], tables=1), "names no DLL at all"),
+    (_windows_header(["KERNEL32.dll", "VCRUNTIME140.dll"], cut=20), r"needs vcruntime140\.dll\."),
+    (_windows_header(["KERNEL32.dll"], ["ADVAPI32.dll", "MSVCP140.dll"], cut=72), r"needs msvcp140\.dll\."),
+    (_windows_header(["KERNEL32.dll", "ntdll.dll"], cut=34), "unreadable: address 0x2020: a section ends inside an entry"),
+    (_windows_header(["KERNEL32.dll"], cut=76), "unreadable: address 0x2048: a section ends inside a name"),
+    (_windows_header(["KERNEL32.dll"], address=0x9000), "unreadable: address 0x200c is in no section"),
+    (_windows_header(["KERNEL32.dll"], room=72), "unreadable: address 0x2048 is in no section"),
+    (_windows_header(["KERNEL32.dll"])[:0x310], "unreadable"),
+    (_windows_header(["KERNEL32.dll"]).replace(struct.pack("<4I", 0x100, 0x1000, 0x100, 0x200), struct.pack("<4I", 0x9000, 0x1000, 0x9000, 0x200)),
+     "unreadable: cut off at byte"),
+    (_windows_header(["KERNEL32.dll"])[:0x100], "unreadable"),
+], ids=["what Windows brings", "Microsoft's runtime", "LLVM's runtime", "unknown part of the C library", "delay-loaded", "unknown system DLL", "no DLL", "no list",
+        "list across two sections", "delay-loaded across two sections", "entry across two sections", "name across two sections", "list elsewhere",
+        "name past its section", "list cut off", "section cut off", "cut off in the header"])
+def test_a_windows_build_may_need_only_known_dlls_of_windows(tmp_path, header, fault):
+    program = tmp_path / "goodfence.exe"
+    program.write_bytes(header + f"goodfence {VERSION}\nsha256 ".encode())
+    arguments = (program, "win-x64", _sha256(program.read_bytes()), VERSION)
+    if fault is None:
+        release.accept_build(*arguments)
+        return
+    with pytest.raises(release.Refused, match=rf"(foreign-dll|unreadable-program)\] .*{fault}"):
+        release.accept_build(*arguments)
+
+
+@pytest.mark.parametrize("lost, fault", [
+    ({"flags": 0x8140}, "lacks HIGH_ENTROPY_VA"), ({"flags": 0x8120}, "lacks DYNAMIC_BASE"), ({"flags": 0x8060}, "lacks NX_COMPAT"),
+    ({"kind": 0x23}, "lacks relocations"), ({"relocations": 0}, "lacks relocations"), ({"relocations": 0x101}, "lacks relocations"),
+    ({"text": 0xE0000020}, "lacks sections that are never both writable and executable")],
+    ids=["64-bit addresses", "moved at the start", "data never runs", "marked as fixed", "no relocations", "relocations cut off", "writable code"])
+def test_a_windows_program_keeps_the_usual_protections_when_built_and_when_published(tmp_path, make_release, lost, fault):
+    program = tmp_path / "goodfence.exe"
+    program.write_bytes(_windows_header(["KERNEL32.dll"], **lost) + f"goodfence {VERSION}\nsha256 ".encode())
+    with pytest.raises(release.Refused) as built:
+        release.accept_build(program, "win-x64", _sha256(program.read_bytes()), VERSION)
+    with pytest.raises(release.Refused) as published:
+        release.accept(make_release({"win-x64": {"goodfence.exe": program.read_bytes()}}), VERSION, _signer(tmp_path))
+    for refused in built, published:
+        assert str(refused.value).startswith(f"win-x64: [no-hardening] {fault}") and str(refused.value).count("lacks") == 1
+
+
+@pytest.mark.parametrize("version, signed, known", [("0.19.2", True, True), ("0.19.2", False, False), ("0.19.3", True, False), ("0.19.1", True, False)])
+def test_only_the_published_0_19_2_may_need_microsofts_runtime(tmp_path, version, signed, known):
+    data = _windows_header(["KERNEL32.dll", "VCRUNTIME140.dll"]) + f"goodfence {version}\nsha256 ".encode()
+    program = release.Program("win-x64", "x86_64-pc-windows-gnullvm", "goodfence.exe", data, {})
+    faults = release.find_faults(program, version, _signer(tmp_path), signed=signed)
+    assert faults == [] if known else len(faults) == 1 and "[foreign-dll] needs vcruntime140.dll." in faults[0]
+
+
+@pytest.mark.parametrize("system", ["linux-x64", "linux-arm64", "macos-arm64"])
+def test_only_windows_programs_are_asked_for_their_dlls(tmp_path, monkeypatch, system):
+    monkeypatch.setattr(native, "_plat_matches_host", lambda tag: False)  # the made-up program must not be started
+    program = tmp_path / "goodfence"
+    program.write_bytes(_program(system))
+    release.accept_build(program, system, _sha256(program.read_bytes()), VERSION)
 
 
 def _build(tmp_path: Path, make_release) -> list[Path]:

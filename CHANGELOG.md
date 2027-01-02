@@ -10,10 +10,12 @@ All notable changes to `goodfence` are documented in this file.
 - **Missing rights are named.** If goodfence may not open a folder or file on Linux or macOS, the message names it under the new code `goodfence-io-access`. The Stop hook reports missing rights, not damaged Git data or a change during the check, also where it cannot even find the repository.
 - **Stop hook, folders that it cannot look into:** the answer names the first one. A closed folder that the message of the app names is no longer taken for one that is gone. A folder of yours that you may pass through but not list is now told whatever its age, because work below it does not change it. Below the folder that the agent is in, a repository counts as changed if goodfence may not read what would show a change, and so does one with a new commit in a submodule.
 - **Stop hook, large folders:** an agent that starts above its repositories is no longer told that its work was not checked because there are more than 20,000 folders or 200,000 files. The search for repositories now ends by time, after at most five seconds or a third of what the hook has left. Several start folders share this time, so that a large one hides no small one. If the time is not enough, the hook still says so.
+- **Windows:** `goodfence.exe` starts on a computer without Microsoft's Visual C++ runtime. Up to 0.19.2, Windows reported there that `VCRUNTIME140.dll` was not found. The program is now linked with the free toolchain llvm-mingw and contains no runtime library of Microsoft; the [third-party notices](docs/THIRD_PARTY_NOTICES.md#runtime-libraries-in-the-programs) name the parts that it contains instead. The release check refuses a program that itself names a DLL outside a fixed list, or that lacks one of the usual protections of Windows, such as a random address in memory. It does not follow the DLLs that those DLLs load.
 
 ### Documentation
 
-- **Windows:** the README, the hook guide and the security policy say that `goodfence.exe` needs Microsoft's Visual C++ runtime, and what to do if it is missing.
+- **Windows:** the README, the hook guide and the security policy say that version 0.19.2 and older need Microsoft's Visual C++ runtime, and what to do if it is missing. The README states which versions of Windows the program needs.
+- The third-party notices and the component list of a release name compiler_builtins, a part of the Rust toolchain that every program contains.
 
 ## [0.19.2] - 2026-12-31
 

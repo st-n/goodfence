@@ -683,7 +683,8 @@ def test_jsx_lookahead_is_bounded() -> None:
                 gc.enable()
 
     for unit in (";<a>(b);\n", "<a>("):
-        assert cost("x = " + unit * 8000) < 10 * cost("x = " + unit * 1000) + 0.05  # linear is ~8x, quadratic ~64x
+        long, short = (min(cost("x = " + unit * count) for _ in range(3)) for count in (8000, 1000))  # a busy machine only adds time
+        assert long < 10 * short + 0.05  # linear is ~8x, quadratic ~64x
 
 
 @pytest.mark.parametrize(("lang", "src", "expected"), [

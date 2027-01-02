@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -750,6 +752,76 @@ def test_notices_list_exactly_the_locked_crates():
     locked = sorted((p["name"], p["version"]) for p in tomllib.loads(raw.decode())["package"] if "source" in p)
     assert sorted(re.findall(r"^\| ([\w-]+) \| (\d[\w.+-]*) \|", text, re.M)) == locked
     assert f"gf:cargo-lock-sha256 {hashlib.sha256(raw).hexdigest()}" in text
+
+
+def _native(name: str):
+    spec = importlib.util.spec_from_file_location(f"_supply_{name}", ROOT / "packaging" / "native" / f"{name}.py")
+    sys.modules[spec.name] = module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_every_windows_program_is_linked_by_the_same_checked_llvm_mingw():
+    """The release that the build script names, compared with its digest before it is unpacked; and the tests use the released target."""
+    native, texts = _native("build_native"), _texts()
+    triple, docs = native.RELEASE_TARGETS["win-x64"], {name: parse_workflow(texts[name]) for name in ("release.yml", "ci.yml", "trials.yml")}
+    pins = {(doc["env"]["LLVM_MINGW"].strip('"'), doc["env"]["LLVM_MINGW_SHA256"]) for doc in docs.values()}
+    assert len(pins) == 1 and next(iter(pins))[0] == native.LLVM_MINGW
+    installs = []
+    for name, job in (("release.yml", "build-native-win-x64"), ("ci.yml", "windows-native"), ("trials.yml", "native")):
+        script = _step(name, job, "Install llvm-mingw by digest")["run"].strip().split("\n")
+        installs.append(script[:7])
+        # What only this target needs stands in its step: the rows of other targets test what they tested before.
+        extra = [line for line in script[7:] if not line.startswith("#")]
+        assert extra == ([] if name == "release.yml" else [
+            'echo "CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"',
+            'echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"'])
+        assert texts[name].count("GNULLVM_RUSTFLAGS") == texts[name].count("CARGO_PROFILE_DEV_DEBUG") == (name != "release.yml")
+    assert installs[0] == installs[1] == installs[2]
+    fetch, verify, unpack, linker = installs[0][-4:]
+    assert fetch.startswith("curl --proto '=https' ") and verify == 'echo "$LLVM_MINGW_SHA256  llvm-mingw.zip" | sha256sum -c --strict -'
+    assert unpack == "7z x -y -bso0 -bsp0 llvm-mingw.zip"  # the list of the runner image names 7-Zip, and no unzip
+    variable = f"CARGO_TARGET_{triple.upper().replace('-', '_')}_LINKER"
+    assert linker == f'echo "{variable}=$(cygpath -m "$PWD/$name/bin/x86_64-w64-mingw32-clang.exe")" >> "$GITHUB_ENV"'
+    assert not any("mingw" in line for text in texts.values() for line in text.split("\n") if "PATH=" in line or "GITHUB_PATH" in line)
+    assert f"--target {triple}" in _step("release.yml", "build-native-win-x64", "Double-build reproducible Windows native binary")["run"]
+    job = docs["ci.yml"]["jobs"]["windows-native"]
+    assert {row["os"]: row["target"] for row in job["strategy"]["matrix"]["include"]} == {
+        "windows-2025": triple, "windows-latest": "x86_64-pc-windows-msvc"}
+    cargo = [line for s in job["steps"] for line in s.get("run", "").split("\n") if re.match(r"\s*cargo ", line)]
+    assert len(cargo) == 3 and all(re.search(r"--target (\"\$RUST_TARGET\"|\$env:RUST_TARGET) ", line) for line in cargo)
+
+
+def test_the_component_list_names_the_runtime_libraries_of_each_program(tmp_path, monkeypatch):
+    sbom, native = _native("native_sbom"), _native("build_native")
+    (tmp_path / "rust").mkdir()
+    (tmp_path / "rust" / "Cargo.lock").write_text('[[package]]\nname = "goodfence-native"\nversion = "0.12.0"\n')
+    no_crates = SimpleNamespace(linked=lambda manifest, targets: {})
+    monkeypatch.setattr(sbom, "_load", {"gen_notices": no_crates, "build_native": native}.get)
+    monkeypatch.setattr(sbom, "_compiler", lambda: "1.99.1")
+    found = sbom.build(tmp_path, [], "1700000000")
+    std, builtins, *runtimes = found["components"]
+    for part in std, builtins:
+        assert part["version"] == "1.99.1" and [p["value"] for p in part["properties"]] == list(native.RELEASE_TARGETS)
+    assert builtins["name"] == "compiler_builtins" and "LLVM-exception" in builtins["licenses"][0]["expression"]
+    assert builtins["bom-ref"] in found["dependencies"][0]["dependsOn"]
+    assert [(c["name"], c["version"], c["licenses"][0]) for c in runtimes] == [
+        ("mingw-w64-runtime", native.LLVM_MINGW, {"license": {"id": "ZPL-2.1"}}),
+        ("libunwind", native.LLVM_MINGW, {"expression": "Apache-2.0 WITH LLVM-exception"})]
+    assert all([p["value"] for p in c["properties"]] == ["win-x64"] for c in runtimes)
+    assert {c["bom-ref"] for c in runtimes} < set(found["dependencies"][0]["dependsOn"])
+
+
+def test_the_notices_carry_the_texts_of_the_runtime_libraries_outside_the_generated_part():
+    """gen_notices.py knows only crates, and replaces everything between its marks."""
+    by_hand = (ROOT / "docs" / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8").split("<!-- gf:notices begin -->")[0]
+    section = by_hand.split("\n## Runtime libraries in the programs\n")[1].split("\n## ")[0]
+    assert f"[llvm-mingw](https://github.com/mstorsjo/llvm-mingw) {_native('build_native').LLVM_MINGW} " in section
+    for text in ("Copyright (c) 2009, 2010, 2011, 2012, 2013 by the mingw-w64 project", "Redistributions in binary form must reproduce the accompanying",
+                 "Copyright (C) 1997, 1998, 1999, 2000, 2001 by Lucent Technologies", "LUCENT DISCLAIMS ALL WARRANTIES",
+                 "Copyright (c) 2009-2016 by the contributors listed in CREDITS.TXT", "The above copyright notice and this permission notice shall be included in all",
+                 "As an exception, if, as a result of your compiling your source code, portions"):
+        assert section.count(text) == 1, text
 
 
 def test_release_notes_extraction_selects_only_the_tagged_section(tmp_path):

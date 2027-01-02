@@ -19,6 +19,12 @@ from goodfence.lease_git import (
 from tests._kit import git_commit_all, git_init_and_commit, git_run
 
 
+@pytest.fixture(autouse=True)
+def _time_for_slow_machines(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A busy test machine needs more than the two seconds of the product. Tests of the limit set their own."""
+    monkeypatch.setattr(lease_git, "LEASE_DEADLINE_SECONDS", 60.0)
+
+
 def _priv_dir(base: Path, name: str = "ext") -> Path:
     d = base / name
     d.mkdir(mode=0o700, exist_ok=True)
@@ -542,7 +548,7 @@ def test_r3_mc4_head_pinning_mc1_membership_and_index_sig_binding(
     # MC-4: LeaseSession(..., defer_resolve=True) MUST pin HEAD immediately (never deferring HEAD to parallel diffs).
     l_head = _make_lease(ext, "HEAD", ["src/**"], name="head.toml")
     with LeaseSession(str(repo), str(l_head), defer_resolve=True) as sess:
-        assert sess.base_oid == head1
+        assert sess.base_oid == head1, (sess.invalid_reason, sess.invalid_detail)
         # Even if HEAD moves to head2 before check_lease runs, diffs compare against pinned head1 (never false clean).
         git_run(repo, "update-ref", "refs/heads/main", head2)
         res = check_lease(sess)
