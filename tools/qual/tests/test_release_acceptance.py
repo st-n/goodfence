@@ -411,10 +411,12 @@ def test_only_the_published_0_19_2_may_need_microsofts_runtime(tmp_path, version
     assert faults == [] if known else len(faults) == 1 and "[foreign-dll] needs vcruntime140.dll." in faults[0]
 
 
-def test_only_windows_programs_are_asked_for_their_dlls(tmp_path):
+@pytest.mark.parametrize("system", ["linux-x64", "linux-arm64", "macos-arm64"])
+def test_only_windows_programs_are_asked_for_their_dlls(tmp_path, monkeypatch, system):
+    monkeypatch.setattr(native, "_plat_matches_host", lambda tag: False)  # the made-up program must not be started
     program = tmp_path / "goodfence"
-    program.write_bytes(_program("macos-arm64"))
-    release.accept_build(program, "macos-arm64", _sha256(program.read_bytes()), VERSION)
+    program.write_bytes(_program(system))
+    release.accept_build(program, system, _sha256(program.read_bytes()), VERSION)
 
 
 def _build(tmp_path: Path, make_release) -> list[Path]:
