@@ -21,6 +21,10 @@ env:
     grep -Fx "release: $RUST_VERSION" "$RUNNER_TEMP/rustc-vV.txt"
     grep -Fx "commit-hash: $RUST_COMMIT" "$RUNNER_TEMP/rustc-vV.txt"
     echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
+  # llvm-mingw links goodfence.exe, because Visual Studio would make it need, or contain, Microsoft's runtime. The digest is the one of
+  # the file llvm-mingw-<release>-ucrt-x86_64.zip. packaging/native/build_native.py names the same release.
+  LLVM_MINGW: "20261215"
+  LLVM_MINGW_SHA256: 3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797
   # Tests that need a file or a computer that is not here. Each names its command after `reproducer:`.
   GF_IGNORED: convert::convert_and_diff bytes::bytes_are_recorded holdout::holdout scale::scale_of_every_language scale::scale_of_packed_differences
   # Exactly the given tests are ignored, each once, and every program in the log reached its summary: bash -c "$GF_IGNORED_SH" _ <log> <test>...
@@ -505,6 +509,14 @@ jobs:
       matrix:
         os: [windows-2025, windows-latest]
         pass: [normal, failpoints]
+        # This adds no row, only a target to each: the released one, and the one that contributors have.
+        include:
+          - os: windows-2025
+            target: x86_64-pc-windows-gnullvm
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+    env:
+      RUST_TARGET: ${{ matrix.target }}
     steps:
       - name: Preserve shipped LF bytes on checkout
         shell: bash
@@ -516,7 +528,22 @@ jobs:
           persist-credentials: false
       - name: Install and verify the release toolchain
         shell: bash
-        run: bash -c "$GF_RUST_SH" _
+        run: bash -c "$GF_RUST_SH" _ --target "$RUST_TARGET"
+      - name: Install llvm-mingw by digest
+        if: contains(matrix.target, 'gnullvm')
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          name="llvm-mingw-$LLVM_MINGW-ucrt-x86_64"
+          curl --proto '=https' --tlsv1.2 -fsSLo llvm-mingw.zip "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW/$name.zip"
+          echo "$LLVM_MINGW_SHA256  llvm-mingw.zip" | sha256sum -c --strict -
+          7z x -y -bso0 -bsp0 llvm-mingw.zip
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=$(cygpath -m "$PWD/$name/bin/x86_64-w64-mingw32-clang.exe")" >> "$GITHUB_ENV"
+          # As in packaging/native/build_native.py. Without it every test program needs libunwind.dll.
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+          # With debug information the program of this target has 495 MB, and tests that copy and start it run out of time.
+          echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"
       # The hosted checkout inherits write access that the native executable check rejects.
       - name: Build Windows binaries under the runner profile
         shell: pwsh
@@ -531,7 +558,7 @@ jobs:
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/native-tests.txt"
-          cargo test --manifest-path rust/Cargo.toml --locked --no-fail-fast -- --test-threads=1 --format pretty | tee "$log"
+          cargo test --manifest-path rust/Cargo.toml --locked --no-fail-fast --target "$RUST_TARGET" -- --test-threads=1 --format pretty | tee "$log"
           grep -F 'windows_state_ancestors_checked_before_creation_and_on_reuse ... ok' "$log"
           grep -F 'windows_stop_config_quotes_plain_paths_and_rejects_shell_characters ... ok' "$log"
           bash -c "$GF_IGNORED_SH" _ "$log" $GF_IGNORED lang_off::lang_off_of_every_language
@@ -541,7 +568,7 @@ jobs:
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/native-failpoints.txt"
-          cargo test --manifest-path rust/Cargo.toml --features failpoints --locked --no-fail-fast -- --test-threads=1 --format pretty | tee "$log"
+          cargo test --manifest-path rust/Cargo.toml --features failpoints --locked --no-fail-fast --target "$RUST_TARGET" -- --test-threads=1 --format pretty | tee "$log"
           grep -F 'windows_state_ancestors_checked_before_creation_and_on_reuse ... ok' "$log"
           grep -F 'windows_stop_config_quotes_plain_paths_and_rejects_shell_characters ... ok' "$log"
           grep -F 'pack_first_and_one_dirty_extraction ... ok' "$log"
@@ -552,8 +579,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          cargo build --locked --manifest-path rust/Cargo.toml --bin goodfence
-          $exe = Join-Path $env:CARGO_TARGET_DIR 'debug\goodfence.exe'
+          cargo build --locked --manifest-path rust/Cargo.toml --target $env:RUST_TARGET --bin goodfence
+          $exe = Join-Path $env:CARGO_TARGET_DIR "$env:RUST_TARGET\debug\goodfence.exe"
           $fixture = Join-Path $env:LOCALAPPDATA ([IO.Path]::GetRandomFileName())
           New-Item -ItemType Directory -Path $fixture | Out-Null
           $start = Get-Location
